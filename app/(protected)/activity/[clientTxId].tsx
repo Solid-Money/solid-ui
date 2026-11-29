@@ -13,6 +13,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react-native';
+import { isAddress as isEvmAddress } from 'viem';
 import { base, mainnet } from 'viem/chains';
 
 import SupportIcon from '@/assets/images/support-svg';
@@ -24,6 +25,7 @@ import CardActivityIcon from '@/components/Activity/CardActivityIcon';
 import CardCreditDetailsCard from '@/components/Activity/CardCreditDetailsCard';
 import CashbackDetailsCard from '@/components/Activity/CashbackDetailsCard';
 import NotEnoughToPayCard from '@/components/Activity/NotEnoughToPayCard';
+import SaveContactButton from '@/components/Activity/SaveContactButton';
 import AiApiChargeDetail from '@/components/AiApi/AiApiChargeDetail';
 import { CashbackDiamondIcon } from '@/components/Card/NewCardDetails/icons';
 import CopyToClipboard from '@/components/CopyToClipboard';
@@ -1215,6 +1217,17 @@ export default function ActivityDetail() {
         ? readBankDepositFee(metadata)
         : null;
 
+    // The other side of a plain send or receive, when nothing names it yet: offer to save it, so
+    // this row and every other transfer with that address read "Sent to Alice" from then on.
+    const counterparty =
+      finalActivity.type === TransactionType.RECEIVE
+        ? fromAddress
+        : finalActivity.type === TransactionType.SEND
+          ? toAddress
+          : undefined;
+    const canSaveContact =
+      !!counterparty && isEvmAddress(counterparty) && !contacts.has(counterparty.toLowerCase());
+
     return [
       fromAddress && {
         key: 'from',
@@ -1223,6 +1236,9 @@ export default function ActivityDetail() {
           <View className="flex-row items-center gap-1">
             <Value>{eclipseAddress(fromAddress)}</Value>
             <CopyToClipboard text={fromAddress} />
+            {canSaveContact && counterparty === fromAddress && (
+              <SaveContactButton address={fromAddress} />
+            )}
           </View>
         ),
       },
@@ -1233,6 +1249,9 @@ export default function ActivityDetail() {
           <View className="flex-row items-center gap-1">
             <Value>{eclipseAddress(toAddress)}</Value>
             <CopyToClipboard text={toAddress} />
+            {canSaveContact && counterparty === toAddress && (
+              <SaveContactButton address={toAddress} />
+            )}
           </View>
         ),
       },
@@ -1385,6 +1404,7 @@ export default function ActivityDetail() {
     ].filter(Boolean) as DetailRow[];
   }, [
     finalActivity,
+    contacts,
     isDeposit,
     isFund,
     isBridgeDeposit,

@@ -121,6 +121,7 @@ import {
   GetLifiQuoteParams,
   HistoricalAPYPoint,
   HoldingFundsPointsMultiplierConfig,
+  KnownAddressResponse,
   KycLink,
   KycLinkAgreements,
   KycLinkForExistingCustomer,
@@ -5740,6 +5741,27 @@ export const revokeAgentApiKey = async (id: string): Promise<void> => {
 export const fetchAddressBook = async (): Promise<AddressBookResponse[]> => {
   const jwt = getJWTToken();
   const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/address-book`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getPlatformHeaders(),
+      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+    },
+    credentials: 'include',
+  });
+
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+/**
+ * Addresses the feed can name without a saved contact: the user's own wallets ("your wallet") and
+ * Solid's (cashback and referral payouts, the deposit account). Lower priority than the user's own
+ * contacts, which they named themselves.
+ */
+export const fetchKnownAddresses = async (): Promise<KnownAddressResponse[]> => {
+  const jwt = getJWTToken();
+  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/address-book/known`, {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',
