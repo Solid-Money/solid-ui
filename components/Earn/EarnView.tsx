@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, useWindowDimensions, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 
 import { BalanceAmount } from '@/components/BalanceHeadline';
@@ -164,6 +164,7 @@ export default function EarnView({
   onOpenProduct,
   boost,
 }: EarnViewProps) {
+  const { fontScale } = useWindowDimensions();
   const isFunded = !isLoading && (total ?? 0) > 0;
 
   return (
@@ -171,7 +172,15 @@ export default function EarnView({
       <TabSummary
         headline={
           <TabSummaryHeadline
-            label={<Text className={TAB_SUMMARY_LABEL}>Total in Earn</Text>}
+            label={
+              // Remount the iOS label when Dynamic Type changes so it is measured again.
+              <Text
+                key={Platform.OS === 'ios' ? fontScale : undefined}
+                className={`${TAB_SUMMARY_LABEL} w-full text-center`}
+              >
+                Total in Earn
+              </Text>
+            }
             value={
               isLoading || total === undefined ? (
                 <Skeleton className="h-[54px] w-[215px] rounded-xl bg-white/10" />
