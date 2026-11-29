@@ -65,7 +65,13 @@ describe('Black Friday tier presentation', () => {
   it('shows a lock below the sale price without a pre-sale amount', () => {
     const offer = blackFridayOffer(
       RewardsTier.ULTRA,
-      { ...prime, tier: RewardsTier.ULTRA, annualFeeUsd: 999, firstYearFeeUsd: 699, lockFuse: 400_000 },
+      {
+        ...prime,
+        tier: RewardsTier.ULTRA,
+        annualFeeUsd: 999,
+        firstYearFeeUsd: 699,
+        lockFuse: 400_000,
+      },
       undefined,
       live,
       now,
@@ -76,7 +82,13 @@ describe('Black Friday tier presentation', () => {
   });
 
   it('offers no lock for a tier the user already holds', () => {
-    const offer = blackFridayOffer(RewardsTier.PRIME, { ...prime, held: true }, undefined, live, now);
+    const offer = blackFridayOffer(
+      RewardsTier.PRIME,
+      { ...prime, held: true },
+      undefined,
+      live,
+      now,
+    );
 
     expect(offer).toMatchObject({ beforeUsd: 199, saleUsd: 139 });
     expect(offer?.lockFuse).toBeUndefined();
