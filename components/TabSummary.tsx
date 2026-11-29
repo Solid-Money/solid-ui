@@ -76,7 +76,7 @@ export const TabSummaryHeadline = ({
 
   return (
     <View className="items-center gap-1 px-4 pt-2">
-      <View className="min-h-6 items-center justify-center">{label}</View>
+      <View className="min-h-6 w-full items-center justify-center">{label}</View>
       {/* Rolling digits need room to animate without changing the layout. */}
       <View className="items-center justify-center" style={{ height: 54 * fontScale }}>
         {value}
