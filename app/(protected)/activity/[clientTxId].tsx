@@ -54,6 +54,7 @@ import { fetchActivityEvent, getCardTransaction } from '@/lib/api';
 import { getAsset } from '@/lib/assets';
 import { cashbackBaseUsd, usedCardCredit } from '@/lib/cardCredit';
 import getTokenIcon from '@/lib/getTokenIcon';
+import { isBridgePaymasterAddress } from '@/lib/protocolAddresses';
 import { formatDecimalAmount } from '@/lib/support/formatAmount';
 import {
   CardProvider,
@@ -1230,6 +1231,39 @@ export default function ActivityDetail() {
     if (finalActivity?.url) Linking.openURL(finalActivity.url);
   }, [finalActivity?.url]);
 
+  // What a savings deposit added, from its `_savings` row (which the feed folds into this one):
+  // the shares and the vault transaction. Only once that row has its hash: until then its amount
+  // is the money put in, not the shares. From the decimal string, never a float.
+  const savingsRows = useMemo(() => {
+    if (!savingsSibling?.hash) return [];
+    const { amount, url, hash, symbol } = savingsSibling;
+    return [
+      amount && {
+        key: 'shares',
+        label: <Label>Added to savings</Label>,
+        value: (
+          <Value>
+            {formatDecimalAmount(amount, 6)} {formatSymbol(symbol)}
+          </Value>
+        ),
+      },
+      url && {
+        key: 'savings-explorer',
+        label: <Label>Savings transaction</Label>,
+        value: (
+          <Pressable onPress={() => Linking.openURL(url)} className="hover:opacity-70">
+            <View className="flex-row items-center gap-1">
+              <Underline textClassName={ROW_VALUE_TEXT} borderColor="rgba(255, 255, 255, 1)">
+                {eclipseAddress(hash)}
+              </Underline>
+              <ArrowUpRight color="white" size={16} />
+            </View>
+          </Pressable>
+        ),
+      },
+    ].filter(Boolean) as DetailRow[];
+  }, [savingsSibling]);
+
   const rows = useMemo(() => {
     if (!finalActivity) return [];
 
@@ -1247,8 +1281,12 @@ export default function ActivityDetail() {
         : finalActivity.type === TransactionType.SEND
           ? toAddress
           : undefined;
+    // Not Solid's bridge contract: sending to it is always refused, so it is no contact to save.
     const canSaveContact =
-      !!counterparty && isEvmAddress(counterparty) && !contacts.has(counterparty.toLowerCase());
+      !!counterparty &&
+      isEvmAddress(counterparty) &&
+      !isBridgePaymasterAddress(counterparty) &&
+      !contacts.has(counterparty.toLowerCase());
 
     return [
       fromAddress && {
@@ -1402,34 +1440,7 @@ export default function ActivityDetail() {
             </Value>
           ),
         },
-      savingsSibling?.amount &&
-        savingsSibling.hash && {
-          key: 'shares',
-          label: <Label>Added to savings</Label>,
-          value: (
-            <Value>
-              {formatNumber(Number(savingsSibling.amount), 6)} {formatSymbol(savingsSibling.symbol)}
-            </Value>
-          ),
-        },
-      savingsSibling?.url &&
-        savingsSibling.hash && {
-          key: 'savings-explorer',
-          label: <Label>Savings transaction</Label>,
-          value: (
-            <Pressable
-              onPress={() => Linking.openURL(savingsSibling.url!)}
-              className="hover:opacity-70"
-            >
-              <View className="flex-row items-center gap-1">
-                <Underline textClassName={ROW_VALUE_TEXT} borderColor="rgba(255, 255, 255, 1)">
-                  {eclipseAddress(savingsSibling.hash)}
-                </Underline>
-                <ArrowUpRight color="white" size={16} />
-              </View>
-            </Pressable>
-          ),
-        },
+      ...savingsRows,
       url &&
         hash && {
           key: 'explorer',
@@ -1455,7 +1466,7 @@ export default function ActivityDetail() {
   }, [
     finalActivity,
     contacts,
-    savingsSibling,
+    savingsRows,
     isDeposit,
     isFund,
     isBridgeDeposit,
@@ -1594,6 +1605,7 @@ export default function ActivityDetail() {
         label: <Label>Fee</Label>,
         value: <Value>No fees</Value>,
       },
+      ...savingsRows,
       url &&
         hash && {
           key: 'explorer',
@@ -1613,6 +1625,7 @@ export default function ActivityDetail() {
   }, [
     finalActivity,
     depositStatus,
+    savingsRows,
     isPending,
     isDetected,
     isProcessing,
