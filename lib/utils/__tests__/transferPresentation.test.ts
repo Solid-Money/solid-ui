@@ -112,6 +112,22 @@ describe('getTransferTitle', () => {
   });
 });
 
+describe('getTransferTitle for a mint', () => {
+  it('says what arrived rather than "Received from 0x0000...0000"', () => {
+    expect(
+      getTransferTitle(
+        activity({
+          type: TransactionType.RECEIVE,
+          title: 'Receive USDC.E',
+          symbol: 'USDC.E',
+          fromAddress: '0x0000000000000000000000000000000000000000',
+          toAddress: SAFE,
+        }),
+      ),
+    ).toBe('Received USDC.e');
+  });
+});
+
 describe('buildContactNames', () => {
   const OWN_WALLET = '0x63a61a31f087295a2b3fbe6f546913ccbe8127e8';
 

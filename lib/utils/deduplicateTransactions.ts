@@ -17,11 +17,10 @@ function getDedupKey(tx: ActivityEvent): string | null {
  * Helper to check if two transactions are duplicates
  */
 function isDuplicate(a: ActivityEvent, b: ActivityEvent): boolean {
-  // Never consider a deposit activity as a duplicate of its own savings
-  // counterpart (e.g., "tracking_abc" vs "tracking_abc_savings"). They represent
-  // different user-visible steps ("Deposited USDC" vs "Deposit soUSD to Savings").
-  // Backend activity-sync.service handles unifying _savings activities with
-  // Blockscout on-chain data — no frontend dedup needed for that case.
+  // Never let a deposit activity and its own savings counterpart (e.g.,
+  // "tracking_abc" vs "tracking_abc_savings") decide each other here: which one
+  // has a hash would pick the survivor. `dropDepositSiblings` folds the pair into
+  // the deposit row once this pass is done.
   if (a.clientTxId && b.clientTxId && a.clientTxId !== b.clientTxId) {
     const aIsSavings = a.clientTxId.endsWith('_savings');
     const bIsSavings = b.clientTxId.endsWith('_savings');
@@ -277,6 +276,16 @@ export function deduplicateTransactions(transactions: ActivityEvent[]): Activity
       continue;
     }
 
+    // A deposit and its own `_savings` row that collided on one key: the deposit
+    // row is the one the user follows, whichever came first.
+    if (isSavingsSiblingPair(transaction, existing)) {
+      if (!transaction.clientTxId.endsWith(SAVINGS_SUFFIX)) {
+        drop(existingKey!);
+        keep(key, transaction);
+      }
+      continue;
+    }
+
     // If we found an existing duplicate, we need to decide which one to keep
     // Check if either transaction is a card deposit
     const existingIsCardDeposit = isCardDeposit(existing);
@@ -432,5 +441,73 @@ export function deduplicateTransactions(transactions: ActivityEvent[]): Activity
     return !hasMatchingWithdraw;
   });
 
-  return deduplicatedArray;
+  return dropDepositSiblings(deduplicatedArray);
+}
+
+export const SAVINGS_SUFFIX = '_savings';
+
+/** `trackingId` and `trackingId_savings`, either way round. */
+function isSavingsSiblingPair(a: ActivityEvent, b: ActivityEvent): boolean {
+  return (
+    a.clientTxId === `${b.clientTxId}${SAVINGS_SUFFIX}` ||
+    b.clientTxId === `${a.clientTxId}${SAVINGS_SUFFIX}`
+  );
+}
+
+/**
+ * Fourth pass: one row per deposit.
+ *
+ * - A savings deposit writes two rows for one action: the app's own ("Deposit USDC", which the
+ *   user follows through the deposit's steps) and the backend's `${trackingId}_savings` ("Deposit
+ *   soUSD to Savings", the shares minted). Shown together they read as the same deposit twice, for
+ *   every vault (soUSD, soEURC, soETH, soFUSE). The deposit row stays; its detail screen shows the
+ *   shares from the hidden `_savings` row (`findSavingsSibling`). A `_savings` row whose deposit
+ *   row is not there is the only record of that deposit and stays.
+ * - A cross-chain swap's output arrives as an incoming transfer the swap already shows (its
+ *   `metadata.destinationTxHash`): on Fuse it was even titled "Deposit soUSD to Savings". The swap
+ *   stays.
+ *
+ * Kept apart from the first pass on purpose: there a `_savings` pair is never a duplicate, so
+ * neither row can win the "which one has a hash" contest by accident; here the deposit row always
+ * wins.
+ */
+function dropDepositSiblings(transactions: ActivityEvent[]): ActivityEvent[] {
+  const clientTxIds = new Set<string>();
+  const swapOutputs = new Set<string>();
+  for (const tx of transactions) {
+    clientTxIds.add(tx.clientTxId);
+    if (tx.type === TransactionType.SWAP) {
+      const output = tx.metadata?.destinationTxHash;
+      if (typeof output === 'string' && output) swapOutputs.add(output.toLowerCase());
+    }
+  }
+
+  return transactions.filter(tx => {
+    if (tx.clientTxId.endsWith(SAVINGS_SUFFIX)) {
+      return !clientTxIds.has(tx.clientTxId.slice(0, -SAVINGS_SUFFIX.length));
+    }
+    if (
+      tx.type !== TransactionType.SWAP &&
+      tx.hash &&
+      swapOutputs.has(tx.hash.toLowerCase()) &&
+      (tx.type === TransactionType.RECEIVE || tx.type === TransactionType.DEPOSIT) &&
+      /^(blockscout|webhook)_/.test(tx.clientTxId)
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * The `_savings` row of a savings deposit — the shares it minted and the vault transaction — for
+ * the deposit row's detail screen, which is the only row the feed shows for it.
+ */
+export function findSavingsSibling(
+  deposit: Pick<ActivityEvent, 'clientTxId' | 'type'>,
+  activities: readonly ActivityEvent[],
+): ActivityEvent | undefined {
+  if (!deposit.clientTxId || deposit.clientTxId.endsWith(SAVINGS_SUFFIX)) return undefined;
+  const siblingId = `${deposit.clientTxId}${SAVINGS_SUFFIX}`;
+  return activities.find(activity => activity.clientTxId === siblingId);
 }

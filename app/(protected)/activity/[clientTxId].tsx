@@ -84,6 +84,7 @@ import {
 } from '@/lib/utils/cardHelpers';
 import { getCashbackPurchaseId } from '@/lib/utils/cashbackActivity';
 import { CROSS_CHAIN_NETWORKS, NETWORK_ICONS } from '@/lib/utils/cross-chain-send';
+import { findSavingsSibling } from '@/lib/utils/deduplicateTransactions';
 import {
   getDepositProgressRows,
   isDepositWithSteps,
@@ -1013,6 +1014,27 @@ export default function ActivityDetail() {
 
   const finalActivity = activity || backendActivity;
 
+  // A savings deposit shows once in the feed, as its deposit row; the shares it minted and the
+  // vault transaction are on the backend's `_savings` row, which the feed folds away. Read from the
+  // cached list, or fetched once when the screen was opened without it.
+  const cachedSavingsSibling = useMemo(
+    () => (finalActivity ? findSavingsSibling(finalActivity, cachedActivities) : undefined),
+    [finalActivity, cachedActivities],
+  );
+  const mayHaveSavingsSibling =
+    finalActivity?.type === TransactionType.DEPOSIT &&
+    !!finalActivity.clientTxId &&
+    !finalActivity.clientTxId.endsWith('_savings') &&
+    !/^(direct_deposit_|blockscout_|webhook_)/.test(finalActivity.clientTxId);
+  const { data: fetchedSavingsSibling } = useQuery({
+    queryKey: ['activity-event', `${finalActivity?.clientTxId}_savings`],
+    queryFn: () =>
+      withRefreshToken(() => fetchActivityEvent(`${finalActivity!.clientTxId}_savings`)),
+    enabled: mayHaveSavingsSibling && !cachedSavingsSibling && !isActivitiesLoading,
+    retry: false,
+  });
+  const savingsSibling = cachedSavingsSibling ?? fetchedSavingsSibling;
+
   // Poll blockchain for receipt when activity is stuck at PROCESSING
   useTransactionReceiptPolling(finalActivity);
 
@@ -1380,6 +1402,34 @@ export default function ActivityDetail() {
             </Value>
           ),
         },
+      savingsSibling?.amount &&
+        savingsSibling.hash && {
+          key: 'shares',
+          label: <Label>Added to savings</Label>,
+          value: (
+            <Value>
+              {formatNumber(Number(savingsSibling.amount), 6)} {formatSymbol(savingsSibling.symbol)}
+            </Value>
+          ),
+        },
+      savingsSibling?.url &&
+        savingsSibling.hash && {
+          key: 'savings-explorer',
+          label: <Label>Savings transaction</Label>,
+          value: (
+            <Pressable
+              onPress={() => Linking.openURL(savingsSibling.url!)}
+              className="hover:opacity-70"
+            >
+              <View className="flex-row items-center gap-1">
+                <Underline textClassName={ROW_VALUE_TEXT} borderColor="rgba(255, 255, 255, 1)">
+                  {eclipseAddress(savingsSibling.hash)}
+                </Underline>
+                <ArrowUpRight color="white" size={16} />
+              </View>
+            </Pressable>
+          ),
+        },
       url &&
         hash && {
           key: 'explorer',
@@ -1405,6 +1455,7 @@ export default function ActivityDetail() {
   }, [
     finalActivity,
     contacts,
+    savingsSibling,
     isDeposit,
     isFund,
     isBridgeDeposit,

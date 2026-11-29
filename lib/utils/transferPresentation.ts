@@ -121,6 +121,8 @@ export const getTransferCategory = (
   return context ? CONTEXT_CATEGORY[context.kind] : undefined;
 };
 
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
 const isTransfer = (type: TransactionType): boolean =>
   type === TransactionType.SEND || type === TransactionType.RECEIVE;
 
@@ -173,6 +175,12 @@ export const getTransferTitle = (activity: TransferActivity, contacts?: ContactN
 
   const counterparty = counterpartyOf(activity);
   if (!counterparty) return title;
+  // Minted rather than sent: a bridge's or a cross-chain swap's output (Stargate mints USDC.e on
+  // Fuse). "Received from 0x0000...0000" names nobody.
+  if (activity.type === TransactionType.RECEIVE && counterparty.toLowerCase() === ZERO_ADDRESS) {
+    const symbol = displaySymbol(activity.symbol);
+    return symbol ? `Received ${symbol}` : 'Received';
+  }
 
   const who = counterpartyLabel(counterparty, contacts);
   if (activity.type === TransactionType.RECEIVE) return `Received from ${who}`;
