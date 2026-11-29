@@ -1040,22 +1040,22 @@ export function TierBenefitsPage({
           value: `${formatPriceUsd(sale.saleUsd)}/year`,
           listValue: formatPriceUsd(sale.beforeUsd),
         },
-        // An invite discount on the lock keeps its own row, which strikes
-        // the full lock through and says whose invite it is; the campaign
-        // row knows only the sale's figures.
-        ...(sale.lockFuse && offerLockInviteDiscount(offer)
-          ? standardOffers
+        // The campaign row knows only the sale's figures. An invite discount
+        // on the lock keeps its own row, which strikes the full lock through
+        // and says whose invite it is; and a lock the sale does not lower
+        // (`blackFridayOffer` leaves it out) is offered as it always is,
+        // rather than dressed as a sale price or dropped.
+        ...(sale.lockFuse && !offerLockInviteDiscount(offer)
+          ? [
+              {
+                label: 'Or lock FUSE',
+                value: `${formatBlackFridayFuse(sale.lockFuse)} FUSE`,
+                listValue: sale.beforeFuse ? formatBlackFridayFuse(sale.beforeFuse) : undefined,
+              },
+            ]
+          : standardOffers
               .filter(row => !row.balanceTrack && /lock FUSE$/i.test(row.label))
-              .map(row => ({ ...row, label: 'Or lock FUSE' }))
-          : sale.lockFuse
-            ? [
-                {
-                  label: 'Or lock FUSE',
-                  value: `${formatBlackFridayFuse(sale.lockFuse)} FUSE`,
-                  listValue: sale.beforeFuse ? formatBlackFridayFuse(sale.beforeFuse) : undefined,
-                },
-              ]
-            : []),
+              .map(row => ({ ...row, label: 'Or lock FUSE' }))),
         ...(sale.earnHoldUsd
           ? [
               {
