@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sentry from '@sentry/react-native';
@@ -13,7 +14,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react-native';
-import { isAddress as isEvmAddress } from 'viem';
+import { isAddress as isEvmAddress, isAddressEqual, zeroAddress } from 'viem';
 import { base, mainnet } from 'viem/chains';
 
 import SupportIcon from '@/assets/images/support-svg';
@@ -1251,7 +1252,18 @@ export default function ActivityDetail() {
         key: 'savings-explorer',
         label: <Label>Savings transaction</Label>,
         value: (
-          <Pressable onPress={() => Linking.openURL(url)} className="hover:opacity-70">
+          <Pressable
+            onPress={() => {
+              Linking.openURL(url).catch(() =>
+                Toast.show({
+                  type: 'error',
+                  text1: 'Could not open the savings transaction',
+                  text2: 'Please try again',
+                }),
+              );
+            }}
+            className="hover:opacity-70"
+          >
             <View className="flex-row items-center gap-1">
               <Underline textClassName={ROW_VALUE_TEXT} borderColor="rgba(255, 255, 255, 1)">
                 {eclipseAddress(hash)}
@@ -1281,10 +1293,12 @@ export default function ActivityDetail() {
         : finalActivity.type === TransactionType.SEND
           ? toAddress
           : undefined;
-    // Not Solid's bridge contract: sending to it is always refused, so it is no contact to save.
+    // Not the zero address (a mint's sender, which names no one) nor Solid's bridge contract
+    // (sending to it is always refused): neither is a contact to save.
     const canSaveContact =
       !!counterparty &&
       isEvmAddress(counterparty) &&
+      !isAddressEqual(counterparty, zeroAddress) &&
       !isBridgePaymasterAddress(counterparty) &&
       !contacts.has(counterparty.toLowerCase());
 
