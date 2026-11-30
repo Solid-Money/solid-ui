@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { type ComponentPropsWithoutRef, type ComponentRef, forwardRef, useState } from 'react';
 import { type LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, withTiming } from 'react-native-reanimated';
 
 import { Text } from '@/components/ui/text';
 import { CASHBACK_EARNED_COLOR } from '@/lib/cashbackProgress';
+import { cn } from '@/lib/utils';
 
 import type { CashbackBandsSummary } from '@/lib/cashbackBands';
 
@@ -90,40 +91,49 @@ const CashbackBandBar = ({ bands }: { bands: CashbackBandsSummary }) => {
   );
 };
 
+type CashbackBandsCardProps = ComponentPropsWithoutRef<typeof Pressable> & {
+  bands: CashbackBandsSummary;
+};
+
 /**
  * "This month · Cashback · 4%" on the Rewards tab (Figma 31658:17879), for a
  * user on cashback bands. The rate is the tier's full rate, as Figma draws it in both
  * states; the bar shows how much of the band is used. Tapping it opens the
  * cashback sheet, which the parent wraps it in.
+ *
+ * It is the sheet's trigger: native clones `onPress` onto it, and on web it is
+ * a `DialogTrigger asChild` child, so whatever the trigger passes — press
+ * handlers, accessibility state, its ref — lands on the `Pressable`.
  */
-const CashbackBandsCard = ({
-  bands,
-  onPress,
-}: {
-  bands: CashbackBandsSummary;
-  onPress?: () => void;
-}) => (
-  <Pressable
-    accessibilityRole="button"
-    accessibilityLabel={`Cashback this month, ${bands.fullRateLabel}. ${
-      bands.state === 'inside'
-        ? `${bands.fullRateSpentLabel} of ${bands.limitLabel} spent at ${bands.fullRateLabel}`
-        : `Past ${bands.limitLabel}, ${bands.baseRateLabel} on the rest`
-    }`}
-    onPress={onPress}
-    className="gap-[14px] rounded-twice bg-card p-5 transition-all active:scale-95 active:opacity-80"
-  >
-    <View className="flex-row items-center justify-between">
-      <Text style={styles.caption}>This month</Text>
-      <Text style={styles.chevron}>›</Text>
-    </View>
-    <Text style={styles.title}>
-      {'Cashback · '}
-      <Text style={[styles.title, { color: CASHBACK_EARNED_COLOR }]}>{bands.fullRateLabel}</Text>
-    </Text>
-    <CashbackBandBar bands={bands} />
-  </Pressable>
+const CashbackBandsCard = forwardRef<ComponentRef<typeof Pressable>, CashbackBandsCardProps>(
+  ({ bands, className, ...pressableProps }, ref) => (
+    <Pressable
+      ref={ref}
+      accessibilityRole="button"
+      accessibilityLabel={`Cashback this month, ${bands.fullRateLabel}. ${
+        bands.state === 'inside'
+          ? `${bands.fullRateSpentLabel} of ${bands.limitLabel} spent at ${bands.fullRateLabel}`
+          : `Past ${bands.limitLabel}, ${bands.baseRateLabel} on the rest`
+      }`}
+      {...pressableProps}
+      className={cn(
+        'gap-[14px] rounded-twice bg-card p-5 transition-all active:scale-95 active:opacity-80',
+        className,
+      )}
+    >
+      <View className="flex-row items-center justify-between">
+        <Text style={styles.caption}>This month</Text>
+        <Text style={styles.chevron}>›</Text>
+      </View>
+      <Text style={styles.title}>
+        {'Cashback · '}
+        <Text style={[styles.title, { color: CASHBACK_EARNED_COLOR }]}>{bands.fullRateLabel}</Text>
+      </Text>
+      <CashbackBandBar bands={bands} />
+    </Pressable>
+  ),
 );
+CashbackBandsCard.displayName = 'CashbackBandsCard';
 
 const styles = StyleSheet.create({
   caption: {

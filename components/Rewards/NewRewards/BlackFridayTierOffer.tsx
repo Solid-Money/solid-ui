@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 
 import { Text } from '@/components/ui/text';
-import { formatBlackFridayFuse } from '@/lib/blackFriday';
+import { formatBlackFridayFuse, promotionalCashback } from '@/lib/blackFriday';
 import { formatPriceUsd } from '@/lib/tierUpgrade';
 
 import type { BlackFridayOffer } from '@/lib/blackFriday';
@@ -115,20 +115,16 @@ export default function BlackFridayTierPanel({
   tierName,
   countdown,
   scale: s,
-  standardCashbackRate = '5%',
 }: {
   offer: BlackFridayOffer;
   tierName: string;
   countdown: string;
   scale: number;
-  /**
-   * The tier's own rate the campaign rate replaces. The API's band rate for a
-   * user on cashback bands; the launch rate otherwise.
-   */
-  standardCashbackRate?: string;
 }) {
   const discount = Math.round((1 - offer.saleUsd / offer.beforeUsd) * 100);
   const lock = offer.lockFuse ? `, or lock ${formatBlackFridayFuse(offer.lockFuse)} FUSE` : '';
+  // Not for a cardholder on cashback bands: the campaign does not change their rate.
+  const promotion = promotionalCashback(offer);
 
   return (
     <View
@@ -165,16 +161,16 @@ export default function BlackFridayTierPanel({
         detail={`${formatPriceUsd(offer.saleUsd)} for the first year${lock}`}
         scale={s}
       />
-      {!!offer.cashback && (
+      {!!promotion && (
         <>
           <View style={{ height: 1, backgroundColor: 'rgba(255,255,255,0.14)' }} />
           <OfferLine
-            value={`${offer.cashback}%`}
+            value={`${promotion}%`}
             heading="Cashback this week"
             detail={
               offer.cashbackCap
-                ? `Instead of ${standardCashbackRate}, up to ${offer.cashbackCap} a month`
-                : `Instead of ${standardCashbackRate}`
+                ? `Instead of 5%, up to ${offer.cashbackCap} a month`
+                : 'Instead of 5%'
             }
             scale={s}
           />

@@ -7,7 +7,11 @@ import CardBottomSheet from '@/components/Card/NewCardDetails/SpendMode/CardBott
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { useReferralCountdown } from '@/hooks/useReferralCountdown';
-import { type BlackFridayOffer, formatBlackFridayFuse } from '@/lib/blackFriday';
+import {
+  type BlackFridayOffer,
+  formatBlackFridayFuse,
+  promotionalCashback,
+} from '@/lib/blackFriday';
 import { formatPriceUsd } from '@/lib/tierUpgrade';
 
 import BlackFridayDrawerHero, {
@@ -67,12 +71,14 @@ export default function BlackFridayDrawer({
     timeZone: 'UTC',
   }).format(endTime - 1);
   const offers = [offerRow('Prime', prime), offerRow('Ultra', ultra)];
-  if (ultra.cashback) {
+  // No cashback row for a cardholder on cashback bands: the campaign does not change their rate.
+  const ultraCashback = promotionalCashback(ultra);
+  if (ultraCashback) {
     offers.push({
       name: 'Ultra cashback',
       detail: ultra.cashbackCap ? `This week, up to ${ultra.cashbackCap} a month` : 'This week',
       before: '5%',
-      now: `${ultra.cashback}%`,
+      now: `${ultraCashback}%`,
     });
   }
 

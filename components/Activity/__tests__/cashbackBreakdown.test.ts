@@ -430,6 +430,46 @@ describe('buildCashbackBreakdown on cashback bands', () => {
     });
   });
 
+  it('speaks of a November purchase in the past on December 1, even from a stale November cache', () => {
+    // The rewards response cached before midnight still says '2026-11'; the
+    // wording follows the actual UTC month, not that response.
+    const DECEMBER_1 = new Date('2026-12-01T00:05:00.000Z');
+    const pastBand = buildCashbackBreakdown({
+      info: info({ amount: '+$1.50' }),
+      cashback: row({
+        cashbackPercentage: 0.015,
+        cashbackPercentageSource: 'Tier',
+        projectedUsdValue: 1.5,
+        cashbackBand: band({ spendBeforeUsd: 1300, fullRateSpendUsd: 0, baseRateSpendUsd: 100 }),
+      }),
+      purchaseUsd: 100,
+      rewardsData: bandedRewards(),
+      now: DECEMBER_1,
+    });
+    expect(pastBand.band).toEqual({
+      spentRowLabel: 'Spent in November',
+      spentLabel: '$1,400',
+      note: 'You had passed $1,200 in November, so this purchase earned 1.5%.',
+    });
+
+    const crossed = buildCashbackBreakdown({
+      info: info({ amount: '+$2.30' }),
+      cashback: row({
+        cashbackPercentage: 0.023,
+        cashbackPercentageSource: 'Tier',
+        projectedUsdValue: 2.3,
+        cashbackBand: band(),
+      }),
+      purchaseUsd: 100,
+      rewardsData: bandedRewards(),
+      now: DECEMBER_1,
+    });
+    expect(crossed.band).toMatchObject({
+      spentRowLabel: 'Spent in November',
+      note: 'This purchase crossed $1,200 for the month: $40.00 earned 3.5% and $60.00 earned 1.5%.',
+    });
+  });
+
   it('prices the upsell on the next tier’s band, not its flat rate', () => {
     // $2,460 spent before: Prime's $2,500 band had $40 of room, so Prime would
     // have paid $40 at 4.5% + $60 at 1.5% = $2.70, not 4.5% of $100.

@@ -1,7 +1,8 @@
+import { cashbackBandForTier } from '@/lib/cashbackBands';
 import { offerFirstYearFeeUsd } from '@/lib/tierUpgrade';
 import { RewardsTier } from '@/lib/types';
 
-import type { TierBenefits, TierOffer } from '@/lib/types';
+import type { RewardsCashbackBands, TierBenefits, TierOffer } from '@/lib/types';
 
 export const BLACK_FRIDAY_PREVIEW_END = '2026-12-04T00:00:00Z';
 
@@ -29,9 +30,20 @@ export interface BlackFridayOffer {
   lockFuse?: number;
   /** QA design value until the membership API quotes an Earn qualification. */
   earnHoldUsd?: number;
-  /** When set, the tier benefits endpoint is quoting the promotional purchase rate. */
+  /**
+   * The purchase rate during the campaign, in percentage points. On the capped
+   * program it is set only when the tier benefits endpoint is quoting the
+   * promotional rate. For a cardholder on cashback bands it is their tier's own
+   * band rate, which the campaign does not change — see `cashbackOnBands`.
+   */
   cashback?: number;
   cashbackCap?: string;
+  /**
+   * `cashback` is the tier's cashback band rate, not a promotion: bands carry
+   * their own rates, and the capped program's campaign rate does not apply to
+   * them. Nothing about it is drawn as part of the sale.
+   */
+  cashbackOnBands?: boolean;
   endsAt: string;
   preview: boolean;
 }
@@ -98,15 +110,35 @@ export function blackFridayOffer(
 }
 
 /**
- * The offer as a cardholder on cashback bands is shown it: without the monthly
- * cap, which their tier no longer has. The campaign cap is read off the tier's
- * capped-program copy, so it says nothing true about a banded month.
+ * The campaign's promotional cashback rate, when there is one to draw in the
+ * sale's gold — with "instead of" the usual rate struck beside it. Never for a
+ * cardholder on cashback bands, whose rate the campaign does not change.
  */
-export const withoutCashbackCap = (
+export const promotionalCashback = (offer: BlackFridayOffer | undefined): number | undefined =>
+  offer?.cashback && !offer.cashbackOnBands ? offer.cashback : undefined;
+
+/**
+ * The offer as a cardholder on cashback bands is shown it.
+ *
+ * Bands have their own rates (`cashbackBands.tiers`), independent of the
+ * capped program's promotional ones, so the campaign's cashback rate — Ultra's
+ * 10% for the week — does not apply: `cashback` becomes the tier's band rate,
+ * marked as such so no promotion is drawn for it. The monthly cap goes too;
+ * bands have none. Without bands the offer comes back untouched.
+ */
+export const blackFridayOfferForBands = (
   offer: BlackFridayOffer | undefined,
-  onCashbackBands: boolean,
+  tier: RewardsTier,
+  bands: RewardsCashbackBands | undefined,
 ): BlackFridayOffer | undefined =>
-  offer && onCashbackBands && offer.cashbackCap ? { ...offer, cashbackCap: undefined } : offer;
+  offer && bands
+    ? {
+        ...offer,
+        cashback: cashbackBandForTier(bands, tier)?.fullRate,
+        cashbackCap: undefined,
+        cashbackOnBands: true,
+      }
+    : offer;
 
 export const formatBlackFridayFuse = (amount: number) =>
   `${(amount / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 })}K`;

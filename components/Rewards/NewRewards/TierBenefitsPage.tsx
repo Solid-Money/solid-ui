@@ -21,7 +21,11 @@ import {
 import { Text } from '@/components/ui/text';
 import { useReferralCountdown } from '@/hooks/useReferralCountdown';
 import { type AssetPath, getAsset } from '@/lib/assets';
-import { type BlackFridayOffer, formatBlackFridayFuse } from '@/lib/blackFriday';
+import {
+  type BlackFridayOffer,
+  formatBlackFridayFuse,
+  promotionalCashback,
+} from '@/lib/blackFriday';
 import {
   cashbackBandForTier,
   cashbackBandsFootnote,
@@ -892,13 +896,15 @@ function CashbackPanel({
   // locked row, which is the upsell.
   const { subscriptionCategories: categories } = tierPresentationContent(tier, benefits);
   const bands = band && baseRate !== undefined ? { band, baseRate } : undefined;
+  // The campaign's promotional rate, never set for a cardholder on bands.
+  const promotion = promotionalCashback(campaign);
 
   return (
     <Panel title="Cashback" s={s} accessory={bands ? <NoMonthlyCapChip s={s} /> : undefined}>
       <View style={{ paddingHorizontal: 19 * s, paddingTop: 9 * s, paddingBottom: 9 * s }}>
-        {/* On bands a campaign's flat rate still leads, as its own row: it is
-            what every purchase earns while the campaign runs. */}
-        {(!bands || !!campaign?.cashback) && (
+        {/* On bands the bands table replaces this row, and no campaign rate
+            applies: bands carry their own rates (see `blackFridayOfferForBands`). */}
+        {!bands && (
           <View
             style={{
               minHeight: 55 * s,
@@ -909,24 +915,18 @@ function CashbackPanel({
           >
             <View style={{ flex: 1 }}>
               <Text style={medium(s)}>Every purchase</Text>
-              {!!campaign?.cashback && (
+              {!!promotion && (
                 <Text style={[regular(s), { color: BLACK_FRIDAY_GOLD, fontSize: 12 * s }]}>
                   Black Friday week
-                  {campaign.cashbackCap ? ` · up to ${campaign.cashbackCap} a month` : ''}
+                  {campaign?.cashbackCap ? ` · up to ${campaign.cashbackCap} a month` : ''}
                 </Text>
               )}
             </View>
             <ValuePill
               s={s}
-              gold={!!campaign?.cashback}
-              struckValue={
-                campaign?.cashback
-                  ? bands
-                    ? formatBandRate(bands.band.fullRate)
-                    : '5%'
-                  : undefined
-              }
-              value={campaign?.cashback ? `${campaign.cashback}%` : formatTierCashbackRate(tier)}
+              gold={!!promotion}
+              struckValue={promotion ? '5%' : undefined}
+              value={promotion ? `${promotion}%` : formatTierCashbackRate(tier)}
             />
           </View>
         )}
@@ -1331,7 +1331,7 @@ export function TierBenefitsPage({
           s={s}
           benefits={benefits}
           band={cashbackBand}
-          campaignCashback={sale?.cashback}
+          campaignCashback={promotionalCashback(sale)}
         />
         {sale && (
           <BlackFridayTierPanel
@@ -1339,7 +1339,6 @@ export function TierBenefitsPage({
             tierName={TIER_LABELS[tier]}
             countdown={countdown}
             scale={s}
-            standardCashbackRate={cashbackBand ? formatBandRate(cashbackBand.fullRate) : undefined}
           />
         )}
         <PerksPanel tier={tier} s={s} benefits={benefits} band={cashbackBand} cardFx={cardFx} />

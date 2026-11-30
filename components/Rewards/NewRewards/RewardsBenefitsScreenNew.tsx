@@ -34,7 +34,11 @@ import { useSavingsFundFlow } from '@/hooks/useSavingsFundFlow';
 import { useAddToEarn } from '@/hooks/useTierBalance';
 import { useTierMembership } from '@/hooks/useTierMembership';
 import { track } from '@/lib/analytics';
-import { type BlackFridayOffer, blackFridayOffer, withoutCashbackCap } from '@/lib/blackFriday';
+import {
+  type BlackFridayOffer,
+  blackFridayOffer,
+  blackFridayOfferForBands,
+} from '@/lib/blackFriday';
 import { resolveCashbackBands } from '@/lib/cashbackBands';
 import { isHigherTier } from '@/lib/rewardsUpgrade';
 import { activeTierBalance, tierBalanceTrack } from '@/lib/tierBalance';
@@ -379,15 +383,17 @@ function RewardsBenefitsForAccount({ initialTier }: { initialTier: RewardsTier |
   // The backend's say on whether this user is on cashback bands; absent keeps
   // every page on today's caps.
   const cashbackBands = resolveCashbackBands(rewardsData);
+  // On bands the campaign's cashback rate is the band's own, never its promotion.
   const saleFor = (tier: RewardsTier) =>
-    withoutCashbackCap(
+    blackFridayOfferForBands(
       blackFridayOffer(
         tier,
         membershipError ? undefined : cashOfferFor(tier),
         tierBenefits?.find(benefit => benefit.tier === tier),
         campaign,
       ),
-      !!cashbackBands,
+      tier,
+      cashbackBands,
     );
   const selectedCashOffer = cashOfferFor(selectedTier);
 

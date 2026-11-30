@@ -344,11 +344,10 @@ export const buildCashbackBreakdown = ({
     rate = storedRate ?? (rewardsData ? resolveUserCashbackRate(rewardsData) : undefined);
     if (rate !== undefined && rate > 0) rateLabel = formatCashbackRate(rate);
     // A banded purchase's stored rate is the blend of its parts: the band says
-    // which rate each part earned — "3%", "1%" or "3% + 1%" — and why.
-    const rowBand = describeCashbackRowBand(
-      cashback?.cashbackBand,
-      resolveCashbackBands(rewardsData)?.month ?? utcBandMonth(now),
-    );
+    // which rate each part earned — "3%", "1%" or "3% + 1%" — and why. "This
+    // month" is the actual UTC month now, not the month of a rewards response
+    // that may have been cached before the month turned over.
+    const rowBand = describeCashbackRowBand(cashback?.cashbackBand, utcBandMonth(now));
     if (rowBand) {
       rateLabel = rowBand.rateLabel;
       band = {
