@@ -10,7 +10,6 @@ import {
   isStocksCoreConfigured,
   STOCKS_CORE_CHAIN,
   STOCKS_CORE_MODULE_ADDRESS,
-  STOCKS_TERMS_HASH,
   STOCKS_TERMS_VERSION,
 } from '@/constants/stocksCore';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
@@ -18,7 +17,6 @@ import { CARD_SPEND_DEPLOYMENTS_QUERY_KEY } from '@/hooks/useEuroSpendEnablement
 import useUser from '@/hooks/useUser';
 import { Safe_ABI } from '@/lib/abis/Safe';
 import { SolidCashModuleV2_ABI } from '@/lib/abis/SolidCashModuleV2';
-import { SolidCashModuleV3_ABI } from '@/lib/abis/SolidCashModuleV3';
 import { track } from '@/lib/analytics';
 import { getCardSpendDeployments, getCardTransactions } from '@/lib/api';
 import { sanitizeTechnicalMessage } from '@/lib/errors';
@@ -183,13 +181,14 @@ export const readStocksCore = async (
       contracts: [
         {
           address: v3Address,
-          abi: SolidCashModuleV3_ABI,
+          // v3 keeps v2's signatures, so v2's ABI reads it (see lib/stocksTurnOn.ts).
+          abi: SolidCashModuleV2_ABI,
           functionName: 'isRegistered',
           args: [safeAddress],
         },
         {
           address: v3Address,
-          abi: SolidCashModuleV3_ABI,
+          abi: SolidCashModuleV2_ABI,
           functionName: 'isModuleEnabledOn',
           args: [safeAddress],
         },
@@ -391,7 +390,10 @@ export const useStocksTurnOn = () => {
         return null;
       }
 
-      const transactions = buildStocksTurnOnTransactions(safeAddress, snapshot, STOCKS_TERMS_HASH);
+      const transactions = buildStocksTurnOnTransactions(safeAddress, snapshot);
+      // Nothing to move and no escrow: accepting the terms signs nothing.
+      if (transactions.length === 0) return { kind: 'done', moved: false };
+
       const client = await safeAA(STOCKS_CORE_CHAIN, user.suborgId, user.signWith);
 
       // The batch is recorded before it can reach the bundler, not when the bundler answers: an

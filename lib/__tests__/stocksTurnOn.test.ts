@@ -1,7 +1,7 @@
 import { Address, decodeFunctionData, maxUint256 } from 'viem';
 
 import { Safe_ABI } from '@/lib/abis/Safe';
-import { SolidCashModuleV3_ABI } from '@/lib/abis/SolidCashModuleV3';
+import { SolidCashModuleV2_ABI } from '@/lib/abis/SolidCashModuleV2';
 import {
   buildStocksTurnOnTransactions,
   IN_FLIGHT_TTL_MS,
@@ -20,7 +20,6 @@ const V2 = '0x2222222222222222222222222222222222222222' as Address;
 const V3 = '0x3333333333333333333333333333333333333333' as Address;
 const OTHER_MODULE = '0x4444444444444444444444444444444444444444' as Address;
 const SOEUR = '0x5555555555555555555555555555555555555555' as Address;
-const TERMS = `0x${'ab'.repeat(32)}` as `0x${string}`;
 
 const v2 = (overrides: Partial<StocksV2Snapshot> = {}): StocksV2Snapshot => ({
   address: V2,
@@ -43,10 +42,10 @@ const snapshot = (overrides: Partial<StocksCoreSnapshot> = {}): StocksCoreSnapsh
   ...overrides,
 });
 
-/** Each call's function name, decoded against the ABI its target speaks. */
+/** Each call's function name, decoded against the ABI its target speaks (v3 keeps v2's). */
 const calls = (transactions: { to: Address; data: `0x${string}` }[]) =>
   transactions.map(transaction => {
-    const abi = transaction.to === SAFE ? Safe_ABI : SolidCashModuleV3_ABI;
+    const abi = transaction.to === SAFE ? Safe_ABI : SolidCashModuleV2_ABI;
     const decoded = decodeFunctionData({ abi, data: transaction.data });
     return { to: transaction.to, functionName: decoded.functionName, args: decoded.args };
   });
@@ -121,7 +120,6 @@ describe('buildStocksTurnOnTransactions', () => {
       buildStocksTurnOnTransactions(
         SAFE,
         snapshot({ v2: v2({ hasPendingWithdrawal: true, escrow }) }),
-        TERMS,
       ),
     );
 
@@ -131,7 +129,6 @@ describe('buildStocksTurnOnTransactions', () => {
       'disableModule',
       'enableModule',
       'registerSafe',
-      'acceptTerms',
     ]);
     expect(result[1]).toMatchObject({ to: V2, args: [SOEUR, maxUint256] });
     // v2 sits behind OTHER_MODULE in the list, so that is its predecessor.
@@ -141,11 +138,10 @@ describe('buildStocksTurnOnTransactions', () => {
       to: V3,
       args: [5_000_000_000n, 20_000_000_000n, 19_800n],
     });
-    expect(result[5]).toMatchObject({ to: V3, args: [TERMS] });
   });
 
   it('uses the sentinel as predecessor when v2 heads the module list', () => {
-    const result = calls(buildStocksTurnOnTransactions(SAFE, snapshot({ modules: [V2] }), TERMS));
+    const result = calls(buildStocksTurnOnTransactions(SAFE, snapshot({ modules: [V2] })));
     expect(result.find(call => call.functionName === 'disableModule')?.args).toEqual([
       SENTINEL_MODULES,
       V2,
@@ -157,17 +153,14 @@ describe('buildStocksTurnOnTransactions', () => {
       buildStocksTurnOnTransactions(
         SAFE,
         snapshot({ v2: v2({ escrow: [{ token: SOEUR, amount: 0n }] }) }),
-        TERMS,
       ),
     );
     expect(result.some(call => call.functionName === 'withdrawCollateral')).toBe(false);
   });
 
-  it('only accepts the terms without a v2 card', () => {
-    const result = calls(
-      buildStocksTurnOnTransactions(SAFE, snapshot({ v2: null, modules: [] }), TERMS),
-    );
-    expect(result.map(call => call.functionName)).toEqual(['acceptTerms']);
+  it('signs nothing without a v2 card: accepting the terms stays on the device', () => {
+    const result = calls(buildStocksTurnOnTransactions(SAFE, snapshot({ v2: null, modules: [] })));
+    expect(result).toEqual([]);
   });
 
   it('does not switch a card back on that the cardholder switched off, but frees its escrow', () => {
@@ -178,10 +171,9 @@ describe('buildStocksTurnOnTransactions', () => {
           v2: v2({ moduleEnabled: false, escrow: [{ token: SOEUR, amount: 5n }] }),
           modules: [OTHER_MODULE],
         }),
-        TERMS,
       ),
     );
-    expect(result.map(call => call.functionName)).toEqual(['withdrawCollateral', 'acceptTerms']);
+    expect(result.map(call => call.functionName)).toEqual(['withdrawCollateral']);
   });
 
   it('does not enable or register v3 twice when half of it is already done', () => {
@@ -189,14 +181,9 @@ describe('buildStocksTurnOnTransactions', () => {
       buildStocksTurnOnTransactions(
         SAFE,
         snapshot({ v3: { address: V3, registered: false, moduleEnabled: true } }),
-        TERMS,
       ),
     );
-    expect(result.map(call => call.functionName)).toEqual([
-      'disableModule',
-      'registerSafe',
-      'acceptTerms',
-    ]);
+    expect(result.map(call => call.functionName)).toEqual(['disableModule', 'registerSafe']);
   });
 });
 

@@ -2,7 +2,6 @@ import { Address, encodeFunctionData, maxUint256 } from 'viem';
 
 import { Safe_ABI } from '@/lib/abis/Safe';
 import { SolidCashModuleV2_ABI } from '@/lib/abis/SolidCashModuleV2';
-import { SolidCashModuleV3_ABI } from '@/lib/abis/SolidCashModuleV3';
 import { buildModuleDisables, includesModule } from '@/lib/utils/safeModules';
 
 /**
@@ -12,7 +11,11 @@ import { buildModuleDisables, includesModule } from '@/lib/utils/safeModules';
  * Stocks (plain stock tokens) and Stock Yield (vault shares) only exist on the v3 Base core.
  * A cardholder on the v2 core moves to v3 when they turn Stocks on. Their card, limits, mode and
  * spent-this-window carry over, because v3's `registerSafe` copies them from v2. A user with no
- * v2 card account only accepts the terms.
+ * v2 card account only accepts the terms, which signs nothing.
+ *
+ * v3 is v2 with the 24-token cap removed, so every function called on it keeps its v2 signature
+ * and is encoded with the v2 ABI. Switch to a generated v3 ABI once the contract is in
+ * boring-vault (`src/spend-module/v3/`).
  */
 
 export type Transaction = { to: Address; data: `0x${string}` };
@@ -125,15 +128,14 @@ export const stocksBlocker = (
  *  4. `enableModule(v3)`.
  *  5. `registerSafe` on v3, which copies mode, caps and spent-this-window from v2. The caps
  *     are passed too, for a v3 that falls back to its arguments.
- *  6. `acceptTerms(termsHash)` on v3.
  *
- * Without a v2 card only step 6 runs. A v2 card whose module was switched off by the
- * cardholder is not switched back on: its escrow still comes out, and it accepts the terms.
+ * Without a v2 card the batch is empty: accepting the terms is recorded on the device and
+ * signs nothing. A v2 card whose module was switched off by the cardholder is not switched
+ * back on, but its escrow still comes out.
  */
 export const buildStocksTurnOnTransactions = (
   safeAddress: Address,
   snapshot: StocksCoreSnapshot,
-  termsHash: `0x${string}`,
 ): Transaction[] => {
   const { v2, v3 } = snapshot;
   const transactions: Transaction[] = [];
@@ -186,22 +188,14 @@ export const buildStocksTurnOnTransactions = (
       transactions.push({
         to: v3.address,
         data: encodeFunctionData({
-          abi: SolidCashModuleV3_ABI,
+          // Same signature on v3: see the note at the top of this file.
+          abi: SolidCashModuleV2_ABI,
           functionName: 'registerSafe',
           args: [v2.dailyLimitUsd, v2.monthlyLimitUsd, v2.timezoneOffset],
         }),
       });
     }
   }
-
-  transactions.push({
-    to: v3.address,
-    data: encodeFunctionData({
-      abi: SolidCashModuleV3_ABI,
-      functionName: 'acceptTerms',
-      args: [termsHash],
-    }),
-  });
 
   return transactions;
 };

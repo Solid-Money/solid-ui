@@ -29,10 +29,9 @@ const STOCKS_CONSENT_STORAGE_KEY = 'stocks-consent-storage';
 /**
  * Which Safes have accepted the Stocks terms on this device, and which version.
  *
- * Only for a Safe with no v2 card account to move: for those the chain has nothing to read back
- * except the `acceptTerms` event. A card that has to move is always read from the chain, so
- * losing this store costs at most the consent screen again, never a skipped move. The durable
- * record is the event the passkey signed.
+ * Only for a Safe with no v2 card account to move: for those nothing goes on-chain, so this is
+ * the only record. A card that has to move is always read from the chain, so losing this store
+ * costs at most the consent screen again, never a skipped move.
  */
 export const useStocksConsentStore = create<StocksConsentState>()(
   persist(

@@ -1,4 +1,4 @@
-import { Address, keccak256, toBytes } from 'viem';
+import { Address } from 'viem';
 import { base } from 'viem/chains';
 
 /**
@@ -29,8 +29,6 @@ export const isStocksCoreConfigured = (): boolean => STOCKS_CORE_MODULE_ADDRESS 
 
 /**
  * The version of the Stocks terms the risks screen shows. Bump it with any change to the
- * terms text: the hash goes on-chain in `acceptTerms`, so the record names what was agreed to.
+ * terms text, so a Safe that accepted an older version is asked again.
  */
 export const STOCKS_TERMS_VERSION = 'solid-stocks-terms-2026-11-30';
-
-export const STOCKS_TERMS_HASH = keccak256(toBytes(STOCKS_TERMS_VERSION));
