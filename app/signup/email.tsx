@@ -518,13 +518,6 @@ export default function SignupEmail() {
                 />
 
                 {inviteField}
-
-                {displayError ? (
-                  <View className="flex-row items-center gap-2">
-                    <InfoError />
-                    <Text className="text-sm text-red-400">{displayError}</Text>
-                  </View>
-                ) : null}
               </View>
             </View>
 
@@ -551,6 +544,15 @@ export default function SignupEmail() {
                   </Link>
                 </Text>
               </View>
+
+              {/* Right above the button: the form scrolls, so an error shown
+                  higher up can sit offscreen when a submit fails. */}
+              {displayError ? (
+                <View className="mb-3 flex-row items-center justify-center gap-2">
+                  <InfoError />
+                  <Text className="text-sm text-red-400">{displayError}</Text>
+                </View>
+              ) : null}
 
               <Button
                 variant="brand"
