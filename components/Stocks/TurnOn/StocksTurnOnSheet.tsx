@@ -444,6 +444,24 @@ const StocksTurnOnSheet = ({
     </View>
   );
 
+  // The batch went to the network and its confirmation did not come back. It may still land, so
+  // this never says nothing changed, and offers no retry that could send it again.
+  const renderUnconfirmed = () => (
+    <View className="items-center gap-4">
+      <StatusIcon tone="warn">
+        <Clock size={40} color="#FFBE5C" />
+      </StatusIcon>
+      <Title center>Still confirming</Title>
+      <Body center>
+        Your request was sent, but we couldn’t confirm it yet. It can take a few minutes. Your
+        balance and collateral stay in your account.
+      </Body>
+      <View className="mt-2 gap-2 self-stretch">
+        <PrimaryButton label="OK" onPress={onClose} />
+      </View>
+    </View>
+  );
+
   const renderBlocked = (found: StocksBlocker) => {
     if (found.kind === 'credit') {
       const escrow = formatEscrow(found.escrow);
@@ -527,6 +545,7 @@ const StocksTurnOnSheet = ({
     if (phase === 'submitting') return renderProgress();
     if (phase === 'done') return renderDone();
     if (phase === 'failed') return renderFailed();
+    if (phase === 'unconfirmed') return renderUnconfirmed();
     return step === 'risks' ? renderRisks() : renderIntro();
   };
 

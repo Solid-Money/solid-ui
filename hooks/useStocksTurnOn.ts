@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Address, erc20Abi } from 'viem';
 import { base } from 'viem/chains';
@@ -24,6 +24,7 @@ import { executeTransactions, USER_CANCELLED_TRANSACTION } from '@/lib/execute';
 import {
   buildStocksTurnOnTransactions,
   type EscrowedToken,
+  isV3Live,
   pendingCardPayments,
   type StocksBlocker,
   stocksBlocker,
@@ -123,6 +124,36 @@ const readV2 = async (safeAddress: Address, v2Address: Address): Promise<StocksV
   };
 };
 
+/** Pages the module list is read in, at most, before giving up on a Safe that will not end. */
+const MAX_MODULE_PAGES = 20;
+
+/**
+ * The Safe's whole module list on Base, in list order. Paged until the Safe answers with the
+ * sentinel: `enableModule` inserts at the head, so on a Safe with more modules than one page, v2
+ * can sit past the first page, and a batch built without it would skip `disableModule(v2)`.
+ */
+const readAllModules = async (safeAddress: Address): Promise<Address[]> => {
+  const client = publicClient(base.id);
+  const modules: Address[] = [];
+  let start: Address = SENTINEL_MODULES;
+
+  for (let page = 0; page < MAX_MODULE_PAGES; page++) {
+    const [list, next] = await client.readContract({
+      address: safeAddress,
+      abi: Safe_ABI,
+      functionName: 'getModulesPaginated',
+      args: [start, MODULE_PAGE_SIZE],
+    });
+    modules.push(...(list as readonly Address[]));
+    if (list.length === 0 || next.toLowerCase() === SENTINEL_MODULES.toLowerCase()) {
+      return modules;
+    }
+    start = next as Address;
+  }
+
+  throw new Error('Could not read your account modules.');
+};
+
 /** Both Base cores' view of the Safe, read fresh. */
 export const readStocksCore = async (
   safeAddress: Address,
@@ -136,16 +167,7 @@ export const readStocksCore = async (
   const isDeployed = !!code && code !== '0x';
 
   const [modules, v3State, v2] = await Promise.all([
-    isDeployed
-      ? client
-          .readContract({
-            address: safeAddress,
-            abi: Safe_ABI,
-            functionName: 'getModulesPaginated',
-            args: [SENTINEL_MODULES, MODULE_PAGE_SIZE],
-          })
-          .then(([list]) => [...list] as Address[])
-      : Promise.resolve([] as Address[]),
+    isDeployed ? readAllModules(safeAddress) : Promise.resolve([] as Address[]),
     client.multicall({
       allowFailure: false,
       contracts: [
@@ -180,6 +202,10 @@ const readPendingCardPayments = async () => {
   return pendingCardPayments(response.data ?? []);
 };
 
+type TurnOnOutcome =
+  | { kind: 'done'; moved: boolean; transactionHash?: `0x${string}` }
+  | { kind: 'unconfirmed'; moved: boolean };
+
 /** Where the flow is, for the sheet. `idle` until Continue. */
 export type StocksTurnOnPhase =
   | 'idle'
@@ -188,7 +214,9 @@ export type StocksTurnOnPhase =
   | 'signing'
   | 'submitting'
   | 'done'
-  | 'failed';
+  | 'failed'
+  /** The bundler took the batch, then the wait for it failed: it may still land. */
+  | 'unconfirmed';
 
 /**
  * Turn on Stocks: read whether the Safe needs it, check what would block it, and run the one
@@ -212,6 +240,13 @@ export const useStocksTurnOn = () => {
   const [phase, setPhase] = useState<StocksTurnOnPhase>('idle');
   const [blocker, setBlocker] = useState<StocksBlocker | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Each check and each submission takes a session; `reset` and the next one advance it. A check
+  // or submission still running when the sheet closed, or when a newer one started, only writes
+  // state while its session is current, so it can never reset a newer run's phase.
+  const sessionRef = useRef(0);
+  const beginSession = () => ++sessionRef.current;
+  const isCurrent = (session: number) => session === sessionRef.current;
 
   const query = useQuery({
     queryKey: [STOCKS_CORE_QUERY_KEY, safeAddress],
@@ -243,6 +278,7 @@ export const useStocksTurnOn = () => {
    * agree to anything. Resolves true when the risks screen may open.
    */
   const check = useCallback(async (): Promise<boolean> => {
+    const session = beginSession();
     setError(null);
     setBlocker(null);
     setPhase('checking');
@@ -251,6 +287,7 @@ export const useStocksTurnOn = () => {
       // Only a card that has to move can be held up by a payment in flight.
       const needsMove = stocksStatus(snapshot, hasAcceptedTerms) === 'needs-move';
       const pending = needsMove ? await readPendingCardPayments() : [];
+      if (!isCurrent(session)) return false;
       const found = stocksBlocker(snapshot, pending);
       if (found) {
         setBlocker(found);
@@ -261,6 +298,7 @@ export const useStocksTurnOn = () => {
       setPhase('idle');
       return true;
     } catch (checkError) {
+      if (!isCurrent(session)) return false;
       setPhase('idle');
       setError('Could not check your account. Please try again.');
       track(TRACKING_EVENTS.STOCKS_TURN_ON_FAILED, {
@@ -272,7 +310,7 @@ export const useStocksTurnOn = () => {
   }, [readFresh, hasAcceptedTerms]);
 
   const mutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (session: number): Promise<TurnOnOutcome | null> => {
       if (!user?.suborgId || !user?.signWith || !safeAddress) {
         throw new Error('Your wallet is still setting up. Please try again shortly.');
       }
@@ -287,48 +325,80 @@ export const useStocksTurnOn = () => {
       const pending = needsMove ? await readPendingCardPayments() : [];
       const found = stocksBlocker(snapshot, pending);
       if (found) {
-        setBlocker(found);
-        setPhase('blocked');
+        if (isCurrent(session)) {
+          setBlocker(found);
+          setPhase('blocked');
+        }
         track(TRACKING_EVENTS.STOCKS_TURN_ON_BLOCKED, { reason: found.kind, stage: 'submit' });
         return null;
       }
 
       const transactions = buildStocksTurnOnTransactions(safeAddress, snapshot, STOCKS_TERMS_HASH);
       const client = await safeAA(STOCKS_CORE_CHAIN, user.suborgId, user.signWith);
-      const result = await executeTransactions(
-        client,
-        transactions,
-        'Failed to turn on Stocks',
-        STOCKS_CORE_CHAIN,
-        // Accepted by the bundler: the passkey is done, and the rest is waiting for the block.
-        () => setPhase('submitting'),
-      );
 
-      if (result === USER_CANCELLED_TRANSACTION) {
-        setPhase('idle');
-        track(TRACKING_EVENTS.STOCKS_TURN_ON_CANCELLED);
-        return null;
+      let accepted = false;
+      try {
+        const result = await executeTransactions(
+          client,
+          transactions,
+          'Failed to turn on Stocks',
+          STOCKS_CORE_CHAIN,
+          // Accepted by the bundler: the passkey is done, and the rest is waiting for the block.
+          () => {
+            accepted = true;
+            if (isCurrent(session)) setPhase('submitting');
+          },
+        );
+
+        if (result === USER_CANCELLED_TRANSACTION) {
+          if (isCurrent(session)) setPhase('idle');
+          track(TRACKING_EVENTS.STOCKS_TURN_ON_CANCELLED);
+          return null;
+        }
+
+        return { kind: 'done', transactionHash: result.transactionHash, moved: needsMove };
+      } catch (executeError) {
+        // Before the bundler took it, nothing was sent: an ordinary failure.
+        if (!accepted) throw executeError;
+
+        // After, the batch may already be in a block, or still on its way. Only the chain can
+        // say it landed; nothing short of that is a "nothing changed".
+        if (needsMove) {
+          try {
+            if (isV3Live(await readFresh())) return { kind: 'done', moved: true };
+          } catch {
+            // Unreadable is unknown, not failed.
+          }
+        }
+        return { kind: 'unconfirmed', moved: needsMove };
+      }
+    },
+    onSuccess: (outcome, session) => {
+      if (!outcome || !safeAddress) return;
+      queryClient.invalidateQueries({ queryKey: [STOCKS_CORE_QUERY_KEY] });
+
+      if (outcome.kind === 'unconfirmed') {
+        if (isCurrent(session)) setPhase('unconfirmed');
+        track(TRACKING_EVENTS.STOCKS_TURN_ON_FAILED, { stage: 'confirm', moved: outcome.moved });
+        return;
       }
 
-      return { transactionHash: result.transactionHash, moved: needsMove };
-    },
-    onSuccess: result => {
-      if (!result || !safeAddress) return;
       markAccepted(safeAddress, STOCKS_TERMS_VERSION);
-      setPhase('done');
-      queryClient.invalidateQueries({ queryKey: [STOCKS_CORE_QUERY_KEY] });
+      if (isCurrent(session)) setPhase('done');
       // The card now runs on another core: every card figure is stale.
       queryClient.invalidateQueries({ queryKey: ['cardDetails'] });
       queryClient.invalidateQueries({ queryKey: [CARD_SPEND_DEPLOYMENTS_QUERY_KEY] });
       track(TRACKING_EVENTS.STOCKS_TURN_ON_COMPLETED, {
-        moved: result.moved,
+        moved: outcome.moved,
         terms_version: STOCKS_TERMS_VERSION,
-        transaction_hash: result.transactionHash,
+        transaction_hash: outcome.transactionHash,
       });
     },
-    onError: (mutationError: Error) => {
-      setPhase('failed');
-      setError(mutationError.message);
+    onError: (mutationError: Error, session) => {
+      if (isCurrent(session)) {
+        setPhase('failed');
+        setError(mutationError.message);
+      }
       track(TRACKING_EVENTS.STOCKS_TURN_ON_FAILED, {
         stage: 'submit',
         error: sanitizeTechnicalMessage(mutationError),
@@ -337,6 +407,7 @@ export const useStocksTurnOn = () => {
   });
 
   const reset = useCallback(() => {
+    beginSession();
     setPhase('idle');
     setBlocker(null);
     setError(null);
@@ -350,7 +421,7 @@ export const useStocksTurnOn = () => {
     blocker,
     error,
     check,
-    turnOn: () => mutation.mutate(),
+    turnOn: () => mutation.mutate(beginSession()),
     reset,
   };
 };
