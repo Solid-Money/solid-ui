@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Address, formatUnits, zeroAddress } from 'viem';
 import { base, fuse, mainnet } from 'viem/chains';
@@ -30,7 +30,13 @@ import {
   sumPortfolioValues,
   vaultShareHoldings,
 } from '@/lib/portfolio';
-import { gapId, notePortfolioAccount, notePortfolioHealth } from '@/lib/portfolioHealth';
+import {
+  gapId,
+  getPortfolioVerdictRevision,
+  notePortfolioAccount,
+  notePortfolioHealth,
+  subscribePortfolioVerdict,
+} from '@/lib/portfolioHealth';
 import { refreshAccountQueries } from '@/lib/refreshAccountQueries';
 import { Vault, VaultType } from '@/lib/types';
 import { hasCard } from '@/lib/utils';
@@ -400,12 +406,25 @@ export function usePortfolio() {
   ]);
   const isError = !isLoading && gaps.length > 0;
   const gapsKey = gaps.join(',');
+  // Moves on when the quiet retries end: this render then reads the queries as the last refetch
+  // left them, and its report settles whether the gaps persisted (lib/portfolioHealth).
+  const verdictRevision = useSyncExternalStore(
+    subscribePortfolioVerdict,
+    getPortfolioVerdictRevision,
+    getPortfolioVerdictRevision,
+  );
   useEffect(() => {
     // While loading the gaps are unknown, but whose portfolio this is already is: another
     // account's gaps and retries end now.
     if (isLoading) notePortfolioAccount(user?.userId);
-    else notePortfolioHealth(queryClient, user?.userId, gapsKey ? gapsKey.split(',') : []);
-  }, [isLoading, gapsKey, queryClient, user?.userId]);
+    else
+      notePortfolioHealth(
+        queryClient,
+        user?.userId,
+        gapsKey ? gapsKey.split(',') : [],
+        verdictRevision,
+      );
+  }, [isLoading, gapsKey, queryClient, user?.userId, verdictRevision]);
   const refresh = useCallback(
     () =>
       user?.safeAddress

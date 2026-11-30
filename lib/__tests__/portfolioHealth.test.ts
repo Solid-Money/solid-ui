@@ -1,13 +1,14 @@
 import {
   gapId,
   getPortfolioGaps,
+  getPortfolioVerdictRevision,
   isPortfolioQuery,
   needsRecovery,
   notePortfolioAccount,
   notePortfolioHealth,
-  PERSISTING_SETTLE_MS,
   RECOVERY_DELAYS_MS,
   resetPortfolioHealth,
+  subscribePortfolioVerdict,
 } from '@/lib/portfolioHealth';
 import { installDevLogSink } from '@/lib/telemetry/devLog';
 
@@ -51,6 +52,8 @@ it('recognises the queries the portfolio is built from', () => {
 });
 
 it('reports gaps once, retries the failed reads quietly, then flags what persists', async () => {
+  const verdictRequested = jest.fn();
+  const unsubscribe = subscribePortfolioVerdict(verdictRequested);
   notePortfolioHealth(queryClient, 'u1', ['savings.eth.price', 'credit']);
   // Every screen reports the same gaps: still one episode.
   notePortfolioHealth(queryClient, 'u1', ['credit', 'savings.eth.price']);
@@ -74,9 +77,16 @@ it('reports gaps once, retries the failed reads quietly, then flags what persist
     { cancelRefetch: false },
   ]);
 
-  // Decided on the state the last refetch left, not at once.
+  // The verdict waits for the portfolio as the last refetch left it: subscribers are asked to
+  // render again, and a report from a render before that settles nothing.
+  expect(verdictRequested).toHaveBeenCalledTimes(1);
+  const revision = getPortfolioVerdictRevision();
+  notePortfolioHealth(queryClient, 'u1', ['credit', 'savings.eth.price'], revision - 1);
+  jest.advanceTimersByTime(60 * 60 * 1000);
   expect(issue).not.toHaveBeenCalled();
-  jest.advanceTimersByTime(PERSISTING_SETTLE_MS);
+
+  // The last refetch failed: the render after it still has both gaps.
+  notePortfolioHealth(queryClient, 'u1', ['credit', 'savings.eth.price'], revision);
   expect(issue).toHaveBeenCalledTimes(1);
   expect(issue).toHaveBeenCalledWith(
     'Portfolio incomplete after background retries',
@@ -90,12 +100,17 @@ it('reports gaps once, retries the failed reads quietly, then flags what persist
     expect.objectContaining({ phase: 'persisting', attempts: RECOVERY_DELAYS_MS.length }),
   );
 
-  notePortfolioHealth(queryClient, 'u1', []);
+  // Reported once, however many screens report the same gaps afterwards.
+  notePortfolioHealth(queryClient, 'u1', ['credit', 'savings.eth.price'], revision);
+  expect(issue).toHaveBeenCalledTimes(1);
+
+  notePortfolioHealth(queryClient, 'u1', [], revision);
   expect(getPortfolioGaps()).toEqual([]);
   expect(event).toHaveBeenLastCalledWith(
     'portfolio_recovered',
     expect.objectContaining({ gaps: 'credit,savings.eth.price', after_persisting: true }),
   );
+  unsubscribe();
 });
 
 it('refetches failed reads and a wallet read that left chains unread, nothing else', () => {
@@ -119,9 +134,13 @@ it('does not call gaps persistent when the last refetch closed them', async () =
     jest.advanceTimersByTime(delay);
     await flush();
   }
-  // The last refetch read the price; the portfolio reports that after React commits it.
-  notePortfolioHealth(queryClient, 'u1', []);
-  jest.advanceTimersByTime(PERSISTING_SETTLE_MS);
+  const revision = getPortfolioVerdictRevision();
+  // However late React commits it, a render from before the last refetch decides nothing...
+  notePortfolioHealth(queryClient, 'u1', ['savings.eth.price'], revision - 1);
+  jest.advanceTimersByTime(60 * 60 * 1000);
+  expect(issue).not.toHaveBeenCalled();
+  // ...and the first render after it, which read the price, ends the episode as recovered.
+  notePortfolioHealth(queryClient, 'u1', [], revision);
 
   expect(issue).not.toHaveBeenCalled();
   expect(event).toHaveBeenLastCalledWith(

@@ -63,12 +63,36 @@ export const gapId = (...parts: (string | number)[]): string =>
 export const RECOVERY_DELAYS_MS: readonly number[] = [5_000, 15_000, 45_000, 120_000, 300_000];
 
 /**
- * After the last quiet refetch settles, how long to wait before calling the gaps persistent.
- * The portfolio reports its new gaps from an effect, after React commits what the refetch read;
- * deciding at once would judge the state from before the last refetch, and report a gap the
- * refetch had just closed.
+ * Whether the gaps outlasted the quiet retries is decided on the portfolio as it stands after the
+ * last refetch, never on gaps reported before it: those would still list a part the refetch just
+ * read. When the last refetch settles, the verdict revision moves on and subscribers (the
+ * portfolio hook, through `useSyncExternalStore`) render again. Only a report from a render that
+ * saw the new revision, and so read the queries as the last refetch left them, settles the
+ * verdict; a report from an older render is not.
  */
-export const PERSISTING_SETTLE_MS = 2_000;
+let verdictRevision = 0;
+const verdictListeners = new Set<() => void>();
+
+export const subscribePortfolioVerdict = (listener: () => void): (() => void) => {
+  verdictListeners.add(listener);
+  return () => {
+    verdictListeners.delete(listener);
+  };
+};
+
+export const getPortfolioVerdictRevision = (): number => verdictRevision;
+
+const requestVerdict = (): number => {
+  verdictRevision += 1;
+  for (const listener of [...verdictListeners]) {
+    try {
+      listener();
+    } catch {
+      // A subscriber's failure must never stop the others from hearing it.
+    }
+  }
+  return verdictRevision;
+};
 
 /**
  * A read worth refetching: one that failed, or the wallet read that succeeded with some chains
@@ -90,6 +114,8 @@ type Episode = {
   startedAt: number;
   attempts: number;
   persisting: boolean;
+  /** Set once the last refetch settles: the revision a report must have seen to give the verdict. */
+  verdictAt?: number;
   timer?: ReturnType<typeof setTimeout>;
 };
 
@@ -137,11 +163,8 @@ const onPersisting = (current: Episode) => {
 const schedule = (queryClient: QueryClient, current: Episode) => {
   const delay = RECOVERY_DELAYS_MS[current.attempts];
   if (delay === undefined) {
-    // Decided on the state the last refetch left: if it closed the gaps, the portfolio reports
-    // that within the settle time and the episode ends as recovered instead.
-    current.timer = setTimeout(() => {
-      if (episode === current) onPersisting(current);
-    }, PERSISTING_SETTLE_MS);
+    // No more retries: ask for the portfolio as the last refetch left it (see requestVerdict).
+    current.verdictAt = requestVerdict();
     return;
   }
   const elapsed = Date.now() - current.startedAt;
@@ -185,15 +208,17 @@ export const notePortfolioAccount = (userId: string | undefined): void => {
 };
 
 /**
- * What the portfolio is missing right now, for `userId`. Call whenever the gaps change, and only
- * once the portfolio has finished loading (gaps mean nothing while it loads; call
- * {@link notePortfolioAccount} then). Idempotent: every screen showing the portfolio may call it
- * with the same gaps.
+ * What the portfolio is missing right now, for `userId`. Call whenever the gaps change or the
+ * verdict revision does, and only once the portfolio has finished loading (gaps mean nothing
+ * while it loads; call {@link notePortfolioAccount} then). `seenRevision` is the verdict revision
+ * the render that computed `gaps` read. Idempotent: every screen showing the portfolio may call
+ * it with the same gaps.
  */
 export const notePortfolioHealth = (
   queryClient: QueryClient,
   userId: string | undefined,
   gaps: readonly string[],
+  seenRevision: number = verdictRevision,
 ): void => {
   notePortfolioAccount(userId);
   if (!userId) return;
@@ -219,6 +244,11 @@ export const notePortfolioHealth = (
       devLog.breadcrumb('portfolio', 'Portfolio gaps changed', { gaps: sorted });
     }
     episode.gaps = sorted;
+    // Still incomplete as the last refetch left it: the gaps outlasted every quiet retry.
+    if (episode.verdictAt !== undefined && seenRevision >= episode.verdictAt) {
+      episode.verdictAt = undefined;
+      onPersisting(episode);
+    }
     return;
   }
 
