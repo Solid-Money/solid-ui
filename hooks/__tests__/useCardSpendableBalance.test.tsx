@@ -20,10 +20,11 @@ const mockDeployment = {
 let mockTokens: TokenBalance[];
 let mockCardDetailsError: boolean;
 let mockDeployments: any;
+let mockBalanceRead: { error: string | null; isUnavailable: boolean };
 
 jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/hooks/useBalances', () => ({
-  useBalances: () => ({ tokens: mockTokens, isLoading: false }),
+  useBalances: () => ({ tokens: mockTokens, isLoading: false, ...mockBalanceRead }),
 }));
 jest.mock('@/hooks/useEuroSpendEnablement', () => ({
   useCardSpendDeployments: () => mockDeployments,
@@ -67,6 +68,7 @@ const readBalance = () => {
 beforeEach(() => {
   mockTokens = [holding('soEUR', soEurAddress, 0)];
   mockCardDetailsError = true;
+  mockBalanceRead = { error: null, isUnavailable: false };
   mockDeployments = { data: { deployments: [mockDeployment] }, isPending: false, isError: false };
 });
 
@@ -97,5 +99,19 @@ describe('countsBase', () => {
   it('is true when the list that would say so failed', () => {
     mockDeployments = { data: undefined, isPending: false, isError: true };
     expect(readBalance()).toMatchObject({ countsBase: true, isError: true });
+  });
+});
+
+describe('isBalanceUnavailable', () => {
+  it('is true when the balances failed with nothing cached', () => {
+    mockTokens = [];
+    mockBalanceRead = { error: 'Network request failed', isUnavailable: true };
+    expect(readBalance()).toMatchObject({ data: 0, isError: true, isBalanceUnavailable: true });
+  });
+
+  it('is false when a refresh failed and the cached balances stand', () => {
+    mockTokens.push(holding('EURC', eurcAddress, 1));
+    mockBalanceRead = { error: 'Network request failed', isUnavailable: false };
+    expect(readBalance()).toMatchObject({ data: 2.2, isError: true, isBalanceUnavailable: false });
   });
 });

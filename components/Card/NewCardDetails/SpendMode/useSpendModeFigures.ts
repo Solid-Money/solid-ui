@@ -149,6 +149,7 @@ export const useSpendModeFigures = (): SpendModeFigures => {
     baseUsd: baseCashUsd,
     countsBase: countsBaseCash,
     isLoading: isBalanceLoading,
+    isBalanceUnavailable: isCashUnavailable,
   } = useCardSpendableBalanceUSD();
   // Base's line, for a cardholder live there — soEUR and the crypto Base takes back it, and
   // the registration above reads Fuse alone. The same query the card pane and the picker read.
@@ -234,8 +235,15 @@ export const useSpendModeFigures = (): SpendModeFigures => {
     const isBaseModeSettled = otherFigures.every(figure => figure === availableMicro);
     // Base's credit only has to be known where Base could lend it.
     const needsBaseCredit = baseModes.some(baseMode => baseMode !== 'cash');
+    // Whether the figure counts any cash: always in Cash and Smart, and in Credit when Base
+    // could be on its own cash and the card spends something held there.
+    const availableCountsCash =
+      mode !== 'credit' || (countsBaseCash && baseModes.some(baseMode => baseMode !== 'credit'));
+    // Balances that failed with nothing cached read as zero cash, which is not a known figure.
+    // A failed refresh keeps the cached balances, and the figure with them.
+    const isCashKnown = !isCashUnavailable || !availableCountsCash;
     const isAvailableKnown =
-      !isLoading && isBaseModeSettled && (!needsBaseCredit || !unknownWithoutBase);
+      !isLoading && isBaseModeSettled && isCashKnown && (!needsBaseCredit || !unknownWithoutBase);
 
     return {
       mode,
@@ -269,8 +277,7 @@ export const useSpendModeFigures = (): SpendModeFigures => {
       },
       availableUsd: isAvailableKnown ? Number(availableMicro) / Number(ONE_USD) : null,
       availableToSpend: isAvailableKnown ? formatMicroUsd(availableMicro) : '—',
-      availableCountsCash:
-        mode !== 'credit' || (countsBaseCash && baseModes.some(baseMode => baseMode !== 'credit')),
+      availableCountsCash,
 
       hasPosition: debt > 0n,
       canBorrow,
@@ -292,6 +299,7 @@ export const useSpendModeFigures = (): SpendModeFigures => {
     cashBalanceUsd,
     baseCashUsd,
     countsBaseCash,
+    isCashUnavailable,
     baseHeadroom,
     baseOwnMode,
     isBaseModeLoading,

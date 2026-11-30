@@ -160,6 +160,31 @@ describe('useSpendModeFigures: what one payment can use', () => {
     expect(availableToSpend).toBe('—');
   });
 
+  test('balances that failed with nothing cached leave a figure that counts cash unknown', () => {
+    // Cash: no balances is not $0.00.
+    mockCash = {
+      data: 0,
+      baseUsd: 0,
+      countsBase: true,
+      isLoading: false,
+      isBalanceUnavailable: true,
+    };
+    expect(read()).toMatchObject({ availableUsd: null, availableToSpend: '—' });
+
+    // Fuse on Credit, Base left on Cash: not the Fuse credit line alone.
+    mockRegistration = { ...mockRegistration, mode: 'credit', position: fuseCredit(100) };
+    expect(read()).toMatchObject({ availableUsd: null, availableToSpend: '—' });
+
+    // Credit on both sides: no cash in the figure, so it stands.
+    mockBaseMode = baseModeIs('credit');
+    expect(read().availableToSpend).toBe('$100.00');
+  });
+
+  test('a failed refresh keeps the figure from the cached balances', () => {
+    mockCash = { data: 30, baseUsd: 0, countsBase: true, isLoading: false, isError: true };
+    expect(read().availableToSpend).toBe('$30.00');
+  });
+
   test('says whether the figure counts cash, so a failed balance can blank it', () => {
     // Cash and Smart always do.
     expect(read().availableCountsCash).toBe(true);

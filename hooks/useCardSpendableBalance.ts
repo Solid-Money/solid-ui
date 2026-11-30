@@ -74,6 +74,10 @@ export const useCardSpendableAssets = (): CardSpendableAsset[] => {
  * figure for what a single payment can use needs the two sides apart. `countsBase` says whether
  * anything on Base can be in it at all: an asset the card spends lives there, or the list that
  * would say so failed. False means `baseUsd` is zero whatever the balances read.
+ *
+ * `isBalanceUnavailable` is the balance read failing with nothing cached: `data` and `baseUsd`
+ * are then unknown, not the zero they read. A failed refresh keeps the cached figures, and is
+ * `isError` alone.
  */
 export const useCardSpendableBalanceUSD = (): {
   data: number;
@@ -82,8 +86,9 @@ export const useCardSpendableBalanceUSD = (): {
   isLoading: boolean;
   isSoEurPricePending: boolean;
   isError: boolean;
+  isBalanceUnavailable: boolean;
 } => {
-  const { tokens, isLoading, error } = useBalances();
+  const { tokens, isLoading, error, isUnavailable } = useBalances();
   const {
     data: deployments,
     isPending,
@@ -142,6 +147,7 @@ export const useCardSpendableBalanceUSD = (): {
       !!error ||
       isDeploymentsUnavailable ||
       (holdsSpendableSoEur && (soEurRate.isError || isCardRateUnavailable)),
+    isBalanceUnavailable: !!isUnavailable,
   };
 };
 

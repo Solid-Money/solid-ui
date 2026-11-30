@@ -88,6 +88,8 @@ interface BalanceData {
   isLoading: boolean;
   isRefreshing: boolean;
   error: string | null;
+  /** The read failed and nothing is cached: every figure here is unknown, not zero. */
+  isUnavailable: boolean;
   refresh: () => void;
   retry: () => void;
 }
@@ -1197,6 +1199,7 @@ export const useBalances = (): BalanceData => {
     isLoading,
     isRefreshing: isRefetching,
     error: error?.message || null,
+    isUnavailable: !!error && data === undefined,
     refresh: refetch,
     retry: refetch,
   };
