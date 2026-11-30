@@ -28,12 +28,24 @@ jest.mock('@/lib/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
 }));
 jest.mock('@/hooks/swap/useSwapFlow', () => ({ useSwapFlow: () => mockModel }));
+// The "Hold in Earn" warning reads the tier membership; this suite is about the form.
+jest.mock('@/hooks/useTierBalance', () => ({
+  useEarnOutflowUsd: () => 0,
+  useTierBalanceOutflowWarning: () => ({ warning: null, proceed: () => undefined }),
+}));
+jest.mock('@/lib/vaults', () => ({ isEarnShareToken: () => false }));
+jest.mock('@/components/TierBalance/TierBalanceOutflowNotice', () => ({
+  __esModule: true,
+  default: 'TierBalanceOutflowNotice',
+}));
 jest.mock('@/store/swapStore', () => ({
   useSwapActionHandlers: () => ({ onSwitchTokens: jest.fn(), onUserInput: mockUserInput }),
-  useSwapState: (selector: any) => selector({ actions: { setModal: mockSetModal } }),
+  useSwapState: (selector: any) =>
+    selector({ independentField: mockIndependentField, actions: { setModal: mockSetModal } }),
 }));
 
 const mockSetModal = jest.fn();
+let mockIndependentField = 'INPUT';
 const mockUserInput = jest.fn();
 const USD_YIELD = {
   chainId: 122,
@@ -154,4 +166,92 @@ it('keeps only what can be typed into an amount', () => {
   const input = root.root.find((node: any) => node.props.keyboardType === 'decimal-pad');
   act(() => input.props.onChangeText('1,5x'));
   expect(mockUserInput).toHaveBeenCalledWith('INPUT', '1.5');
+});
+
+it('reads the thousands commas it shows as grouping, not as a point', () => {
+  mockModel = model({ typedValue: '1000' });
+  mount();
+  const input = root.root.find((node: any) => node.props.keyboardType === 'decimal-pad');
+  expect(input.props.value).toBe('1,000');
+  act(() => input.props.onChangeText('1,0000'));
+  expect(mockUserInput).toHaveBeenLastCalledWith('INPUT', '10000');
+  act(() => input.props.onChangeText('1,00'));
+  expect(mockUserInput).toHaveBeenLastCalledWith('INPUT', '100');
+  act(() => input.props.onChangeText('1,000,'));
+  expect(mockUserInput).toHaveBeenLastCalledWith('INPUT', '1000.');
+  // Select all and paste a decimal-comma amount.
+  act(() => input.props.onChangeText('18,43'));
+  expect(mockUserInput).toHaveBeenLastCalledWith('INPUT', '18.43');
+});
+
+describe('with an amount typed into "You get" on the old form', () => {
+  afterEach(() => {
+    mockIndependentField = 'INPUT';
+  });
+
+  it('shows no pay amount and holds the button while it is priced', () => {
+    mockIndependentField = 'OUTPUT';
+    mockModel = model({ typedValue: '10', isQuoting: true, toAmount: undefined });
+    mount();
+    expect(text()).toContain('Getting price…');
+    expect(button().props.disabled).toBe(true);
+    expect(mockUserInput).not.toHaveBeenCalled();
+  });
+
+  it('turns it into what you pay at its price, without trimming it as a pay amount', () => {
+    mockIndependentField = 'OUTPUT';
+    mockModel = model({
+      typedValue: '10.1234567',
+      quotedFromAmount: '9.287',
+      toAmount: 10.1234567,
+    });
+    mount();
+    expect(mockUserInput).toHaveBeenCalledTimes(1);
+    expect(mockUserInput).toHaveBeenCalledWith('INPUT', '9.287');
+    expect(button().props.disabled).toBe(true);
+  });
+
+  it('drops it where nothing prices it', () => {
+    mockIndependentField = 'OUTPUT';
+    mockModel = model({ route: 'lifi', typedValue: '10', toAmount: undefined });
+    mount();
+    expect(mockUserInput).toHaveBeenCalledWith('INPUT', '');
+  });
+});
+
+it('trims an amount to the decimals of the coin now being paid', () => {
+  // Typed for an 18-decimal coin, then switched to a 6-decimal one.
+  mockModel = model({ typedValue: '1.1234567' });
+  mount();
+  expect(mockUserInput).toHaveBeenCalledWith('INPUT', '1.123456');
+});
+
+it('leaves an amount alone when it fits the coin', () => {
+  mockModel = model({ typedValue: '1.10' });
+  mount();
+  expect(mockUserInput).not.toHaveBeenCalled();
+});
+
+it('reads an amount typed over the whole field as new, commas and all', () => {
+  mockModel = model({ typedValue: '1000' });
+  mount();
+  const input = root.root.find((node: any) => node.props.keyboardType === 'decimal-pad');
+  const select = (start: number, end: number) =>
+    act(() => input.props.onSelectionChange({ nativeEvent: { selection: { start, end } } }));
+
+  // All of "1,000" selected and replaced: the comma is the new amount's point.
+  select(0, 5);
+  act(() => input.props.onChangeText('1,23'));
+  expect(mockUserInput).toHaveBeenLastCalledWith('INPUT', '1.23');
+
+  // Only "000" selected and replaced: the comma is still the old grouping.
+  select(2, 5);
+  act(() => input.props.onChangeText('1,23'));
+  expect(mockUserInput).toHaveBeenLastCalledWith('INPUT', '123');
+
+  // A selection counts for one edit only.
+  select(0, 5);
+  act(() => input.props.onChangeText('1,23'));
+  act(() => input.props.onChangeText('1,0000'));
+  expect(mockUserInput).toHaveBeenLastCalledWith('INPUT', '10000');
 });

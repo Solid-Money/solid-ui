@@ -28,6 +28,7 @@ describe('calculateEstimatedDailyEarnings', () => {
       [VaultType.ETH]: 7.3,
       [VaultType.FUSE]: 0,
       [VaultType.EUR]: undefined,
+      [VaultType.BTC]: undefined,
       ...byStockVaultType(() => undefined),
     };
 
@@ -45,6 +46,7 @@ describe('calculateEstimatedDailyEarnings', () => {
       [VaultType.ETH]: -5,
       [VaultType.FUSE]: 0,
       [VaultType.EUR]: undefined,
+      [VaultType.BTC]: undefined,
       ...byStockVaultType(() => undefined),
     };
 
@@ -59,6 +61,7 @@ describe('calculateEstimatedDailyEarnings', () => {
       [VaultType.ETH]: 0,
       [VaultType.FUSE]: 0,
       [VaultType.EUR]: 10,
+      [VaultType.BTC]: undefined,
       ...byStockVaultType(() => undefined),
     };
 

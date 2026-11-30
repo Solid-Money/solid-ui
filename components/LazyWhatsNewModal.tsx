@@ -16,6 +16,8 @@ interface LazyWhatsNewModalProps {
   whatsNew: WhatsNew;
   isOpen: boolean;
   onClose: () => void;
+  /** The page to open on, passed through to `WhatsNewModal`. */
+  initialStep?: number;
   /**
    * A single's image or video poster failed to load, so it never showed. It
    * should close without being marked as seen.
@@ -37,7 +39,13 @@ interface LazyWhatsNewModalProps {
  * If that fails it never shows and isn't marked as seen; a carousel shows once
  * its requests have settled either way, as it always has.
  */
-const LazyWhatsNewModal = ({ whatsNew, isOpen, onClose, onFailed }: LazyWhatsNewModalProps) => {
+const LazyWhatsNewModal = ({
+  whatsNew,
+  isOpen,
+  onClose,
+  onFailed,
+  initialStep = 0,
+}: LazyWhatsNewModalProps) => {
   const single = isSingleWhatsNew(whatsNew) ? whatsNew : null;
   const imageUrls = useMemo(
     () =>
@@ -85,9 +93,18 @@ const LazyWhatsNewModal = ({ whatsNew, isOpen, onClose, onFailed }: LazyWhatsNew
   return (
     <Suspense fallback={null}>
       {single ? (
-        <WhatsNewSingle whatsNew={single} onClose={onClose} />
+        // A single has no pages, so a link's page doesn't apply to it.
+        <WhatsNewSingle key={whatsNew._id} whatsNew={single} onClose={onClose} />
       ) : (
-        <WhatsNewModal whatsNew={whatsNew} isOpen={isOpen} onClose={onClose} />
+        <WhatsNewModal
+          // Remounts for a different page or announcement, so the carousel starts
+          // there instead of keeping the index of the previous opening.
+          key={`${whatsNew._id}-${initialStep}`}
+          whatsNew={whatsNew}
+          isOpen={isOpen}
+          onClose={onClose}
+          initialStep={initialStep}
+        />
       )}
     </Suspense>
   );

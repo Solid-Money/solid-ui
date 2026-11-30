@@ -54,16 +54,12 @@ export interface CardFundCryptoRow {
 
 /**
  * The crypto rows "Fund your card" lists: each that rhino.fi takes to the card
- * from somewhere (BTC from Bitcoin, where the backend has Bitcoin switched
- * on), named with those networks. Like the wallet's, only for those given the
- * new deposit tokens (see `useDepositTokensAccess`), and none until rhino.fi's
- * routes are in, since only they say a row has anywhere to be sent from.
+ * from somewhere (BTC from Bitcoin), named with those networks. Offered to
+ * everyone, and none until rhino.fi's routes are in, since only they say a row
+ * has anywhere to be sent from.
  */
-export const getCardFundCryptoRows = (
-  rhino: RhinoAssetsState,
-  hasNewTokens: boolean,
-): CardFundCryptoRow[] => {
-  if (rhino.status !== 'ready' || !hasNewTokens) return [];
+export const getCardFundCryptoRows = (rhino: RhinoAssetsState): CardFundCryptoRow[] => {
+  if (rhino.status !== 'ready') return [];
   return CARD_FUND_CRYPTO_SYMBOLS.flatMap(symbol => {
     const chains = getRhinoExtraChains(rhino.assets, {
       destinationType: CARD_FUND_DESTINATION_TYPE,
@@ -316,9 +312,18 @@ export type CardFundSections = {
   moveFromSolid: boolean;
   /** "Deposit from an external wallet". */
   externalWallet: boolean;
+  /**
+   * Apple Pay / Google Pay through Wirex's checkout, which pays USDC or EURC into
+   * the Safe on Base. Still only shown where the host passes the row — for a user
+   * the backend offers it to, on a device that can pay (see `useCanWalletTopUp`).
+   */
+  walletTopUp: boolean;
 };
 
-/** Rain cards offer every funding method. */
+/**
+ * Rain cards offer every funding method but the wallet top-up: it lands in the
+ * Safe, which a Rain card does not spend from.
+ */
 export const RAIN_CARD_FUND_SECTIONS: CardFundSections = {
   stablecoins: true,
   crypto: true,
@@ -326,6 +331,7 @@ export const RAIN_CARD_FUND_SECTIONS: CardFundSections = {
   localCurrencies: true,
   moveFromSolid: true,
   externalWallet: true,
+  walletTopUp: false,
 };
 
 /**
@@ -358,6 +364,9 @@ export const WIREX_CARD_FUND_SECTIONS: CardFundSections = {
   localCurrencies: true,
   moveFromSolid: true,
   externalWallet: false,
+  // The Safe on Base is what a Wirex card spends from, so a top-up there is
+  // spendable as it lands.
+  walletTopUp: true,
 };
 
 /**

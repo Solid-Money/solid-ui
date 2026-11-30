@@ -7,7 +7,7 @@ import {
 
 /**
  * Token symbols that can be withdrawn from vaults (soUSD/soUSDC, soFUSE, fUSDC, soETH,
- * soEURC, and each stock vault's share: soAAPL, soNVDA…).
+ * soEURC, soBTC, and each stock vault's share: soAAPL, soNVDA…).
  */
 export const SOLID_TOKEN_SYMBOLS: readonly string[] = [
   'sousd',
@@ -18,6 +18,7 @@ export const SOLID_TOKEN_SYMBOLS: readonly string[] = [
   'soeurc',
   // The same share's on-chain symbol on the Base deployments from Oct 15 2026 on.
   'soeur',
+  'sobtc',
   ...STOCK_VAULTS.map(stock => stock.shareSymbol.toLowerCase()),
 ];
 
@@ -32,7 +33,7 @@ export function isSolidTokenSymbol(symbol: string | undefined): boolean {
  * USD vault; soFUSE, soETH, soEURC and each stock vault (keyed by its ticker,
  * `AAPL`) have their own vaults.
  */
-export type VaultKey = 'USD' | 'FUSE' | 'ETH' | 'EUR' | StockTicker;
+export type VaultKey = 'USD' | 'FUSE' | 'ETH' | 'EUR' | 'BTC' | StockTicker;
 
 export interface VaultMeta {
   key: VaultKey;
@@ -46,9 +47,10 @@ export interface VaultMeta {
   destinationNetwork: string;
   /**
    * Whether reaching the destination requires bridging off Fuse first (a 2-step
-   * flow): to Base or Ethereum for soUSD, Ethereum for soETH. soFUSE withdraws
-   * directly on Fuse, and soEURC and the stock vaults directly on Base, each in a
-   * single step.
+   * flow): to Base or Ethereum for soUSD, Ethereum for soETH and soBTC (from Fuse or
+   * Base). soFUSE withdraws directly on Fuse, and soEURC and the stock vaults directly
+   * on Base, each in a single step, and so do soUSD already on Base or Ethereum and soETH
+   * already on Ethereum.
    */
   requiresBridge: boolean;
 }
@@ -86,6 +88,16 @@ export const VAULT_META: Record<VaultKey, VaultMeta> = {
     destinationNetwork: 'Base',
     requiresBridge: false,
   },
+  // Always WBTC on Ethereum: the shares on Base are bridged there first, then withdrawn
+  // (SoBtcWithdrawForm). Base has no soBTC withdraw queue.
+  BTC: {
+    key: 'BTC',
+    displayName: 'soBTC',
+    iconSymbol: 'soBTC',
+    destinationSymbol: 'WBTC',
+    destinationNetwork: 'Ethereum',
+    requiresBridge: true,
+  },
   ...byStockTicker<VaultMeta>(stock => ({
     key: stock.ticker,
     displayName: stock.shareSymbol,
@@ -105,6 +117,7 @@ export function getVaultKey(symbol: string | undefined): VaultKey | null {
   if (s === 'sofuse') return 'FUSE';
   if (s === 'soeth') return 'ETH';
   if (s === 'soeurc' || s === 'soeur') return 'EUR';
+  if (s === 'sobtc') return 'BTC';
   return getStockVaultByShareSymbol(s)?.ticker ?? null;
 }
 

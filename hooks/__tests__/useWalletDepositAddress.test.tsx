@@ -1,6 +1,6 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { base, fuse, optimism, polygon } from 'viem/chains';
+import { arbitrum, base, fuse, polygon } from 'viem/chains';
 
 import { useWalletDepositAddress } from '@/hooks/useWalletDepositAddress';
 import { createDirectDepositSession } from '@/lib/api';
@@ -26,16 +26,18 @@ const mockCreateSession = createDirectDepositSession as jest.MockedFunction<
   typeof createDirectDepositSession
 >;
 
+type Options = Parameters<typeof useWalletDepositAddress>[2];
+
 /** Every answer the hook gave; the last is the current one. */
 const seen: ReturnType<typeof useWalletDepositAddress>[] = [];
 const current = () => seen[seen.length - 1];
 let root: any;
 let client: QueryClient;
 
-const mount = async (chainId: number, symbol: string, enabled = true) => {
+const mount = async (chainId: number, symbol: string, options: Options = {}) => {
   client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   const Probe = () => {
-    seen.push(useWalletDepositAddress(chainId, symbol, { enabled }));
+    seen.push(useWalletDepositAddress(chainId, symbol, options));
     return null;
   };
   await act(async () => {
@@ -84,13 +86,45 @@ describe('useWalletDepositAddress', () => {
     expect(current()).toMatchObject({ address: SAFE, isMinted: false });
   });
 
+  // The card spends WETH, not ETH: our wallet deposit address on Base wraps it.
+  it('mints the wallet session for ETH on Base', async () => {
+    await mount(base.id, 'ETH');
+    expect(mockCreateSession).toHaveBeenCalledWith(base.id, 'ETH', 'WALLET');
+    expect(current()).toMatchObject({
+      address: '0xabc',
+      isMinted: true,
+      sessionDestination: 'WALLET',
+    });
+  });
+
+  // While the backend has rhino.fi off, our pipeline bridges the dollars to Base.
+  it('mints the wallet session for USDC off Base while rhino.fi is off', async () => {
+    await mount(polygon.id, 'USDC', { rhinoOff: true });
+    expect(mockCreateSession).toHaveBeenCalledWith(polygon.id, 'USDC', 'WALLET');
+    expect(current()).toMatchObject({ isMinted: true, sessionDestination: 'WALLET' });
+  });
+
   it('hands out nothing where our pipeline has no address, or the row is not ours', async () => {
-    await mount(optimism.id, 'USDT');
+    await mount(arbitrum.id, 'USDT');
     expect(current()?.address).toBeUndefined();
     await act(async () => root.unmount());
 
-    await mount(polygon.id, 'USDT', false);
+    await mount(polygon.id, 'USDT', { enabled: false });
     expect(current()?.address).toBeUndefined();
     expect(mockCreateSession).not.toHaveBeenCalled();
+  });
+
+  // The AI API "Add funds" case: USDC sent to the card's address is bridged
+  // to Fuse, where the AI API's charge on Base cannot reach it.
+  it('gives a Wirex cardholder the Safe when the flow funds the Safe itself', async () => {
+    mockProvider.current = CardProvider.WIREX;
+    await mount(fuse.id, 'USDC', { toSafe: true });
+    expect(mockCreateSession).not.toHaveBeenCalled();
+    expect(current()).toMatchObject({ address: SAFE, isMinted: false });
+  });
+
+  it('gives no address for toSafe while the row is not ours to serve', async () => {
+    await mount(base.id, 'USDC', { toSafe: true, enabled: false });
+    expect(current()?.address).toBeUndefined();
   });
 });

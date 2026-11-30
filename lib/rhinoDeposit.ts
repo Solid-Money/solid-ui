@@ -3,6 +3,7 @@ import { arbitrum, base, bsc, fuse, mainnet, optimism, polygon } from 'viem/chai
 import type {
   RhinoAddressType,
   RhinoDeposit,
+  RhinoDepositAddressResponse,
   RhinoDepositAssetsResponse,
   RhinoDepositChain,
   RhinoDepositRoute,
@@ -90,6 +91,29 @@ const PAYOUT_CHAIN_BY_DESTINATION: Readonly<Partial<Record<RhinoDestinationType,
 /** Whether a wallet or card row is on the chain its route pays out on (Base). */
 export const isOwnPayoutChain = (destinationType: RhinoDestinationType, chainId: number): boolean =>
   PAYOUT_CHAIN_BY_DESTINATION[destinationType] === chainId;
+
+/**
+ * Where a route that pays out a single token does, as that token: the AI API's,
+ * USDC on Base. A USDC deposit sent on Base is already what pays for it, so our
+ * own address (the Safe) takes it, known without rhino.fi's routes like the
+ * wallet's and card's Base rows. Its other Base rows (ETH) are not: rhino.fi
+ * converts those to USDC on the way.
+ */
+const PAYOUT_TOKEN_BY_DESTINATION: Readonly<
+  Partial<Record<RhinoDestinationType, { chainId: number; symbol: string }>>
+> = {
+  AI_API: { chainId: base.id, symbol: 'USDC' },
+};
+
+/** Whether a row is the very token, on the very chain, its route pays out. */
+export const isOwnPayoutToken = (
+  destinationType: RhinoDestinationType,
+  chainId: number,
+  symbol: string,
+): boolean => {
+  const payout = PAYOUT_TOKEN_BY_DESTINATION[destinationType];
+  return payout?.chainId === chainId && payout.symbol === symbol;
+};
 
 /** The destinations `OWN_PIPELINE_TOKEN_CHAINS` applies to: the wallet's and the card's. */
 const OWN_PIPELINE_DESTINATIONS: ReadonlySet<RhinoDestinationType> = new Set<RhinoDestinationType>([
@@ -289,9 +313,9 @@ const APP_NETWORK_CHAIN_IDS: ReadonlySet<number> = new Set([
 ]);
 
 /**
- * Whether a rhino.fi chain is one the app has no row for, and so belongs under
- * "More networks": Tron, Solana, Avalanche, Celo, Gnosis, Mantle, Plasma, Kaia,
- * Tempo, Arc, whichever the backend lists. Never an app chain.
+ * Whether a rhino.fi chain is one the app has no row for, listed after the
+ * app's own rows: Tron, Solana, Bitcoin, Avalanche, Celo, Gnosis, Mantle,
+ * Plasma, Kaia, Tempo, Arc, whichever the backend lists. Never an app chain.
  */
 export const isRhinoExtraChain = (chain: Pick<RhinoDepositChain, 'chain' | 'chainId'>): boolean =>
   chain.chainId === undefined || !APP_NETWORK_CHAIN_IDS.has(chain.chainId);
@@ -408,6 +432,7 @@ export const resolveRhinoRow = (state: RhinoAssetsState, row: RhinoRowFilter): R
     isOwnPipelineChain(row.chainId) ||
     isOwnPipelineToken(row.symbol, row.destinationType, row.chainId) ||
     isOwnPayoutChain(row.destinationType, row.chainId) ||
+    isOwnPayoutToken(row.destinationType, row.chainId, row.symbol) ||
     // rhino.fi is off: our own pipeline serves every row, as before rhino.fi.
     state.status === 'disabled'
   ) {
@@ -487,6 +512,37 @@ export const isValidRhinoDepositAddress = (address: string, addressType: string)
     default:
       return false;
   }
+};
+
+/** The address type of the rhino.fi chains that are not EVM. */
+const ADDRESS_TYPE_BY_RHINO_CHAIN: Readonly<Record<string, RhinoAddressType>> = {
+  TRON: 'TRON',
+  SOLANA: 'SOL',
+  BITCOIN: 'BTC',
+};
+
+/**
+ * Whether the backend's answer is an address for the selection it was asked
+ * for: the same chain, token and destination, an address type that chain uses
+ * (EVM for a row with an EVM chain id), and an address well formed for it.
+ * Anything else would show one chain's address under another's instructions.
+ */
+export const isRhinoAddressForSelection = (
+  response: Pick<
+    RhinoDepositAddressResponse,
+    'depositAddress' | 'chain' | 'addressType' | 'tokenSymbol' | 'destinationType'
+  >,
+  selection: RhinoDepositSelection,
+): boolean => {
+  const expectedType =
+    selection.chainId !== undefined ? 'EVM' : ADDRESS_TYPE_BY_RHINO_CHAIN[selection.chain];
+  return (
+    response.chain === selection.chain &&
+    response.destinationType === selection.destinationType &&
+    response.tokenSymbol?.toUpperCase() === selection.tokenSymbol.toUpperCase() &&
+    (expectedType === undefined || response.addressType === expectedType) &&
+    isValidRhinoDepositAddress(response.depositAddress, response.addressType)
+  );
 };
 
 /**
@@ -575,6 +631,10 @@ export const describeRhinoArrival = ({
       const lead = isConverted ? `Converted to ${receiveSymbol}` : `Arrives as ${receiveSymbol}`;
       return `${lead} in your savings${vault ? ` (${vault})` : ''}`;
     }
+    case 'AI_API': {
+      const lead = isConverted ? `Converted to ${receiveSymbol}` : `Arrives as ${receiveSymbol}`;
+      return `${lead} in your wallet${chainName ? ` on ${chainName}` : ''}, which pays for your AI agents`;
+    }
     case 'WALLET':
     default: {
       const lead = isConverted ? `Converted to ${receiveSymbol}` : `Arrives as ${receiveSymbol}`;
@@ -617,27 +677,66 @@ export type RhinoDepositStatusView = {
 };
 
 /**
- * How a deposit seen by rhino.fi is shown on the address screen. It covers only
+ * Whether rhino.fi's payout is the end of the deposit: a wallet deposit paid
+ * into the Safe itself (USDC, EURC, WBTC; USDT as USDC; BTC as WBTC), and
+ * everything sent for the AI API, which is paid into the Safe as USDC. The
+ * wallet's ETH is paid to the user's wallet deposit address instead, where our
+ * pipeline wraps it for the Safe, and the card's and savings' payouts go on
+ * through our pipeline too, so for those an executed payout is only rhino.fi's
+ * leg done.
+ */
+export const isRhinoPayoutFinal = (
+  deposit: Pick<RhinoDeposit, 'destinationType' | 'receiveSymbol'>,
+): boolean =>
+  deposit.destinationType === 'AI_API' ||
+  (deposit.destinationType === 'WALLET' && deposit.receiveSymbol !== 'ETH');
+
+/**
+ * Whether the deposit is done for good: rhino.fi has paid out, and its payout is
+ * the end of it (see `isRhinoPayoutFinal`). The wallet deposit screen uses
+ * this status to close and open Activity.
+ */
+export const isRhinoDepositComplete = (
+  deposit: Pick<RhinoDeposit, 'status' | 'destinationType' | 'receiveSymbol'>,
+): boolean => deposit.status === 'EXECUTED' && isRhinoPayoutFinal(deposit);
+
+/**
+ * How a deposit seen by rhino.fi is shown on the address screen. It covers
  * rhino.fi's leg: once the payout is executed, the regular deposit pipeline and
- * the activity feed take over.
+ * the activity feed take over, except for a payout into the Safe, which
+ * completes the deposit (see `isRhinoPayoutFinal`) and is said to.
+ *
+ * It names the token and chain the deposit came in as, which need not be the
+ * ones the screen was opened for (see `pickRhinoDeposit`): `chainName` is the
+ * deposit's chain.
  */
 export const getRhinoDepositStatusView = (
-  deposit: Pick<RhinoDeposit, 'status' | 'rejectReason'>,
+  deposit: Pick<
+    RhinoDeposit,
+    'status' | 'rejectReason' | 'tokenSymbol' | 'destinationType' | 'receiveSymbol'
+  >,
   chainName: string,
 ): RhinoDepositStatusView => {
+  const received = `Received ${deposit.tokenSymbol} on ${chainName} — on its way`;
   switch (deposit.status) {
     case 'DELAYED':
       return {
         tone: 'progress',
-        title: `Received on ${chainName} — on its way`,
+        title: received,
         body: 'This is taking longer than usual.',
       };
     case 'EXECUTED':
-      return {
-        tone: 'success',
-        title: `Received on ${chainName} — on its way`,
-        body: 'It will show in your activity shortly.',
-      };
+      return isRhinoDepositComplete(deposit)
+        ? {
+            tone: 'success',
+            title: 'Deposit complete',
+            body: `Your ${deposit.receiveSymbol} is in your wallet.`,
+          }
+        : {
+            tone: 'success',
+            title: received,
+            body: 'It will show in your activity shortly.',
+          };
     case 'REJECTED':
       return {
         tone: 'error',
@@ -653,27 +752,38 @@ export const getRhinoDepositStatusView = (
     case 'DETECTED':
     case 'ACCEPTED':
     default:
-      return { tone: 'progress', title: `Received on ${chainName} — on its way` };
+      return { tone: 'progress', title: received };
   }
 };
 
+/** Which deposit a screen's rhino.fi address is watching for. */
+export type RhinoDepositMatch = {
+  depositAddress: string;
+  addressType: string;
+  destinationType: RhinoDestinationType;
+};
+
 /**
- * The deposit to show for an address: the newest one sent to it on that chain.
- * The endpoint returns every rhino.fi deposit the user made since the screen
- * opened, which can include other chains and destinations.
+ * The deposit to show for an address: the newest one sent to it, for this
+ * destination, since the screen opened. The endpoint returns every rhino.fi
+ * deposit the user made since then, which can include other addresses and
+ * destinations.
+ *
+ * Neither the token nor the chain the screen was opened for narrows it. One
+ * address takes every token its route does (the card's takes USDC, USDT, ETH
+ * and more), and an EVM address is the same on every EVM chain, so a user who
+ * picked USDT on Arbitrum and sent USDC, or sent from Polygon, has still sent
+ * to this address. rhino.fi accepts it, and the screen must say so rather than
+ * keep scanning.
  */
 export const pickRhinoDeposit = (
   deposits: RhinoDeposit[] | undefined,
-  {
-    depositAddress,
-    chain,
-    addressType,
-  }: { depositAddress: string; chain: string; addressType: string },
+  { depositAddress, addressType, destinationType }: RhinoDepositMatch,
 ): RhinoDeposit | undefined =>
   (deposits ?? [])
     .filter(
       deposit =>
-        deposit.chain === chain &&
+        deposit.destinationType === destinationType &&
         isSameDepositAddress(deposit.depositAddress, depositAddress, addressType),
     )
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];

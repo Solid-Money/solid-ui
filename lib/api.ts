@@ -15,6 +15,7 @@ import {
 import { MOCK_REWARDS_USER_DATA, MOCK_TIER_BENEFITS } from '@/constants/rewards';
 import { isStockVaultType } from '@/constants/stockVaults';
 import { Cooldown, createBatchedLoader } from '@/lib/batchedLoader';
+import { getBotProtectionHeaders } from '@/lib/botProtection';
 import { readCashoutLimits } from '@/lib/cashoutLimits';
 import { fetchTokenTransferWithFallback } from '@/lib/data-source';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
@@ -22,6 +23,12 @@ import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import { TIER_MEMBERSHIP_PAYMENT_MODES } from '@/lib/tierUpgrade';
 import { toTransfiError } from '@/lib/transfiErrors';
 import { BridgeApiTransfer } from '@/lib/types/bank-transfer';
+import {
+  WalletTopUpAvailability,
+  WalletTopUpQuoteRequest,
+  WalletTopUpQuoteResponse,
+  WalletTopUpRecord,
+} from '@/lib/types/wallet-topup';
 import {
   WirexBankAccountType,
   WirexBankOverviewDto,
@@ -32,6 +39,13 @@ import {
   WirexBankTransferExecuteRequest,
   WirexWalletLinkChallengeDto,
 } from '@/lib/types/wirex-bank';
+import { parseSafeRecovery, parseSafeRecoveryBalances } from '@/lib/utils/safeRecovery';
+import {
+  isWalletTopUpAvailability,
+  isWalletTopUpQuoteResponse,
+  readWalletTopUpResponse,
+  toWalletTopUpRequestError,
+} from '@/lib/walletTopUp';
 import { useUserStore } from '@/store/useUserStore';
 
 import {
@@ -61,6 +75,8 @@ import {
   CardAccessResponse,
   CardBalanceResponseDto,
   CardCollateralAvailableDto,
+  CardCollateralOrder,
+  CardCollateralOrderPreviewResponse,
   CardCreditHistoryResponse,
   CardCreditSummary,
   CardDepositBonusConfig,
@@ -74,6 +90,8 @@ import {
   CardSpendDeploymentConfirmRequest,
   CardSpendDeploymentsResponse,
   CardSpendModeAccessResponse,
+  CardSpendOrder,
+  CardSpendOrderPreviewResponse,
   CardStatusResponse,
   CardTransaction,
   CardTransactionsResponse,
@@ -105,6 +123,7 @@ import {
   GetLifiQuoteParams,
   HistoricalAPYPoint,
   HoldingFundsPointsMultiplierConfig,
+  KnownAddressResponse,
   KycLink,
   KycLinkAgreements,
   KycLinkForExistingCustomer,
@@ -149,7 +168,11 @@ import {
   RhinoDepositAddressResponse,
   RhinoDepositAssetsResponse,
   RhinoDepositsResponse,
+  SafeRecovery,
+  SafeRecoveryBalancesResponse,
+  SafeRecoveryPrepared,
   SavingsSummaryResponse,
+  SignedTurnkeyRequest,
   SourceDepositInstructions,
   StatementDownload,
   StatementFormat,
@@ -207,8 +230,11 @@ import {
   YieldBoostSummary,
 } from './types';
 import { generateClientNonceData } from './utils/cardDetailsReveal';
+import { requireOrderArrays, requirePreviewLines } from './utils/orderPreview';
 import { decryptSecret, generateSessionId } from './utils/rainCardSecrets';
 import { revealWirexCardWithSession } from './utils/wirexCardReveal';
+
+import type { UserFeePromotionsResponse } from '@/lib/utils/feePromotion';
 
 // Helper function to get platform-specific headers
 export const getPlatformHeaders = () => {
@@ -1895,6 +1921,74 @@ export const getWirexBankTransfers = async (limit?: number): Promise<WirexBankTr
 };
 
 // -----------------------------------------------------------------------------
+// Wallet top-up — Apple Pay / Google Pay through Wirex's hosted checkout
+// -----------------------------------------------------------------------------
+
+const WALLET_TOPUP_BASE = `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wallet-topup`;
+
+const walletTopUpHeaders = (withBody = false) => {
+  const jwt = getJWTToken();
+  return {
+    ...(withBody ? { 'Content-Type': 'application/json' } : {}),
+    ...getPlatformHeaders(),
+    ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+  };
+};
+
+/**
+ * Whether this user is offered the top-up, and what the checkout needs to load.
+ *
+ * Always 200: an unavailable user comes back as `available: false` with the
+ * reason. The cohort and kill-switch checks answer without a Wirex call.
+ */
+export const getWalletTopUpAvailability = async (): Promise<WalletTopUpAvailability> => {
+  const response = await fetch(`${WALLET_TOPUP_BASE}/availability`, {
+    credentials: 'include',
+    headers: walletTopUpHeaders(),
+  });
+
+  if (!response.ok) throw response;
+
+  // An incomplete "yes" fails like a request would, so the row stays hidden.
+  return readWalletTopUpResponse(response, isWalletTopUpAvailability);
+};
+
+/**
+ * Price a top-up and mint the checkout token Wirex's checkout executes it with.
+ *
+ * Throws a `WalletTopUpRequestError` carrying the backend's `{ message, code }`:
+ * the amount step shows a 400's and a 429's message (they name the limit), and
+ * a Response body can only be read once.
+ */
+export const createWalletTopUpQuote = async (
+  body: WalletTopUpQuoteRequest,
+): Promise<WalletTopUpQuoteResponse> => {
+  const response = await fetch(`${WALLET_TOPUP_BASE}/quote`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: walletTopUpHeaders(true),
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) throw await toWalletTopUpRequestError(response);
+
+  // An incomplete quote fails here, under the amount, rather than in the review step.
+  return readWalletTopUpResponse(response, isWalletTopUpQuoteResponse);
+};
+
+/** One of the user's top-ups, refreshed from Wirex while it is still moving. */
+export const getWalletTopUp = async (estimationId: string): Promise<WalletTopUpRecord> => {
+  const response = await fetch(`${WALLET_TOPUP_BASE}/${encodeURIComponent(estimationId)}`, {
+    credentials: 'include',
+    headers: walletTopUpHeaders(),
+  });
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
+// -----------------------------------------------------------------------------
 // TransFi buy-crypto onramp
 // -----------------------------------------------------------------------------
 
@@ -2399,6 +2493,7 @@ export const getSubOrgIdByUsername = async (username: string) => {
     headers: {
       'Content-Type': 'application/json',
       ...getPlatformHeaders(),
+      ...(await getBotProtectionHeaders()),
     },
     credentials: 'include',
     body: JSON.stringify({
@@ -2850,9 +2945,14 @@ export const mockFetchTierBenefits = async (): Promise<TierBenefits[]> => {
   return Promise.resolve(MOCK_TIER_BENEFITS);
 };
 
-export const fetchTierBenefits = async (): Promise<TierBenefits[]> => {
+/**
+ * The tier comparison. `currency: 'EUR'` asks for the monthly caps in euros, at the tiers' euro
+ * caps — what a euro cardholder's cashback is capped at.
+ */
+export const fetchTierBenefits = async (currency?: MainCurrency): Promise<TierBenefits[]> => {
+  const query = currency === 'EUR' ? '?currency=EUR' : '';
   const response = await fetch(
-    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/rewards/tier-benefits`,
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/rewards/tier-benefits${query}`,
     {
       method: 'GET',
       headers: {
@@ -2877,6 +2977,50 @@ export const fetchTierBenefits = async (): Promise<TierBenefits[]> => {
 export const fetchProductFeeRates = async (): Promise<ProductFeeRates> => {
   const jwt = getJWTToken();
   const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/product-fees/rates`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getPlatformHeaders(),
+      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+    },
+    credentials: 'include',
+  });
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+/**
+ * The fee promotions running now that would save this user something, with
+ * how many free fees they have left under each — e.g. their next SEPA deposits
+ * to the euro account being free. Empty when nothing is running, and for a
+ * user whose plan already pays nothing on the promoted fee.
+ */
+export const fetchFeePromotions = async (): Promise<UserFeePromotionsResponse> => {
+  const jwt = getJWTToken();
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/product-fees/promotions`,
+    {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+/**
+ * The user's own KOL invite perk — the membership discount they can still
+ * take and their free SEPA months — as `{ perk }`, `perk` null when they hold
+ * none. Untrusted: read it through `readUserKolPerk`.
+ */
+export const fetchKolPerk = async (): Promise<unknown> => {
+  const jwt = getJWTToken();
+  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/kol-perks/me`, {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',
@@ -3230,6 +3374,7 @@ export const initGenericOtp = async (
       headers: {
         'Content-Type': 'application/json',
         ...getPlatformHeaders(),
+        ...(await getBotProtectionHeaders()),
         ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
       },
       credentials: 'include',
@@ -3270,7 +3415,25 @@ export const createBridgeTransfer = async (params: {
   return response.json();
 };
 
-export const verifyGenericOtp = async (otpId: string, otpCode: string, email: string) => {
+/**
+ * Response of `verify-generic-otp`. From the SEC-010 backend on, a verified
+ * code no longer changes the email: `stepUpRequired` asks for the account's
+ * passkey to sign the change (see {@link confirmEmailChange}), carrying
+ * `verificationToken`. An older backend omits the flag and has already saved
+ * the address.
+ */
+export type VerifyGenericOtpResponse = {
+  success: boolean;
+  message?: string;
+  verificationToken: string;
+  stepUpRequired?: boolean;
+};
+
+export const verifyGenericOtp = async (
+  otpId: string,
+  otpCode: string,
+  email: string,
+): Promise<VerifyGenericOtpResponse> => {
   const jwt = getJWTToken();
 
   const response = await fetch(
@@ -3287,7 +3450,44 @@ export const verifyGenericOtp = async (otpId: string, otpCode: string, email: st
         otpId,
         otpCode,
         email,
+        // This build finishes the change with a passkey (confirmEmailChange).
+        // The backend refuses builds that don't, before the code is spent:
+        // they would report success while the account kept its old address.
+        supportsPasskeyConfirmation: true,
       }),
+    },
+  );
+  const data = await response.json();
+  if (!response.ok) throw data;
+  return data;
+};
+
+/**
+ * Last step of an in-app email change. Hands the backend the Turnkey
+ * UPDATE_USER_EMAIL that the account's passkey just signed; the backend relays
+ * it to Turnkey and only saves the address once Turnkey accepts the signature,
+ * so a session token alone can never move the recovery email.
+ *
+ * `recoveryEmailHoldUntil` is when the new address can start an account
+ * recovery — a freshly changed one waits before it can.
+ */
+export const confirmEmailChange = async (
+  otpId: string,
+  signedRequest: SignedTurnkeyRequest,
+): Promise<{ success: boolean; email: string; recoveryEmailHoldUntil?: string }> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/confirm-email-change`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+      body: JSON.stringify({ otpId, signedRequest }),
     },
   );
   const data = await response.json();
@@ -3313,6 +3513,55 @@ export const createDeposit = async (deposit: Deposit): Promise<{ transactionHash
 
   return response.json();
 };
+
+/** An external wallet the user linked by signature; deposits may pull from it. */
+export type LinkedWallet = { address: string; linkedAt: string };
+
+const linkedWalletsRequest = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/linked-wallets${path}`,
+    {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  // Unlinking answers 204 with no body.
+  if (response.status === 204) return undefined as T;
+  if (!response.ok) throw await response.json().catch(() => ({}));
+  // A success whose body isn't JSON rejects rather than passing as empty.
+  return (await response.json()) as T;
+};
+
+export const getLinkedWallets = async (): Promise<LinkedWallet[]> => {
+  const wallets = await linkedWalletsRequest<unknown>('');
+  if (
+    !Array.isArray(wallets) ||
+    !wallets.every(wallet => typeof (wallet as { address?: unknown })?.address === 'string')
+  ) {
+    throw new Error('Unexpected response listing linked wallets');
+  }
+  return wallets as LinkedWallet[];
+};
+
+/** The message the wallet must sign to be linked; valid for one use, for 10 minutes. */
+export const createWalletLinkChallenge = (
+  address: string,
+): Promise<{ message: string; expiresAt: string }> =>
+  linkedWalletsRequest('/challenge', { method: 'POST', body: JSON.stringify({ address }) });
+
+export const linkWallet = (address: string, signature: string): Promise<LinkedWallet> =>
+  linkedWalletsRequest('', { method: 'POST', body: JSON.stringify({ address, signature }) });
+
+export const unlinkWallet = (address: string): Promise<void> =>
+  linkedWalletsRequest(`/${address}`, { method: 'DELETE' });
 
 export const depositTransactions = async (safeAddress: string): Promise<DepositTransaction[]> => {
   const jwt = getJWTToken();
@@ -3711,6 +3960,7 @@ export const initSignupOtp = async (email: string) => {
       headers: {
         'Content-Type': 'application/json',
         ...getPlatformHeaders(),
+        ...(await getBotProtectionHeaders()),
       },
       body: JSON.stringify({ email }),
     },
@@ -3840,6 +4090,7 @@ export const emailExists = async (email: string): Promise<boolean> => {
       method: 'HEAD',
       headers: {
         ...getPlatformHeaders(),
+        ...(await getBotProtectionHeaders()),
       },
     },
   );
@@ -4542,6 +4793,189 @@ export const setCardMainCurrency = async (
 };
 
 /**
+ * The Wirex card's saved spend order: one database read on the backend, no chain call, so it is
+ * cheap enough to back every Spendable figure.
+ */
+export const getCardSpendOrder = async (): Promise<CardSpendOrder> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/spend-order`, {
+    headers: {
+      ...getPlatformHeaders(),
+      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+    },
+    credentials: 'include',
+  });
+
+  if (!response.ok) throw response;
+
+  return requireOrderArrays<CardSpendOrder>(
+    await response.json(),
+    ['spendOrder', 'spendExcluded'],
+    'spend order',
+  );
+};
+
+/**
+ * Saves the order the card spends balances in and the ones it never uses. No transaction: it
+ * takes effect on the next payment. The default order with nothing excluded clears it.
+ */
+export const setCardSpendOrder = async (body: {
+  order: string[];
+  excluded: string[];
+}): Promise<CardSpendOrder> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/spend-order`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getPlatformHeaders(),
+      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+    },
+    credentials: 'include',
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) throw response;
+
+  return requireOrderArrays<CardSpendOrder>(
+    await response.json(),
+    ['spendOrder', 'spendExcluded'],
+    'spend order',
+  );
+};
+
+/**
+ * How a purchase would be paid under a (possibly unsaved) spend order, from the backend's own
+ * selection. `amount` is in `currency` for USD and EUR, and in dollars for any other currency.
+ */
+export const getCardSpendOrderPreview = async (params: {
+  amount: number;
+  currency: string;
+  order?: string[];
+  excluded?: string[];
+}): Promise<CardSpendOrderPreviewResponse> => {
+  const jwt = getJWTToken();
+  const query = new URLSearchParams({
+    amount: String(params.amount),
+    currency: params.currency,
+  });
+  if (params.order) query.set('order', params.order.join(','));
+  if (params.excluded) query.set('excluded', params.excluded.join(','));
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/spend-order/preview?${query.toString()}`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return requirePreviewLines<CardSpendOrderPreviewResponse>(await response.json(), 'spend order');
+};
+
+/**
+ * The order the Wirex card locks collateral in when it borrows: one database read on the backend,
+ * no chain call. The full list always comes back, the default when none was saved.
+ */
+export const getCardCollateralOrder = async (): Promise<CardCollateralOrder> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/collateral-order`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return requireOrderArrays<CardCollateralOrder>(
+    await response.json(),
+    ['collateralOrder', 'defaultCollateralOrder'],
+    'collateral order',
+  );
+};
+
+/**
+ * Saves the order the card locks collateral in. Reorder only: every key stays in it. No
+ * transaction: it governs the next purchase's new locks, and collateral already locked stays
+ * locked. Saving the default order clears it.
+ */
+export const setCardCollateralOrder = async (body: {
+  order: string[];
+}): Promise<CardCollateralOrder> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/collateral-order`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+      body: JSON.stringify(body),
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return requireOrderArrays<CardCollateralOrder>(
+    await response.json(),
+    ['collateralOrder', 'defaultCollateralOrder'],
+    'collateral order',
+  );
+};
+
+/**
+ * What a purchase would newly lock under a (possibly unsaved) collateral order, simulated by the
+ * backend. `amount` is in `currency` for USD and EUR, and in dollars for any other currency.
+ */
+export const getCardCollateralOrderPreview = async (params: {
+  amount: number;
+  currency: string;
+  order?: string[];
+}): Promise<CardCollateralOrderPreviewResponse> => {
+  const jwt = getJWTToken();
+  const query = new URLSearchParams({
+    amount: String(params.amount),
+    currency: params.currency,
+  });
+  if (params.order) query.set('order', params.order.join(','));
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/collateral-order/preview?${query.toString()}`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return requirePreviewLines<CardCollateralOrderPreviewResponse>(
+    await response.json(),
+    'collateral order',
+  );
+};
+
+/**
  * Every spend-module deployment and whether this user has already enabled each one.
  *
  * Its own request rather than a field on the registration read, for the same reason the
@@ -5001,6 +5435,88 @@ export const deleteDirectDepositSession = async (
   return response.json();
 };
 
+// Safe recovery: funds in the user's Safe on networks the app does not run on
+
+/** How long `execute` may take: deploying the Safe, sending, and the receipt. */
+const SAFE_RECOVERY_EXECUTE_TIMEOUT_MS = 150_000;
+
+/** Reads: the balances read the chain, so they get more than a plain lookup. */
+const SAFE_RECOVERY_READ_TIMEOUT_MS = 20_000;
+
+/**
+ * Reads a recovery response inside the request's deadline: the status check and the body both,
+ * so a body that stalls after the headers still times out. A non-OK response is thrown as is.
+ */
+const readSafeRecovery =
+  <T>(parse: (body: unknown) => T) =>
+  async (response: Response): Promise<T> => {
+    if (!response.ok) throw response;
+    return parse(await response.json());
+  };
+
+const safeRecoveryHeaders = (): Record<string, string> => {
+  const jwt = getJWTToken();
+  return {
+    'Content-Type': 'application/json',
+    ...getPlatformHeaders(),
+    ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+  };
+};
+
+/** Tokens in the user's Safe on networks the app does not run on (Plasma). */
+export const getSafeRecoveryBalances = (): Promise<SafeRecoveryBalancesResponse> =>
+  fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/safe-recovery/balances`,
+    { headers: safeRecoveryHeaders(), credentials: 'include' },
+    SAFE_RECOVERY_READ_TIMEOUT_MS,
+    readSafeRecovery(parseSafeRecoveryBalances),
+  );
+
+/**
+ * The Safe transaction that moves the whole balance of one token back into
+ * Solid. The backend picks the destination and amount; the caller checks them
+ * before asking the user to sign.
+ */
+export const prepareSafeRecovery = async (request: {
+  chainId: number;
+  tokenAddress: string;
+}): Promise<SafeRecoveryPrepared> =>
+  fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/safe-recovery/prepare`,
+    {
+      method: 'POST',
+      headers: safeRecoveryHeaders(),
+      credentials: 'include',
+      body: JSON.stringify(request),
+    },
+    DIRECT_DEPOSIT_SESSION_TIMEOUT_MS,
+    // Checked field by field before signing, by `verifiedSafeRecoveryHash`.
+    readSafeRecovery(body => body as SafeRecoveryPrepared),
+  );
+
+/** Hand over the user's signature; the backend relays the Safe transaction. */
+export const executeSafeRecovery = (id: string, signature: string): Promise<SafeRecovery> =>
+  fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/safe-recovery/${encodeURIComponent(id)}/execute`,
+    {
+      method: 'POST',
+      headers: safeRecoveryHeaders(),
+      credentials: 'include',
+      body: JSON.stringify({ signature }),
+    },
+    SAFE_RECOVERY_EXECUTE_TIMEOUT_MS,
+    readSafeRecovery(parseSafeRecovery),
+  );
+
+/** One recovery, its status read fresh from the chain when still on its way. */
+export const getSafeRecovery = (id: string): Promise<SafeRecovery> =>
+  fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/safe-recovery/${encodeURIComponent(id)}`,
+    { headers: safeRecoveryHeaders(), credentials: 'include' },
+    SAFE_RECOVERY_READ_TIMEOUT_MS,
+    readSafeRecovery(parseSafeRecovery),
+  );
+
 // rhino.fi Smart Deposit Address API
 
 /**
@@ -5107,6 +5623,9 @@ export const fetchHistoricalAPY = async (
     case VaultType.EUR:
       params.set('vault', VaultType.EUR);
       break;
+    case VaultType.BTC:
+      params.set('vault', VaultType.BTC);
+      break;
     default:
   }
   const response = await axios.get<HistoricalAPYPoint[]>(
@@ -5125,6 +5644,7 @@ export const startPasskeyRecovery = async (username: string, targetPublicKey: st
       username,
       targetPublicKey,
     },
+    { headers: await getBotProtectionHeaders() },
   );
   return response.data;
 };
@@ -5158,6 +5678,7 @@ export const initRecoveryOtp = async (
       headers: {
         'Content-Type': 'application/json',
         ...getPlatformHeaders(),
+        ...(await getBotProtectionHeaders()),
       },
       body: JSON.stringify({
         identifier: trimmed,
@@ -5211,11 +5732,19 @@ export const verifyRecoveryOtp = async (
   return data;
 };
 
+/**
+ * The swap list is part of every wallet balance read (it decides which tokens show), and the
+ * global axios has no timeout: a hung request held the whole read, and the home balances behind
+ * it, until the OS gave up. Without the list the read degrades as it already does on a failure.
+ */
+const TOKEN_LIST_TIMEOUT_MS = 10_000;
+
 export const fetchTokenList = async (params: SwapTokenRequest) => {
   const response = await axios.get<SwapTokenResponse[]>(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/swap-tokens`,
     {
       params,
+      timeout: TOKEN_LIST_TIMEOUT_MS,
     },
   );
   return response.data;
@@ -5325,6 +5854,27 @@ export const revokeAgentApiKey = async (id: string): Promise<void> => {
 export const fetchAddressBook = async (): Promise<AddressBookResponse[]> => {
   const jwt = getJWTToken();
   const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/address-book`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getPlatformHeaders(),
+      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+    },
+    credentials: 'include',
+  });
+
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+/**
+ * Addresses the feed can name without a saved contact: the user's own wallets ("your wallet") and
+ * Solid's (cashback and referral payouts, the deposit account). Lower priority than the user's own
+ * contacts, which they named themselves.
+ */
+export const fetchKnownAddresses = async (): Promise<KnownAddressResponse[]> => {
+  const jwt = getJWTToken();
+  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/address-book/known`, {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',
@@ -5518,7 +6068,16 @@ export const ensureWebhookSubscription = async (): Promise<EnsureWebhookResponse
 
 // Push Notification Token Management
 
-export const registerPushToken = async (token: string, platform: string) => {
+/**
+ * Register this device's push token. `timezone` (the device's IANA zone) lets
+ * marketing nudges wait out the user's quiet hours; `appVersion` lets the
+ * backend tell which builds a token belongs to. Older backends ignore both.
+ */
+export const registerPushToken = async (
+  token: string,
+  platform: string,
+  device: { timezone?: string; appVersion?: string } = {},
+) => {
   const jwt = getJWTToken();
   const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/users/push-token`, {
     method: 'POST',
@@ -5528,7 +6087,7 @@ export const registerPushToken = async (token: string, platform: string) => {
       ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
     },
     credentials: 'include',
-    body: JSON.stringify({ token, platform }),
+    body: JSON.stringify({ token, platform, ...device }),
   });
   if (!response.ok) throw response;
   return response.json();

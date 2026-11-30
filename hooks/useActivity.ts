@@ -18,7 +18,11 @@ import { useActivityStore } from '@/store/useActivityStore';
 import { useActivityActions } from './useActivityActions';
 import { useActivityRefresh } from './useActivityRefresh';
 import { useUserTransactions } from './useAnalytics';
-import { isBaseWithdrawRequest, useBaseWithdrawRequests } from './useBaseWithdrawRequests';
+import {
+  baseWithdrawRequestKey,
+  isBaseWithdrawRequest,
+  useBaseWithdrawRequests,
+} from './useBaseWithdrawRequests';
 import { useStockVaultTransactions } from './useStockVaultTransactions';
 
 export interface CreateActivityParams {
@@ -246,7 +250,7 @@ export function useActivity() {
     );
     userEvents = userEvents.map(activity => {
       if (!isBaseWithdrawRequest(activity)) return activity;
-      const request = baseWithdrawRequests[activity.hash.toLowerCase()];
+      const request = baseWithdrawRequests[baseWithdrawRequestKey(activity)];
       if (!request) return { ...activity, status: TransactionStatus.PROCESSING };
       const withRequestId = { ...activity, requestId: request.requestId };
       if (request.status === 'pending') {
@@ -270,9 +274,10 @@ export function useActivity() {
     //
     // Each withdraw is matched against its own vault's subgraph: soEURC, soETH and
     // soFUSE against theirs, a stock vault's against its rows of the stocks subgraph,
-    // soUSD (or no vault) against the USD one. A soUSD request on Base, and a stock
-    // vault's in a build without the stocks subgraph, is read from its queue above instead. A matched request carries its id, and a
-    // cancelled one reads as CANCELLED rather than staying PROCESSING.
+    // soUSD (or no vault) against the USD one. A request read from its queue above
+    // (soUSD and soETH on Base, soBTC on Ethereum, and a stock vault's in a build
+    // without the stocks subgraph) is skipped here. A matched request carries its id,
+    // and a cancelled one reads as CANCELLED rather than staying PROCESSING.
     userEvents = userEvents.map(activity => {
       if (
         activity.type !== TransactionType.WITHDRAW ||
@@ -283,16 +288,21 @@ export function useActivity() {
       }
 
       const vault = getVaultKey(activity.symbol);
+      // soBTC has no subgraph. Its requests on the Ethereum queue (WBTC) are read on-chain above;
+      // anything else stays processing rather than being looked up in the USD vault's
+      // withdrawals, where it never appears.
       const stock = getStockVaultByTicker(vault ?? undefined);
       const vaultWithdraws = stock
         ? stockWithdraws?.filter(w => isStockVaultRow(w, stock.vault))
-        : vault === 'EUR'
-          ? eurWithdraws
-          : vault === 'ETH'
-            ? ethWithdraws
-            : vault === 'FUSE'
-              ? fuseWithdraws
-              : withdraws;
+        : vault === 'BTC'
+          ? undefined
+          : vault === 'EUR'
+            ? eurWithdraws
+            : vault === 'ETH'
+              ? ethWithdraws
+              : vault === 'FUSE'
+                ? fuseWithdraws
+                : withdraws;
 
       // Subgraph data not yet available — show PROCESSING (on-chain tx succeeded,
       // waiting for solver fulfillment) instead of PENDING which implies the

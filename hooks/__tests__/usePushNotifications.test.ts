@@ -1,4 +1,5 @@
 import { path } from '@/constants/path';
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
 
 // The hook pulls in expo-notifications, firebase messaging and the API client
 // at import time. None of that is involved in routing or attribution, which is
@@ -11,6 +12,7 @@ jest.mock('@react-native-firebase/messaging', () => () => ({ onTokenRefresh: jes
 jest.mock('@/lib/api', () => ({ registerPushToken: jest.fn() }));
 jest.mock('@/lib/registerForPushNotifications', () => ({
   registerForPushNotificationsAsync: jest.fn(),
+  pushDeviceInfo: jest.fn(() => ({})),
 }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
 // Both zustand stores the hook imports persist through MMKV, whose native
@@ -58,9 +60,73 @@ describe('routeForLink', () => {
     ['/rewards/refer', path.REFER],
     ['/rewards/refer/invites', path.REFER_INVITES],
     ['/savings/fuse', path.SAVINGS_FUSE],
+    ['/earn', path.EARN],
     ['/support', path.SUPPORT],
   ])('maps %s to its screen', (p, expected) => {
     expect(routeForLink(link(p))).toEqual(expected);
+  });
+
+  describe('paths whose query picks the destination', () => {
+    const ID = '000000000000000000000001';
+
+    it('opens the savings vault a link names', () => {
+      expect(routeForLink(link('/savings?vault=eur&utm_medium=push'))).toEqual({
+        pathname: '/savings',
+        params: { vault: 'eur' },
+      });
+    });
+
+    it('opens the savings screen for a vault it does not know', () => {
+      expect(routeForLink(link('/savings?vault=doge'))).toEqual(path.SAVINGS);
+    });
+
+    describe('an AI API limit push', () => {
+      const KEY_ID = '65f1a2b3c4d5e6f7a8b9c0d1';
+
+      it('opens that key’s limit, passing on only the key and the view', () => {
+        expect(
+          routeForLink(
+            link(
+              `/rewards/ai-api?key=${KEY_ID}&view=limit&utm_source=ai_api_limit_warning&utm_medium=push&utm_campaign=ai_api`,
+            ),
+          ),
+        ).toEqual({ pathname: '/rewards/ai-api', params: { key: KEY_ID, view: 'limit' } });
+      });
+
+      it('opens the key without a view it does not know', () => {
+        expect(routeForLink(link(`/rewards/ai-api?key=${KEY_ID}&view=delete`))).toEqual({
+          pathname: '/rewards/ai-api',
+          params: { key: KEY_ID },
+        });
+      });
+
+      it.each([
+        ['a key that is not an id', '/rewards/ai-api?key=../../card&view=limit'],
+        ['a key one character short', `/rewards/ai-api?key=${KEY_ID.slice(1)}&view=limit`],
+        ['a view without a key', '/rewards/ai-api?view=limit'],
+      ])('opens the AI API screen alone for %s', (_label, p) => {
+        expect(routeForLink(link(p))).toEqual(path.AI_API);
+      });
+    });
+
+    it('opens What’s New on the page a campaign chose, passing on only those params', () => {
+      expect(
+        routeForLink(link(`/?whatsNew=${ID}&whatsNewStep=2&utm_source=x_a&utm_campaign=x`)),
+      ).toEqual({ pathname: '/', params: { whatsNew: ID, whatsNewStep: '2' } });
+    });
+
+    it.each([
+      ['/?deposit=open', { deposit: 'open' }],
+      ['/?deposit=cash', { deposit: 'cash' }],
+      ['/?spendMode=open', { spendMode: 'open' }],
+    ])('opens %s over Home', (p, params) => {
+      expect(routeForLink(link(p))).toEqual({ pathname: '/', params });
+    });
+
+    it('opens plain Home for Home params it cannot read', () => {
+      expect(routeForLink(link('/?deposit=crypto&screen=card-info'))).toEqual(path.HOME);
+      expect(routeForLink(link('/?whatsNew=not-an-id'))).toEqual(path.HOME);
+    });
   });
 
   it('ignores the campaign query', () => {
@@ -79,10 +145,35 @@ describe('routeForLink', () => {
     );
   });
 
-  it('returns nothing for a link it cannot place, rather than guessing', () => {
-    expect(routeForLink(link('/some/unknown/screen'))).toBeUndefined();
+  it('opens any other in-app path the way a Universal Link would', () => {
+    // An admin can point an automated nudge at a screen this map does not
+    // list; it opens without an app release, keeping its own params but not
+    // the campaign's.
+    expect(routeForLink(link('/coins'))).toEqual('/coins');
+    expect(routeForLink(link('/deposit?method=bank&utm_source=deposit_sepa'))).toEqual({
+      pathname: '/deposit',
+      params: { method: 'bank' },
+    });
+  });
+
+  it('refuses the screens a push must never open by path', () => {
+    expect(routeForLink(link('/settings/delete-account'))).toBeUndefined();
+    expect(routeForLink(link('/signup'))).toBeUndefined();
+    expect(routeForLink(link('/recovery'))).toBeUndefined();
+    expect(routeForLink(link('/card/3ds/abc'))).toBeUndefined();
+  });
+
+  it('returns nothing for a link it cannot read, rather than guessing', () => {
+    expect(routeForLink(link('/a b'))).toBeUndefined();
     expect(routeForLink('not a url')).toBeUndefined();
     expect(routeForLink(undefined)).toBeUndefined();
+  });
+
+  it('refuses a long path with a bad character at once, without backtracking', () => {
+    const started = Date.now();
+    expect(routeForLink(link(`/${'a'.repeat(5000)} b`))).toBeUndefined();
+    expect(routeForLink(link(`/x/${'a'.repeat(5000)}/`))).toEqual(`/x/${'a'.repeat(5000)}`);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 
   describe('host allowlist', () => {
@@ -176,6 +267,35 @@ describe('getNotificationRoute', () => {
         }),
       ).toEqual(path.REFERRAL_PROGRAM);
     });
+
+    it('sends a portal campaign push where its variant points', () => {
+      expect(
+        getNotificationRoute({
+          type: 'campaign-euro_yield_nov-b',
+          link: link('/?deposit=cash&utm_source=euro_yield_nov_b&utm_medium=push'),
+        }),
+      ).toEqual({ pathname: '/', params: { deposit: 'cash' } });
+
+      expect(
+        getNotificationRoute({
+          type: 'campaign-test',
+          link: link('/savings?vault=eur&utm_source=test_a&utm_medium=push'),
+        }),
+      ).toEqual({ pathname: '/savings', params: { vault: 'eur' } });
+    });
+
+    it('opens the limit of the key an AI API limit push is about', () => {
+      const keyId = '65f1a2b3c4d5e6f7a8b9c0d1';
+      expect(
+        getNotificationRoute({
+          type: 'ai_api_limit_warning',
+          keyId,
+          link: link(
+            `/rewards/ai-api?key=${keyId}&view=limit&utm_source=ai_api_limit_warning&utm_medium=push`,
+          ),
+        }),
+      ).toEqual({ pathname: '/rewards/ai-api', params: { key: keyId, view: 'limit' } });
+    });
   });
 
   describe('transaction pushes, which have no link', () => {
@@ -216,8 +336,25 @@ describe('getNotificationRoute', () => {
       ['rewards-tier-reached', path.REWARDS],
       ['ai_api_limit_reached', path.AI_API],
       ['ai_api_paused', path.AI_API],
+      ['tier_balance_unlocked', path.REWARDS_BENEFITS],
+      ['tier_balance_grace_started', path.REWARDS_BENEFITS],
+      ['tier_balance_grace_cleared', path.REWARDS_BENEFITS],
+      ['tier_balance_ended', path.REWARDS_BENEFITS],
     ])('still routes %s on its type', (type, expected) => {
       expect(getNotificationRoute({ type })).toEqual(expected);
+    });
+
+    it('opens the tier benefits for a Hold in Earn push, whatever form its link takes', () => {
+      expect(
+        getNotificationRoute({
+          type: 'tier_balance_grace_started',
+          link: link('/rewards/benefits'),
+        }),
+      ).toEqual(path.REWARDS_BENEFITS);
+      // The bare path the backend may send: unreadable as a URL, so the type decides.
+      expect(
+        getNotificationRoute({ type: 'tier_balance_grace_started', link: '/rewards/benefits' }),
+      ).toEqual(path.REWARDS_BENEFITS);
     });
 
     it('opens the support chat for a support reply, whatever its link', () => {
@@ -258,6 +395,23 @@ const responseFor = (identifier: string, data: Record<string, string>) => ({
   notification: { request: { identifier, content: { data } } },
 });
 
+/**
+ * The same tap on iOS, for a push sent through FCM: `content.data` is null and
+ * the data keys sit in the APNs payload on `trigger.payload`.
+ */
+const iosResponseFor = (identifier: string, data: Record<string, string>) => ({
+  notification: {
+    request: {
+      identifier,
+      content: { data: null },
+      trigger: {
+        type: 'push',
+        payload: { aps: { sound: 'default' }, 'gcm.message_id': '1', ...data },
+      },
+    },
+  },
+});
+
 describe('handleNotificationResponse', () => {
   beforeEach(() => resetHandledResponses());
 
@@ -269,6 +423,83 @@ describe('handleNotificationResponse', () => {
     handleNotificationResponse(responseFor('n1', spend), navigate);
 
     expect(navigate).toHaveBeenCalledWith('/activity/card-tx_1');
+  });
+
+  describe('on iOS', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { track } = require('@/lib/analytics');
+
+    beforeEach(() => track.mockClear());
+
+    it('opens the transaction a spend push is about, not home', () => {
+      const navigate = jest.fn();
+
+      handleNotificationResponse(iosResponseFor('n1', spend), navigate);
+
+      expect(navigate).toHaveBeenCalledWith('/activity/card-tx_1');
+    });
+
+    it('follows the deep link a lifecycle push carries', () => {
+      const navigate = jest.fn();
+
+      handleNotificationResponse(
+        iosResponseFor('n1', {
+          type: 'kyc-approved',
+          link: link('/card?utm_source=id_verified_your_card_is_ready&utm_medium=push'),
+        }),
+        navigate,
+      );
+
+      expect(navigate).toHaveBeenCalledWith(path.CARD_INFO);
+    });
+
+    it('records the automated nudge and version the push came from', () => {
+      handleNotificationResponse(
+        iosResponseFor('n-nudge', {
+          type: 'no-deposit-reminder',
+          stage: '1',
+          nudge_key: 'no-deposit-reminder-1',
+          nudge_version: '3',
+          utm_source: 'reminder_1',
+          utm_medium: 'push',
+          utm_campaign: 'solid_engagement',
+          link: link('/?utm_source=reminder_1'),
+        }),
+        jest.fn(),
+      );
+
+      expect(track).toHaveBeenCalledWith(
+        TRACKING_EVENTS.PUSH_NOTIFICATION_OPENED,
+        expect.objectContaining({
+          notification_type: 'no-deposit-reminder',
+          nudge_key: 'no-deposit-reminder-1',
+          nudge_version: '3',
+        }),
+      );
+    });
+
+    it('records the open with its type and campaign', () => {
+      handleNotificationResponse(
+        iosResponseFor('n1', {
+          ...spend,
+          utm_source: 'card_approved',
+          utm_medium: 'push',
+          utm_campaign: 'solid_transactional',
+        }),
+        jest.fn(),
+      );
+
+      expect(track).toHaveBeenCalledWith(
+        TRACKING_EVENTS.PUSH_NOTIFICATION_OPENED,
+        expect.objectContaining({
+          notification_type: 'card-transaction',
+          utm_source: 'card_approved',
+          utm_medium: 'push',
+          utm_campaign: 'solid_transactional',
+          status: 'approved',
+        }),
+      );
+    });
   });
 
   it('acts on one tap once, however many times it is delivered', () => {

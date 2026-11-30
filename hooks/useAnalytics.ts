@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { keepPreviousData, QueryClient, useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { focusManager, keepPreviousData, QueryClient, useQuery } from '@tanstack/react-query';
 import { secondsToMilliseconds } from 'date-fns';
 import { formatUnits } from 'viem';
 import { fuse, mainnet } from 'viem/chains';
@@ -30,6 +30,7 @@ import {
   getBankTransfers,
 } from '@/lib/api';
 import { ADDRESSES } from '@/lib/config';
+import { displayApy, newVaultChangesAt } from '@/lib/displayApy';
 import {
   APYs,
   BankTransferActivityItem,
@@ -53,11 +54,8 @@ import { withRefreshToken } from '@/lib/utils';
 import { fetchStockVaultTransactions } from './useStockVaultTransactions';
 
 const ANALYTICS = 'analytics';
-const ApyToDays = {
-  sevenDay: 7,
-  fifteenDay: 15,
-  thirtyDay: 30,
-};
+/** setTimeout's longest delay; a longer one fires at once. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /**
  * The analytics key for a vault: the vault itself, or the USD vault when none is
@@ -172,6 +170,8 @@ export const userTransactionsQueryOptions = (
         bridges: [],
       };
     }
+    // soBTC has no subgraph: an empty history, never the USD vault's.
+    if (vault === VaultType.BTC) return EMPTY_USER_TRANSACTIONS;
     const client =
       vault === VaultType.ETH
         ? getInfoClientEth()
@@ -632,51 +632,66 @@ export const useAPYs = (vault?: VaultType) => {
 
 export type MaxAPY = { maxAPY: number; maxAPYDays: number; isAPYsLoading: boolean };
 
-/** The best of a vault's 7, 15 and 30-day APYs, 0 when it has none. */
-const maxAPYOf = (apys: APYs | undefined, isAPYsLoading: boolean): MaxAPY => {
-  const thirtyDay = apys?.thirtyDay ?? 0;
-  const fifteenDay = apys?.fifteenDay ?? 0;
-  const sevenDay = apys?.sevenDay ?? 0;
-
-  const candidates = [
-    { apy: sevenDay, days: ApyToDays.sevenDay },
-    { apy: fifteenDay, days: ApyToDays.fifteenDay },
-    { apy: thirtyDay, days: ApyToDays.thirtyDay },
-  ].filter(e => e.apy > 0);
-
-  const best = candidates.reduce<(typeof candidates)[0] | undefined>(
-    (a, b) => (!a || b.apy > a.apy ? b : a),
-    undefined,
+/**
+ * The APY a vault is shown at: its trailing day while it is under 15 days old,
+ * otherwise the best of its 7, 15 and 30-day windows (see displayApy).
+ */
+export const useMaxAPY = (vault?: VaultType): MaxAPY => {
+  const { data: apys, dataUpdatedAt, isLoading: isAPYsLoading } = useAPYs(vault);
+  // Whether the vault counts as new turns on the clock, not the data: re-render when
+  // it changes, which an unchanged poll would not do.
+  const [now, setNow] = useState(() => Date.now());
+  // Polls can return structurally identical data; their update timestamp still
+  // refreshes the device clock. Focus also handles clock corrections while away.
+  useEffect(() => {
+    setNow(Date.now());
+  }, [apys, dataUpdatedAt]);
+  useEffect(
+    () =>
+      focusManager.subscribe(focused => {
+        if (focused) setNow(Date.now());
+      }),
+    [],
   );
+  const changesAt = newVaultChangesAt(apys, now);
+  useEffect(() => {
+    if (changesAt === undefined) return;
+    const refresh = () => {
+      const currentTime = Date.now();
+      if (currentTime < changesAt) {
+        timer = setTimeout(refresh, Math.min(changesAt - currentTime, MAX_TIMEOUT_MS));
+      } else {
+        setNow(currentTime);
+      }
+    };
+    let timer = setTimeout(refresh, Math.min(Math.max(changesAt - Date.now(), 0), MAX_TIMEOUT_MS));
+    return () => clearTimeout(timer);
+  }, [changesAt, now]);
+  const { apy, days } = displayApy(apys, now);
 
   return {
-    maxAPY: best?.apy ?? 0,
-    maxAPYDays: best?.days ?? ApyToDays.thirtyDay,
+    maxAPY: apy,
+    maxAPYDays: days,
     isAPYsLoading,
   };
 };
 
-export const useMaxAPY = (vault?: VaultType): MaxAPY => {
-  const { data: apys, isLoading: isAPYsLoading } = useAPYs(vault);
-  return maxAPYOf(apys, isAPYsLoading);
-};
-
 /**
  * {@link useMaxAPY} for every vault at once, from the one APY read: for the screens
- * that list the stock vaults, where a hook call per vault would not do.
+ * that list the stock vaults, where a hook call per vault would not do. Each rate is
+ * read as `useMaxAPY` reads it (see displayApy), as of the latest poll.
  */
 export const useMaxAPYs = (): Record<VaultType, MaxAPY> => {
-  const { data, isLoading } = useAPYsByAsset();
-  return useMemo(
-    () =>
-      Object.fromEntries(
-        Object.values(VaultType).map(type => [
-          type,
-          maxAPYOf(data?.[type] ?? undefined, isLoading),
-        ]),
-      ) as Record<VaultType, MaxAPY>,
-    [data, isLoading],
-  );
+  const { data, dataUpdatedAt, isLoading } = useAPYsByAsset();
+  return useMemo(() => {
+    const now = dataUpdatedAt || Date.now();
+    return Object.fromEntries(
+      Object.values(VaultType).map(type => {
+        const { apy, days } = displayApy(data?.[type] ?? undefined, now);
+        return [type, { maxAPY: apy, maxAPYDays: days, isAPYsLoading: isLoading }];
+      }),
+    ) as Record<VaultType, MaxAPY>;
+  }, [data, dataUpdatedAt, isLoading]);
 };
 
 export const formatVaultBreakdown = (vaultBreakdown: VaultBreakdown[]): VaultBreakdown[] => {

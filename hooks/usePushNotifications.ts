@@ -5,12 +5,18 @@ import { Href, useNavigationContainerRef, useRouter } from 'expo-router';
 import messaging from '@react-native-firebase/messaging';
 
 import { KNOWN_HOSTS } from '@/constants/deeplink';
+import { homeLinkParamsFor, parseHomeLinkAction } from '@/constants/homeLinkParams';
 import { cardThreeDsRequestPath, cardTransactionDetailPath, path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
 import { registerPushToken } from '@/lib/api';
-import { registerForPushNotificationsAsync } from '@/lib/registerForPushNotifications';
+import { pushNotificationData } from '@/lib/pushNotificationData';
+import {
+  pushDeviceInfo,
+  registerForPushNotificationsAsync,
+} from '@/lib/registerForPushNotifications';
 import { SUPPORT_PUSH_TYPE } from '@/lib/support/focus';
+import { VaultType } from '@/lib/types';
 import { useAttributionStore } from '@/store/useAttributionStore';
 import { useUserStore } from '@/store/useUserStore';
 
@@ -75,6 +81,13 @@ type NotificationData = {
    * pushes, whose destination is one transaction and cannot be a static URL.
    */
   link?: string;
+  /**
+   * The automated nudge the push belongs to (Growth → Automated nudges) and
+   * the version of it that was sent, so an open can be credited to the exact
+   * copy an admin saved.
+   */
+  nudge_key?: string;
+  nudge_version?: string;
 };
 
 /**
@@ -107,8 +120,68 @@ const ROUTE_BY_LINK_PATH: Record<string, Href> = {
   '/rewards/refer': path.REFER,
   '/rewards/refer/invites': path.REFER_INVITES,
   '/savings/fuse': path.SAVINGS_FUSE,
+  '/earn': path.EARN,
   '/support': path.SUPPORT,
 };
+
+/** Vaults `/savings?vault=` may open: the savings screen's own selector values. */
+const LINKABLE_VAULTS: readonly string[] = Object.values(VaultType);
+
+/**
+ * Screens a push link never opens by path, even though the router knows them:
+ * signup, recovery and onboarding (a signed-in user has no business there),
+ * the permission and scanner screens, and settings, where a mistyped link must
+ * not land someone on account deletion. A path here falls back to `type`.
+ */
+const PUSH_LINK_DENIED_PREFIXES: readonly string[] = [
+  '/signup',
+  '/onboarding',
+  '/welcome',
+  '/recovery',
+  '/passkey-not-supported',
+  '/notifications',
+  '/rescue-token',
+  '/qr-scanner',
+  '/extensions',
+  '/settings',
+  '/agent',
+  '/card/3ds',
+];
+
+/**
+ * A plain in-app path: segments of letters, digits and `-._~`, no `//`.
+ * Exactly one slash between segments (not an optional one inside the repeat),
+ * so a long segment followed by a refused character fails in linear time.
+ */
+const PUSH_LINK_PATH = /^\/(?:[A-Za-z0-9\-._~]+(?:\/[A-Za-z0-9\-._~]+)*\/?)?$/;
+
+/** A query param an in-app route may read; campaign params stay with attribution. */
+const PUSH_LINK_PARAM = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+
+/**
+ * Any other in-app path, the way a Universal Link would open it
+ * (`redirectSystemPath`), so a nudge an admin points at a new screen opens it
+ * without an app release. Only plain paths outside the denied ones, and only
+ * short non-campaign params ride along.
+ */
+function anyInAppRoute(url: URL, pathname: string): Href | undefined {
+  if (!PUSH_LINK_PATH.test(pathname)) return undefined;
+  if (PUSH_LINK_DENIED_PREFIXES.some(p => pathname === p || pathname.startsWith(`${p}/`))) {
+    return undefined;
+  }
+  const params: Record<string, string> = {};
+  url.searchParams.forEach((value, key) => {
+    if (key.startsWith('utm_') || !PUSH_LINK_PARAM.test(key) || value.length > 200) return;
+    params[key] = value;
+  });
+  return (Object.keys(params).length > 0 ? { pathname, params } : pathname) as Href;
+}
+
+/** `/rewards/ai-api?key=`: a key id, which is a 24-hex Mongo id. */
+const LINKABLE_AI_API_KEY = /^[a-f0-9]{24}$/i;
+
+/** Key sheet views `/rewards/ai-api?view=` may open: only "Change limit", for the limit pushes. */
+const LINKABLE_AI_API_VIEWS: readonly string[] = ['limit'];
 
 /**
  * The screen a push's deep link names, or undefined if it names none.
@@ -123,9 +196,15 @@ const ROUTE_BY_LINK_PATH: Record<string, Href> = {
  * something a user supplied is not the day to start looking for the control
  * point.
  *
- * `/rewards?referral=open` is the one path whose query changes the destination:
- * it is the referral sheet, which is its own Href. Everything else ignores the
- * query, which by then is only the campaign.
+ * Four paths read their query, because it is what picks the destination:
+ * `/rewards?referral=open` is the referral sheet; `/savings?vault=eur` is that
+ * vault's page (Euro yield); `/rewards/ai-api?key=<id>&view=limit` is that AI
+ * API key's "Change limit", where the limit pushes send a user to raise it;
+ * and `/` carries the one-shot Home params (`constants/homeLinkParams`) that
+ * open What's New on a given page, the deposit sheet or the spend-mode
+ * selector. Each is read through its own allowlist, and only the params it
+ * names are passed on. Everything else ignores the query, which by then is
+ * only the campaign.
  *
  * Returns undefined rather than throwing for a malformed, foreign or
  * unrecognised link so the caller falls back to the `type` switch: a link we
@@ -151,7 +230,30 @@ function routeForLink(link?: string): Href | undefined {
       return path.REFERRAL_PROGRAM;
     }
 
-    return ROUTE_BY_LINK_PATH[pathname];
+    if (pathname === '/savings') {
+      const vault = url.searchParams.get('vault');
+      if (vault && LINKABLE_VAULTS.includes(vault)) {
+        return { pathname: '/savings', params: { vault } } as Href;
+      }
+    }
+
+    // A view names nothing without the key it is a view of, so it only rides
+    // along with one.
+    if (pathname === '/rewards/ai-api') {
+      const key = url.searchParams.get('key');
+      const view = url.searchParams.get('view');
+      if (key && LINKABLE_AI_API_KEY.test(key)) {
+        const params = view && LINKABLE_AI_API_VIEWS.includes(view) ? { key, view } : { key };
+        return { pathname: '/rewards/ai-api', params } as Href;
+      }
+    }
+
+    if (pathname === '/') {
+      const action = parseHomeLinkAction(param => url.searchParams.get(param));
+      if (action) return { pathname: '/', params: homeLinkParamsFor(action) } as Href;
+    }
+
+    return ROUTE_BY_LINK_PATH[pathname] ?? anyInAppRoute(url, pathname);
   } catch {
     return undefined;
   }
@@ -205,6 +307,12 @@ function getNotificationRoute(data?: NotificationData): Href {
   // AI API pushes (limit warning, limit reached, paused, cashback credited) all
   // carry a link; this covers one whose link this build cannot read.
   if (type?.startsWith('ai_api_')) return path.AI_API;
+
+  // "Hold in Earn" tier pushes (tier_balance_unlocked, _grace_started,
+  // _grace_cleared, _ended) are all about where the tier stands, which the
+  // benefits screen shows. They link `/rewards/benefits`; this covers a link
+  // this build cannot read.
+  if (type?.startsWith('tier_balance_')) return path.REWARDS_BENEFITS;
 
   // Legacy routing, for pushes that predate the deep link. Lifecycle types are
   // deliberately absent: they never had a branch here, so every one of them
@@ -267,12 +375,16 @@ function recordOpen(data?: NotificationData) {
     const { utm_source, utm_medium, utm_campaign, type } = data ?? {};
 
     if (utm_source || utm_campaign) {
-      useAttributionStore.getState().updateAttribution({
+      const attribution = useAttributionStore.getState();
+      attribution.updateAttribution({
         utm_source,
         utm_medium,
         utm_campaign,
         attribution_captured_at: Date.now(),
       });
+      // The push is the newest touch: `last_touch_utm_*` on later events
+      // should name it, not whatever link the user came through before.
+      attribution.saveLastTouchAttribution({ utm_source, utm_medium, utm_campaign });
     }
 
     track(TRACKING_EVENTS.PUSH_NOTIFICATION_OPENED, {
@@ -284,6 +396,9 @@ function recordOpen(data?: NotificationData) {
       // means either a spend push (which never has one) or a notification sent
       // before links existed, and both route on `type` instead.
       push_link: data?.link,
+      // The automated nudge and the saved version of it that was sent.
+      ...(data?.nudge_key && { nudge_key: data.nudge_key }),
+      ...(data?.nudge_version && { nudge_version: data.nudge_version }),
       // Card spend only: which outcome, and for a decline why and the fix the push
       // led with — what turns "opened a decline push" into "opened, then fixed it".
       ...(data?.status && { status: data.status }),
@@ -342,7 +457,7 @@ function handleNotificationResponse(
     rememberResponse(id);
   }
 
-  const data = response.notification.request.content.data as NotificationData | undefined;
+  const data = pushNotificationData(response.notification.request) as NotificationData | undefined;
   recordOpen(data);
 
   try {
@@ -366,7 +481,7 @@ const NAVIGATION_READY_POLL_MS = 100;
  * This matters because of where the push hook lives. It is called at the very
  * top of the root layout, which returns `null` until the app-ready flag and the
  * critical fonts land — so its first effects run with no `<Stack>` mounted, and
- * `router.replace` in that window throws "Attempted to navigate before mounting
+ * navigating in that window throws "Attempted to navigate before mounting
  * the Root Layout component". On a cold start that window is exactly when a
  * notification tap arrives, so the tap was thrown away and the user landed on
  * home: the whole of "the payment notification never opens the transaction".
@@ -427,7 +542,7 @@ export function usePushNotifications() {
     // Re-register token whenever FCM refreshes it (e.g., app reinstall, token expiry)
     const unsubscribeTokenRefresh = messaging().onTokenRefresh(async (newToken: string) => {
       try {
-        await registerPushToken(newToken, Platform.OS as 'ios' | 'android');
+        await registerPushToken(newToken, Platform.OS as 'ios' | 'android', pushDeviceInfo());
       } catch (error) {
         console.warn('Failed to register refreshed push token:', error);
       }
@@ -441,12 +556,16 @@ export function usePushNotifications() {
     if (Platform.OS === 'web') return;
     if (!isNavigationReady) return;
 
+    // Preserve the current screen and initialize the parent of a deep link into
+    // a stack that hasn't mounted yet, so system Back can pop the destination.
+    const openNotification = (response: Notifications.NotificationResponse) =>
+      handleNotificationResponse(response, href => router.navigate(href, { withAnchor: true }));
+
     // Handle notification taps (user taps a notification from the system tray).
     // Record the open and its campaign first, then deep-link on the link the
     // backend stamped on the push (falling back to `type` for older ones).
-    const notificationResponseSubscription = Notifications.addNotificationResponseReceivedListener(
-      response => handleNotificationResponse(response, href => router.replace(href)),
-    );
+    const notificationResponseSubscription =
+      Notifications.addNotificationResponseReceivedListener(openNotification);
 
     // The tap that launched the app, which the listener above never sees.
     //
@@ -467,7 +586,7 @@ export function usePushNotifications() {
     try {
       const launchResponse = Notifications.getLastNotificationResponse();
       if (launchResponse) {
-        handleNotificationResponse(launchResponse, href => router.replace(href));
+        openNotification(launchResponse);
       }
     } catch (error) {
       // Only reachable where the native module has no such method. A tap we

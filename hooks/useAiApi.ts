@@ -19,6 +19,7 @@ import {
 import { showErrorToast } from '@/lib/errors';
 import { executeTransactions, USER_CANCELLED_TRANSACTION } from '@/lib/execute';
 import { withRefreshToken } from '@/lib/utils';
+import { publicClient } from '@/lib/wagmi';
 import { useUserStore } from '@/store/useUserStore';
 
 import type {
@@ -39,6 +40,35 @@ const BILLING_CHAINS: Record<number, Chain> = { [base.id]: base };
 
 export const aiApiQueryKey = (userId?: string) => ['ai-api', userId] as const;
 
+/** The account the app is signed in as right now. */
+const selectedUserId = () => useUserStore.getState().users.find(user => user.selected)?.userId;
+
+/**
+ * `send`, for the account selected now and only while it stays selected:
+ * `withRefreshToken` can wait on a token refresh or retry after a 401, and
+ * each send carries whoever is signed in by the time it goes.
+ */
+const asSelectedAccount = <T>(send: () => Promise<T>) => {
+  const owner = selectedUserId();
+  return (): Promise<T> =>
+    owner && selectedUserId() === owner
+      ? send()
+      : Promise.reject(new Error('Your account changed. Please try again.'));
+};
+
+/**
+ * How often the dashboard asks again while its agents wait for money, so the
+ * banner moves on by itself once a deposit or a swap lands. The backend holds a
+ * Wallet's balance for about as long, so asking more often reads the same one.
+ */
+const AI_API_FUNDS_POLL_MS = 30 * 1000;
+
+/** Whether the agents are stopped for want of money in the Wallet. */
+export const isAiApiWaitingForFunds = (overview: AiApiOverview | undefined): boolean =>
+  !!overview &&
+  (overview.billing.walletShort ||
+    (!!overview.account?.paused && overview.account.pausedReason === 'wallet_empty'));
+
 /** The AI API dashboard: keys, this month's spend and cashback, billing state. */
 export const useAiApiOverview = ({ enabled = true }: { enabled?: boolean } = {}) => {
   const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
@@ -47,6 +77,8 @@ export const useAiApiOverview = ({ enabled = true }: { enabled?: boolean } = {})
     queryFn: () => withRefreshToken(() => fetchAiApiOverview()),
     enabled: enabled && !!userId,
     staleTime: 30 * 1000,
+    refetchInterval: query =>
+      isAiApiWaitingForFunds(query.state.data) ? AI_API_FUNDS_POLL_MS : false,
   });
 };
 
@@ -89,13 +121,11 @@ export const useAllowAiApiCharges = () => {
     mutationFn: async ({
       requiredMandateUsd,
       moduleAddress,
-      moduleEnabled,
       periodSeconds,
       chainId,
     }: {
       requiredMandateUsd: number;
       moduleAddress: string;
-      moduleEnabled: boolean;
       periodSeconds: number;
       chainId: number;
     }) => {
@@ -108,11 +138,43 @@ export const useAllowAiApiCharges = () => {
       const mandate = BigInt(Math.ceil(requiredMandateUsd)) * 10n ** BILLING_DECIMALS;
       if (mandate <= 0n) throw new Error('Nothing to allow yet.');
 
+      // Asked of the Safe itself, never the API, whose answer can be behind
+      // the chain either way. Enabling a module twice reverts the whole batch
+      // (GS102), and skipping it signs a mandate no charge can use, so an
+      // unread Safe stops here rather than guess.
+      //
+      // A Wallet used only on other chains so far has no Safe on this one yet,
+      // and asking it anything fails. The batch below deploys it (the smart
+      // account adds the factory call), and a Safe that doesn't exist has no
+      // modules, so the answer is "not enabled".
+      const client = publicClient(chain.id);
+      const alreadyEnabled = await client
+        .getCode({ address: user.safeAddress as Address })
+        .then(code =>
+          !code || code === '0x'
+            ? false
+            : client.readContract({
+                address: user.safeAddress as Address,
+                abi: Safe_ABI,
+                functionName: 'isModuleEnabled',
+                args: [moduleAddress as Address],
+              }),
+        )
+        .catch(() => {
+          throw new Error('Couldn’t check your wallet. Please try again.');
+        });
+
+      // Only for the account it started as: the app can sign out or change
+      // account while the Safe is read, and its signer is this account's.
+      if (selectedUserId() !== user.userId) {
+        throw new Error('Your account changed. Please try again.');
+      }
+
       const smartAccountClient = await safeAA(chain, user.suborgId, user.signWith);
       const result = await executeTransactions(
         smartAccountClient,
         [
-          ...(moduleEnabled
+          ...(alreadyEnabled
             ? []
             : [
                 {
@@ -148,9 +210,15 @@ export const useAllowAiApiCharges = () => {
 
       // Told afterwards, not before: the backend reads the mandate back from
       // the chain, and a paused account has its waiting charge tried at once.
-      await withRefreshToken(() =>
-        confirmAiApiBilling({ transactionHash: result.transactionHash }),
+      // Never under another account's session, checked as each send goes (a
+      // token refresh can come first): the mandate is on this account's Safe
+      // either way, and its next visit reads it from the chain.
+      const confirmed = await withRefreshToken(() =>
+        selectedUserId() === user.userId
+          ? confirmAiApiBilling({ transactionHash: result.transactionHash })
+          : Promise.resolve(null),
       );
+      if (!confirmed) return false;
       track(TRACKING_EVENTS.AI_API_MANDATE_SIGNED, {
         required_mandate_usd: requiredMandateUsd,
         transaction_hash: result.transactionHash,
@@ -159,8 +227,9 @@ export const useAllowAiApiCharges = () => {
     },
     // No error UI of its own: it runs inside key creation and limit changes,
     // whose own error handling reports it, and a second toast for the same
-    // failure would only be noise. Direct callers show theirs.
-    onSuccess: () => invalidate(),
+    // failure would only be noise. Direct callers show theirs. Refreshed
+    // either way: a signed mandate whose confirmation failed is still signed.
+    onSettled: () => invalidate(),
   });
 
   return { allow: mutation.mutateAsync, isAllowing: mutation.isPending };
@@ -182,8 +251,10 @@ export const useCreateAiApiKey = () => {
       name: string;
       monthlyLimitUsd: number;
     }): Promise<CreateAiApiKeyResponse | null> => {
+      const create = asSelectedAccount(() => createAiApiKey(input));
+
       try {
-        return await withRefreshToken(() => createAiApiKey(input));
+        return await withRefreshToken(create);
       } catch (error) {
         const required = await readMandateRequired(error);
         if (!required?.moduleAddress) throw error;
@@ -191,21 +262,19 @@ export const useCreateAiApiKey = () => {
         const signed = await allow({
           requiredMandateUsd: required.requiredMandateUsd,
           moduleAddress: required.moduleAddress,
-          moduleEnabled: required.moduleEnabled,
           periodSeconds: required.periodSeconds,
           chainId: required.chainId,
         });
         if (!signed) return null;
 
-        return withRefreshToken(() => createAiApiKey(input));
+        return withRefreshToken(create);
       }
     },
     onSuccess: result => {
       if (!result) return;
       invalidate();
-      track(TRACKING_EVENTS.AI_API_KEY_CREATED, {
-        monthly_limit_usd: result.key.monthlyLimitUsd,
-      });
+      // No `ai_api_key_created` from here: the backend sends it once the key
+      // exists, with the key's id, limit and the user's key count.
     },
     onError: error => {
       track(TRACKING_EVENTS.AI_API_KEY_CREATE_FAILED, {
@@ -235,8 +304,10 @@ export const useUpdateAiApiKey = () => {
       name?: string;
       monthlyLimitUsd?: number;
     }) => {
+      const update = asSelectedAccount(() => updateAiApiKey(id, input));
+
       try {
-        return await withRefreshToken(() => updateAiApiKey(id, input));
+        return await withRefreshToken(update);
       } catch (error) {
         const required = await readMandateRequired(error);
         if (!required?.moduleAddress) throw error;
@@ -244,13 +315,12 @@ export const useUpdateAiApiKey = () => {
         const signed = await allow({
           requiredMandateUsd: required.requiredMandateUsd,
           moduleAddress: required.moduleAddress,
-          moduleEnabled: required.moduleEnabled,
           periodSeconds: required.periodSeconds,
           chainId: required.chainId,
         });
         if (!signed) return null;
 
-        return withRefreshToken(() => updateAiApiKey(id, input));
+        return withRefreshToken(update);
       }
     },
     onSuccess: (key, input) => {
@@ -277,10 +347,10 @@ export const useUpdateAiApiKey = () => {
 export const useDeleteAiApiKey = () => {
   const invalidate = useInvalidateAiApi();
   return useMutation({
-    mutationFn: (id: string) => withRefreshToken(() => deleteAiApiKey(id)),
+    mutationFn: (id: string) => withRefreshToken(asSelectedAccount(() => deleteAiApiKey(id))),
     onSuccess: () => {
       invalidate();
-      track(TRACKING_EVENTS.AI_API_KEY_DELETED);
+      // No `ai_api_key_deleted` from here: the backend sends it, with the key's id.
       Toast.show({ type: 'success', text1: 'Key deleted' });
     },
     onError: error => {
@@ -293,7 +363,7 @@ export const useDeleteAiApiKey = () => {
 export const useRetryAiApiBilling = () => {
   const invalidate = useInvalidateAiApi();
   return useMutation({
-    mutationFn: () => withRefreshToken(() => retryAiApiBilling()),
+    mutationFn: () => withRefreshToken(asSelectedAccount(() => retryAiApiBilling())),
     onSuccess: () => invalidate(),
   });
 };

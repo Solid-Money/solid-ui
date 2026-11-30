@@ -1,16 +1,19 @@
 import { byStockVaultType, getStockVault, STOCK_VAULT_TYPES } from '@/constants/stockVaults';
 import { VAULTS } from '@/constants/vaults';
+import { isSoBtcConfigured } from '@/lib/soBtc';
 import { Vault, VaultType } from '@/lib/types';
 import { getVaultCurrencySymbol, type UsdVaultType } from '@/lib/vaultCurrency';
 
 /**
  * Earn's USD-valued products in the order the app lists them: dollars first, then the
- * stock vaults. EUR Yield (soEURC) is held in euros and listed apart from every dollar
- * total (see EarnScreen for where its row goes).
+ * stock vaults. BTC Yield is listed only in a build with both soBTC deployments. EUR
+ * Yield (soEURC) is held in euros and listed apart from every dollar total (see
+ * EarnScreen for where its row goes).
  */
 export const YIELD_PRODUCT_ORDER: readonly UsdVaultType[] = [
   VaultType.USDC,
   VaultType.ETH,
+  ...(isSoBtcConfigured ? [VaultType.BTC as const] : []),
   VaultType.FUSE,
   ...STOCK_VAULT_TYPES,
 ];
@@ -27,6 +30,7 @@ export const YIELD_DEPOSIT_ASSETS: Record<VaultType, string> = {
   [VaultType.ETH]: 'ETH',
   [VaultType.FUSE]: 'FUSE',
   [VaultType.EUR]: 'EURC',
+  [VaultType.BTC]: 'WBTC',
   ...byStockVaultType(stock => stock.stockToken.symbol),
 };
 
@@ -36,6 +40,7 @@ export const YIELD_ASSET_NOUN: Record<VaultType, string> = {
   [VaultType.ETH]: 'ETH',
   [VaultType.FUSE]: 'FUSE',
   [VaultType.EUR]: 'euros',
+  [VaultType.BTC]: 'bitcoin',
   ...byStockVaultType(stock => `${stock.ticker} shares`),
 };
 
@@ -47,6 +52,8 @@ export const formatShareRate = (type: VaultType, rate: number | undefined) => {
   if (rate === undefined || !Number.isFinite(rate) || rate <= 0) return undefined;
   const token = yieldVault(type).vaultToken;
   if (type === VaultType.USDC) return `1 ${token} = $${rate.toFixed(4)}`;
+  // BTC shows eight places: four would hide a year's yield on a rate near 1.
+  if (type === VaultType.BTC) return `1 ${token} = ${rate.toFixed(8)} BTC`;
   const underlying =
     getStockVault(type)?.stockToken.symbol ??
     (type === VaultType.ETH ? 'ETH' : type === VaultType.EUR ? 'EURC' : 'FUSE');

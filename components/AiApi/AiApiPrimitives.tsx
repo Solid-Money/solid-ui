@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { ChevronRight } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react-native';
 
 import { CheckIcon, CopyIcon } from '@/components/Card/NewCardDetails/icons';
 import { Text } from '@/components/ui/text';
@@ -14,6 +14,11 @@ export const AI_API_DANGER = '#FF6B6B';
 
 /** Lucide at the stroke the design's new icons were drawn with. */
 export const AI_API_ICON_STROKE = 1.75;
+
+export const AiApiIntroChevron = ({ expanded }: { expanded: boolean }) => {
+  const Icon = expanded ? ChevronUp : ChevronDown;
+  return <Icon size={24} color="rgba(255, 255, 255, 0.5)" strokeWidth={AI_API_ICON_STROKE} />;
+};
 
 const COPIED_FEEDBACK_MS = 1600;
 
@@ -286,10 +291,8 @@ export const AiApiLimitOptions = ({
           )}
         >
           <Text
-            className={cn(
-              'text-[15px]',
-              item.selected ? 'font-semibold text-black' : 'font-medium text-white',
-            )}
+            className="text-[15px]"
+            style={item.selected ? SELECTED_LIMIT_LABEL : LIMIT_LABEL}
             numberOfLines={1}
           >
             {item.label}
@@ -299,6 +302,15 @@ export const AiApiLimitOptions = ({
     </View>
   );
 };
+
+/**
+ * A limit pill's label colour and weight, as inline styles and not classes. On
+ * the web a Text's classes pile up across renders, so toggling `text-black` /
+ * `text-white` left the newly picked pill white on white (same as the setup
+ * guide's tabs, see AiApiSetupGuide.tsx).
+ */
+const LIMIT_LABEL = { color: '#FFFFFF', fontFamily: 'MonaSans_500Medium' };
+const SELECTED_LIMIT_LABEL = { color: '#000000', fontFamily: 'MonaSans_600SemiBold' };
 
 /** A thin bar for how much of a limit is used. */
 export const AiApiProgress = ({ progress }: { progress: number }) => (

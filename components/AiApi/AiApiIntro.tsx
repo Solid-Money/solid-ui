@@ -1,83 +1,91 @@
 import { useId } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Bot, KeyRound } from 'lucide-react-native';
+import { KeyRound } from 'lucide-react-native';
 
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
-import { type AssetPath, getAsset } from '@/lib/assets';
 
 import {
-  formatAiApiCashback,
+  aiApiSharedTierRate,
   formatAiApiLimit,
   formatAiApiRate,
-  formatAiApiUsd,
+  formatAiApiTierCaps,
 } from './aiApiFormat';
 import AiApiHeroOrbit from './AiApiHeroOrbit';
-import { AI_API_BRAND, AI_API_ICON_STROKE, AiApiInfoRow } from './AiApiPrimitives';
+import { AiApiIntroFaq, AiApiIntroSteps } from './AiApiIntroDetails';
+import AiApiIntroModels from './AiApiIntroModels';
+import { AI_API_ICON_STROKE } from './AiApiPrimitives';
 
-interface Agent {
-  label: string;
-  /** The logo tile's fill, top to bottom. */
-  colors: readonly [string, string, ...string[]];
-  /** The agent's mark; without one, the tile shows a bot for the user's own agent. */
-  mark?: { asset: AssetPath; size: number };
-}
+import type { AiApiCashbackTier, AiApiModel } from '@/lib/types/ai-api';
 
-const AGENTS: Agent[] = [
-  {
-    label: 'Claude Code',
-    colors: ['#D97757', '#D97757'],
-    mark: { asset: 'images/ai-api/agent-claude-code.svg', size: 19 },
-  },
-  {
-    label: 'Codex',
-    colors: ['#B1A7FF', '#7A9DFF', '#3941FF'],
-    mark: { asset: 'images/ai-api/agent-codex.svg', size: 18 },
-  },
-  {
-    label: 'OpenClaw',
-    colors: ['#FF4D4D', '#991B1B'],
-    mark: { asset: 'images/ai-api/agent-openclaw.svg', size: 20 },
-  },
-  {
-    label: 'Hermes',
-    colors: ['#000000', '#000000'],
-    mark: { asset: 'images/ai-api/agent-hermes.svg', size: 22 },
-  },
-  {
-    label: 'OpenCode',
-    colors: ['#000000', '#000000'],
-    mark: { asset: 'images/ai-api/agent-opencode.svg', size: 16 },
-  },
-  { label: 'Your own agent', colors: [AI_API_BRAND, AI_API_BRAND] },
-];
+const FOOTER_BACKGROUND = '#0F0F10';
 
-/** An agent's logo: its colour, a white sheen from the top, a hairline edge, its mark. */
-const AgentLogo = ({ agent }: { agent: Agent }) => (
-  <LinearGradient colors={agent.colors} style={styles.agentLogo}>
-    <LinearGradient
-      colors={['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)']}
-      locations={[0, 0.6]}
-      style={StyleSheet.absoluteFill}
-    />
-    <View className="absolute inset-0 rounded-2xl border border-white/[0.12]" />
-    {agent.mark ? (
-      <Image
-        source={getAsset(agent.mark.asset)}
-        style={{ width: agent.mark.size, height: agent.mark.size }}
-        contentFit="contain"
+export const AiApiIntroFooter = ({ label, onPress }: { label: string; onPress: () => void }) => {
+  const { bottom } = useSafeAreaInsets();
+  // PageLayout already applies the bottom safe area. Match the tier footer's
+  // minimum spacing on devices without a bottom inset.
+  const paddingBottom = Math.max(19 - bottom, 0) + 5;
+
+  return (
+    <View className="relative shrink-0 bg-background" style={{ paddingBottom }}>
+      <LinearGradient
+        colors={[`${FOOTER_BACKGROUND}00`, FOOTER_BACKGROUND]}
+        pointerEvents="none"
+        style={{ position: 'absolute', top: -32, left: 0, right: 0, height: 32 }}
       />
-    ) : (
-      <Bot size={18} color="#111111" strokeWidth={1.36} />
-    )}
-  </LinearGradient>
-);
+      <View className="mx-auto w-full max-w-lg px-4 pt-3">
+        <Button
+          variant="brand"
+          size="sm"
+          onPress={onPress}
+          className="h-[52px] flex-row gap-2 rounded-full"
+          accessibilityLabel={label}
+        >
+          <KeyRound size={18} color="black" strokeWidth={AI_API_ICON_STROKE} />
+          <Text className="text-[16px] font-bold text-black">{label}</Text>
+        </Button>
+      </View>
+    </View>
+  );
+};
 
-/** The example the intro prices: a round number, so the halving reads at a glance. */
-const EXAMPLE_SPEND_USD = 100;
+/**
+ * Figma's footnote: `Every tier gets 50% back, on top of your card cashback: up
+ * to $50 a month on Core, $100 on Prime and $200 on Ultra. Cashback is
+ * credited 14 days after each charge, into USD Yield.` When the tiers' rates
+ * differ, or an older backend sends only the user's own, it speaks for their
+ * tier alone.
+ */
+const cashbackFootnote = ({
+  cashbackRate,
+  cashbackTier,
+  cashbackTiers,
+  cashbackMonthlyCapUsd,
+  settlementDays,
+}: {
+  cashbackRate: number;
+  cashbackTier: string;
+  cashbackTiers?: AiApiCashbackTier[];
+  cashbackMonthlyCapUsd: number;
+  settlementDays: number;
+}): string => {
+  const settles = `Cashback is credited ${settlementDays} days after each charge, into USD Yield.`;
+  const sharedRate = cashbackTiers ? aiApiSharedTierRate(cashbackTiers) : null;
+  if (cashbackTiers && sharedRate !== null) {
+    const caps = formatAiApiTierCaps(cashbackTiers);
+    return `Every tier gets ${formatAiApiRate(sharedRate)} back, on top of your card cashback${
+      caps ? `: ${caps}` : ''
+    }. ${settles}`;
+  }
+  const cap =
+    cashbackMonthlyCapUsd > 0 ? `, up to ${formatAiApiLimit(cashbackMonthlyCapUsd)} a month` : '';
+  return `Your ${cashbackTier} tier gets ${formatAiApiRate(
+    cashbackRate,
+  )} back, on top of your card cashback${cap}. ${settles}`;
+};
 
 /** The hero's green glow, centred over the icon. */
 const HeroGlow = () => {
@@ -108,29 +116,30 @@ const HeroGlow = () => {
 const AiApiIntro = ({
   cashbackRate,
   cashbackTier,
+  cashbackTiers,
   cashbackMonthlyCapUsd,
   settlementDays,
-  modelCount,
-  ctaLabel = 'Get API key',
-  onCta,
-  isCtaLoading,
+  models,
+  billingTokens,
+  onOpenSetup,
 }: {
   cashbackRate: number;
   /** The user's tier, whose rate and cap these are: Core, Prime or Ultra. */
   cashbackTier: string;
-  /** That tier's monthly AI cashback cap, USD. 0 means no cap. */
+  /** Every tier's terms, for the footnote's caps; missing on an older backend. */
+  cashbackTiers?: AiApiCashbackTier[];
+  /** The user's tier's monthly AI cashback cap, USD. 0 means no cap. */
   cashbackMonthlyCapUsd: number;
   settlementDays: number;
-  modelCount: number;
-  ctaLabel?: string;
-  onCta?: () => void;
-  isCtaLoading?: boolean;
+  /** The models a key can call, most used first. */
+  models: AiApiModel[];
+  billingTokens: string[];
+  onOpenSetup: () => void;
 }) => {
   const rate = formatAiApiRate(cashbackRate);
-  const cashbackUsd = EXAMPLE_SPEND_USD * cashbackRate;
 
   return (
-    <View className="w-full gap-5 px-4">
+    <View className="w-full gap-5 px-4 web:[font-synthesis:none]">
       <View className="overflow-hidden rounded-3xl bg-card pb-7">
         <HeroGlow />
         <AiApiHeroOrbit />
@@ -140,116 +149,37 @@ const AiApiIntro = ({
             cashback to run your agents
           </Text>
           <Text className="mt-4 text-center text-[15px] leading-[21px] text-white/65">
-            {modelCount > 1
-              ? `Get an API key for ${modelCount} AI models. `
-              : 'Get an API key for top AI models. '}
-            Pay as you go from your Wallet and get {cashbackRate >= 0.5 ? 'half' : rate} of it back.
+            One API key for top AI models. Pay as you go from your Wallet and get{' '}
+            {cashbackRate === 0.5 ? 'half' : rate} of it back.
           </Text>
         </View>
       </View>
 
-      <View className="gap-2.5">
-        <Text className="text-[14px] text-white/55">Works with</Text>
-        {/* Runs to the screen's edges, so it reads as a strip that scrolls. */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          className="-mx-4"
-          contentContainerClassName="gap-2 px-4"
-        >
-          {AGENTS.map(agent => (
-            <View
-              key={agent.label}
-              className="flex-row items-center gap-2 rounded-full bg-card py-1 pl-1 pr-3.5"
-            >
-              <AgentLogo agent={agent} />
-              <Text className="text-[14px] font-medium text-white">{agent.label}</Text>
-            </View>
-          ))}
-        </ScrollView>
-      </View>
-
-      <View className="gap-[18px] rounded-twice bg-card px-4 py-[18px]">
-        <Text className="text-[16px] font-semibold text-white">How it works</Text>
-        {[
-          {
-            title: 'Get your API key',
-            body: 'One key for every model. Takes a few seconds.',
-          },
-          {
-            title: 'Plug it into your agent',
-            body: 'Paste it into Claude Code, Codex, OpenClaw or your own agent. We show you how.',
-          },
-          {
-            title: `Get ${rate} back`,
-            body: `What your agents use is paid from your Wallet. ${
-              cashbackRate === 0.5 ? 'Half' : rate
-            } of it comes back as cashback.`,
-          },
-        ].map((step, index) => (
-          <View key={step.title} className="flex-row items-start gap-3.5">
-            <View className="h-7 w-7 items-center justify-center rounded-full bg-[#2A2A2A]">
-              <Text className="text-[14px] font-semibold text-white">{index + 1}</Text>
-            </View>
-            <View className="flex-1 gap-[3px]">
-              <Text className="text-[15px] font-semibold text-white">{step.title}</Text>
-              <Text className="text-[14px] leading-[19px] text-white/60">{step.body}</Text>
-            </View>
-          </View>
-        ))}
-      </View>
-
-      <View className="gap-3 rounded-twice bg-card px-4 py-[18px]">
-        <Text className="text-[15px] font-semibold text-white">
-          If your agents use {formatAiApiLimit(EXAMPLE_SPEND_USD)} this month
-        </Text>
-        <AiApiInfoRow label="Paid from your Wallet" value={formatAiApiUsd(EXAMPLE_SPEND_USD)} />
-        <AiApiInfoRow
-          label={`Cashback (${rate})`}
-          value={formatAiApiCashback(cashbackUsd)}
-          valueClassName="text-brand"
-        />
-        <View className="h-px bg-white/[0.08]" />
-        <AiApiInfoRow
-          label="What it really costs you"
-          value={formatAiApiUsd(EXAMPLE_SPEND_USD - cashbackUsd)}
-        />
-      </View>
+      <AiApiIntroModels
+        models={models}
+        cashbackRate={cashbackRate}
+        isCapped={cashbackMonthlyCapUsd > 0}
+      />
+      <AiApiIntroSteps cashbackRate={cashbackRate} onOpenSetup={onOpenSetup} />
+      <AiApiIntroFaq
+        cashbackRate={cashbackRate}
+        cashbackMonthlyCapUsd={cashbackMonthlyCapUsd}
+        settlementDays={settlementDays}
+        billingTokens={billingTokens}
+        onOpenSetup={onOpenSetup}
+      />
 
       <Text className="text-[12px] leading-[17px] text-white/45">
-        Your {cashbackTier} tier gets {rate} back
-        {cashbackMonthlyCapUsd > 0
-          ? `, up to ${formatAiApiLimit(cashbackMonthlyCapUsd)} a month`
-          : ''}
-        . Cashback is credited {settlementDays} days after each charge, into USD Yield. Keys are
-        issued through AntSeed, an open market for AI models.
+        {cashbackFootnote({
+          cashbackRate,
+          cashbackTier,
+          cashbackTiers,
+          cashbackMonthlyCapUsd,
+          settlementDays,
+        })}
       </Text>
-
-      {onCta ? (
-        <Button
-          variant="brand"
-          onPress={onCta}
-          disabled={isCtaLoading}
-          className="h-[52px] flex-row gap-2 rounded-full"
-          accessibilityLabel={ctaLabel}
-        >
-          <KeyRound size={18} color="black" strokeWidth={AI_API_ICON_STROKE} />
-          <Text className="text-[16px] font-bold text-black">{ctaLabel}</Text>
-        </Button>
-      ) : null}
     </View>
   );
 };
-
-const styles = StyleSheet.create({
-  agentLogo: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    borderRadius: 16,
-  },
-});
 
 export default AiApiIntro;
