@@ -1,75 +1,82 @@
-import { Pressable, TextStyle, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 
-import { BALANCE_VALUE_STYLE, MUTED_BALANCE_VALUE_STYLE } from '@/components/BalanceHeadline';
-import { TAB_SUMMARY_LABEL, TabSummaryHeadline } from '@/components/TabSummary';
 import { Text } from '@/components/ui/text';
-import { getTierDisplayName, getTierIcon } from '@/constants/rewards';
-import { RewardsTier } from '@/lib/types';
-import { compactNumberFormat } from '@/lib/utils';
+import { getTierDisplayName } from '@/lib/tierNames';
+import { RewardsTier, TierTrial } from '@/lib/types';
+import { cn, formatNumber } from '@/lib/utils';
 
-const SUFFIX_STYLE: TextStyle = {
-  fontSize: 16,
-  lineHeight: 23,
-  fontWeight: '400',
-  fontFamily: 'MonaSans_400Regular',
-  color: 'rgba(255,255,255,0.7)',
-};
+import TierTrialPill from './TierTrialPill';
+
+const tierChevron = require('@/assets/images/rewards-tiers/tier-headline-chevron.svg');
 
 interface PointsHeadlineProps {
   tier: RewardsTier;
   points: number;
-  badge?: React.ReactNode;
-  /**
-   * Opens the membership sheet. The tier name is the affordance for it
-   * everywhere it appears, so it is a press target here rather than a separate
-   * "details" control the design does not have.
-   */
+  trial?: TierTrial | null;
+  /** Opens the tier membership sheet. */
   onPressTier?: () => void;
 }
 
-/** Current-tier badge + compact points count (e.g. "Prime" / "10.5M Points"). */
-const PointsHeadline = ({ tier, points, badge, onPressTier }: PointsHeadlineProps) => {
-  const formattedPoints = compactNumberFormat(points ?? 0);
-  const numberParts = formattedPoints.match(/^([\d,]+)(\.\d+)?(.*)$/);
-  const fadedNumberPart = numberParts ? `${numberParts[2] ?? ''}${numberParts[3] ?? ''}` : '';
+const PointsHeadline = ({ tier, points, trial, onPressTier }: PointsHeadlineProps) => {
+  const tierName = getTierDisplayName(tier);
+  const activeTrial = trial?.status === 'active' ? trial : undefined;
+  const pointsTextStyle = activeTrial ? [styles.label, styles.pairedLabel] : styles.label;
 
   return (
-    <TabSummaryHeadline
-      label={
-        <Pressable
-          accessibilityRole={onPressTier ? 'button' : undefined}
-          accessibilityLabel={onPressTier ? `${getTierDisplayName(tier)} membership` : undefined}
-          onPress={onPressTier}
-          disabled={!onPressTier}
-          hitSlop={8}
-          className="flex-row items-center gap-1.5 transition-opacity active:opacity-70"
-        >
-          <Image
-            source={getTierIcon(tier)}
-            style={{ width: 19, height: 19 }}
-            contentFit="contain"
-            tintColor="rgba(255,255,255,0.7)"
-          />
-          <Text className={TAB_SUMMARY_LABEL}>{getTierDisplayName(tier)}</Text>
-        </Pressable>
-      }
-      value={
-        <View className="flex-row items-baseline">
-          <Text className="font-semibold" style={BALANCE_VALUE_STYLE}>
-            {numberParts ? numberParts[1] : formattedPoints}
+    <View className="items-center pt-2">
+      <Pressable
+        accessibilityRole={onPressTier ? 'button' : undefined}
+        accessibilityLabel={onPressTier ? `Your tier, ${tierName}` : undefined}
+        accessibilityHint={onPressTier ? 'Opens tier membership' : undefined}
+        onPress={onPressTier}
+        disabled={!onPressTier}
+        hitSlop={{ top: 8, bottom: 0, left: 8, right: 8 }}
+        className="items-center transition-opacity active:opacity-70"
+      >
+        <View className="flex-row items-center gap-1">
+          <Text className="text-white/70" style={styles.label}>
+            Your tier
           </Text>
-          {fadedNumberPart ? (
-            <Text className="font-semibold" style={MUTED_BALANCE_VALUE_STYLE}>
-              {fadedNumberPart}
-            </Text>
-          ) : null}
-          <Text style={[SUFFIX_STYLE, { marginLeft: 6 }]}>Points</Text>
+          <View className="size-4 items-center justify-center">
+            <Image source={tierChevron} alt="" style={styles.chevron} />
+          </View>
         </View>
-      }
-      badge={badge}
-    />
+        <Text className="font-semibold text-white" style={styles.tier}>
+          {tierName}
+        </Text>
+      </Pressable>
+      <View
+        className={cn(
+          'mt-[6px] flex-row items-stretch justify-center',
+          activeTrial && 'max-w-full gap-2 px-4',
+        )}
+      >
+        {activeTrial && <TierTrialPill trial={activeTrial} />}
+        <View
+          className={cn(
+            'min-h-[35px] flex-row flex-wrap content-center items-center justify-center gap-x-[5px] rounded-full bg-[#1c1c1c] py-[6px]',
+            activeTrial ? 'min-w-0 shrink px-2' : 'px-4',
+          )}
+        >
+          <Text className="font-semibold text-white" style={[pointsTextStyle, styles.points]}>
+            {formatNumber(points, 2, 0)}
+          </Text>
+          <Text className="text-white/70" style={pointsTextStyle}>
+            Points
+          </Text>
+        </View>
+      </View>
+    </View>
   );
 };
+
+const styles = StyleSheet.create({
+  label: { fontFamily: 'MonaSans_400Regular', fontSize: 16, lineHeight: 23 },
+  pairedLabel: { fontSize: 14, lineHeight: 20 },
+  chevron: { width: 5.16667, height: 9.16667 },
+  tier: { fontFamily: 'MonaSans_600SemiBold', fontSize: 45, lineHeight: 63 },
+  points: { fontFamily: 'MonaSans_600SemiBold' },
+});
 
 export default PointsHeadline;

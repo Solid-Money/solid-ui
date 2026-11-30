@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Pressable, TextStyle, View } from 'react-native';
 
-import { TAB_SUMMARY_BADGE, TAB_SUMMARY_BADGE_LABEL } from '@/components/TabSummary';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Text } from '@/components/ui/text';
@@ -10,6 +9,11 @@ import { TierTrial } from '@/lib/types';
 
 import { trialRemainingLabel } from './tierTrialCopy';
 
+const PILL_STYLE: TextStyle = {
+  fontFamily: 'MonaSans_500Medium',
+  fontSize: 14,
+  lineHeight: 20,
+};
 const TITLE_STYLE: TextStyle = {
   fontFamily: 'MonaSans_600SemiBold',
   fontSize: 22,
@@ -59,32 +63,30 @@ const formatExpiry = (expiresAt: string | null): string | null => {
  * The pill answers "how long have I got"; tapping it answers "and then what",
  * which is the question a temporary tier actually raises. Both come from the
  * same trial, so the countdown and the date it counts down to cannot disagree.
- *
- * Renders nothing without a running trial: an ordinary tier needs no countdown.
  */
-const TierTrialPill = ({ trial }: { trial?: TierTrial | null }) => {
+const TierTrialPill = ({ trial }: { trial: TierTrial }) => {
   const [isOpen, setIsOpen] = useState(false);
-
-  if (!trial || trial.status !== 'active') return null;
 
   const tierName = getTierDisplayName(trial.tier);
   const expiry = formatExpiry(trial.expiresAt);
+  const remaining = trialRemainingLabel(trial);
 
   return (
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${tierName} trial, ${trialRemainingLabel(trial)}. Tap for details.`}
+        accessibilityLabel={`${tierName} trial, ${remaining}. Tap for details.`}
         onPress={() => setIsOpen(true)}
         hitSlop={8}
-        className={`${TAB_SUMMARY_BADGE} bg-brand/15 transition-opacity active:opacity-70`}
+        className="min-h-[35px] min-w-0 flex-initial items-center justify-center rounded-full bg-brand/15 px-2 py-[6px] transition-opacity active:opacity-70"
       >
-        <Text className={`${TAB_SUMMARY_BADGE_LABEL} text-brand`}>
-          {tierName} trial · {trialRemainingLabel(trial)}
+        <Text className="text-center font-medium text-brand" style={PILL_STYLE}>
+          {tierName} trial · {remaining}
         </Text>
       </Pressable>
 
-      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+      {/* Keep the dialog root from taking up a slot in the pills row. */}
+      <Dialog open={isOpen} onOpenChange={setIsOpen} style={{ position: 'absolute' }}>
         <DialogContent
           showCloseButton={false}
           className="w-[92vw] max-w-[360px] gap-0 rounded-[30px] border-0 border-none bg-[#161616] p-6"

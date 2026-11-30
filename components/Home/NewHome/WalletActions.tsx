@@ -59,7 +59,14 @@ const WalletActions = ({ hasFunds, hasCard }: WalletActionsProps) => {
   const compact = useCompactTabSummaryActions();
   const { provider } = useCardProvider();
   const fundsGoToCard = Boolean(hasCard) && canDepositToCard(provider);
-  const addFundsTrigger = <TabSummaryActionButton label="Add Funds" primary className="w-full" />;
+  const addFundsTrigger = (
+    <TabSummaryActionButton
+      label="Add Funds"
+      primary
+      className="w-full"
+      labelClassName="font-semibold"
+    />
+  );
   const [isCardModalOpen, setIsCardModalOpen] = useState(false);
 
   return (

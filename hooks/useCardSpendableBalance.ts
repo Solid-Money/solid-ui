@@ -73,8 +73,9 @@ export const useCardSpendableBalanceUSD = (): {
   data: number;
   isLoading: boolean;
   isSoEurPricePending: boolean;
+  isError: boolean;
 } => {
-  const { tokens, isLoading } = useBalances();
+  const { tokens, isLoading, error } = useBalances();
   const { isPending, fetchStatus } = useCardSpendDeployments();
   const assets = useCardSpendableAssets();
   const soEurSpendable = assets.some(asset => asset.symbol === 'soEUR');
@@ -95,6 +96,7 @@ export const useCardSpendableBalanceUSD = (): {
     data,
     isLoading: isLoading || isDeploymentsUnanswered || isSoEurPricePending,
     isSoEurPricePending,
+    isError: !!error,
   };
 };
 

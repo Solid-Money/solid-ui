@@ -102,9 +102,9 @@ const useSendOption = ({
   const isClose = currentModal.name === SEND_MODAL.CLOSE.name;
   const isCashoutKyc = currentModal.name === SEND_MODAL.OPEN_CASHOUT_KYC.name;
   const isCashoutCurrency = currentModal.name === SEND_MODAL.OPEN_CASHOUT_CURRENCY.name;
-  const isMobileCashoutCurrency = isCashoutCurrency && !isScreenMedium;
   const isCashoutMethod = currentModal.name === SEND_MODAL.OPEN_CASHOUT_METHOD.name;
   const isCashoutDetails = currentModal.name === SEND_MODAL.OPEN_CASHOUT_DETAILS.name;
+  const cashoutManagesScroll = !isScreenMedium && (isCashoutCurrency || isCashoutDetails);
   const isCashoutAmount = currentModal.name === SEND_MODAL.OPEN_CASHOUT_AMOUNT.name;
   const isCashoutReview = currentModal.name === SEND_MODAL.OPEN_CASHOUT_REVIEW.name;
   const isCashoutBridge = currentModal.name === SEND_MODAL.OPEN_CASHOUT_BRIDGE.name;
@@ -198,7 +198,7 @@ const useSendOption = ({
     if (isCashoutKyc) return <CashoutKycStep />;
     if (isCashoutCurrency) return <CashoutCurrencySelector />;
     if (isCashoutMethod) return <CashoutMethodSelector />;
-    if (isCashoutDetails) return <CashoutDetailsForm />;
+    if (isCashoutDetails) return <CashoutDetailsForm fillAvailableHeight={cashoutManagesScroll} />;
     if (isCashoutAmount) return <CashoutAmount />;
     if (isCashoutReview) return <CashoutReview />;
     if (isCashoutBridge) return <CashoutBridgeStatus />;
@@ -303,7 +303,7 @@ const useSendOption = ({
 
   const getContainerClassName = () => {
     if (isQRScanner) return 'flex-1'; // Fill available space for camera view
-    if (isMobileCashoutCurrency) return 'flex-1';
+    if (cashoutManagesScroll) return 'flex-1';
     if (isBankTransfer) return 'flex-1 md:min-h-[36rem]';
     if (isOptions) return 'gap-4 md:min-h-[36rem]';
     if (isSearch) return 'gap-4 min-h-[40rem]';
@@ -316,7 +316,7 @@ const useSendOption = ({
 
   const getDisableScroll = () => {
     // These screens manage their own scrolling or need the available viewport.
-    return isQRScanner || isBankTransfer || isMobileCashoutCurrency;
+    return isQRScanner || isBankTransfer || cashoutManagesScroll;
   };
 
   const handleOpenChange = useCallback(
@@ -433,7 +433,7 @@ const useSendOption = ({
 
   return {
     customHeaderLayout: isBankTransfer,
-    fillViewportHeight: isOptions || isBankTransfer || isMobileCashoutCurrency,
+    fillViewportHeight: isOptions || isBankTransfer || cashoutManagesScroll,
     hideHeader: isBankTransfer && isBankTransferFormOpen,
     shouldOpen,
     showBackButton,

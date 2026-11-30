@@ -1,6 +1,7 @@
-import React, { type ComponentProps, useEffect, useMemo, useRef } from 'react';
+import { type ComponentProps, useEffect, useMemo, useRef } from 'react';
 import { Platform, TouchableOpacity, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { Address } from 'viem';
 
@@ -20,8 +21,6 @@ import HomeIncidentNotice, {
 import HomePromoBanners from '@/components/Home/NewHome/HomePromoBanners';
 import HomePromptCard from '@/components/Home/NewHome/HomePromptCard';
 import HomeRecentActivity from '@/components/Home/NewHome/HomeRecentActivity';
-import HomeSpendCashbackTiles from '@/components/Home/NewHome/HomeSpendCashbackTiles';
-import HomeWalletCard from '@/components/Home/NewHome/HomeWalletCard';
 import { holdsFundsAnywhere } from '@/components/Home/NewHome/OtherBalancesDropdown';
 import WalletActions from '@/components/Home/NewHome/WalletActions';
 import PageLayout from '@/components/PageLayout';
@@ -70,20 +69,14 @@ const HomeAssets = (props: Omit<ComponentProps<typeof HomeAssetsCard>, 'usdYield
 };
 
 /**
- * Redesigned home/wallet screen (Apple "glass" style), shown only on qa/preview
- * builds via the dispatcher in index(.native).tsx. Production and all
- * desktop-web users keep LegacyHome.
- *
- * Big "Balance" number = everything the user holds, Wallet + Card + Savings,
- * combined for display only; the Assets section below the card shows the breakdown.
+ * Home shows the combined wallet, card and savings balance, with its breakdown under Assets.
  * A card with no balance of its own (Wirex) is left out of the sum — its balance
- * is a slice of savings, so adding it would count the same money twice. The green card is merged
- * in here; Activity is reached from "Recent activity → See all" at the bottom of
- * this screen, and the header's right-hand button opens support.
+ * is a slice of savings, so adding it would count the same money twice.
  */
 export default function HomeScreenNew() {
   useRenderMonitor({ componentName: MONITORED_COMPONENTS.HOME_SCREEN });
 
+  const isFocused = useIsFocused();
   const { user } = useUser();
   const portfolio = usePortfolio();
   const queryClient = useQueryClient();
@@ -103,11 +96,9 @@ export default function HomeScreenNew() {
   const { symbol: displaySymbol, toDisplayAmount } = useCardDisplayCurrency();
 
   const userHasCard = hasCard(cardStatus);
-  const showWirexTiles = userHasCard && cardProvider === CardProvider.WIREX;
-  // Wirex mode and availability use the same figures as the card's mode picker.
+  const isWirexCardholder = userHasCard && cardProvider === CardProvider.WIREX;
+  // The card-details pane opened by legacy links still uses the spend-mode picker.
   const spendModeFigures = useSpendModeFigures();
-  const homeSpendMode =
-    !showWirexTiles && userHasCard && spendModeFigures.canChangeMode ? spendModeFigures.mode : null;
   // Whether the card balance is a pot of its own or a view onto savings (Wirex).
   const cardHoldsOwnBalance = cardHoldsBalance(cardProvider);
 
@@ -287,7 +278,7 @@ export default function HomeScreenNew() {
       return;
     }
 
-    // Let the loaded balance and card commit a frame before starting the delay.
+    // Let the loaded balance commit a frame before starting the delay.
     const frame = requestAnimationFrame(() => {
       reportHomeContentReady(queryClient);
       setHomeReady(true);
@@ -306,7 +297,7 @@ export default function HomeScreenNew() {
   // the Assets rows, Borrowed included, add up to it. Gross holdings are "Total assets" on the
   // overview. If debt couldn't be read the figure is flagged incomplete below the headline.
   const totalBalance = portfolio.netBalance;
-  // Shown in the main currency, like the card tiles beside it. The card details it reads are
+  // Shown in the main currency. The card details it reads are
   // already part of the loading gate above, so the figure never flips from dollars to euros.
   const displayTotal = totalBalance === undefined ? undefined : toDisplayAmount(totalBalance);
   // Whether the action row offers Swap and Send at all. Deliberately NOT
@@ -340,7 +331,7 @@ export default function HomeScreenNew() {
       balance: { amount: displayTotal, symbol: displaySymbol },
       hasFunds,
       hasCard: userHasCard,
-      assets: buildHomeAssets(portfolioRef.current).map(asset => asset.snapshot),
+      assets: buildHomeAssets(portfolioRef.current),
     });
   }, [
     isBalanceSectionLoading,
@@ -359,6 +350,8 @@ export default function HomeScreenNew() {
     portfolio.pendingWithdrawals,
     portfolio.hasCardBalance,
     portfolio.cardBalance,
+    portfolio.debt,
+    portfolio.lockedFuse,
   ]);
   // Which rung of the card funnel belongs under the card, if any — null once the
   // user is done or has snoozed the current one. See `resolveHomePromptStep`.
@@ -383,12 +376,12 @@ export default function HomeScreenNew() {
       additionalContent={
         <>
           <CardDetailsPane />
-          <SpendModeModals figures={spendModeFigures} />
+          {isFocused && <SpendModeModals figures={spendModeFigures} />}
           <IncidentNoticeSheet />
           {/* Rain sunset: opened from the Home banner and the card notice alike. */}
-          <RainClosingSheet />
+          {isFocused && <RainClosingSheet />}
           <EuroLaunchPopup
-            isWirexCardholder={showWirexTiles}
+            isWirexCardholder={isWirexCardholder}
             // Undefined until the card details answer, so the popup never guesses "not on euro".
             mainCurrency={cardDetails ? (cardDetails.main_currency ?? 'USD') : undefined}
           />
@@ -457,7 +450,7 @@ export default function HomeScreenNew() {
                           : toDisplayAmount(portfolio.dailyYield)
                       }
                       yieldSymbol={displaySymbol}
-                      canHaveCardCredit={showWirexTiles}
+                      canHaveCardCredit={isWirexCardholder}
                     />
                   )
                 }
@@ -489,41 +482,29 @@ export default function HomeScreenNew() {
           }
         />
 
-        {/* HomeWalletCard brings its own px-4 and bleeds back out by the shadow the
-            PNG bakes into each side, so the visible card lines up with the sections
-            below rather than sitting inset. */}
-        <View className="gap-5">
-          {!isBalanceSectionLoading && (
-            <HomeWalletCard
-              hasCard={userHasCard}
-              last4={cardDetails?.card_details?.last_4}
+        {isPromptReady && promptKey && !(isWirexCardholder && promptKey === 'cashback') && (
+          <HeroExit spec={HERO_EXIT.belowCard}>
+            <HomePromptCard
+              promptKey={promptKey}
+              declined={declinedPayment}
               depositCompleted={depositCompleted}
-              hasCtaBanner={isPromptReady}
-              spendMode={homeSpendMode}
+              className="px-4"
             />
-          )}
-          {showWirexTiles && !isBalanceSectionLoading && (
-            <HeroExit spec={HERO_EXIT.belowCard}>
-              <HomeSpendCashbackTiles figures={spendModeFigures} />
-            </HeroExit>
-          )}
-          {isPromptReady && promptKey && !(showWirexTiles && promptKey === 'cashback') && (
-            <HeroExit spec={HERO_EXIT.belowCard}>
-              <HomePromptCard
-                promptKey={promptKey}
-                declined={declinedPayment}
-                depositCompleted={depositCompleted}
-                className="px-4"
-              />
-            </HeroExit>
-          )}
-          <HomePromoBanners>
-            <TierTrialSlot />
-          </HomePromoBanners>
-        </View>
+          </HeroExit>
+        )}
+        <HomePromoBanners>
+          <TierTrialSlot />
+        </HomePromoBanners>
 
         <HeroExit spec={HERO_EXIT.belowCard}>
-          <HomeAssets portfolio={portfolio} lastKnown={lastKnown?.assets} />
+          <HomeAssets
+            portfolio={portfolio}
+            lastKnown={lastKnown?.assets}
+            borrowApy={spendModeFigures.isLoading ? undefined : spendModeFigures.borrowApy}
+            onBorrowPress={
+              spendModeFigures.hasPosition ? () => router.push(path.CARD_CREDIT) : undefined
+            }
+          />
         </HeroExit>
 
         <HeroExit spec={HERO_EXIT.belowCard}>

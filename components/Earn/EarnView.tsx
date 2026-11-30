@@ -1,16 +1,14 @@
 import { Fragment, type ReactNode } from 'react';
-import { Platform, Pressable, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 
 import { BalanceAmount } from '@/components/BalanceHeadline';
-import SavingsFundedActions from '@/components/Savings/NewSavings/SavingsFundedActions';
 import StartEarningButton from '@/components/Savings/NewSavings/StartEarningButton';
 import {
   TAB_SUMMARY_BADGE,
   TAB_SUMMARY_BADGE_LABEL,
   TAB_SUMMARY_LABEL,
   TabSummary,
-  TabSummaryActionSkeleton,
   TabSummaryHeadline,
 } from '@/components/TabSummary';
 import Skeleton from '@/components/ui/skeleton';
@@ -19,7 +17,7 @@ import { getStockVault } from '@/constants/stockVaults';
 import { type DepositOnItsWay, hasDepositMoving } from '@/lib/deposit/depositOnItsWay';
 import { formatTokenAmount } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
-import { cn, formatNumber } from '@/lib/utils';
+import { formatNumber } from '@/lib/utils';
 import { isEurVault } from '@/lib/vaultCurrency';
 
 import DepositOnItsWayRows from './DepositOnItsWayRows';
@@ -49,34 +47,38 @@ export type EarnProduct = {
 const Stat = ({
   value,
   label,
-  positive,
 }: {
   /** Undefined while it loads. */
   value: string | undefined;
   label: string;
-  positive?: boolean;
 }) => (
-  <View className="flex-1 items-center gap-[3px] px-1">
+  <View className="min-w-0 flex-1 items-start gap-[6px] border-r border-white/[0.08] p-4">
+    <Text
+      className="max-w-full text-[14px] font-normal leading-5 text-white/70"
+      numberOfLines={1}
+      style={styles.statLabel}
+    >
+      {label}
+    </Text>
     {value === undefined ? (
-      <Skeleton className="h-[22px] w-16 rounded-md bg-white/10" />
+      <Skeleton className="h-[34px] w-20 rounded-md bg-white/10" />
     ) : (
       <Text
-        className={cn(
-          'text-[17px] font-semibold leading-[22px]',
-          positive ? 'text-[#94F27F]' : 'text-white',
-        )}
+        className="max-w-full text-[24px] font-semibold leading-[34px] text-white"
         numberOfLines={1}
+        style={styles.statValue}
       >
         {value}
       </Text>
     )}
-    <Text className="text-[13px] leading-[17px] text-white/50" numberOfLines={1}>
-      {label}
-    </Text>
   </View>
 );
 
-const StatDivider = () => <View className="h-9 w-px bg-[#2A2A2A]" />;
+const styles = StyleSheet.create({
+  balancesTitle: { fontFamily: 'MonaSans_500Medium' },
+  statLabel: { fontFamily: 'MonaSans_400Regular' },
+  statValue: { fontFamily: 'MonaSans_600SemiBold' },
+});
 
 const ProductRow = ({
   product,
@@ -169,8 +171,8 @@ export interface EarnViewProps {
 
 /**
  * The Earn tab (Figma 28551:5563 funded, 28551:5695 nothing deposited), laid out like a
- * savings account: what you hold and its rate, two actions, what it has earned, then one
- * row per product. Data comes in as props so the screen can be checked with any balance.
+ * savings account: what you hold and its rate, what it has earned, then one row
+ * per product. Data comes in as props so the screen can be checked with any balance.
  */
 export default function EarnView({
   isLoading,
@@ -186,7 +188,7 @@ export default function EarnView({
   const { fontScale } = useWindowDimensions();
   const isFunded = !isLoading && (total ?? 0) > 0;
   // A first deposit on its way takes Start earning's place: it has been started.
-  const isFirstDepositMoving = !isFunded && hasDepositMoving(depositsOnItsWay);
+  const showStartEarning = !isLoading && !isFunded && !hasDepositMoving(depositsOnItsWay);
 
   return (
     <>
@@ -221,23 +223,25 @@ export default function EarnView({
             }
           />
         }
-        actions={
-          isLoading ? (
-            <TabSummaryActionSkeleton count={2} />
-          ) : isFunded ? (
-            <SavingsFundedActions vaultType={VaultType.USDC} variant="tab" />
-          ) : isFirstDepositMoving ? null : (
-            <StartEarningButton vaultType={VaultType.USDC} variant="tab" source="earn_start" />
-          )
-        }
+        actions={null}
       />
 
       <View className="mx-auto mt-5 w-full max-w-[419px] gap-6 px-4 pb-[140px] web:md:max-w-[40rem]">
         <DepositOnItsWayRows deposits={depositsOnItsWay} />
 
-        <View className="gap-3">
-          <Text className="text-[16px] leading-5 text-white/50">Balances</Text>
-          <View className="flex-row items-center rounded-[20px] bg-[#1C1C1C] py-4">
+        {showStartEarning && (
+          <StartEarningButton vaultType={VaultType.USDC} className="px-0" source="earn_start" />
+        )}
+
+        <View className="overflow-hidden rounded-twice bg-card">
+          <Text
+            className="px-4 py-[18px] text-[16px] font-medium leading-[23px] text-white"
+            style={styles.balancesTitle}
+          >
+            Balances
+          </Text>
+          <View className="h-px bg-white/[0.08]" />
+          <View className="flex-row">
             <Stat
               value={
                 !isFunded
@@ -247,9 +251,7 @@ export default function EarnView({
                     : formatYieldUsd(totalEarned)
               }
               label="Total earned"
-              positive={isFunded && (totalEarned ?? 0) > 0}
             />
-            <StatDivider />
             <Stat
               value={
                 !isFunded
@@ -259,12 +261,11 @@ export default function EarnView({
                     : `${past30 > 0 ? '+' : ''}${formatYieldUsd(past30)}`
               }
               label="Last 30 days"
-              positive={isFunded && (past30 ?? 0) > 0}
             />
-            <StatDivider />
-            <Stat value="Daily" label="Interest added" />
           </View>
         </View>
+
+        {boost}
 
         <View className="gap-3">
           <Text className="text-[16px] leading-5 text-white/50">Yields</Text>
@@ -281,8 +282,6 @@ export default function EarnView({
             ))}
           </View>
         </View>
-
-        {boost}
 
         <Text className="px-4 text-center text-[13px] leading-[18px] text-white/40">
           APY is after fees and changes with the market. It is not guaranteed.

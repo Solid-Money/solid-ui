@@ -1,10 +1,13 @@
-import React from 'react';
-import { Redirect } from 'expo-router';
+import { Pressable, View } from 'react-native';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 
+import CardTabScreen from '@/components/Card/NewCardDetails/CardTabScreen';
+import NewCardArt from '@/components/Card/NewCardDetails/NewCardArt';
 import PageLayout from '@/components/PageLayout';
+import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { useCardStatus } from '@/hooks/useCardStatus';
-import { CardProvider } from '@/lib/types';
+import { CardProvider, type CardStatusResponse } from '@/lib/types';
 import {
   canReplaceClosedCard,
   getActiveCardRoute,
@@ -14,70 +17,79 @@ import {
 } from '@/lib/utils';
 import { isKycAwaitingDecision } from '@/lib/utils/kyc/verificationProgress';
 import { routesToClosedCard, routesToNewCard } from '@/lib/utils/rainSunset';
+import { useUserStore } from '@/store/useUserStore';
 
-/**
- * `/card` is deprecated as a destination — it used to render the standalone card
- * waitlist page, which the redesign replaced (the card now lives on the wallet
- * page, and getting one starts at country selection). In-app navigation goes
- * straight to the right screen; this route stays registered purely as a
- * redirect shim so deep links, bookmarks and old push payloads still land
- * somewhere current.
- */
+const getSetupAction = (cardStatus: CardStatusResponse | null | undefined) => {
+  if (routesToNewCard(cardStatus)) {
+    return { label: 'Get your new card', href: path.CARD_NEW_CARD };
+  }
+
+  if (canReplaceClosedCard(cardStatus)) {
+    return { label: 'Get a new card', href: path.CARD_ACTIVATE };
+  }
+
+  if (hasPendingCard(cardStatus) || isKycAwaitingDecision(cardStatus)) {
+    return { label: 'Check card status', href: path.CARD_ACTIVATE };
+  }
+
+  if (hasCardStatusWithRainApplication(cardStatus) || cardStatus?.provider === CardProvider.WIREX) {
+    return { label: 'Continue card setup', href: path.CARD_ACTIVATE };
+  }
+
+  return { label: 'Get your card', href: path.CARD_COUNTRY_SELECTION };
+};
+
 export default function Card() {
-  const { data: cardStatus, isLoading } = useCardStatus();
+  const { data: cardStatus, isPending, isError, refetch } = useCardStatus();
+  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
+  const { legacyEntry } = useLocalSearchParams<{ legacyEntry?: string }>();
 
-  if (isLoading) {
+  if (isPending) {
     return <PageLayout isLoading>{null}</PageLayout>;
   }
 
-  // Rain sunset: a Rain application that can no longer become a card, where the
-  // new card is available — the new-card screen, not the Rain issuance flow.
-  if (routesToNewCard(cardStatus)) {
-    return <Redirect href={path.CARD_NEW_CARD} />;
+  if (isError && !cardStatus) {
+    return (
+      <PageLayout mobileTitle={null}>
+        <View className="items-center gap-2 px-4 pt-12">
+          <Text className="text-base text-white/70">Card status is unavailable</Text>
+          <Pressable accessibilityRole="button" onPress={() => void refetch()}>
+            <Text className="text-base font-semibold text-brand">Retry</Text>
+          </Pressable>
+        </View>
+      </PageLayout>
+    );
   }
 
-  // Rain sunset: a card the sunset closed, with no new card to send them to.
-  // Read as "no card", it would land in the issuance flow offering to activate it.
   if (routesToClosedCard(cardStatus)) {
     return <Redirect href={path.CARD_CLOSED} />;
   }
 
-  // BD users who haven't met the minimum card deposit are sent to the issuance
-  // flow (activate) to complete the deposit step; everyone else goes straight
-  // to card details.
-  if (hasCard(cardStatus)) {
-    return <Redirect href={getActiveCardRoute(cardStatus)} />;
+  const setupAction = getSetupAction(cardStatus);
+  if (legacyEntry === '1') {
+    const destination =
+      routesToNewCard(cardStatus) || !hasCard(cardStatus)
+        ? setupAction.href
+        : getActiveCardRoute(cardStatus);
+    return <Redirect href={destination} />;
   }
 
-  // A card is ordered but the issuer hasn't opened it yet. The issuance flow
-  // renders the "on its way" state and polls until it does; country selection
-  // would restart onboarding this user already completed. A closed card its
-  // holder can replace goes the same way: the issuance flow orders the new one.
-  if (hasPendingCard(cardStatus) || canReplaceClosedCard(cardStatus)) {
-    return <Redirect href={path.CARD_ACTIVATE} />;
+  if (cardStatus && hasCard(cardStatus) && !routesToNewCard(cardStatus)) {
+    return <CardTabScreen key={userId} cardStatus={cardStatus} />;
   }
 
-  // Verification is submitted and the decision is still out. The issuance flow
-  // renders "your card is on its way"; country selection below would ask an
-  // applicant mid-decision to start over. Stated separately from the Rain clause
-  // that follows because a Wirex/Sumsub applicant has no Rain application.
-  if (isKycAwaitingDecision(cardStatus)) {
-    return <Redirect href={path.CARD_ACTIVATE} />;
-  }
-
-  // A Rain application is already in flight (KYC submitted, card pending) —
-  // resume the issuance flow rather than restarting onboarding.
-  if (hasCardStatusWithRainApplication(cardStatus)) {
-    return <Redirect href={path.CARD_ACTIVATE} />;
-  }
-
-  // A Wirex applicant — approved, asked for another document, or declined — has
-  // a screen of their own in the onboarding, and the issuance flow is where it
-  // lives. Country selection would ask them to start a verification they have
-  // already been through.
-  if (cardStatus?.provider === CardProvider.WIREX) {
-    return <Redirect href={path.CARD_ACTIVATE} />;
-  }
-
-  return <Redirect href={path.CARD_COUNTRY_SELECTION} />;
+  return (
+    <PageLayout mobileTitle={null}>
+      <View className="items-center gap-6 px-5 pb-28 pt-8">
+        <NewCardArt />
+        <Pressable
+          accessibilityRole="button"
+          className="h-[50px] w-full max-w-[344px] items-center justify-center rounded-full bg-white active:opacity-80"
+          onPress={() => router.push(setupAction.href)}
+        >
+          <Text className="text-base font-semibold text-black">{setupAction.label}</Text>
+        </Pressable>
+      </View>
+    </PageLayout>
+  );
 }

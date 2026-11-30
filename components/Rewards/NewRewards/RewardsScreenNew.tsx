@@ -54,7 +54,6 @@ import { resolveTierUpgradeCardData } from './skipTheLine';
 import { resolveTierBenefitRates } from './tierBenefitCards';
 import TierBenefitsGrid from './TierBenefitsGrid';
 import TierMembershipSheet from './TierMembershipSheet';
-import TierTrialPill from './TierTrialPill';
 import TierUpgradeCard from './TierUpgradeCard';
 
 /**
@@ -282,7 +281,7 @@ export default function RewardsScreenNew() {
               <PointsHeadline
                 tier={currentTier}
                 points={totalPoints}
-                badge={<TierTrialPill trial={rewardsData?.activeTierTrial} />}
+                trial={rewardsData?.activeTierTrial}
                 onPressTier={() => setIsMembershipSheetOpen(true)}
               />
             }

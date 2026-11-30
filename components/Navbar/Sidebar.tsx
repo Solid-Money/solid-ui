@@ -38,17 +38,20 @@ type SidebarItem = {
 };
 
 /**
- * Wallet, Savings, Rewards and Activity — the mobile tab bar's three tabs plus the
- * mobile header's bell, which has nowhere else to live on desktop.
+ * The mobile tabs and a direct entry to Activity for desktop.
  */
 const NAV_ITEMS: SidebarItem[] = [
   {
     label: 'Wallet',
     href: path.HOME,
     animatedIcon: 'wallet',
-    // The card lives on the wallet screen now (it opens as a pane), so its routes
-    // keep Wallet selected.
-    match: ['/', '/card', '/card-onboard'],
+    match: ['/'],
+  },
+  {
+    label: 'Card',
+    href: path.CARD,
+    animatedIcon: 'card',
+    match: ['/card', '/card-onboard'],
   },
   {
     label: 'Earn',

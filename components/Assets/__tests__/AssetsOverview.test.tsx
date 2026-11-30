@@ -11,6 +11,7 @@ const { act, create } = jest.requireActual('react-test-renderer');
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), canGoBack: () => false, replace: jest.fn() },
 }));
+jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/hooks/usePortfolio', () => ({ usePortfolio: jest.fn() }));
 jest.mock('@/hooks/useActivityRefresh', () => ({ useActivityRefresh: jest.fn() }));
 jest.mock('@/hooks/useWirexBankAccounts', () => ({ useWirexUnifiedBalances: jest.fn() }));
@@ -31,6 +32,7 @@ jest.mock(
 );
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/components/ui/skeleton', () => 'Skeleton');
+jest.mock('@/components/Earn/YieldIcon', () => 'YieldIcon');
 jest.mock('@/components/RenderTokenIcon', () => 'TokenIcon');
 jest.mock('@/lib/getTokenIcon', () => () => ({ type: 'image', source: 'token-icon' }));
 jest.mock('@/components/BalanceHeadline', () => ({
@@ -206,89 +208,137 @@ it('returns home when the overview is opened without a navigation history', () =
   press('Back');
   expect(router.replace).toHaveBeenCalledWith('/');
 });
-const renderHome = (changes = {}) =>
+const onBorrowPress = jest.fn();
+const renderHome = (
+  changes: Partial<typeof portfolioFixture> = {},
+  props: Partial<React.ComponentProps<typeof HomeAssetsCard>> = {},
+) =>
   act(() => {
-    root = create(<HomeAssetsCard portfolio={{ ...portfolioFixture, ...changes }} />);
+    root = create(
+      <HomeAssetsCard
+        portfolio={{ ...portfolioFixture, ...changes }}
+        borrowApy="5.57%"
+        onBorrowPress={onBorrowPress}
+        {...props}
+      />,
+    );
   });
-it('shows the three largest holdings on home, and Show more opens the rest in place', () => {
+it('summarizes Earn, the lock, cash and debt on Home', () => {
   renderHome();
-  const titles = [
+  const labels = [
     ...new Set(
       root.root
         .findAll((node: any) => node.props.accessibilityLabel?.startsWith('View '))
         .map((node: any) => node.props.accessibilityLabel),
     ),
   ];
-  expect(titles).toEqual(['View USD Yield', 'View ETH Yield', 'View USDC']);
-  expect(textContent()).toContain('4.5% APY');
-  expect(textContent()).not.toContain('soUSD');
-  press('Show all assets');
-  expect(router.push).not.toHaveBeenCalled();
-  const expandedTitles = [
-    ...new Set(
-      root.root
-        .findAll((node: any) => node.props.accessibilityLabel?.startsWith('View '))
-        .map((node: any) => node.props.accessibilityLabel),
-    ),
-  ];
-  expect(expandedTitles).toEqual(
-    expect.arrayContaining(['View Locked FUSE', 'View ETH', 'View FUSE']),
-  );
-  expect(textContent()).toContain('Show less');
-  press('Show fewer assets');
-  expect(textContent()).toContain('Show more');
+  expect(labels).toEqual([
+    'View all assets',
+    'View Earn',
+    'View Locked FUSE',
+    'View Cash',
+    'View Borrowed',
+  ]);
+  const text = textContent();
+  for (const expected of [
+    'Up to 4.5% APY',
+    'USD, ETH',
+    '$2870.00',
+    '10000 FUSE · unlocks Mar 12',
+    '$120.00',
+    'USDC, ETH, FUSE',
+    '$228.40',
+    '5.57% APY · tap to repay',
+    '−$350.00',
+  ]) {
+    expect(text).toContain(expected);
+  }
 });
-it('opens each home row on its own page', () => {
+it('opens All assets, Earn and the existing repayment flow from Home', () => {
   renderHome();
-  press('View USD Yield');
-  expect(router.push).toHaveBeenLastCalledWith({ pathname: '/savings', params: { vault: 'usdc' } });
-  press('View USDC');
-  expect(router.push).toHaveBeenLastCalledWith(expect.stringMatching(/^\/coins\//));
+  press('View all assets');
+  expect(router.push).toHaveBeenLastCalledWith('/all-assets');
+  press('View Earn');
+  expect(router.push).toHaveBeenLastCalledWith('/earn');
+  press('View Cash');
+  expect(router.push).toHaveBeenLastCalledWith('/all-assets');
+  press('View Locked FUSE');
+  expect(router.push).toHaveBeenLastCalledWith('/rewards');
+  press('View Borrowed');
+  expect(onBorrowPress).toHaveBeenCalledTimes(1);
 });
-it('keeps borrowing off the home card', () => {
-  renderHome();
-  expect(textContent()).not.toContain('Borrowed');
-  expect(textContent()).not.toContain('−$350.00');
+it('shows a known debt without offering repayment when the credit position is unavailable', () => {
+  renderHome({ creditDetailsAvailable: false });
+  expect(textContent()).toContain('−$350.00');
+  expect(textContent()).toContain('Credit details unavailable');
+  expect(root.root.findAllByProps({ accessibilityLabel: 'View Borrowed' })).toHaveLength(0);
 });
-it('drops Show more when there are three holdings or fewer', () => {
+it('shows only the categories the user holds', () => {
   renderHome({
-    earnAssets: portfolioFixture.earnAssets.map(asset => ({ ...asset, valueUsd: 0 })),
+    earnAssets: portfolioFixture.earnAssets.map(asset => ({
+      ...asset,
+      valueUsd: 0,
+      shareAmount: 0,
+    })),
     lockedFuse: 0,
+    debt: 0,
     stableAssets: portfolioFixture.stableAssets,
     cryptoAssets: [],
   });
-  expect(root.root.findAllByProps({ accessibilityLabel: 'Show all assets' })).toHaveLength(0);
+  expect(textContent()).toContain('Cash');
   expect(textContent()).toContain('USDC');
+  expect(textContent()).not.toContain('Locked FUSE');
+  expect(textContent()).not.toContain('Borrowed');
+  expect(root.root.findAllByProps({ accessibilityLabel: 'View Earn' })).toHaveLength(0);
 });
 it('shows no Assets section at all for a new account', () => {
   renderHome({
-    earnAssets: portfolioFixture.earnAssets.map(asset => ({ ...asset, valueUsd: 0 })),
+    earnAssets: portfolioFixture.earnAssets.map(asset => ({
+      ...asset,
+      valueUsd: 0,
+      shareAmount: 0,
+    })),
     lockedFuse: 0,
+    debt: 0,
     stableAssets: [],
     cryptoAssets: [],
   });
   expect(root.toJSON()).toBeNull();
 });
-it('shows a share token the savings reads miss as its product, not as soUSD', () => {
+it('counts a production share the savings reads miss in Earn and excludes it from Cash', () => {
   // A development build sees a production soUSD as a wallet token.
   const cryptoAssets = groupPortfolioCash([
     {
       ...cashToken('soUSD', '2000', 1.083, 122),
-      commonId: undefined,
       contractAddress: PRODUCTION_VAULT_ADDRESSES.fuse.vault,
     },
   ]);
   renderHome({
-    earnAssets: portfolioFixture.earnAssets.map(asset => ({ ...asset, valueUsd: 0 })),
+    earnAssets: portfolioFixture.earnAssets.map(asset => ({
+      ...asset,
+      valueUsd: 0,
+      shareAmount: 0,
+    })),
     lockedFuse: 0,
     cryptoAssets,
   });
-  expect(textContent()).toContain('USD Yield');
-  expect(textContent()).toContain('$2166.00');
-  expect(textContent()).toContain('4.5% APY');
-  expect(root.root.findAllByProps({ accessibilityLabel: 'View soUSD' })).toHaveLength(0);
+  expect(textContent(root.root.findAllByProps({ accessibilityLabel: 'View Earn' })[0])).toContain(
+    '$2166.00',
+  );
+  expect(textContent(root.root.findAllByProps({ accessibilityLabel: 'View Cash' })[0])).toContain(
+    '$180.00',
+  );
+  expect(textContent()).not.toContain('soUSD');
 });
-it('says when balances are unavailable and opens Assets from there', () => {
+it('shows USD Yield deposits in progress without counting them in the displayed holding', () => {
+  renderHome({}, { usdYieldOnItsWay: 100 });
+  const earn = textContent(root.root.findAllByProps({ accessibilityLabel: 'View Earn' })[0]);
+  expect(earn).toContain('+$100.00 on its way');
+  expect(earn).toContain('$2870.00');
+});
+it('says when balances are unavailable and opens Assets from the card header', () => {
   renderHome({ isError: true });
   expect(textContent()).toContain('Some balances are unavailable');
+  press('View all assets');
+  expect(router.push).toHaveBeenLastCalledWith('/all-assets');
 });
