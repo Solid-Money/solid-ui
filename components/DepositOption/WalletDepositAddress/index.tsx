@@ -345,6 +345,35 @@ const WalletDepositAddress = () => {
     [setWalletDeposit, symbol, viewer.rhino?.assets],
   );
 
+  // Whether a deposit has been seen, pinned above "Copy address" rather than at
+  // the end of the scroll area: there it sat below the fold on a short window,
+  // so the screen looked as if it was doing nothing while the user waited.
+  const depositStatus = (
+    <>
+      {rhino && rhinoSelection ? (
+        <RhinoDepositStatus
+          enabled={!!address}
+          depositAddress={address}
+          chain={rhino.chain.chain}
+          chainName={rhinoChainName ?? rhino.chain.name}
+          addressType={rhinoAddress?.addressType ?? rhino.chain.addressType}
+          destinationType={rhinoSelection.destinationType}
+          compact={usesCompactRhinoDetails}
+          onComplete={openDepositActivity}
+        />
+      ) : null}
+
+      {watchesDirectSession || safeDeposit.isWatching ? (
+        <View className="flex-row items-center gap-x-2 self-center rounded-[18px] bg-[#333333] px-4 py-2">
+          <Text className="text-sm leading-4 text-white">
+            {isDetected || safeDeposit.isDetected ? 'Deposit detected' : 'Scanning for deposits'}
+          </Text>
+          <DepositScanningIndicator />
+        </View>
+      ) : null}
+    </>
+  );
+
   const addressContent = (
     <View className="gap-y-6">
       <WalletDepositSelectors
@@ -512,28 +541,6 @@ const WalletDepositAddress = () => {
         ) : null}
       </View>
 
-      {rhino && rhinoSelection ? (
-        <RhinoDepositStatus
-          enabled={!!address}
-          depositAddress={address}
-          chain={rhino.chain.chain}
-          chainName={rhinoChainName ?? rhino.chain.name}
-          addressType={rhinoAddress?.addressType ?? rhino.chain.addressType}
-          destinationType={rhinoSelection.destinationType}
-          compact={usesCompactRhinoDetails}
-          onComplete={openDepositActivity}
-        />
-      ) : null}
-
-      {watchesDirectSession || safeDeposit.isWatching ? (
-        <View className="flex-row items-center gap-x-2 self-center rounded-[18px] bg-[#333333] px-4 py-2">
-          <Text className="text-sm leading-4 text-white">
-            {isDetected || safeDeposit.isDetected ? 'Deposit detected' : 'Scanning for deposits'}
-          </Text>
-          <DepositScanningIndicator />
-        </View>
-      ) : null}
-
       {/* Last child, so paint order puts the open list over everything above. */}
       {isNetworkOpen && !walletDeposit.toSafe ? (
         <WalletDepositNetworkList
@@ -558,7 +565,8 @@ const WalletDepositAddress = () => {
       >
         {addressContent}
       </ScrollView>
-      <View className="shrink-0 pt-4" style={{ paddingBottom: 16 + bottom }}>
+      <View className="shrink-0 gap-y-4 pt-4" style={{ paddingBottom: 16 + bottom }}>
+        {depositStatus}
         <Button
           variant="brand"
           className="h-12 w-full rounded-full"

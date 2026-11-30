@@ -728,6 +728,13 @@ describe('WalletDepositAddress for USDT', () => {
     expect(texts()).not.toContain('Min $10 · Max $10,000,000 per deposit');
     expect(texts()).not.toContain('Learn about deposits');
     expect(texts()).toContain('Scanning for deposits');
+    // Pinned with "Copy address", not at the end of the scroll area where a
+    // short window hid it below the fold.
+    const scrollTexts = root.root
+      .findByType(ScrollView)
+      .findAll((node: any) => node.type === 'Text')
+      .map((node: any) => [node.props.children].flat().join(''));
+    expect(scrollTexts).not.toContain('Scanning for deposits');
 
     pressByLabel('Deposit details');
 
