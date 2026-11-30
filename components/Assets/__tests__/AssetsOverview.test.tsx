@@ -187,16 +187,20 @@ it('shows the yield estimate per day, per month when a day is under a cent, or n
   render({ dailyYield: 0.0001, monthlyYield: 0.003 });
   expect(textContent()).not.toContain('est.');
 });
-it('keeps an unavailable total distinct from zero and offers retry', () => {
-  render({ isError: true, totalAssets: undefined, netBalance: undefined });
+it('keeps an unavailable total distinct from zero without asking the user to retry', () => {
+  render({ isError: true, totalAssets: undefined, netBalance: undefined, gaps: ['wallet'] });
   expect(textContent()).not.toContain('$3218.40');
   expect(textContent()).toContain('—');
-  press('Retry balances');
-  expect(refresh).toHaveBeenCalledTimes(1);
+  // Retried quietly (lib/portfolioHealth) and reported to developers, never announced.
+  expect(textContent()).not.toContain('unavailable');
+  expect(textContent()).not.toContain('Retry');
+  expect(root.root.findAllByProps({ accessibilityLabel: 'Retry balances' })).toHaveLength(0);
+  expect(refresh).not.toHaveBeenCalled();
 });
 it('does not show invented credit terms or a repayment action while the position is unavailable', () => {
-  render({ creditDetailsAvailable: false, isError: true });
-  expect(textContent()).toContain('Credit details unavailable');
+  render({ creditDetailsAvailable: false, isError: true, gaps: ['credit.details'] });
+  expect(textContent()).toContain('Card credit');
+  expect(textContent()).not.toContain('unavailable');
   expect(textContent()).not.toContain('left to spend');
   expect(textContent()).not.toContain('Repay');
   expect(root.root.findAllByProps({ accessibilityLabel: 'View Borrowed' })).toHaveLength(0);
@@ -288,7 +292,23 @@ it('shows a share token the savings reads miss as its product, not as soUSD', ()
   expect(textContent()).toContain('4.5% APY');
   expect(root.root.findAllByProps({ accessibilityLabel: 'View soUSD' })).toHaveLength(0);
 });
-it('says when balances are unavailable and opens Assets from there', () => {
-  renderHome({ isError: true });
-  expect(textContent()).toContain('Some balances are unavailable');
+it('never tells the user that balances are unavailable or asks them to retry', () => {
+  renderHome({ isError: true, gaps: ['savings.eth.price'] });
+  expect(textContent()).toContain('USD Yield');
+  expect(textContent()).not.toContain('unavailable');
+  expect(textContent()).not.toContain('retry');
+});
+it('stays out of the way when nothing could be listed yet', () => {
+  renderHome({
+    isError: true,
+    gaps: ['wallet'],
+    earnAssets: [],
+    stableAssets: [],
+    cryptoAssets: [],
+    cashAssets: [],
+    lockedFuse: 0,
+    lockedTotal: 0,
+    pendingWithdrawals: [],
+  });
+  expect(root.toJSON()).toBeNull();
 });

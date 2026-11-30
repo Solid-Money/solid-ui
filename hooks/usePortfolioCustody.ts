@@ -7,15 +7,22 @@ import { SolidTierLock_ABI } from '@/lib/abis/SolidTierLock';
 import { TokenBalance, TokenType } from '@/lib/types';
 import { publicClient } from '@/lib/wagmi';
 
+/** One SolidCashModuleV2 instance: the Fuse core (current or retired) or another chain's. */
+export type CreditModuleRef = { chainId: number; address: Address };
+
 export type CreditCustody = {
   collateral: TokenBalance[];
+  /** Every module's debt together. Each instance keeps its books in 6-decimal USD. */
   debtUsd: number;
+  /** The same debt by chain, so a reader can tell which instance it is owed to. */
+  debtUsdByChain: Record<number, number>;
 };
 
 export type PortfolioCustody = CreditCustody & { lockedFuse: number };
 
-/** Symbol and decimals never change for a token, so read them once per session. */
+/** Symbol and decimals never change for a token, so read them once per session (per chain). */
 const tokenMetadata = new Map<string, { symbol: string; decimals: number }>();
+const metadataKey = (chainId: number, address: string) => `${chainId}:${address.toLowerCase()}`;
 export const clearCustodyTokenMetadata = () => tokenMetadata.clear();
 
 /** Locked soFUSE in the tier lock, in FUSE. Still the user's, and still earning. */
@@ -30,14 +37,17 @@ export async function readLockedFuse(safe: Address, lockAddress: Address | null)
   return Number(formatUnits(assets, 18));
 }
 
-/** Collateral escrowed by the credit modules (current and retired) and the debt against it. */
+/**
+ * Collateral escrowed by the credit modules (current and retired, on every chain the card spends
+ * from) and the debt against it. A module that cannot be read rejects the whole read: a debt is
+ * never reported as zero because its module was unreachable.
+ */
 export async function readCreditCustody(
   safe: Address,
-  creditModules: readonly Address[],
+  creditModules: readonly CreditModuleRef[],
 ): Promise<CreditCustody> {
-  const client = publicClient(fuse.id);
-
-  const credit = async (creditModule: Address) => {
+  const credit = async ({ chainId, address: creditModule }: CreditModuleRef) => {
+    const client = publicClient(chainId);
     const module = { address: creditModule, abi: SolidCashModuleV2_ABI } as const;
     const [tokens, debt] = await client.multicall({
       allowFailure: false,
@@ -60,7 +70,7 @@ export async function readCreditCustody(
       .map((address, index) => ({ address, amount: amounts[index] }))
       .filter(({ amount }) => amount !== 0n);
 
-    const missing = held.filter(({ address }) => !tokenMetadata.has(address.toLowerCase()));
+    const missing = held.filter(({ address }) => !tokenMetadata.has(metadataKey(chainId, address)));
     if (missing.length) {
       const metadata = await client.multicall({
         allowFailure: false,
@@ -70,7 +80,7 @@ export async function readCreditCustody(
         ]),
       });
       missing.forEach(({ address }, index) =>
-        tokenMetadata.set(address.toLowerCase(), {
+        tokenMetadata.set(metadataKey(chainId, address), {
           symbol: metadata[index * 2] as string,
           decimals: metadata[index * 2 + 1] as number,
         }),
@@ -88,11 +98,12 @@ export async function readCreditCustody(
       : [];
 
     return {
+      chainId,
       collateral: held.map(({ address, amount }, index) => {
-        const { symbol, decimals } = tokenMetadata.get(address.toLowerCase())!;
+        const { symbol, decimals } = tokenMetadata.get(metadataKey(chainId, address))!;
         const [usd, usable, inBand] = prices[index];
         return {
-          chainId: fuse.id,
+          chainId,
           contractAddress: address,
           contractTickerSymbol: symbol,
           contractName: symbol,
@@ -106,12 +117,20 @@ export async function readCreditCustody(
     };
   };
 
-  const states = await Promise.all(
-    [...new Set(creditModules.map(address => address.toLowerCase() as Address))].map(credit),
-  );
+  const unique = [
+    ...new Map(
+      creditModules.map(module => [metadataKey(module.chainId, module.address), module] as const),
+    ).values(),
+  ];
+  const states = await Promise.all(unique.map(credit));
+  const debtUsdByChain: Record<number, number> = {};
+  for (const state of states) {
+    debtUsdByChain[state.chainId] = (debtUsdByChain[state.chainId] ?? 0) + state.debtUsd;
+  }
   return {
     collateral: states.flatMap(state => state.collateral),
     debtUsd: states.reduce((total, state) => total + state.debtUsd, 0),
+    debtUsdByChain,
   };
 }
 
@@ -119,7 +138,7 @@ export async function readCreditCustody(
 export async function readPortfolioCustody(
   safe: Address,
   lockAddress: Address | null,
-  creditModules: readonly Address[],
+  creditModules: readonly CreditModuleRef[],
 ): Promise<PortfolioCustody> {
   const [lockedFuse, credit] = await Promise.all([
     readLockedFuse(safe, lockAddress),
@@ -148,10 +167,16 @@ export const usePortfolioCustody = ({
   userId?: string;
   safeAddress?: Address;
   lockAddress: Address | null | undefined;
-  creditModules: readonly Address[];
+  creditModules: readonly CreditModuleRef[];
 }) => {
   const credit = useQuery({
-    queryKey: ['portfolioCustody', 'credit', userId, safeAddress, ...creditModules],
+    queryKey: [
+      'portfolioCustody',
+      'credit',
+      userId,
+      safeAddress,
+      ...creditModules.map(module => `${module.chainId}:${module.address.toLowerCase()}`),
+    ],
     queryFn: () => readCreditCustody(safeAddress!, creditModules),
     enabled: !!safeAddress,
     staleTime: CUSTODY_POLL_MS / 2,

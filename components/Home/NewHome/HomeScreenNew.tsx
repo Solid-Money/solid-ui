@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Platform, TouchableOpacity, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Address } from 'viem';
@@ -249,11 +249,15 @@ export default function HomeScreenNew() {
     isTotalSavingsLoading ||
     isCardBalanceLoading ||
     portfolio.isLoading;
-  // While the live figures load, the ones this screen showed last time (lib/homeSnapshot),
-  // marked as updating, instead of skeletons. Null when there are none for this user.
+  // Loaded, but no part of the balance could be read: the failed reads are being retried
+  // quietly (lib/portfolioHealth). Never announced to the user.
+  const isBalanceUnknown = !isBalanceSectionLoading && portfolio.netBalance === undefined;
+  // While the live figures load — or are being retried because none could be read — the ones
+  // this screen showed last time (lib/homeSnapshot), marked as updating, instead of skeletons
+  // or a blank. Null when there are none for this user.
   const lastKnown = useMemo(
-    () => (isBalanceSectionLoading ? readHomeSnapshot(user?.userId) : null),
-    [isBalanceSectionLoading, user?.userId],
+    () => (isBalanceSectionLoading || isBalanceUnknown ? readHomeSnapshot(user?.userId) : null),
+    [isBalanceSectionLoading, isBalanceUnknown, user?.userId],
   );
   const isShowingSkeleton = isBalanceSectionLoading && !lastKnown;
 
@@ -434,15 +438,7 @@ export default function HomeScreenNew() {
                     >
                       Updating…
                     </Text>
-                  ) : isBalanceSectionLoading ? null : displayTotal === undefined ? (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityLabel="Retry balances"
-                      onPress={() => void refetchAll()}
-                    >
-                      <Text className="text-sm text-brand">Balances unavailable · Retry</Text>
-                    </TouchableOpacity>
-                  ) : (
+                  ) : isBalanceSectionLoading || displayTotal === undefined ? null : (
                     <HomeBalancePills
                       dailyYield={
                         portfolio.dailyYield === undefined
@@ -465,18 +461,6 @@ export default function HomeScreenNew() {
                 <TabSummaryActionSkeleton count={3} />
               ) : (
                 <WalletActions hasFunds={hasFunds} hasCard={userHasCard} />
-              )}
-              {!isBalanceSectionLoading && displayTotal !== undefined && portfolio.isError && (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel="Retry balances"
-                  onPress={() => void refetchAll()}
-                  className="items-center px-4 pt-2"
-                >
-                  <Text className="text-[13px] text-white/50">
-                    Some balances unavailable · <Text className="text-[#94F27F]">Retry</Text>
-                  </Text>
-                </TouchableOpacity>
               )}
             </HeroExit>
           }

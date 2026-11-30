@@ -3,6 +3,7 @@ import React from 'react';
 import { cashToken } from '@/components/Assets/__tests__/fixtures';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { ADDRESSES } from '@/lib/config';
+import { getPortfolioGaps, resetPortfolioHealth } from '@/lib/portfolioHealth';
 import { refreshAccountQueries } from '@/lib/refreshAccountQueries';
 import { CardProvider, VaultType } from '@/lib/types';
 
@@ -20,7 +21,15 @@ let mockPriceError: boolean;
 let mockPending: { withdrawals: any[]; totalUsd: number };
 let model: ReturnType<typeof usePortfolio>;
 let root: any;
-jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({}) }));
+jest.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ refetchQueries: () => Promise.resolve() }),
+  useQuery: () => ({ data: undefined, isLoading: false, isError: false }),
+}));
+jest.mock('@/constants/spendModuleDeployments', () => ({
+  BASE_SPEND_DEPLOYMENT: { moduleAddress: '0x4444444444444444444444444444444444444444' },
+}));
+const BASE_MODULE = '0x4444444444444444444444444444444444444444';
+const SOEURC = ADDRESSES.base.soEurcVault;
 jest.mock('@/hooks/useUser', () => ({ __esModule: true, default: () => ({ user: mockUser }) }));
 jest.mock('@/hooks/useWalletTokens', () => ({ useWalletTokens: () => mockWallet }));
 jest.mock('@/hooks/useTotalSavingsUSD', () => ({ useTotalSavingsUSD: () => mockSavings }));
@@ -109,8 +118,19 @@ beforeEach(() => {
     isLoading: false,
   };
   mockSavings = {
-    valuesByVault: { [VaultType.USDC]: 2000, [VaultType.FUSE]: 0, [VaultType.ETH]: 310 },
-    exactValuesByVault: { [VaultType.USDC]: 2000, [VaultType.FUSE]: 0, [VaultType.ETH]: 310 },
+    valuesByVault: {
+      [VaultType.USDC]: 2000,
+      [VaultType.FUSE]: 0,
+      [VaultType.ETH]: 310,
+      [VaultType.BTC]: 0,
+    },
+    exactValuesByVault: {
+      [VaultType.USDC]: 2000,
+      [VaultType.FUSE]: 0,
+      [VaultType.ETH]: 310,
+      [VaultType.BTC]: 0,
+    },
+    exactGapsByVault: {},
     isLoading: false,
     isError: false,
   };
@@ -119,6 +139,7 @@ beforeEach(() => {
     credit: {
       data: {
         debtUsd: 350,
+        debtUsdByChain: { 122: 350 },
         collateral: [
           { ...cashToken('soUSD', '560', 1, 122), contractAddress: ADDRESSES.fuse.vault },
         ],
@@ -133,6 +154,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  resetPortfolioHealth();
   jest.clearAllMocks();
 });
 
@@ -143,6 +165,8 @@ it('reconciles wallet, yield, tier lock and escrow once, excluding Wirex spendin
   expect(model.totalAssets).toBeCloseTo(3218.4);
   expect(model.netBalance).toBeCloseTo(2868.4);
   expect(model.hasCardBalance).toBe(false);
+  expect(model.isError).toBe(false);
+  expect(model.gaps).toEqual([]);
 });
 it('includes a separately funded Rain card even before activation', () => {
   mockProvider = CardProvider.RAIN;
@@ -171,6 +195,9 @@ it('keeps the loaded networks when one network fails, flagged incomplete', () =>
   expect(model.totalAssets).toBeCloseTo(3218.4);
   expect(model.isComplete).toBe(false);
   expect(model.isError).toBe(true);
+  expect(model.gaps).toEqual(['wallet.chain.56']);
+  // What developers see in the next timing sample.
+  expect(getPortfolioGaps()).toEqual(['wallet.chain.56']);
 });
 it('does not let one unpriced token blank the balance', () => {
   mockWallet = {
@@ -185,6 +212,7 @@ it('does not let one unpriced token blank the balance', () => {
   expect(model.unpricedCashCount).toBe(1);
   expect(model.netBalance).toBeCloseTo(2868.4);
   expect(model.isError).toBe(true);
+  expect(model.gaps).toEqual(['unpriced.AIRDROP']);
 });
 it('reports failed custody reads as missing, not zero, and keeps everything else', () => {
   mockCustody = {
@@ -198,6 +226,7 @@ it('reports failed custody reads as missing, not zero, and keeps everything else
   expect(model.totalAssets).toBeCloseTo(2538.4);
   expect(model.isComplete).toBe(false);
   expect(model.isError).toBe(true);
+  expect(model.gaps).toEqual(['credit', 'lock']);
 });
 it('still reads credit custody when the tier-membership API fails', () => {
   mockMembership = { data: undefined, isLoading: false, isError: true };
@@ -207,11 +236,24 @@ it('still reads credit custody when the tier-membership API fails', () => {
   );
   expect(model.debt).toBe(350);
   expect(model.isError).toBe(true);
+  expect(model.gaps).toEqual(['membership']);
 });
 it('flags stale locked FUSE prices when the price refresh fails', () => {
   mockPriceError = true;
   act(() => root.update(<Probe />));
   expect(model.isError).toBe(true);
+  expect(model.gaps).toEqual(['price.fuse']);
+});
+it('names the savings part that is missing, down to a missing price', () => {
+  mockSavings = {
+    ...mockSavings,
+    exactValuesByVault: { ...mockSavings.exactValuesByVault, [VaultType.ETH]: undefined },
+    exactGapsByVault: { [VaultType.ETH]: 'price' },
+  };
+  act(() => root.update(<Probe />));
+  expect(model.earnTotal).toBeCloseTo(2560);
+  expect(model.isError).toBe(true);
+  expect(model.gaps).toEqual(['savings.eth.price']);
 });
 it('keeps custody independent of a failed registration read and includes retired credit modules', () => {
   mockRegistration = {
@@ -223,12 +265,65 @@ it('keeps custody independent of a failed registration read and includes retired
   act(() => root.update(<Probe />));
   expect(mockCustodyHook).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      creditModules: [ADDRESSES.fuse.cashModuleV2, ...ADDRESSES.fuse.retiredCashModulesV2],
+      creditModules: [
+        { chainId: 122, address: ADDRESSES.fuse.cashModuleV2 },
+        ...ADDRESSES.fuse.retiredCashModulesV2.map(address => ({ chainId: 122, address })),
+        { chainId: 8453, address: BASE_MODULE },
+      ],
     }),
   );
   expect(model.totalAssets).toBeCloseTo(3218.4);
   expect(model.debt).toBe(350);
   expect(model.isError).toBe(true);
+  expect(model.gaps).toEqual(['credit.details']);
+});
+it('subtracts debt owed to the Base card module and counts its escrowed soEURC as EUR Yield', () => {
+  mockSavings = { ...mockSavings, eurValue: 100, eurShares: 98, eurRate: 1.02 };
+  mockCustody = {
+    ...mockCustody,
+    credit: {
+      data: {
+        debtUsd: 350 + 1465.65,
+        debtUsdByChain: { 122: 350, 8453: 1465.65 },
+        collateral: [
+          ...mockCustody.credit.data.collateral,
+          {
+            ...cashToken('soEUR', '1483', 1.0992, 8453),
+            commonId: undefined,
+            contractAddress: SOEURC,
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    },
+  };
+  act(() => root.update(<Probe />));
+  expect(model.debt).toBeCloseTo(1815.65);
+  // soEURC never enters a dollar total: assets are unchanged, the Base debt comes off them.
+  expect(model.totalAssets).toBeCloseTo(3218.4);
+  expect(model.netBalance).toBeCloseTo(3218.4 - 1815.65);
+  expect(model.eurYield).toMatchObject({
+    shareAmount: 98 + 1483,
+    escrowedShareAmount: 1483,
+    backsCredit: true,
+  });
+  expect(model.eurYield!.valueEur).toBeCloseTo(100 + 1483 * 1.02);
+  expect(model.isError).toBe(false);
+});
+it('does not ask the Fuse registration to describe a debt owed only on Base', () => {
+  mockRegistration = { position: null, registration: null, isLoading: false };
+  mockCustody = {
+    ...mockCustody,
+    credit: {
+      data: { debtUsd: 500, debtUsdByChain: { 8453: 500 }, collateral: [] },
+      isLoading: false,
+      isError: false,
+    },
+  };
+  act(() => root.update(<Probe />));
+  expect(model.debt).toBe(500);
+  expect(model.gaps).not.toContain('credit.details');
 });
 it('reads custody for the selected account and the membership pinned lock contract', () => {
   expect(mockCustodyHook).toHaveBeenLastCalledWith(

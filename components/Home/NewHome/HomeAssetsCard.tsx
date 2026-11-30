@@ -369,7 +369,6 @@ export default function HomeAssetsCard({
   lastKnown?: HomeSnapshotAsset[] | null;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const openAssets = () => router.push(path.ASSETS);
 
   const assets = buildHomeAssets(portfolio);
   const showLastKnown = portfolio.isLoading && !!lastKnown?.length;
@@ -384,8 +383,9 @@ export default function HomeAssetsCard({
     : [];
   const hasMore = count > HOME_ASSET_LIMIT;
 
-  // A new account has nothing to list, so the section stays out of the way entirely.
-  if (!portfolio.isLoading && !shown.length && !portfolio.isError) return null;
+  // Nothing to list — a new account, or holdings that couldn't be read yet (they are retried
+  // quietly, never announced) — so the section stays out of the way entirely.
+  if (!portfolio.isLoading && !shown.length) return null;
 
   return (
     <View className="mt-5 gap-[14px] px-4">
@@ -424,15 +424,6 @@ export default function HomeAssetsCard({
           )}
         </View>
       ) : null}
-      {!portfolio.isLoading && portfolio.isError && (
-        <Pressable accessibilityRole="button" onPress={openAssets}>
-          <Text className="text-[13px] text-white/50">
-            {portfolio.unpricedCashCount > 0
-              ? 'Some balances are unavailable or have no price. Open Assets for details.'
-              : 'Some balances are unavailable. Open Assets to retry.'}
-          </Text>
-        </Pressable>
-      )}
     </View>
   );
 }
