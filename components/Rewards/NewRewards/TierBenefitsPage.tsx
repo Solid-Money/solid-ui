@@ -1033,29 +1033,38 @@ export function TierBenefitsPage({
   const countdown = time ? `ENDS IN ${time.label.toUpperCase()}` : '';
   const discount = sale ? Math.round((1 - sale.saleUsd / sale.beforeUsd) * 100) : 0;
   const standardOffers = tierOfferRows(offer, contracts, balance ? balanceTrack : undefined);
-  const offers: (TierOfferRow & { earn?: boolean })[] = sale
+  // `plain` marks a row shown at its regular price during the sale, which is
+  // drawn without the sale's gold.
+  const offers: (TierOfferRow & { earn?: boolean; plain?: boolean })[] = sale
     ? [
         {
           label: 'Annual membership',
           value: `${formatPriceUsd(sale.saleUsd)}/year`,
           listValue: formatPriceUsd(sale.beforeUsd),
         },
-        // An invite discount on the lock keeps its own row, which strikes
-        // the full lock through and says whose invite it is; the campaign
-        // row knows only the sale's figures.
-        ...(sale.lockFuse && offerLockInviteDiscount(offer)
-          ? standardOffers
-              .filter(row => !row.balanceTrack && /lock FUSE$/i.test(row.label))
-              .map(row => ({ ...row, label: 'Or lock FUSE' }))
-          : sale.lockFuse
-            ? [
-                {
+        // The campaign row knows only the sale's figures. An invite discount
+        // on the lock keeps its own row, which strikes the full lock through
+        // and says whose invite it is. A lock the sale does not lower
+        // (`blackFridayOffer` leaves it out) is offered as it always is,
+        // plain, rather than dressed as a sale price or dropped — except on a
+        // tier the user already holds, which has nothing left to lock for.
+        ...(sale.lockFuse && !offerLockInviteDiscount(offer)
+          ? [
+              {
+                label: 'Or lock FUSE',
+                value: `${formatBlackFridayFuse(sale.lockFuse)} FUSE`,
+                listValue: sale.beforeFuse ? formatBlackFridayFuse(sale.beforeFuse) : undefined,
+              },
+            ]
+          : offer?.held
+            ? []
+            : standardOffers
+                .filter(row => !row.balanceTrack && /lock FUSE$/i.test(row.label))
+                .map(row => ({
+                  ...row,
                   label: 'Or lock FUSE',
-                  value: `${formatBlackFridayFuse(sale.lockFuse)} FUSE`,
-                  listValue: sale.beforeFuse ? formatBlackFridayFuse(sale.beforeFuse) : undefined,
-                },
-              ]
-            : []),
+                  plain: !offerLockInviteDiscount(offer),
+                }))),
         ...(sale.earnHoldUsd
           ? [
               {
@@ -1264,7 +1273,7 @@ export function TierBenefitsPage({
                     <ValuePill
                       value={row.value}
                       struckValue={row.listValue}
-                      gold={!!sale && !row.earn && !row.balanceTrack}
+                      gold={!!sale && !row.earn && !row.balanceTrack && !row.plain}
                       s={s}
                     />
                   </View>
