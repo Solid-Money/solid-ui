@@ -185,6 +185,7 @@ describe('buildStartupTimingPayload across clocks', () => {
           slowestChainMs: 15_000,
         },
         authRefreshMs: 140,
+        portfolioGaps: ['savings.eth.price', 'wallet.chain.137'],
         startedAt: 0,
       },
       updateId: 'abc-123',
@@ -200,6 +201,7 @@ describe('buildStartupTimingPayload across clocks', () => {
       slow_queries: 'tokenBalances:47000',
       token_fetch_ms: 47_000,
       token_failed_chains: '137',
+      portfolio_gaps: 'savings.eth.price,wallet.chain.137',
       auth_refresh_ms: 140,
       update_id: 'abc-123',
     });

@@ -617,6 +617,14 @@ export const TRACKING_EVENTS = {
   SLOW_QUERY: 'slow_query',
   // A wallet balance read that took 8s+, with its chain/pricing breakdown (hooks/useBalances)
   TOKEN_BALANCES_SLOW: 'token_balances_slow',
+  // Developer diagnostics, never shown to the user (lib/portfolioHealth): parts of the balance
+  // that could not be read (`gaps`), when first seen (`phase: detected`) and when they outlast
+  // the quiet retries (`phase: persisting`); and when they clear again.
+  PORTFOLIO_INCOMPLETE: 'portfolio_incomplete',
+  PORTFOLIO_RECOVERED: 'portfolio_recovered',
+  // A pull-to-refresh where some source failed. Not shown to the user: the failed reads keep
+  // retrying on their own (hooks/useActivityRefresh).
+  ACCOUNT_REFRESH_FAILED: 'account_refresh_failed',
 
   // Trustpilot Review Collector (web/desktop; the native apps use the OS sheet)
   TRUSTPILOT_WIDGET_SHOWN: 'trustpilot_widget_shown',

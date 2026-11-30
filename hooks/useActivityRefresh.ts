@@ -1,10 +1,11 @@
 import { useCallback } from 'react';
-import Toast from 'react-native-toast-message';
 import { QueryClient, useQueryClient } from '@tanstack/react-query';
 
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useSyncActivities, UseSyncActivitiesOptions } from '@/hooks/useSyncActivities';
 import { refreshAccountQueries } from '@/lib/refreshAccountQueries';
 import { refreshWalletActivity } from '@/lib/refreshWalletActivity';
+import { devLog } from '@/lib/telemetry/devLog';
 import { useAccountRefreshStore } from '@/store/useAccountRefreshStore';
 import { useActivityStore } from '@/store/useActivityStore';
 import { useUserStore } from '@/store/useUserStore';
@@ -64,12 +65,21 @@ export function useActivityRefresh(options: UseSyncActivitiesOptions = SYNC_OPTI
         for (const result of results) {
           if (result.status === 'rejected') failures.push(result.reason);
         }
+        // Not shown to the user: what loaded stays on screen, and the sources that failed keep
+        // retrying on their own (balance reads quietly, see lib/portfolioHealth; activity on its
+        // next sync). Developers get the failure.
         if (failures.length && isSelected()) {
-          console.error('Account refresh failed:', failures[0]);
-          Toast.show({
-            type: 'error',
-            text1: "Couldn't refresh everything",
-            text2: 'Some data may be out of date. Pull to try again.',
+          console.warn('Account refresh failed:', failures[0]);
+          const describe = (failure: unknown) =>
+            failure instanceof Error
+              ? `${failure.name}: ${failure.message}`.slice(0, 200)
+              : String(failure).slice(0, 200);
+          devLog.breadcrumb('refresh', 'Account refresh failed', {
+            failures: failures.map(describe),
+          });
+          devLog.event(TRACKING_EVENTS.ACCOUNT_REFRESH_FAILED, {
+            failure_count: failures.length,
+            first_failure: describe(failures[0]),
           });
         }
       })().finally(() => {
