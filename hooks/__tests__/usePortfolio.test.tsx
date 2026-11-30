@@ -340,6 +340,29 @@ it('reads the EURC price for EUR Yield held only as credit collateral', () => {
   expect(mockQueryOptions.get('eurcPriceUsd')?.enabled).toBe(true);
   expect(model.eurYield).toMatchObject({ escrowedShareAmount: 10, backsCredit: true });
 });
+it('adds escrowed soEURC exactly, across modules and decimals', () => {
+  const soEur = (balance: string, decimals: number) => ({
+    ...cashToken('soEUR', '0', 1.0992, 8453),
+    commonId: undefined,
+    contractAddress: SOEURC,
+    contractDecimals: decimals,
+    balance,
+  });
+  mockSavings = { ...mockSavings, eurValue: 0, eurShares: 0, eurRate: 1 };
+  mockCustody = {
+    ...mockCustody,
+    credit: {
+      ...mockCustody.credit,
+      data: {
+        ...mockCustody.credit.data,
+        // 0.1 + 0.2 as floats is 0.30000000000000004; in token units it is exactly 0.3.
+        collateral: [soEur('100000', 6), soEur('200000000000000000', 18)],
+      },
+    },
+  };
+  act(() => root.update(<Probe />));
+  expect(model.eurYield?.escrowedShareAmount).toBe(0.3);
+});
 it('keeps the last custody figures but flags them when their refetch fails', () => {
   mockCustody = {
     locked: { ...mockCustody.locked, isError: true },

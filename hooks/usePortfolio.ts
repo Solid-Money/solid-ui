@@ -121,17 +121,22 @@ export function usePortfolio() {
     (exactSavings?.[VaultType.ETH] ?? 0) > 0,
   );
   const btcPrice = useBtcPriceQuery((exactSavings?.[VaultType.BTC] ?? 0) > 0);
-  // soEURC escrowed as Base credit collateral is still the user's EUR Yield.
-  const escrowedEurShares = useMemo(
-    () =>
-      (credit?.collateral ?? [])
-        .filter(token => portfolioShareVaultType(token.contractAddress) === VaultType.EUR)
-        .reduce(
-          (sum, token) => sum + Number(formatUnits(BigInt(token.balance), token.contractDecimals)),
-          0,
-        ),
-    [credit],
-  );
+  // soEURC escrowed as Base credit collateral is still the user's EUR Yield. Summed exactly in
+  // token units (bigint, at the finest decimals among them), and turned into a number once, for
+  // display, like every other figure on screen.
+  const escrowedEurShares = useMemo(() => {
+    const escrowed = (credit?.collateral ?? []).filter(
+      token => portfolioShareVaultType(token.contractAddress) === VaultType.EUR,
+    );
+    if (!escrowed.length) return 0;
+    const decimals = Math.max(...escrowed.map(token => token.contractDecimals));
+    const total = escrowed.reduce(
+      (sum, token) =>
+        sum + BigInt(token.balance) * 10n ** BigInt(decimals - token.contractDecimals),
+      0n,
+    );
+    return Number(formatUnits(total, decimals));
+  }, [credit]);
   const holdsEurYield = (savings.eurValue ?? 0) > 0 || escrowedEurShares > 0;
   // Only for the "≈ $" line beside soEURC's euro value; it never enters a dollar total.
   const eurcPrice = useQuery({
