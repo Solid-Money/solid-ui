@@ -402,6 +402,7 @@ export const useStocksTurnOn = () => {
       });
       const nonceKey = nonce.toString();
       let broadcasting = false;
+      let accepted = false;
 
       try {
         const result = await executeTransactions(
@@ -411,6 +412,7 @@ export const useStocksTurnOn = () => {
           STOCKS_CORE_CHAIN,
           // Accepted by the bundler: the passkey is done, and the rest is waiting for the block.
           () => {
+            accepted = true;
             if (isCurrent(session)) setPhase('submitting');
           },
           async () => {
@@ -437,8 +439,10 @@ export const useStocksTurnOn = () => {
         if (
           !broadcasting ||
           executeError instanceof UserOperationRevertedError ||
-          executeError instanceof UserCopyError ||
-          isUserOperationError(executeError)
+          // A refusal is only proof of "can't land" before the bundler took it: after that, a
+          // receipt-wait error can carry the same words while the operation is still pending.
+          (!accepted &&
+            (executeError instanceof UserCopyError || isUserOperationError(executeError)))
         ) {
           clearInFlight(safeAddress, nonceKey);
           throw executeError;
