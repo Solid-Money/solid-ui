@@ -362,6 +362,11 @@ it('adds escrowed soEURC exactly, across modules and decimals', () => {
   };
   act(() => root.update(<Probe />));
   expect(model.eurYield?.escrowedShareAmount).toBe(0.3);
+
+  // Valued in fixed point at the rate's own 6 decimals: 0.3 × 1.000001 is exactly 0.3000003.
+  mockSavings = { ...mockSavings, eurRate: 1.000001 };
+  act(() => root.update(<Probe />));
+  expect(model.eurYield?.valueEur).toBe(0.3000003);
 });
 it('keeps the last custody figures but flags them when their refetch fails', () => {
   mockCustody = {

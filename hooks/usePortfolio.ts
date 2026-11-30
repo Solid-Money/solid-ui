@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Address, formatUnits, zeroAddress } from 'viem';
+import { Address, formatUnits, parseUnits, zeroAddress } from 'viem';
 import { base, fuse, mainnet } from 'viem/chains';
 
 import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
@@ -77,6 +77,18 @@ export const CREDIT_MODULES: readonly CreditModuleRef[] = [
     ) === index,
 );
 
+/**
+ * The soEURC→EURC rate in the accountant's own 6-decimal fixed point. useVaultExchangeRate reads
+ * it as an integer and divides by 10⁶, so the integer comes back exactly from 6 decimal places.
+ * Missing or unusable reads as 1:1, as the wallet's soEURC figure does.
+ */
+const SOEURC_RATE_DECIMALS = 6;
+const SOEURC_RATE_ONE = 10n ** BigInt(SOEURC_RATE_DECIMALS);
+const soEurcRateUnits = (rate: number | undefined): bigint =>
+  rate !== undefined && Number.isFinite(rate) && rate > 0
+    ? parseUnits(rate.toFixed(SOEURC_RATE_DECIMALS), SOEURC_RATE_DECIMALS)
+    : SOEURC_RATE_ONE;
+
 /** `unpriced.<SYMBOL>`: a holding the price lookups could not value. */
 const unpricedGap = (symbol: string | undefined) => gapId('unpriced', symbol || 'unknown');
 
@@ -128,22 +140,27 @@ export function usePortfolio() {
   );
   const btcPrice = useBtcPriceQuery((exactSavings?.[VaultType.BTC] ?? 0) > 0);
   // soEURC escrowed as Base credit collateral is still the user's EUR Yield. Summed exactly in
-  // token units (bigint, at the finest decimals among them), and turned into a number once, for
-  // display, like every other figure on screen.
-  const escrowedEurShares = useMemo(() => {
+  // token units (bigint, at the finest decimals among them) and valued in fixed point at the
+  // soEURC rate; each figure becomes a number once, for display, like every other on screen.
+  const escrowedEur = useMemo(() => {
     const escrowed = (credit?.collateral ?? []).filter(
       token => portfolioShareVaultType(token.contractAddress) === VaultType.EUR,
     );
-    if (!escrowed.length) return 0;
+    if (!escrowed.length) return { shares: 0, valueEur: 0 };
     const decimals = Math.max(...escrowed.map(token => token.contractDecimals));
     const total = escrowed.reduce(
       (sum, token) =>
         sum + BigInt(token.balance) * 10n ** BigInt(decimals - token.contractDecimals),
       0n,
     );
-    return Number(formatUnits(total, decimals));
-  }, [credit]);
-  const holdsEurYield = (savings.eurValue ?? 0) > 0 || escrowedEurShares > 0;
+    // 1:1 until the rate is read, as the wallet's soEURC figure does.
+    const rate = soEurcRateUnits(savings.eurRate);
+    return {
+      shares: Number(formatUnits(total, decimals)),
+      valueEur: Number(formatUnits((total * rate) / SOEURC_RATE_ONE, decimals)),
+    };
+  }, [credit, savings.eurRate]);
+  const holdsEurYield = (savings.eurValue ?? 0) > 0 || escrowedEur.shares > 0;
   // Only for the "≈ $" line beside soEURC's euro value; it never enters a dollar total.
   const eurcPrice = useQuery({
     queryKey: ['eurcPriceUsd'],
@@ -297,18 +314,16 @@ export function usePortfolio() {
     // rate as the wallet's shares (1:1 until the rate is read, as the wallet figure does).
     const usdPerEurc = Number(eurcPrice.data);
     const eurValue =
-      savings.eurValue === undefined
-        ? undefined
-        : savings.eurValue + escrowedEurShares * (savings.eurRate ?? 1);
+      savings.eurValue === undefined ? undefined : savings.eurValue + escrowedEur.valueEur;
     const eurYield =
       eurValue === undefined
         ? undefined
         : {
             valueEur: eurValue,
             valueUsdEstimate: usdPerEurc > 0 ? eurValue * usdPerEurc : undefined,
-            shareAmount: (savings.eurShares ?? 0) + escrowedEurShares,
-            escrowedShareAmount: escrowedEurShares,
-            backsCredit: escrowedEurShares > 0,
+            shareAmount: (savings.eurShares ?? 0) + escrowedEur.shares,
+            escrowedShareAmount: escrowedEur.shares,
+            backsCredit: escrowedEur.shares > 0,
             apy: !eurApy.isAPYsLoading && eurApy.maxAPY > 0 ? eurApy.maxAPY : undefined,
           };
 
@@ -350,8 +365,7 @@ export function usePortfolio() {
     btcApy,
     savings.eurValue,
     savings.eurShares,
-    savings.eurRate,
-    escrowedEurShares,
+    escrowedEur,
     eurcPrice.data,
     lockedFuse,
     fusePrice.data,
