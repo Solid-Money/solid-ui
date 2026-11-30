@@ -6,6 +6,10 @@ import EarnYieldBoostCard from '@/components/Earn/EarnYieldBoostCard';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
 import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
+import {
+  StocksTurnOnProvider,
+  useRequireStocks,
+} from '@/components/Stocks/TurnOn/StocksTurnOnProvider';
 import { isStockVaultType } from '@/constants/stockVaults';
 import { useAPYsByAsset, useMaxAPY, useMaxAPYs } from '@/hooks/useAnalytics';
 import { useDepositsOnItsWay } from '@/hooks/useDepositsOnItsWay';
@@ -24,9 +28,9 @@ import {
   type YieldHolding,
   yieldHoldings,
 } from './earnPortfolio';
-import EarnView, { type EarnProduct } from './EarnView';
+import EarnView, { type EarnProduct, type EarnViewProps } from './EarnView';
 import { useVaultDetailPrefetch } from './useVaultDetailPrefetch';
-import { openYieldProduct } from './yieldProducts';
+import { openYieldProduct, yieldProductName } from './yieldProducts';
 
 /** A stock vault has no deposit history to work its interest out from yet: none is shown. */
 const NO_INTEREST = { interestUsd: 0, isLoading: false };
@@ -159,23 +163,49 @@ export default function EarnScreen() {
         <SavingsHelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
       }
     >
-      <EarnView
-        isLoading={isLoading}
-        total={total}
-        apyLabel={apyLabel}
-        totalEarned={totalEarned}
-        past30={past30}
-        products={products}
-        onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
-        boost={
-          <>
-            {/* Draws nothing unless the "Hold in Earn" tier route is staged to this user. */}
-            <EarnTierBalanceCard />
-            <EarnYieldBoostCard />
-          </>
-        }
-        depositsOnItsWay={depositsOnItsWay}
-      />
+      <StocksTurnOnProvider>
+        <GatedEarnView
+          isLoading={isLoading}
+          total={total}
+          apyLabel={apyLabel}
+          totalEarned={totalEarned}
+          past30={past30}
+          products={products}
+          onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
+          boost={
+            <>
+              {/* Draws nothing unless the "Hold in Earn" tier route is staged to this user. */}
+              <EarnTierBalanceCard />
+              <EarnYieldBoostCard />
+            </>
+          }
+          depositsOnItsWay={depositsOnItsWay}
+        />
+      </StocksTurnOnProvider>
     </PageLayout>
   );
+}
+
+/**
+ * EarnView with its Stock Yield rows behind Turn on Stocks: the first tap on one asks for the
+ * Stocks consent, which moves the card to the core that can hold stocks. A product the user
+ * already holds opens as before, so nobody is kept from their own position.
+ */
+function GatedEarnView({ onOpenProduct, products, ...props }: EarnViewProps) {
+  const requireStocks = useRequireStocks();
+
+  const open = (type: VaultType) => {
+    const isHeld = (products.find(product => product.type === type)?.shareAmount ?? 0) > 0;
+    if (!isStockVaultType(type) || isHeld) {
+      onOpenProduct(type);
+      return;
+    }
+    requireStocks({
+      source: 'stock_yield_row',
+      continueLabel: `Open ${yieldProductName(type)}`,
+      action: () => onOpenProduct(type),
+    });
+  };
+
+  return <EarnView {...props} products={products} onOpenProduct={open} />;
 }
