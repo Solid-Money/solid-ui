@@ -47,7 +47,6 @@ import { resolveTierUpgradeCardData } from './skipTheLine';
 import { resolveTierBenefitRates } from './tierBenefitCards';
 import TierBenefitsGrid from './TierBenefitsGrid';
 import TierMembershipSheet from './TierMembershipSheet';
-import TierTrialPill from './TierTrialPill';
 import TierUpgradeCard from './TierUpgradeCard';
 
 /**
@@ -268,12 +267,10 @@ export default function RewardsScreenNew() {
     >
       <View className="mb-5 w-full pb-24">
         <View className="mb-5 gap-5">
-          {/* The countdown goes between the tier name and the points, and draws
-              nothing at all when no trial is running. */}
           <PointsHeadline
             tier={currentTier}
             points={totalPoints}
-            badge={<TierTrialPill trial={rewardsData?.activeTierTrial} />}
+            trial={rewardsData?.activeTierTrial}
             onPressTier={() => setIsMembershipSheetOpen(true)}
           />
           <View className="flex-row gap-3 px-4">
@@ -281,7 +278,7 @@ export default function RewardsScreenNew() {
               onPress={openReferral}
               className="h-14 flex-1 items-center justify-center rounded-full bg-white transition-all active:scale-95 active:opacity-80"
             >
-              <Text className="text-base font-bold text-black">Invite friends</Text>
+              <Text className="text-base font-semibold text-black">Invite friends</Text>
             </Pressable>
             <Pressable
               onPress={() => router.push(path.REWARDS_BENEFITS)}

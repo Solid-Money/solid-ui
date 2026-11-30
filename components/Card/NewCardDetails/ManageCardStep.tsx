@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { ArrowDownLeft } from 'lucide-react-native';
 
 import {
@@ -8,9 +8,12 @@ import {
   EditLimitRowIcon,
   MainCurrencyRowIcon,
   RowChevronIcon,
+  SnowflakeIcon,
 } from '@/components/Card/NewCardDetails/icons';
 import { Text } from '@/components/ui/text';
 import { DEVICE_DIGITAL_WALLET, DigitalWalletType } from '@/constants/digital-wallet';
+
+import type { useCardFreeze } from '@/hooks/useCardFreeze';
 
 interface ManageRowProps {
   icon: ReactNode;
@@ -23,6 +26,8 @@ interface ManageRowProps {
   count?: number;
   /** The current setting, right-aligned before the chevron — "US dollar". */
   value?: string;
+  isBusy?: boolean;
+  showChevron?: boolean;
 }
 
 /**
@@ -32,10 +37,20 @@ interface ManageRowProps {
  * the two lists on the card surface read as one control, on a lighter card because this
  * one sits inside a sheet rather than on the screen background.
  */
-const ManageRow = ({ icon, label, onPress, count, value }: ManageRowProps) => (
+const ManageRow = ({
+  icon,
+  label,
+  onPress,
+  count,
+  value,
+  isBusy = false,
+  showChevron = true,
+}: ManageRowProps) => (
   <Pressable
     accessibilityRole="button"
     accessibilityLabel={count ? `${label}, ${count} waiting` : value ? `${label}, ${value}` : label}
+    accessibilityState={{ busy: isBusy, disabled: isBusy }}
+    disabled={isBusy}
     onPress={onPress}
     style={styles.row}
     className="flex-row items-center web:hover:bg-white/5"
@@ -53,7 +68,11 @@ const ManageRow = ({ icon, label, onPress, count, value }: ManageRowProps) => (
         {value}
       </Text>
     ) : null}
-    <RowChevronIcon />
+    {isBusy ? (
+      <ActivityIndicator size="small" color="white" />
+    ) : showChevron ? (
+      <RowChevronIcon />
+    ) : null}
   </Pressable>
 );
 
@@ -66,8 +85,9 @@ interface ManageCardStepProps {
   approvalsCount: number;
   showSpendControls?: boolean;
   onWithdraw?: () => void;
-  /** Wirex cards only: the "Main currency" row (Figma 29235:12797), last in the list. */
+  /** Wirex cards only: the "Main currency" row (Figma 29235:12797). */
   mainCurrency?: { label: string; onPress: () => void };
+  freeze?: ReturnType<typeof useCardFreeze>;
 }
 
 /**
@@ -88,6 +108,7 @@ const ManageCardStep = ({
   showSpendControls = true,
   onWithdraw,
   mainCurrency,
+  freeze,
 }: ManageCardStepProps) => {
   // A phone can only provision into its own wallet, so the row names that one. Desktop
   // web has neither; the guide covers both there and Apple is the design's label.
@@ -135,6 +156,18 @@ const ManageCardStep = ({
             label="Main currency"
             value={mainCurrency.label}
             onPress={mainCurrency.onPress}
+          />
+        </>
+      ) : null}
+      {freeze?.canToggleFreeze ? (
+        <>
+          <View style={styles.divider} />
+          <ManageRow
+            icon={<SnowflakeIcon />}
+            label={freeze.isCardFrozen ? 'Unfreeze card' : 'Freeze card'}
+            onPress={freeze.onFreezeToggle}
+            isBusy={freeze.isFreezing}
+            showChevron={false}
           />
         </>
       ) : null}

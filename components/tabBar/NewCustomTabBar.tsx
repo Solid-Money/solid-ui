@@ -21,7 +21,7 @@ import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { CommonActions, getFocusedRouteNameFromRoute } from '@react-navigation/native';
 
 import { Text } from '@/components/ui/text';
-import { WHITELIST_TAB_LABELS, WHITELIST_TAB_NAMES } from '@/constants/tabs';
+import { WHITELIST_TAB_NAMES } from '@/constants/tabs';
 import { useCardHeroStore } from '@/store/useCardHeroStore';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
 
@@ -36,7 +36,6 @@ const TAB_BAR_GRADIENT_EXTENSION = 30;
 const TAB_BAR_GRADIENT_OFFSET = 35;
 
 const ACTIVE_TAB_COLOR = 'white';
-const INACTIVE_TAB_COLOR = 'rgba(255, 255, 255, 0.5)';
 
 const WEB_ACTIVE_PILL =
   Platform.OS === 'web'
@@ -108,7 +107,6 @@ type TabButtonProps = {
 
 function TabButton({ label, icon, isFocused, onPress, onLongPress, onLayout }: TabButtonProps) {
   const [pressed, setPressed] = useState(false);
-  const labelColor = isFocused ? ACTIVE_TAB_COLOR : INACTIVE_TAB_COLOR;
 
   const handlePressIn = () => {
     setPressed(true);
@@ -129,6 +127,10 @@ function TabButton({ label, icon, isFocused, onPress, onLongPress, onLayout }: T
 
   return (
     <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: isFocused }}
+      aria-selected={isFocused}
       onPress={onPress}
       onLongPress={onLongPress}
       onPressIn={handlePressIn}
@@ -138,7 +140,9 @@ function TabButton({ label, icon, isFocused, onPress, onLongPress, onLayout }: T
     >
       <View style={[styles.tabContent, pressStyle]}>
         <View style={styles.iconWrapper}>{icon}</View>
-        <Text style={[styles.tabLabel, { color: labelColor }]}>{label}</Text>
+        <Text className="font-medium text-white" style={styles.tabLabel}>
+          {label}
+        </Text>
       </View>
     </Pressable>
   );
@@ -168,7 +172,7 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
   const gradientFadeEnd = (gradientHeight * 0.6) / (gradientHeight + TAB_BAR_GRADIENT_OFFSET);
 
   const visibleRoutes = useMemo(
-    () => state.routes.filter(route => VISIBLE_TAB_NAMES.includes(route.name)),
+    () => VISIBLE_TAB_NAMES.flatMap(name => state.routes.filter(route => route.name === name)),
     [state.routes],
   );
 
@@ -297,7 +301,7 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
           const { options } = descriptors[route.key];
           const originalIndex = state.routes.findIndex(r => r.key === route.key);
 
-          const label = WHITELIST_TAB_LABELS[route.name] ?? options.title ?? route.name;
+          const label = options.title ?? route.name;
           const isFocused =
             state.index === originalIndex ||
             (currentRouteName === 'savings' && route.name === 'earn');
@@ -309,11 +313,11 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
               canPreventDefault: true,
             });
 
-            if (route.name === 'index' && !event.defaultPrevented) {
+            if ((route.name === 'index' || route.name === 'card') && !event.defaultPrevented) {
               const cardPane = useCardPaneStore.getState();
               if (cardPane.isOpen) {
-                // Wallet scrolls to the top on this tap, so its card's saved
-                // position is no longer a destination for the return flight.
+                // Reset the Home pane when returning to Home or opening Card.
+                // Its saved card position may no longer be on screen.
                 useCardHeroStore.getState().end();
                 cardPane.close();
               }
@@ -370,6 +374,7 @@ const styles = StyleSheet.create({
   row: {
     flex: 1,
     flexDirection: 'row',
+    marginHorizontal: 12,
   },
   pill: {
     position: 'absolute',
@@ -396,7 +401,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tabLabel: {
-    fontSize: 12,
-    marginTop: -2,
+    fontSize: 14,
   },
 });

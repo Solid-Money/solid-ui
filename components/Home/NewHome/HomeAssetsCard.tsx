@@ -1,14 +1,12 @@
-import { Fragment, ReactNode, useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { Href, router } from 'expo-router';
+import { type ComponentProps, Fragment } from 'react';
+import { Pressable, Text as InlineText, View } from 'react-native';
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react-native';
 
 import AssetRow from '@/components/Assets/AssetRow';
 import PortfolioIcon from '@/components/Assets/PortfolioIcon';
-import WithdrawingRow, {
-  openPendingWithdrawals,
-  pendingWithdrawalsUsd,
-} from '@/components/Assets/WithdrawingRow';
+import WithdrawingRow from '@/components/Assets/WithdrawingRow';
 import { isYieldShare, yieldHoldings } from '@/components/Earn/earnPortfolio';
 import YieldIcon from '@/components/Earn/YieldIcon';
 import {
@@ -21,12 +19,13 @@ import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { usePortfolio } from '@/hooks/usePortfolio';
-import { coinAssetPath, formatTokenAmount, PortfolioAsset } from '@/lib/portfolio';
+import { sumKnownValues } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
 import { formatNumber } from '@/lib/utils';
 
-/** Figma 28441:4773: the three largest holdings, then "Show more" opens the rest. */
-export const HOME_ASSET_LIMIT = 3;
+const assetsChevron = require('@/assets/images/portfolio/home-assets-chevron.svg');
+const assetsLock = require('@/assets/images/portfolio/home-assets-lock.svg');
+const borrowedIcon = require('@/assets/images/portfolio/home-assets-borrowed.svg');
 
 export const lockedFuseDescription = (amount: number | undefined, unlockAt?: string | null) => {
   const date = unlockAt ? new Date(unlockAt) : undefined;
@@ -60,14 +59,7 @@ export const EurYieldAmount = ({
   </View>
 );
 
-type HomeAsset = {
-  key: string;
-  value: number | undefined;
-  row: (onPress: () => void) => ReactNode;
-  onPress: () => void;
-};
-
-/** "Show more ›": the footer row the Assets and Recent activity cards share. */
+/** "Show more ›": the footer row for Recent activity. */
 export const ShowMoreRow = ({
   onPress,
   accessibilityLabel,
@@ -97,196 +89,211 @@ export const ShowMoreRow = ({
   );
 };
 
-/**
- * Home "Assets" (Figma 28441:4773): one row per holding, largest first, three until
- * "Show more" opens the rest in place.
- * Earnings show as their product (USD Yield, ETH Yield), not the share token behind it,
- * and every row opens its own page. Borrowing lives on the card, not in this list.
- */
-export default function HomeAssetsCard({
-  portfolio,
-  usdYieldOnItsWay = 0,
-}: {
+const Divider = () => <View className="h-px bg-[#2A2A2A]" />;
+
+const SummaryRow = (props: ComponentProps<typeof AssetRow>) => (
+  <>
+    <Divider />
+    <AssetRow {...props} summary />
+  </>
+);
+
+type HomeAssetsCardProps = {
   portfolio: ReturnType<typeof usePortfolio>;
   /** Dollars deposited into USD Yield that haven't reached it yet. */
   usdYieldOnItsWay?: number;
-}) {
-  const [expanded, setExpanded] = useState(false);
+  borrowApy?: string;
+  onBorrowPress?: () => void;
+};
+
+/** Home portfolio summary. The header opens the full holdings breakdown. */
+export default function HomeAssetsCard({
+  portfolio,
+  usdYieldOnItsWay = 0,
+  borrowApy,
+  onBorrowPress,
+}: HomeAssetsCardProps) {
   const openAssets = () => router.push(path.ASSETS);
-  const openCash = (asset: PortfolioAsset) =>
-    asset.heldInWallet && asset.tokens[0]
-      ? router.push(coinAssetPath(asset.tokens[0]) as Href)
-      : openAssets();
+  const cashAndShares = [...portfolio.stableAssets, ...portfolio.cryptoAssets];
+  const cash = cashAndShares.filter(asset => !isYieldShare(asset));
+  const cashTotal = sumKnownValues(cash.map(asset => asset.valueUsd)).total;
+  const cashSymbols = [...new Set(cash.map(asset => asset.symbol))].slice(0, 3).join(', ');
+  // Shares the savings reads miss are still Yield holdings and must be counted only here.
+  const holdings = yieldHoldings(portfolio.earnAssets, cashAndShares).filter(
+    holding => (holding.valueUsd ?? 0) > 0,
+  );
+  const earnTotal = holdings.length
+    ? sumKnownValues(holdings.map(holding => holding.valueUsd)).total
+    : 0;
+  const earnApy = Math.max(0, ...holdings.map(holding => holding.apy ?? 0));
+  const earnSymbols = holdings
+    .map(holding => (holding.type === VaultType.USDC ? 'USD' : holding.type.toUpperCase()))
+    .slice(0, 3)
+    .join(', ');
+  const showEarn = holdings.length > 0 || usdYieldOnItsWay > 0;
+  // EUR Yield has its own currency and is displayed apart from the USD total.
+  const eurYield =
+    portfolio.eurYield && portfolio.eurYield.valueEur > 0 ? portfolio.eurYield : null;
+  const hasLock = (portfolio.lockedFuse ?? 0) > 0;
+  const hasWithdrawal = portfolio.pendingWithdrawals.length > 0;
+  const debt = portfolio.debt ?? 0;
+  const repay = portfolio.creditDetailsAvailable ? onBorrowPress : undefined;
+  const hasRows =
+    showEarn ||
+    eurYield ||
+    hasLock ||
+    cash.length > 0 ||
+    hasWithdrawal ||
+    portfolio.hasCardBalance ||
+    debt > 0;
 
-  // A share token is its product: soUSD is USD Yield. That includes shares the savings reads
-  // don't cover — a production soUSD seen from a development build lands in the wallet's
-  // tokens, and would otherwise show up here as a plain "soUSD" row.
-  const cashAssets = [...portfolio.stableAssets, ...portfolio.cryptoAssets];
-  // A first deposit on its way lists USD Yield before anything has reached it, so the
-  // dollars that just left the wallet show where they are going.
-  const onItsWayOf = (type: VaultType) => (type === VaultType.USDC ? usdYieldOnItsWay : 0);
-  const products = yieldHoldings(portfolio.earnAssets, cashAssets)
-    .filter(product => (product.valueUsd ?? 0) > 0 || onItsWayOf(product.type) > 0)
-    .map(({ type, valueUsd, apy }) => ({ type, value: valueUsd, apy }));
+  if (!portfolio.isLoading && !hasRows && !portfolio.isError) return null;
 
-  const assets: HomeAsset[] = [
-    ...products.map(({ type, value, apy }) => {
-      const title = yieldProductName(type);
-      const onItsWay = onItsWayOf(type);
-      return {
-        key: `earn:${type}`,
-        // Placed by what it will hold once the deposit lands.
-        value: onItsWay > 0 ? (value ?? 0) + onItsWay : value,
-        onPress: () => router.push(openYieldProduct(type) as Href),
-        row: (onPress: () => void) => (
-          <AssetRow
-            title={title}
-            value={value}
-            icon={<YieldIcon vaultType={type} />}
-            subtitle={onItsWay > 0 ? `+${formatYieldUsd(onItsWay)} on its way` : apyLabel(apy)}
-            onPress={onPress}
-          />
-        ),
-      };
-    }),
-    // EUR Yield is held in euros: its own row, the dollar estimate only beneath it and for order.
-    ...(portfolio.eurYield && portfolio.eurYield.valueEur > 0
-      ? [
-          {
-            key: `earn:${VaultType.EUR}`,
-            value: portfolio.eurYield.valueUsdEstimate ?? portfolio.eurYield.valueEur,
-            onPress: () => router.push(openYieldProduct(VaultType.EUR) as Href),
-            row: (onPress: () => void) => (
-              <AssetRow
+  return (
+    <View className="mt-5 gap-[14px] px-4">
+      <View className="overflow-hidden rounded-twice bg-card">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="View all assets"
+          onPress={openAssets}
+          className="flex-row items-center justify-between px-4 pb-[14px] pt-4 active:bg-white/5"
+        >
+          <Text
+            className="text-[16px] font-medium leading-[23px] text-white web:[font-synthesis:none]"
+            style={{ fontFamily: 'MonaSans_500Medium' }}
+          >
+            Assets
+          </Text>
+          <Image accessible={false} source={assetsChevron} style={{ width: 20, height: 20 }} />
+        </Pressable>
+        {portfolio.isLoading ? (
+          <View
+            accessibilityLabel="Loading assets"
+            accessibilityRole="progressbar"
+            accessibilityState={{ busy: true }}
+          >
+            {[0, 1, 2].map(index => (
+              <Fragment key={index}>
+                <Divider />
+                <View className="min-h-[74px] flex-row items-center gap-3 px-4 py-[14px]">
+                  <Skeleton className="h-10 w-10 rounded-full" />
+                  <View className="min-w-0 flex-1 gap-[3px]">
+                    <Skeleton className="h-4 w-24 max-w-full" />
+                    <Skeleton className="h-3 w-32 max-w-full" />
+                  </View>
+                  <Skeleton className="h-4 w-[72px]" />
+                </View>
+              </Fragment>
+            ))}
+          </View>
+        ) : (
+          <>
+            {showEarn && (
+              <SummaryRow
+                title="Earn"
+                value={earnTotal}
+                icon={<PortfolioIcon kind="usd" />}
+                subtitle={
+                  usdYieldOnItsWay > 0 ? (
+                    `+${formatYieldUsd(usdYieldOnItsWay)} on its way`
+                  ) : earnApy > 0 && Number.isFinite(earnApy) ? (
+                    <>
+                      <InlineText style={{ color: '#94F27F' }}>
+                        Up to {earnApy.toFixed(1)}% APY
+                      </InlineText>
+                      {earnSymbols ? ` · ${earnSymbols}` : ''}
+                    </>
+                  ) : (
+                    earnSymbols
+                  )
+                }
+                onPress={() => router.push(path.EARN)}
+              />
+            )}
+            {eurYield && (
+              <SummaryRow
                 title={yieldProductName(VaultType.EUR)}
                 value={undefined}
                 icon={<YieldIcon vaultType={VaultType.EUR} />}
-                subtitle={apyLabel(portfolio.eurYield?.apy)}
-                trailing={portfolio.eurYield && <EurYieldAmount eurYield={portfolio.eurYield} />}
-                onPress={onPress}
+                subtitle={apyLabel(eurYield.apy)}
+                trailing={<EurYieldAmount eurYield={eurYield} />}
+                onPress={() => router.push(openYieldProduct(VaultType.EUR))}
               />
-            ),
-          },
-        ]
-      : []),
-    ...((portfolio.lockedFuse ?? 0) > 0
-      ? [
-          {
-            key: 'locked',
-            value: portfolio.lockedTotal,
-            onPress: () => router.push(path.REWARDS),
-            row: (onPress: () => void) => (
-              <AssetRow
+            )}
+            {hasLock && (
+              <SummaryRow
                 title="Locked FUSE"
                 value={portfolio.lockedTotal}
-                icon={<YieldIcon vaultType={VaultType.FUSE} badge="lock" />}
+                icon={
+                  <View className="size-10">
+                    <PortfolioIcon kind="fuse" />
+                    <View className="absolute left-[25px] top-[25px] size-[18px] items-center justify-center rounded-full bg-[#111]">
+                      <Image
+                        accessible={false}
+                        source={assetsLock}
+                        style={{ width: 10, height: 10 }}
+                      />
+                    </View>
+                  </View>
+                }
                 subtitle={lockedFuseDescription(portfolio.lockedFuse, portfolio.nextUnlockAt)}
-                onPress={onPress}
+                onPress={() => router.push(path.REWARDS)}
               />
-            ),
-          },
-        ]
-      : []),
-    ...cashAssets
-      .filter(asset => !isYieldShare(asset))
-      .map(asset => ({
-        key: `cash:${asset.id}`,
-        value: asset.valueUsd,
-        onPress: () => openCash(asset),
-        row: (onPress: () => void) => (
-          <AssetRow
-            title={asset.symbol}
-            value={asset.valueUsd}
-            icon={<PortfolioIcon token={asset.tokens[0]} />}
-            subtitle={`${formatTokenAmount(asset.balance, asset.stable)} ${asset.symbol}`}
-            onPress={onPress}
-          />
-        ),
-      })),
-    // Left savings, not in the wallet yet. Without this row the balance counts it and no row does.
-    ...(portfolio.pendingWithdrawals.length > 0
-      ? [
-          {
-            key: 'withdrawing',
-            value: pendingWithdrawalsUsd(portfolio.pendingWithdrawals),
-            onPress: () => openPendingWithdrawals(portfolio.pendingWithdrawals),
-            row: () => <WithdrawingRow withdrawals={portfolio.pendingWithdrawals} />,
-          },
-        ]
-      : []),
-    ...(portfolio.hasCardBalance
-      ? [
-          {
-            key: 'card',
-            value: portfolio.cardBalance,
-            onPress: () => router.push(path.CARD_INFO),
-            row: (onPress: () => void) => (
-              <AssetRow
+            )}
+            {cash.length > 0 && (
+              <SummaryRow
+                title="Cash"
+                value={cashTotal}
+                icon={
+                  <View className="size-10">
+                    <PortfolioIcon kind="usdc" />
+                  </View>
+                }
+                subtitle={cashSymbols}
+                onPress={openAssets}
+              />
+            )}
+            {hasWithdrawal && (
+              <>
+                <Divider />
+                <WithdrawingRow withdrawals={portfolio.pendingWithdrawals} />
+              </>
+            )}
+            {portfolio.hasCardBalance && (
+              <SummaryRow
                 title="Card balance"
                 value={portfolio.cardBalance}
                 icon={<PortfolioIcon kind="card" />}
                 subtitle="Available on your card"
-                onPress={onPress}
+                onPress={() => router.push(path.CARD_INFO)}
               />
-            ),
-          },
-        ]
-      : []),
-  ].sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
-
-  // "Show more" opens the rest in place for now; All assets keeps its own way in.
-  const shown = expanded ? assets : assets.slice(0, HOME_ASSET_LIMIT);
-  const hasMore = assets.length > HOME_ASSET_LIMIT;
-
-  // A new account has nothing to list, so the section stays out of the way entirely.
-  if (!portfolio.isLoading && !shown.length && !portfolio.isError) return null;
-
-  return (
-    <View className="mt-5 gap-[14px] px-4">
-      <Text className="text-[16px] font-normal text-white/50">Assets</Text>
-      {portfolio.isLoading ? (
-        <View
-          accessibilityLabel="Loading assets"
-          accessibilityRole="progressbar"
-          accessibilityState={{ busy: true }}
-          className="overflow-hidden rounded-[20px] bg-card"
-        >
-          {[0, 1, 2].map(index => (
-            <Fragment key={index}>
-              {index > 0 && <View className="h-px bg-[#2A2A2A]" />}
-              <View className="flex-row items-center gap-[12px] px-[16px] py-[14px]">
-                <Skeleton className="h-10 w-10 rounded-full" />
-                <View className="min-w-0 flex-1 gap-[3px]">
-                  <Skeleton className="h-4 w-24 max-w-full" />
-                  <Skeleton className="h-3 w-32 max-w-full" />
-                </View>
-                <Skeleton className="h-4 w-[72px]" />
-              </View>
-            </Fragment>
-          ))}
-        </View>
-      ) : shown.length ? (
-        <View className="overflow-hidden rounded-[20px] bg-card">
-          {shown.map(({ key, row, onPress }, index) => (
-            <Fragment key={key}>
-              {index > 0 && <View className="h-px bg-[#2A2A2A]" />}
-              {row(onPress)}
-            </Fragment>
-          ))}
-          {hasMore && (
-            <>
-              <View className="h-px bg-[#2A2A2A]" />
-              <ShowMoreRow
-                onPress={() => setExpanded(value => !value)}
-                label={expanded ? 'Show less' : 'Show more'}
-                direction={expanded ? 'up' : 'down'}
-                expanded={expanded}
-                accessibilityLabel={expanded ? 'Show fewer assets' : 'Show all assets'}
+            )}
+            {debt > 0 && (
+              <SummaryRow
+                title="Borrowed"
+                value={-debt}
+                icon={
+                  <View className="size-10 items-center justify-center rounded-full bg-[#333]">
+                    <Image
+                      accessible={false}
+                      source={borrowedIcon}
+                      style={{ width: 20, height: 20 }}
+                    />
+                  </View>
+                }
+                subtitle={
+                  !repay
+                    ? 'Credit details unavailable'
+                    : borrowApy
+                      ? `${borrowApy} APY · tap to repay`
+                      : 'Tap to repay'
+                }
+                onPress={repay}
               />
-            </>
-          )}
-        </View>
-      ) : null}
+            )}
+          </>
+        )}
+      </View>
       {portfolio.isError && (
         <Pressable accessibilityRole="button" onPress={openAssets}>
           <Text className="text-[13px] text-white/50">

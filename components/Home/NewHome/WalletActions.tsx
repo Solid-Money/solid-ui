@@ -21,7 +21,7 @@ import { canDepositToCard } from '@/lib/utils/cardHelpers';
 type TriggerProps = React.ComponentProps<typeof Pressable>;
 
 // Below this the three flex-1 pills get ~105dp each, which isn't enough for
-// "Add Funds" at 16pt bold — it wrapped onto two lines on 360–390dp phones.
+// "Add Funds" at 16pt — it wrapped onto two lines on 360–390dp phones.
 // Compact mode shrinks the label, icons and spacing instead of letting one pill
 // grow taller/narrower than its neighbours.
 // Keep native labels at 14/16px and let them fit their pill when iOS text scaling
@@ -61,7 +61,7 @@ const AddFundsTrigger = ({
       minimumFontScale={0.85}
       maxFontSizeMultiplier={1.2}
       className={cn(
-        'native:min-w-0 native:shrink font-bold text-black',
+        'native:min-w-0 native:shrink font-semibold text-black',
         compact ? 'native:text-[14px] text-sm' : 'native:text-[16px] text-base',
       )}
     >

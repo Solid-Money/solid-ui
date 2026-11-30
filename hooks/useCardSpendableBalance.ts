@@ -42,15 +42,15 @@ export const useCardSpendableAssets = (): CardSpendableAsset[] => {
  * query leaves pending — and the figure falls back to the Fuse set, which the card can always
  * reach. A disabled query (no user yet) is idle and does not hold the figure.
  */
-export const useCardSpendableBalanceUSD = (): { data: number; isLoading: boolean } => {
-  const { tokens, isLoading } = useBalances();
+export const useCardSpendableBalanceUSD = () => {
+  const { tokens, isLoading, error } = useBalances();
   const { isPending, fetchStatus } = useCardSpendDeployments();
   const assets = useCardSpendableAssets();
 
   const data = useMemo(() => sumCardSpendableUSD(tokens, assets), [tokens, assets]);
   const isDeploymentsUnanswered = isPending && fetchStatus !== 'idle';
 
-  return { data, isLoading: isLoading || isDeploymentsUnanswered };
+  return { data, isLoading: isLoading || isDeploymentsUnanswered, isError: !!error };
 };
 
 export default useCardSpendableBalanceUSD;

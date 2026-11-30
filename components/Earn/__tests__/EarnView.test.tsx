@@ -80,20 +80,20 @@ afterEach(() => {
 });
 
 it('shows what is in Earn, what it earned and each product (5d)', () => {
-  render();
+  render({ boost: React.createElement('Text', null, 'Yield boost') });
   const text = textContent();
   expect(text).toContain('Total in Earn $2990.00');
   expect(text).toContain('4.5% avg APY');
-  expect(text).toContain('$104.20');
-  expect(text).toContain('+$10.95');
-  expect(text).toContain('Last 30 days');
+  expect(text).toContain(
+    'Balances | Total earned | $104.20 | Last 30 days | +$10.95 | Yield boost | Yields',
+  );
   expect(text).toContain('$2,560.00');
   expect(text).toContain('2,363.80 soUSD');
   expect(text).toContain('0.0752 soETH');
   // The lock is part of FUSE Yield.
   expect(text).toContain('10,000 FUSE locked');
   expect(root.root.findAllByType('LockIcon')).toHaveLength(1);
-  expect(root.root.findAllByType('FundedActions')).toHaveLength(1);
+  expect(root.root.findAllByType('FundedActions')).toHaveLength(0);
   expect(root.root.findAllByType('StartEarning')).toHaveLength(0);
 
   act(() => root.root.findAllByProps({ accessibilityLabel: 'Open ETH Yield' })[0].props.onPress());
@@ -168,7 +168,7 @@ describe('a USD Yield deposit on its way', () => {
     expect(text).toContain('+$100.00 on its way');
     expect(text).not.toContain('soUSD');
     expect(text).toContain('0.0752 soETH');
-    expect(root.root.findAllByType('FundedActions')).toHaveLength(1);
+    expect(root.root.findAllByType('FundedActions')).toHaveLength(0);
   });
 
   it("takes Start earning's place for a first deposit", () => {

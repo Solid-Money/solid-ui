@@ -14,6 +14,7 @@ import {
 import {
   type CardCreditPositions,
   type CreditCollateralAsset,
+  useBaseCreditInstance,
   useCardCreditPositions,
 } from '@/hooks/useCardCreditPositions';
 import {
@@ -23,6 +24,7 @@ import {
 import { useCardDisplayCurrency } from '@/hooks/useMainCurrency';
 
 import type { BorrowedSummaryFigures } from '@/components/Card/NewCardDetails/SpendMode/SpendModePanels';
+import type { SpendModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
 
 /**
  * A collateral row's mark: the yield glyphs for Solid's own shares, the token's logo for the
@@ -213,6 +215,21 @@ export const useCreditModeFigures = ({ enabled }: { enabled: boolean }): CreditM
     () => combineCreditFigures(position, borrowApyPerSecond, positions, formatMicroUsd),
     [position, borrowApyPerSecond, positions, formatMicroUsd],
   );
+};
+
+/** Both card surfaces show outstanding debt in any mode and undrawn credit in Credit or Smart. */
+export const useCardBorrowPositionFigures = ({
+  canBorrow,
+  showsBorrowPosition,
+}: Pick<SpendModeFigures, 'canBorrow' | 'showsBorrowPosition'>): BorrowedSummaryFigures | null => {
+  // Fuse is already available through spend registration. Read Base when its credit instance is live.
+  const { isLive } = useBaseCreditInstance();
+  const { borrowed, creditLimit, borrowApy, borrowedProgress, hasDebt, hasLine } =
+    useCreditModeFigures({ enabled: isLive });
+
+  return showsBorrowPosition || hasDebt || (canBorrow && hasLine)
+    ? { borrowed, creditLimit, borrowApy, borrowedProgress }
+    : null;
 };
 
 export default useCreditModeFigures;

@@ -3,6 +3,7 @@ import { InteractionManager, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
 import * as Clipboard from 'expo-clipboard';
+import { useFocusEffect } from '@react-navigation/native';
 
 import CardDetailsPanel, {
   REVEAL_DURATION,
@@ -32,6 +33,8 @@ import { useCardPaneStore } from '@/store/useCardPaneStore';
 const CLIPBOARD_CLEAR_MS = 30_000;
 
 interface CardRevealSectionProps {
+  /** In the Card tab, the art stays in place and flips directly on the page. */
+  inline?: boolean;
   /** Last 4 digits shown on the card's glyph badge before the reveal. */
   last4?: string;
   cardholderName?: CardHolderName;
@@ -59,6 +62,7 @@ interface CardRevealSectionProps {
  * `isRevealBlocked`.
  */
 const CardRevealSection = ({
+  inline = false,
   last4,
   cardholderName,
   provider,
@@ -77,22 +81,21 @@ const CardRevealSection = ({
   const [hasRequested, setHasRequested] = useState(false);
   const [isRevealFaceWarm, setIsRevealFaceWarm] = useState(false);
   const clipboardTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isActive = inline || isPaneOpen;
 
-  // Dismissing the pane puts the card back to its unrevealed face and drops the
-  // revealed numbers — the pane stays mounted between visits, so without this it
-  // would reopen mid-reveal and keep the card details in memory (PCI).
-  useEffect(() => {
-    if (isPaneOpen) return;
+  const hideDetails = useCallback(() => {
     setIsRevealed(false);
     setHasRequested(false);
     clearCardDetails();
-  }, [isPaneOpen, clearCardDetails]);
+  }, [clearCardDetails]);
 
   useEffect(() => {
-    return () => {
-      if (clipboardTimeout.current) clearTimeout(clipboardTimeout.current);
-    };
-  }, []);
+    if (!isActive) hideDetails();
+  }, [isActive, hideDetails]);
+
+  // The tab stays mounted when the user leaves it. Clear the reveal on blur,
+  // including on native where React Navigation can freeze the screen's renders.
+  useFocusEffect(useCallback(() => (inline ? hideDetails : undefined), [inline, hideDetails]));
 
   // Flip only once real values arrived. Held back by a frame on purpose: the values
   // swap in on the render that the request triggers, and starting the flip and the
@@ -118,10 +121,10 @@ const CardRevealSection = ({
   // after interactions so it never competes with the pane's own opening animation,
   // and is never unset — the cost is paid once per session.
   useEffect(() => {
-    if (!isPaneOpen || isRevealFaceWarm) return;
+    if (!isActive || isRevealFaceWarm) return;
     const task = InteractionManager.runAfterInteractions(() => setIsRevealFaceWarm(true));
     return () => task.cancel();
-  }, [isPaneOpen, isRevealFaceWarm]);
+  }, [isActive, isRevealFaceWarm]);
 
   const issuingCountry = useMemo(
     () => resolveIssuingCountryName(issuingCountryCode),
@@ -135,10 +138,7 @@ const CardRevealSection = ({
 
   const handleToggle = useCallback(() => {
     if (isRevealed) {
-      setIsRevealed(false);
-      setHasRequested(false);
-      // PCI: don't keep the revealed numbers around once they're off screen.
-      clearCardDetails();
+      hideDetails();
       return;
     }
     // Never reached while the spend state is still loading — the toggle carries the
@@ -152,7 +152,7 @@ const CardRevealSection = ({
       // Swallowed: the hook surfaces the failure through `error`, which the effect
       // above turns into a toast.
     });
-  }, [isRevealed, isRevealBlocked, onRequireSpendSetup, revealDetails, clearCardDetails]);
+  }, [isRevealed, isRevealBlocked, onRequireSpendSetup, revealDetails, hideDetails]);
 
   const copy = useCallback((label: string, value: string, autoClear = false) => {
     void (async () => {
@@ -195,8 +195,48 @@ const CardRevealSection = ({
     transform: [{ perspective: 1000 }, { rotateY: `${flip.value * 180 + 180}deg` }],
   }));
 
+  const faces = (
+    <View style={styles.cardStack}>
+      <Animated.View style={frontStyle} pointerEvents="none">
+        <NewCardArt last4={last4} />
+      </Animated.View>
+      {isRevealFaceWarm || hasRequested || isRevealed ? (
+        <Animated.View
+          accessibilityElementsHidden={!isRevealed}
+          aria-hidden={!isRevealed}
+          importantForAccessibility={isRevealed ? 'auto' : 'no-hide-descendants'}
+          style={[styles.cardBack, backStyle]}
+          pointerEvents={isRevealed ? 'box-none' : 'none'}
+        >
+          <NewCardArt
+            overlay={
+              <CardRevealFace
+                values={values}
+                onCopyNumber={() => copy('Card number', values.numberPlain, true)}
+                onCopyExpiry={() => copy('Expiry date', values.expiry)}
+                onCopyCvv={() => copy('Security code', values.cvv)}
+              />
+            }
+          />
+        </Animated.View>
+      ) : null}
+    </View>
+  );
+
+  const panel = (
+    <CardDetailsPanel
+      compact={inline}
+      isRevealed={isRevealed}
+      isLoading={isLoading || isSpendStateLoading}
+      onToggle={handleToggle}
+      values={values}
+      onCopyName={() => copy('Name on card', values.nameOnCard)}
+      onCopyCountry={() => copy('Issuing country', values.issuingCountry)}
+    />
+  );
+
   return (
-    <View style={styles.slot}>
+    <View style={[styles.slot, !inline && styles.paneSlot]}>
       {/* box-none while the pane is open: the artwork's transparent shadow overlaps the
           panel below, so the wrapper must never be a touch target itself — but the copy
           buttons on the revealed face still need to receive taps.
@@ -207,53 +247,10 @@ const CardRevealSection = ({
           `> * { pointer-events: auto }` — which handed hit-testing back to the invisible
           card and left it swallowing taps aimed at the wallet's balance pill and action
           buttons underneath. */}
-      <View
-        className="z-10"
-        style={styles.cardBody}
-        pointerEvents={isPaneOpen ? 'box-none' : 'none'}
-      >
-        <CardHeroTarget>
-          <View style={styles.cardStack}>
-            <Animated.View style={frontStyle} pointerEvents="none">
-              <NewCardArt last4={last4} />
-            </Animated.View>
-            {/* Built once the pane has gone idle (see above), or on demand if the tap
-                beats that. Never on the wallet screen's own startup path — nobody can
-                see this face until the card flips. */}
-            {isRevealFaceWarm || hasRequested || isRevealed ? (
-              <Animated.View
-                style={[styles.cardBack, backStyle]}
-                pointerEvents={isRevealed ? 'box-none' : 'none'}
-              >
-                <NewCardArt
-                  overlay={
-                    <CardRevealFace
-                      values={values}
-                      onCopyNumber={() => copy('Card number', values.numberPlain, true)}
-                      onCopyExpiry={() => copy('Expiry date', values.expiry)}
-                      onCopyCvv={() => copy('Security code', values.cvv)}
-                    />
-                  }
-                />
-              </Animated.View>
-            ) : null}
-          </View>
-        </CardHeroTarget>
+      <View className="z-10" style={styles.cardBody} pointerEvents={isActive ? 'box-none' : 'none'}>
+        {inline ? faces : <CardHeroTarget>{faces}</CardHeroTarget>}
       </View>
-      <HeroEnter spec={HERO_ENTER.showDetails}>
-        <CardDetailsPanel
-          isRevealed={isRevealed}
-          // Spinning while the spend read is in flight, so the gate above is never
-          // decided on a state nobody has read yet. Only ever true on a Wirex card:
-          // the read is disabled for any other issuer, and a disabled query does not
-          // report loading.
-          isLoading={isLoading || isSpendStateLoading}
-          onToggle={handleToggle}
-          values={values}
-          onCopyName={() => copy('Name on card', values.nameOnCard)}
-          onCopyCountry={() => copy('Issuing country', values.issuingCountry)}
-        />
-      </HeroEnter>
+      {inline ? panel : <HeroEnter spec={HERO_ENTER.showDetails}>{panel}</HeroEnter>}
     </View>
   );
 };
@@ -265,9 +262,9 @@ const styles = StyleSheet.create({
   // hero transition read as one card.
   slot: {
     marginHorizontal: `${-CARD_BODY_BLEED_PERCENT}%`,
-    marginTop: CARD_TOP_GAP,
     position: 'relative',
   },
+  paneSlot: { marginTop: CARD_TOP_GAP },
   // Cancelling the artwork's baked-in shadow makes this box exactly the card BODY, so
   // the gap above and the panel tucked in below are measured off the visible card.
   // RN resolves percentage margins against the parent's WIDTH, which is why these

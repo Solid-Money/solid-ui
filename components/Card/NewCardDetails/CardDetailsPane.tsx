@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   BackHandler,
   InteractionManager,
   Platform,
@@ -34,7 +33,7 @@ import ManageCardSheet from '@/components/Card/NewCardDetails/ManageCardSheet';
 import SpendingModeCard from '@/components/Card/NewCardDetails/SpendingModeCard';
 import BorrowPositionCard from '@/components/Card/NewCardDetails/SpendMode/BorrowPositionCard';
 import BorrowPositionSheet from '@/components/Card/NewCardDetails/SpendMode/BorrowPositionSheet';
-import useCreditModeFigures from '@/components/Card/NewCardDetails/SpendMode/useCreditModeFigures';
+import { useCardBorrowPositionFigures } from '@/components/Card/NewCardDetails/SpendMode/useCreditModeFigures';
 import useSpendModeFigures from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
 import { useCardPaneVisibility } from '@/components/Card/NewCardDetails/useCardPaneVisibility';
 import RainClosingCardNotice from '@/components/Card/RainSunset/RainClosingCardNotice';
@@ -44,10 +43,9 @@ import CashbackDetailsSheet from '@/components/Rewards/NewRewards/CashbackDetail
 import { formatUsd, onChainToUsd } from '@/constants/cardSpendModule';
 import { isCardSpendV2Configured } from '@/constants/cardSpendV2';
 import { DEVICE_DIGITAL_WALLET, DigitalWalletType } from '@/constants/digital-wallet';
-import { CARD_FROZEN_BY_SOLID_MESSAGE } from '@/constants/errors';
 import { path } from '@/constants/path';
-import { useBaseCreditInstance } from '@/hooks/useCardCreditPositions';
 import { useCardDetails } from '@/hooks/useCardDetails';
+import { useCardFreeze } from '@/hooks/useCardFreeze';
 import { useCardProvider } from '@/hooks/useCardProvider';
 import {
   CardSpendRegistrationSource,
@@ -59,15 +57,12 @@ import { useOpenDepositFlow } from '@/hooks/useOpenDepositFlow';
 import useRainRealTimeFunding from '@/hooks/useRainRealTimeFunding';
 import { useRainSunset } from '@/hooks/useRainSunset';
 import { useRewardsUserData } from '@/hooks/useRewards';
-import { freezeCard, unfreezeCard } from '@/lib/api';
 import { monthlyCashbackCap } from '@/lib/cashbackProgress';
 import { resolveUserCashbackRate } from '@/lib/tierCashback';
-import { CardProvider, CardStatus } from '@/lib/types';
+import { CardProvider } from '@/lib/types';
 import {
   canAddFundsToCard,
-  canToggleCardFreeze,
   canWithdrawFromCard,
-  isCardFrozenBySolidError,
   isCustomerFundsRestricted,
 } from '@/lib/utils/cardHelpers';
 import { useCardHeroStore } from '@/store/useCardHeroStore';
@@ -114,7 +109,8 @@ const CardDetailsPane = () => {
     state => state.setShouldShowWelcomePopup,
   );
 
-  const { data: cardDetails, refetch, dataUpdatedAt } = useCardDetails();
+  const { data: cardDetails } = useCardDetails();
+  const freeze = useCardFreeze(cardDetails);
   const { data: cardStatus } = useCardStatus();
   // Rain sunset: the card-closing notice under the card art.
   const { sunset: rainSunset } = useRainSunset();
@@ -127,11 +123,6 @@ const CardDetailsPane = () => {
   const isWirexCard =
     provider === CardProvider.WIREX || cardStatus?.provider === CardProvider.WIREX;
   const openDepositFlow = useOpenDepositFlow();
-  const [isFreezing, setIsFreezing] = useState(false);
-  // When Solid last refused an unfreeze. Until a card read newer than that lands,
-  // the details on screen are the ones that offered it, so a refresh that fails
-  // must not bring the button back.
-  const [solidFreezeRefusedAt, setSolidFreezeRefusedAt] = useState<number | null>(null);
   const [isAddToWalletOpen, setIsAddToWalletOpen] = useState(false);
   const [walletFromManage, setWalletFromManage] = useState<DigitalWalletType | undefined>();
   // The card-spending sheet is owned here rather than by the action row, because two
@@ -146,15 +137,7 @@ const CardDetailsPane = () => {
   // Which funds the card draws on — cash, credit or both. UI only for now: the
   // sheet previews the three modes and never commits one.
   const spendModeFigures = useSpendModeFigures();
-  // The borrow-position card counts Base as well as Fuse, so a loan drawn only on Base still
-  // shows here. Base is read only for a cardholder live on it; everyone else reads Fuse alone,
-  // through the registration the figures above already use.
-  const { isLive: borrowsOnBase } = useBaseCreditInstance();
-  const creditFigures = useCreditModeFigures({ enabled: borrowsOnBase });
-  const showsBorrowPosition =
-    spendModeFigures.showsBorrowPosition ||
-    creditFigures.hasDebt ||
-    (spendModeFigures.canBorrow && creditFigures.hasLine);
+  const borrowPosition = useCardBorrowPositionFigures(spendModeFigures);
   /**
    * Real-Time Funding: the card draws from the cardholder's own wallet at the
    * moment of the swipe, on an ERC-20 allowance they grant in advance.
@@ -264,13 +247,9 @@ const CardDetailsPane = () => {
     setIsBorrowPositionOpen(false);
   }, [isOpen]);
 
-  const isCardFrozen = cardDetails?.status === CardStatus.FROZEN;
-  const canToggleFreeze =
-    canToggleCardFreeze(cardDetails) &&
-    (solidFreezeRefusedAt === null || dataUpdatedAt > solidFreezeRefusedAt);
   // Add funds and Withdraw part ways on a frozen card — see the two helpers.
   const fundsAccess = {
-    isCardFrozen,
+    isCardFrozen: freeze.isCardFrozen,
     isCustomerRestricted: isCustomerFundsRestricted(customer?.status),
     provider,
   };
@@ -307,29 +286,6 @@ const CardDetailsPane = () => {
     });
     return () => subscription.remove();
   }, [isOpen, close]);
-
-  const handleFreezeToggle = useCallback(async () => {
-    try {
-      setIsFreezing(true);
-      await (isCardFrozen ? unfreezeCard() : freezeCard());
-      await refetch();
-    } catch (error) {
-      if (isCardFrozen && (await isCardFrozenBySolidError(error))) {
-        // Retrying can't help: hide the button now, and let the refreshed
-        // details say what the card's state really is.
-        setSolidFreezeRefusedAt(Date.now());
-        Alert.alert('Card frozen by Solid', CARD_FROZEN_BY_SOLID_MESSAGE);
-        void refetch();
-      } else {
-        Alert.alert(
-          'Error',
-          `Failed to ${isCardFrozen ? 'unfreeze' : 'freeze'} card. Please try again.`,
-        );
-      }
-    } finally {
-      setIsFreezing(false);
-    }
-  }, [isCardFrozen, refetch]);
 
   const handleGetMoreCashback = useCallback(() => {
     closePane();
@@ -384,10 +340,7 @@ const CardDetailsPane = () => {
           ) : null}
           <HeroEnter spec={HERO_ENTER.actions} style={styles.actionsRow}>
             <CardActionsRow
-              isCardFrozen={isCardFrozen}
-              canToggleFreeze={canToggleFreeze}
-              isFreezing={isFreezing}
-              onFreezeToggle={handleFreezeToggle}
+              {...freeze}
               onManagePress={openSpendSheet}
               canAddFunds={canAddFundsToCard(fundsAccess)}
             />
@@ -448,17 +401,10 @@ const CardDetailsPane = () => {
               />
             </HeroEnter>
           ) : null}
-          {/* Shown to anyone who has a credit line, not only to someone already in debt —
-              see `showsBorrowPosition`. A cardholder on Credit needs to see what they can
-              spend against BEFORE they spend it; gating on the loan meant the first thing
-              they learned about their own line was a decline. */}
-          {showsBorrowPosition ? (
+          {borrowPosition ? (
             <HeroEnter spec={HERO_ENTER.borrowPosition} style={styles.borrowPositionCard}>
               <BorrowPositionCard
-                borrowed={creditFigures.borrowed}
-                creditLimit={creditFigures.creditLimit}
-                borrowApy={creditFigures.borrowApy}
-                borrowedProgress={creditFigures.borrowedProgress}
+                {...borrowPosition}
                 onPress={() => setIsBorrowPositionOpen(true)}
               />
             </HeroEnter>
@@ -539,6 +485,7 @@ const CardDetailsPane = () => {
           setIsAddToWalletOpen(true);
         }}
         canWithdraw={canWithdrawFromCard(fundsAccess)}
+        freeze={freeze}
       />
       {/* Gated on `isOpen` like every other modal here: this pane stays mounted
           behind the wallet screen, and a modal that ignored that would reopen
