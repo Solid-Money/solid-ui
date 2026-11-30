@@ -18,7 +18,12 @@ import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { CommonActions, getFocusedRouteNameFromRoute } from '@react-navigation/native';
+import { PlatformPressable } from '@react-navigation/elements';
+import {
+  CommonActions,
+  getFocusedRouteNameFromRoute,
+  useLinkBuilder,
+} from '@react-navigation/native';
 
 import { Text } from '@/components/ui/text';
 import {
@@ -27,8 +32,7 @@ import {
   REFRESHED_ACCOUNT_TAB_NAMES,
 } from '@/constants/tabs';
 import { useUiRefresh } from '@/hooks/useFeatureAccess';
-import { useCardHeroStore } from '@/store/useCardHeroStore';
-import { useCardPaneStore } from '@/store/useCardPaneStore';
+import { closeCardPaneForNavigation } from '@/store/useCardPaneStore';
 
 import { useTabBarBlurTarget } from './TabBarBlurContext';
 
@@ -118,6 +122,7 @@ type TabButtonProps = {
   icon: React.ReactNode;
   isFocused: boolean;
   uiRefresh: boolean;
+  href?: string;
   onPress: () => void;
   onLongPress: () => void;
   onLayout: (event: LayoutChangeEvent) => void;
@@ -128,11 +133,14 @@ function TabButton({
   icon,
   isFocused,
   uiRefresh,
+  href,
   onPress,
   onLongPress,
   onLayout,
 }: TabButtonProps) {
   const [pressed, setPressed] = useState(false);
+  const webLink = uiRefresh && Platform.OS === 'web';
+  const Control = webLink ? PlatformPressable : Pressable;
 
   const handlePressIn = () => {
     setPressed(true);
@@ -152,11 +160,13 @@ function TabButton({
       : ({ opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.92 : 1 }] } as ViewStyle);
 
   return (
-    <Pressable
+    <Control
+      {...(webLink
+        ? { href, pressOpacity: 1, 'aria-current': isFocused ? ('page' as const) : undefined }
+        : {})}
       accessibilityLabel={uiRefresh ? label : undefined}
-      accessibilityRole={uiRefresh ? 'tab' : undefined}
-      accessibilityState={uiRefresh ? { selected: isFocused } : undefined}
-      aria-selected={uiRefresh ? isFocused : undefined}
+      accessibilityRole={webLink ? 'link' : uiRefresh ? 'tab' : undefined}
+      accessibilityState={uiRefresh && !webLink ? { selected: isFocused } : undefined}
       onPress={onPress}
       onLongPress={onLongPress}
       onPressIn={handlePressIn}
@@ -178,7 +188,7 @@ function TabButton({
           </Text>
         )}
       </View>
-    </Pressable>
+    </Control>
   );
 }
 
@@ -190,6 +200,7 @@ function TabButton({
  */
 export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const uiRefresh = useUiRefresh();
+  const { buildHref } = useLinkBuilder();
   const insets = useSafeAreaInsets();
   const blurTarget = useTabBarBlurTarget();
   const activeRoute = state.routes[state.index];
@@ -354,13 +365,7 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
             });
 
             if ((route.name === 'index' || route.name === 'card') && !event.defaultPrevented) {
-              const cardPane = useCardPaneStore.getState();
-              if (cardPane.isOpen) {
-                // Reset the Home pane when returning to Home or opening Card.
-                // Its saved card position may no longer be on screen.
-                useCardHeroStore.getState().end();
-                cardPane.close();
-              }
+              closeCardPaneForNavigation();
             }
 
             if (state.index !== originalIndex && !event.defaultPrevented) {
@@ -388,6 +393,9 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
               icon={icon}
               isFocused={isFocused}
               uiRefresh={uiRefresh}
+              href={
+                uiRefresh && Platform.OS === 'web' ? buildHref(route.name, route.params) : undefined
+              }
               onPress={onPress}
               onLongPress={onLongPress}
               onLayout={e => {

@@ -96,7 +96,7 @@ export const useCardSpendableBalanceUSD = (): {
     data,
     isLoading: isLoading || isDeploymentsUnanswered || isSoEurPricePending,
     isSoEurPricePending,
-    isError: !!error,
+    isError: !!error || (soEurSpendable && soEurRate.isError),
   };
 };
 

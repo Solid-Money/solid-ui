@@ -2000,6 +2000,7 @@ export function useCardSpendRegistration({
 
     isLoading: query.isLoading,
     readError: query.error,
+    isReadPending: isEnabled && query.isPending && query.fetchStatus !== 'idle',
     isSwitchingMode: switchModeMutation.isPending,
     isRegistering: mutation.isPending,
     isUpdatingLimit: updateMutation.isPending,

@@ -18,6 +18,8 @@ import {
   unreachableBaseHoldings,
 } from '@/lib/utils/cardSpendable';
 
+jest.mock('@/lib/wagmi', () => ({}));
+
 const SOUSD = ADDRESSES.fuse.vault;
 
 const token = (overrides: Partial<TokenBalance>): TokenBalance => ({

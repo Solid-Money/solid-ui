@@ -7,7 +7,7 @@ import PageLayout from '@/components/PageLayout';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { useCardStatus } from '@/hooks/useCardStatus';
-import { useFeatureAccess } from '@/hooks/useFeatureAccess';
+import { useUiRefreshAccess } from '@/hooks/useFeatureAccess';
 import { CardProvider, type CardStatusResponse } from '@/lib/types';
 import {
   canReplaceClosedCard,
@@ -42,7 +42,7 @@ const getSetupAction = (cardStatus: CardStatusResponse | null | undefined) => {
 
 export default function Card() {
   const { data: cardStatus, isLoading, isPending, isError, refetch } = useCardStatus();
-  const { hasFeature, ready } = useFeatureAccess('uiRefresh');
+  const { hasFeature, ready } = useUiRefreshAccess();
   const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
   const { legacyEntry } = useLocalSearchParams<{ legacyEntry?: string }>();
 

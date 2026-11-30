@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 import { DigitalWalletType } from '@/constants/digital-wallet';
 
-import { CardHeroRect } from './useCardHeroStore';
+import { type CardHeroRect, useCardHeroStore } from './useCardHeroStore';
 
 interface CardPaneState {
   /**
@@ -55,3 +55,11 @@ export const useCardPaneStore = create<CardPaneState>(set => ({
   // resurrect it.
   close: () => set({ isOpen: false, walletGuide: null, isSpendModeOpen: false }),
 }));
+
+/** Leaving for another card surface invalidates the pane's saved position. */
+export const closeCardPaneForNavigation = () => {
+  const pane = useCardPaneStore.getState();
+  if (!pane.isOpen) return;
+  useCardHeroStore.getState().end();
+  pane.close();
+};

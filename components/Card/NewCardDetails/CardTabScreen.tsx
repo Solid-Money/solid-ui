@@ -93,7 +93,13 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
       ? formatBalance(displayBalance, symbol)
       : null;
   const tileFigures = isWirex
-    ? figures
+    ? isSpendableError
+      ? {
+          ...figures,
+          cashBalance: '—',
+          segmentValue: { ...figures.segmentValue, smart: '—' },
+        }
+      : figures
     : {
         ...figures,
         mode: 'cash' as const,
@@ -239,11 +245,30 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
           spendLabel={isWirex ? undefined : 'Card balance'}
           variant="card"
         />
-        {borrowPosition && (
-          <View className="px-[18px]">
-            <BorrowPositionCard {...borrowPosition} onPress={() => router.push(path.CARD_CREDIT)} />
-          </View>
-        )}
+        {isWirex &&
+          (borrowPosition.isError ? (
+            <Pressable
+              accessibilityRole="button"
+              className="items-center px-[18px]"
+              onPress={() => void Promise.all([borrowPosition.refetchGate(), refetchAll()])}
+            >
+              <Text className="text-brand">Credit details unavailable · Retry</Text>
+            </Pressable>
+          ) : borrowPosition.isLoading ? (
+            <View className="px-[18px]">
+              <Skeleton
+                className="h-[123px] rounded-[23px]"
+                accessibilityLabel="Loading credit details"
+              />
+            </View>
+          ) : borrowPosition.figures ? (
+            <View className="px-[18px]">
+              <BorrowPositionCard
+                {...borrowPosition.figures}
+                onPress={() => router.push(path.CARD_CREDIT)}
+              />
+            </View>
+          ) : null)}
         <HomeRecentActivity variant="card" />
       </View>
     </PageLayout>

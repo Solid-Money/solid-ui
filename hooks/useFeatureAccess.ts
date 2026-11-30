@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import useUser from '@/hooks/useUser';
 import { getFeatureAccess } from '@/lib/api';
 import { WhitelistedFeature } from '@/lib/types';
+import { useUserStore } from '@/store/useUserStore';
 
 export const FEATURE_ACCESS_QUERY_KEY = 'featureAccess';
 
@@ -34,38 +35,56 @@ const STALE_MS = 5 * 60 * 1000;
 export const useHasFeature = (feature: Exclude<WhitelistedFeature, 'cashApp'>): boolean =>
   useFeatureAccess(feature).hasFeature;
 
-/**
- * The same answer, plus whether it is known yet: `ready` is false while the
- * request is out, for a screen that must not decide "no" before it hears back,
- * and `isError` when it failed with nothing cached (unknown, not "no").
- */
-export const useFeatureAccess = (
-  feature: Exclude<WhitelistedFeature, 'cashApp'>,
-): { hasFeature: boolean; ready: boolean; isError: boolean; retry: () => void } => {
+const useFeatureAccessQuery = () => {
   const { user } = useUser();
-  const accountId = user?.userId;
-
+  const pendingAuthUserId = useUserStore(state => state.pendingAuthUserId);
+  // The welcome screen selects the incoming account before its passkey replaces
+  // the session. Do not cache the outgoing session's grant under that account.
+  const accountId = pendingAuthUserId ? undefined : user?.userId;
   const { data, isError, refetch } = useQuery({
     queryKey: [FEATURE_ACCESS_QUERY_KEY, accountId],
     queryFn: getFeatureAccess,
-    // Nothing to ask about without a signed-in user, and the request would 401.
     enabled: !!accountId,
-    staleTime: query =>
-      query.state.data?.accountId && query.state.data.accountId !== accountId ? 0 : STALE_MS,
+    staleTime: STALE_MS,
     retry: 1,
   });
 
   return {
-    hasFeature:
-      !!accountId &&
-      data?.features?.[feature] === true &&
-      (feature !== 'uiRefresh' || (!isError && data.accountId === accountId)),
-    ready: data !== undefined || isError || !accountId,
+    accountId,
+    data,
+    isError,
+    ready: !pendingAuthUserId && (data !== undefined || isError || !accountId),
+    refetch,
+  };
+};
+
+/**
+ * The same answer, plus whether it is known yet: `ready` is false while the
+ * request is out, and `isError` means it failed with nothing cached.
+ */
+export const useFeatureAccess = (
+  feature: Exclude<WhitelistedFeature, 'cashApp'>,
+): { hasFeature: boolean; ready: boolean; isError: boolean; retry: () => void } => {
+  const { accountId, data, isError, ready, refetch } = useFeatureAccessQuery();
+
+  return {
+    hasFeature: !!accountId && data?.features?.[feature] === true,
+    ready,
     isError: isError && data === undefined,
     retry: () => void refetch(),
   };
 };
 
-export const useUiRefresh = (): boolean => useHasFeature('uiRefresh');
+/** The UI pilot uses the existing production Onramper cohort. */
+export const useUiRefreshAccess = (): { hasFeature: boolean; ready: boolean } => {
+  const { accountId, data, isError, ready } = useFeatureAccessQuery();
+
+  return {
+    hasFeature: !!accountId && !isError && data?.features?.onramper === true,
+    ready,
+  };
+};
+
+export const useUiRefresh = (): boolean => useUiRefreshAccess().hasFeature;
 
 export default useHasFeature;

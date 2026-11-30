@@ -13,6 +13,7 @@ import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import { track } from '@/lib/analytics';
 import { getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
+import { closeCardPaneForNavigation } from '@/store/useCardPaneStore';
 
 /** Figma 901:1180 — the sidebar is 18rem wide, inset 15px from the page edges. */
 const SIDEBAR_WIDTH = 288;
@@ -102,7 +103,10 @@ const SidebarLink = ({ item, isActive }: SidebarLinkProps) => (
     accessibilityLabel={item.label}
     accessibilityRole="link"
     accessibilityState={{ selected: isActive }}
-    onPress={() => router.navigate(item.href)}
+    onPress={() => {
+      if (item.href === path.CARD) closeCardPaneForNavigation();
+      router.navigate(item.href);
+    }}
     className={cn(
       'h-[60px] flex-row items-center gap-[10px] rounded-full pl-[21px] transition-all',
       isActive ? 'bg-[#2B2B2B]' : 'web:hover:bg-white/5',

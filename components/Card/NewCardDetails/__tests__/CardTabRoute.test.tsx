@@ -20,7 +20,7 @@ jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/hooks/useCardStatus', () => ({
   useCardStatus: () => ({ data: { status: 'ACTIVE' }, isLoading: false }),
 }));
-jest.mock('@/hooks/useFeatureAccess', () => ({ useFeatureAccess: () => mockAccess }));
+jest.mock('@/hooks/useFeatureAccess', () => ({ useUiRefreshAccess: () => mockAccess }));
 jest.mock('@/store/useUserStore', () => ({
   useUserStore: (select: (state: unknown) => string) =>
     select({ users: [{ selected: true, userId: 'test' }] }),

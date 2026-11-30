@@ -302,8 +302,11 @@ export const combineCreditFigures = (
  * while `enabled` — the spend-mode sheet passes whether it is open.
  */
 export const useCreditModeFigures = ({ enabled }: { enabled: boolean }) => {
-  const { position, borrowApyPerSecond } = useCardSpendRegistration();
-  const { data: positions } = useCardCreditPositions({ enabled });
+  const { position, borrowApyPerSecond, isReadPending, readError } = useCardSpendRegistration();
+  const { data: positions, base } = useCardCreditPositions({ enabled });
+  const isPositionLoading =
+    isReadPending || (enabled && base.isPending && base.fetchStatus !== 'idle');
+  const isPositionError = !!readError || (enabled && base.isError);
   const { formatMicroUsd } = useCardDisplayCurrency();
   const { order: collateralOrder, canEdit } = useCollateralOrder();
 
@@ -318,23 +321,50 @@ export const useCreditModeFigures = ({ enabled }: { enabled: boolean }) => {
     return {
       ...figures,
       canEditCollateralOrder: canEdit && figures.collateralKeys.length > 1,
+      isPositionLoading,
+      isPositionError,
     };
-  }, [position, borrowApyPerSecond, positions, formatMicroUsd, collateralOrder, canEdit]);
+  }, [
+    position,
+    borrowApyPerSecond,
+    positions,
+    formatMicroUsd,
+    collateralOrder,
+    canEdit,
+    isPositionLoading,
+    isPositionError,
+  ]);
 };
 
 /** Both card surfaces show outstanding debt in any mode and undrawn credit in Credit or Smart. */
 export const useCardBorrowPositionFigures = ({
   canBorrow,
   showsBorrowPosition,
-}: Pick<SpendModeFigures, 'canBorrow' | 'showsBorrowPosition'>): BorrowedSummaryFigures | null => {
+}: Pick<SpendModeFigures, 'canBorrow' | 'showsBorrowPosition'>) => {
   // Fuse is already available through spend registration. Read Base when its credit instance is live.
-  const { isLive } = useBaseCreditInstance();
-  const { borrowed, creditLimit, borrowApy, borrowedProgress, hasDebt, hasLine } =
-    useCreditModeFigures({ enabled: isLive });
+  const baseGate = useBaseCreditInstance();
+  const {
+    borrowed,
+    creditLimit,
+    borrowApy,
+    borrowedProgress,
+    hasDebt,
+    hasLine,
+    isPositionLoading,
+    isPositionError,
+  } = useCreditModeFigures({ enabled: baseGate.isLive });
+  const isLoading = baseGate.isLoading || isPositionLoading;
+  const isError = baseGate.isError || isPositionError;
 
-  return showsBorrowPosition || hasDebt || (canBorrow && hasLine)
-    ? { borrowed, creditLimit, borrowApy, borrowedProgress }
-    : null;
+  return {
+    figures:
+      !isLoading && !isError && (showsBorrowPosition || hasDebt || (canBorrow && hasLine))
+        ? { borrowed, creditLimit, borrowApy, borrowedProgress }
+        : null,
+    isLoading,
+    isError,
+    refetchGate: baseGate.refetchGate,
+  };
 };
 
 export default useCreditModeFigures;
