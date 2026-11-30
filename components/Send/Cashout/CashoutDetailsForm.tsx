@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardTypeOptions, Pressable, ScrollView, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  KeyboardTypeOptions,
+  Platform,
+  Pressable,
+  ScrollView,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown, Lock } from 'lucide-react-native';
 
 import { Button } from '@/components/ui/button';
@@ -39,7 +48,10 @@ const SEARCHABLE_OPTIONS = 8;
  * rules as it is typed; the server checks again, and anything it still refuses
  * comes back here against the field it was about.
  */
-export const CashoutDetailsForm = () => {
+export const CashoutDetailsForm = ({
+  fillAvailableHeight = false,
+}: { fillAvailableHeight?: boolean } = {}) => {
+  const bottom = useSafeAreaInsets().bottom;
   const setModal = useSendStore(state => state.setModal);
   const currency = useCashoutStore(state => state.currency);
   const paymentCode = useCashoutStore(state => state.paymentCode);
@@ -156,9 +168,14 @@ export const CashoutDetailsForm = () => {
     );
   }
 
-  return (
-    <View className="gap-6">
-      <ScrollView className="max-h-[55vh]" showsVerticalScrollIndicator={false}>
+  const form = (
+    <>
+      <ScrollView
+        className={fillAvailableHeight ? 'min-h-0 flex-1' : 'max-h-[55vh]'}
+        keyboardShouldPersistTaps={fillAvailableHeight ? 'handled' : undefined}
+        nestedScrollEnabled={fillAvailableHeight || undefined}
+        showsVerticalScrollIndicator={false}
+      >
         <View className="gap-5">
           {locked.length ? (
             <View className="gap-2">
@@ -220,10 +237,28 @@ export const CashoutDetailsForm = () => {
         </View>
       </ScrollView>
 
-      <Button variant="brand" className="h-12 rounded-xl" size="lg" onPress={handleContinue}>
+      <Button
+        variant="brand"
+        className={cn('h-12 rounded-xl', fillAvailableHeight && 'shrink-0')}
+        size="lg"
+        style={fillAvailableHeight ? { marginBottom: 16 + bottom } : undefined}
+        onPress={handleContinue}
+      >
         <Text className="text-base font-bold text-black">Continue</Text>
       </Button>
-    </View>
+    </>
+  );
+
+  return fillAvailableHeight ? (
+    <KeyboardAvoidingView
+      className="min-h-0 flex-1 gap-6"
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      enabled={Platform.OS !== 'web'}
+    >
+      {form}
+    </KeyboardAvoidingView>
+  ) : (
+    <View className="gap-6">{form}</View>
   );
 };
 

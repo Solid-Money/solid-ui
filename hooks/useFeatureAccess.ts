@@ -43,22 +43,29 @@ export const useFeatureAccess = (
   feature: Exclude<WhitelistedFeature, 'cashApp'>,
 ): { hasFeature: boolean; ready: boolean; isError: boolean; retry: () => void } => {
   const { user } = useUser();
+  const accountId = user?.userId;
 
   const { data, isError, refetch } = useQuery({
-    queryKey: [FEATURE_ACCESS_QUERY_KEY, user?.userId],
+    queryKey: [FEATURE_ACCESS_QUERY_KEY, accountId],
     queryFn: getFeatureAccess,
     // Nothing to ask about without a signed-in user, and the request would 401.
-    enabled: !!user?.userId,
-    staleTime: STALE_MS,
+    enabled: !!accountId,
+    staleTime: query =>
+      query.state.data?.accountId && query.state.data.accountId !== accountId ? 0 : STALE_MS,
     retry: 1,
   });
 
   return {
-    hasFeature: data?.features?.[feature] === true,
-    ready: data !== undefined || isError || !user?.userId,
+    hasFeature:
+      !!accountId &&
+      data?.features?.[feature] === true &&
+      (feature !== 'uiRefresh' || (!isError && data.accountId === accountId)),
+    ready: data !== undefined || isError || !accountId,
     isError: isError && data === undefined,
     retry: () => void refetch(),
   };
 };
+
+export const useUiRefresh = (): boolean => useHasFeature('uiRefresh');
 
 export default useHasFeature;

@@ -54,6 +54,8 @@ const DetailRow = ({ label, value, onCopy }: DetailRowProps) => (
 );
 
 interface CardDetailsPanelProps {
+  compact?: boolean;
+  hideCollapsedContent?: boolean;
   /** True once the details are revealed — the panel is expanded in this state. */
   isRevealed: boolean;
   /** The reveal request is in flight; the toggle shows a spinner. */
@@ -70,6 +72,8 @@ interface CardDetailsPanelProps {
  * country rows and the "Hide details" toggle, in step with the card flipping over.
  */
 const CardDetailsPanel = ({
+  compact = false,
+  hideCollapsedContent = false,
   isRevealed,
   isLoading,
   onToggle,
@@ -88,7 +92,7 @@ const CardDetailsPanel = ({
   const layoutWidth = Math.min(Math.max(windowWidth - pageLeft, 0), CONTENT_MAX_WIDTH);
   const cardCover = layoutWidth * CARD_COVER_FRACTION;
   const contentTop = layoutWidth * CONTENT_TOP_FRACTION;
-  const collapsedHeight = contentTop + COLLAPSED_CONTENT;
+  const collapsedHeight = contentTop + COLLAPSED_CONTENT - (compact ? 8 : 0);
   const expandedHeight = contentTop + EXPANDED_CONTENT;
 
   // 0 → 1 as the panel opens. The height, the toggle's position and the detail
@@ -131,6 +135,11 @@ const CardDetailsPanel = ({
       {/* Absolutely positioned so the rows don't shove the toggle around while the
           panel is still growing. */}
       <Animated.View
+        accessibilityElementsHidden={hideCollapsedContent ? !isRevealed : undefined}
+        aria-hidden={hideCollapsedContent ? !isRevealed : undefined}
+        importantForAccessibility={
+          hideCollapsedContent && !isRevealed ? 'no-hide-descendants' : undefined
+        }
         pointerEvents={isRevealed ? 'box-none' : 'none'}
         style={[styles.details, { top: contentTop }, detailsStyle]}
       >

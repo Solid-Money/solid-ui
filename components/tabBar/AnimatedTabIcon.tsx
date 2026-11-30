@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
   interpolateColor,
+  processColor,
   type SharedValue,
   useAnimatedProps,
   useAnimatedStyle,
@@ -12,9 +13,11 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
+import { Image } from 'expo-image';
 
 export type AnimatedTabIconName =
   | 'wallet'
+  | 'card'
   | 'savings'
   | 'earn'
   | 'rewards'
@@ -36,6 +39,10 @@ const REWARDS_DETAIL_COLOR = '#111111';
 
 const WALLET_PATH =
   'M20.3678 9.67473L13.278 3.64654C12.5297 3.01036 11.4303 3.01158 10.6835 3.64943L3.6288 9.67492C3.18392 10.0549 2.92772 10.6106 2.92772 11.1957V19.4575C2.92772 20.5621 3.82316 21.4575 4.92772 21.4575H8.96988V16.7959C8.96988 15.6913 9.86531 14.7959 10.9699 14.7959H13.0428C14.1473 14.7959 15.0428 15.6913 15.0428 16.7959V21.4575H19.0723C20.1768 21.4575 21.0723 20.5621 21.0723 19.4575V11.1984C21.0723 10.6118 20.8147 10.0547 20.3678 9.67473Z';
+
+// Figma 32278:3833–3835. Each exported path keeps its own origin in the 24px icon.
+const CARD_OUTLINE_PATH =
+  'M4.25 0.75H16.75C18.683 0.75 20.25 2.317 20.25 4.25V12.75C20.25 14.683 18.683 16.25 16.75 16.25H4.25C2.317 16.25 0.75 14.683 0.75 12.75V4.25C0.75 2.317 2.317 0.75 4.25 0.75Z';
 
 const SAVINGS_PATH =
   'M10.9323 0.750409H5.57485C5.40779 0.750409 5.32425 0.750409 5.25051 0.775848C5.18529 0.798337 5.12589 0.83505 5.07661 0.883323C5.02088 0.937907 4.98352 1.01262 4.9088 1.16205L0.999303 8.98103C0.820881 9.33791 0.73167 9.51635 0.753098 9.66137C0.771808 9.78796 0.841862 9.90134 0.946767 9.97469C1.06691 10.0587 1.26639 10.0587 1.66535 10.0587H7.44169L4.64921 19.3671L15.9989 7.59698C16.3819 7.19988 16.5733 7.00133 16.5845 6.83143C16.5942 6.68397 16.5333 6.54065 16.4204 6.44528C16.2904 6.33541 16.0146 6.33541 15.4629 6.33541H8.83794L10.9323 0.750409Z';
@@ -61,6 +68,15 @@ const PROFILE_BODY_PATH =
   'M16.75 16.25C16.75 18.7353 16.75 20.75 8.75009 20.75C0.750134 20.75 0.750134 18.7353 0.750134 16.25C0.750134 13.7647 4.33183 11.75 8.75009 11.75C13.1684 11.75 16.75 13.7647 16.75 16.25Z';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+// The web SVG renderer accepts a brush object. Native Reanimated processes the color itself.
+const webCardStrokeAdapter = (props: Record<string, unknown>) => {
+  'worklet';
+
+  if (typeof props.stroke === 'string') {
+    props.stroke = { type: 0, payload: processColor(props.stroke) };
+  }
+};
 
 const LINEAR = 0;
 const EASE_IN_OUT = 1;
@@ -89,6 +105,9 @@ const SAVINGS_SCALE_EASINGS = [
 const SAVINGS_ROTATE_TIMES = [0, 0.01615, 0.0566, 0.0765, 1] as const;
 const SAVINGS_ROTATE_VALUES = [0, 0, 5, 0, 0] as const;
 const SAVINGS_ROTATE_EASINGS = [LINEAR, EASE_OUT, EASE_OUT, LINEAR] as const;
+
+const CARD_SCALE_TIMES = [0, 0.0281, 0.0686, 0.1275, 0.195, 0.2502, 1] as const;
+const CARD_ROTATE_TIMES = [0, 0.0162, 0.0566, 0.0765, 1] as const;
 
 const EARN_BAR_TRANSLATE_TIMES = [
   [0, 0.05, 0.12, 0.23, 1],
@@ -144,10 +163,10 @@ const interpolateKeyframes = (
 const getScale = (progress: number, name: AnimatedTabIconName) => {
   'worklet';
 
-  if (name === 'savings' || name === 'earn') {
+  if (name === 'card' || name === 'savings' || name === 'earn') {
     return interpolateKeyframes(
       progress,
-      SAVINGS_SCALE_TIMES,
+      name === 'card' ? CARD_SCALE_TIMES : SAVINGS_SCALE_TIMES,
       SAVINGS_SCALE_VALUES,
       SAVINGS_SCALE_EASINGS,
     );
@@ -173,11 +192,11 @@ const getRotation = (progress: number, name: AnimatedTabIconName) => {
     );
   }
 
-  if (name !== 'savings' && name !== 'earn') return 0;
+  if (name !== 'card' && name !== 'savings' && name !== 'earn') return 0;
 
   return interpolateKeyframes(
     progress,
-    SAVINGS_ROTATE_TIMES,
+    name === 'card' ? CARD_ROTATE_TIMES : SAVINGS_ROTATE_TIMES,
     SAVINGS_ROTATE_VALUES,
     SAVINGS_ROTATE_EASINGS,
   );
@@ -187,8 +206,8 @@ const getFillOpacity = (progress: number, name: AnimatedTabIconName) => {
   'worklet';
 
   const usesSavingsFade = name === 'savings' || name === 'earn';
-  const fadeStart = usesSavingsFade ? 0.15635 : 0.1376;
-  const fadeEnd = usesSavingsFade ? 0.25015 : 0.2374;
+  const fadeStart = name === 'card' ? 0.1564 : usesSavingsFade ? 0.15635 : 0.1376;
+  const fadeEnd = name === 'card' ? 0.2502 : usesSavingsFade ? 0.25015 : 0.2374;
 
   if (progress <= fadeStart) return 0;
   if (progress >= fadeEnd) return 1;
@@ -296,7 +315,7 @@ function EarnBars({ progress, variant }: Omit<EarnBarProps, 'index'>) {
 }
 
 /**
- * Wallet, Savings, Earn, Rewards, Activity, and Profile icons from the Figma motion set.
+ * Navigation icons from the Figma motion set.
  * Every icon drives its layers from one 2-second progress value so the scale,
  * stroke, and fill tracks stay coordinated with the exported timeline.
  */
@@ -339,19 +358,44 @@ export function AnimatedTabIcon({ name, focused, size = 24 }: AnimatedTabIconPro
     opacity: getFillOpacity(progress.value, name),
   }));
 
-  const outlineStyle = useAnimatedStyle(() => ({
-    opacity: name === 'rewards' ? getRewardsOutlineOpacity(progress.value) : 1,
-  }));
+  const outlineStyle = useAnimatedStyle(() => {
+    if (name === 'card') return { opacity: 1 - getFillOpacity(progress.value, name) };
+    return { opacity: name === 'rewards' ? getRewardsOutlineOpacity(progress.value) : 1 };
+  });
 
-  const outlineAnimatedProps = useAnimatedProps(() => ({
-    stroke: interpolateColor(
-      getOutlineColorProgress(progress.value),
-      [0, 1],
-      [OUTLINE_COLOR, ACTIVE_COLOR],
-    ) as string,
-  }));
+  const outlineAnimatedProps = useAnimatedProps(
+    () => ({
+      stroke: interpolateColor(
+        getOutlineColorProgress(progress.value),
+        [0, 1],
+        [OUTLINE_COLOR, ACTIVE_COLOR],
+      ) as string,
+    }),
+    undefined,
+    Platform.OS === 'web' && name === 'card' ? webCardStrokeAdapter : undefined,
+  );
 
   const renderOutline = () => {
+    if (name === 'card') {
+      const stroke = {
+        animatedProps: outlineAnimatedProps,
+        stroke: OUTLINE_COLOR,
+        strokeWidth: 1.5,
+      };
+      return (
+        <Svg width={ICON_SIZE} height={ICON_SIZE} viewBox="0 0 24 24" fill="none">
+          <AnimatedPath {...stroke} d={CARD_OUTLINE_PATH} transform="translate(1.5 3.5)" />
+          <AnimatedPath {...stroke} d="M0 0.75H19.5" transform="translate(2.25 8.5)" />
+          <AnimatedPath
+            {...stroke}
+            d="M0.75 0.75H4.25"
+            strokeLinecap="round"
+            transform="translate(5.25 14.25)"
+          />
+        </Svg>
+      );
+    }
+
     if (name === 'wallet') {
       return (
         <Svg width={ICON_SIZE} height={ICON_SIZE} viewBox="0 0 24 24" fill="none">
@@ -447,6 +491,16 @@ export function AnimatedTabIcon({ name, focused, size = 24 }: AnimatedTabIconPro
   };
 
   const renderFill = () => {
+    if (name === 'card') {
+      return (
+        <Image
+          accessible={false}
+          source={require('@/assets/images/card-tab/card.svg')}
+          style={styles.icon}
+        />
+      );
+    }
+
     if (name === 'wallet') {
       return (
         <Svg width={ICON_SIZE} height={ICON_SIZE} viewBox="0 0 24 24" fill="none">

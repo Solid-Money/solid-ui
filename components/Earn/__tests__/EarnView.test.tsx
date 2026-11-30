@@ -76,6 +76,16 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
+it('only uses the refreshed balances layout for the pilot', () => {
+  render({ uiRefresh: true, boost: React.createElement('Text', null, 'Yield boost') });
+
+  expect(textContent()).toContain(
+    'Balances | Total earned | $104.20 | Last 30 days | +$10.95 | Yield boost | Yields',
+  );
+  expect(textContent()).not.toContain('Interest added');
+  expect(root.root.findAllByType('FundedActions')).toHaveLength(0);
+});
+
 it('shows what is in Earn, what it earned and each product (5d)', () => {
   render();
   const text = textContent();

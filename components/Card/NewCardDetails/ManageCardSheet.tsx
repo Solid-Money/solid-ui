@@ -26,6 +26,8 @@ import { useWirexThreeDs } from '@/hooks/useWirexThreeDs';
 import { CardProvider } from '@/lib/types';
 import { useCardWithdrawStore } from '@/store/useCardWithdrawStore';
 
+import type { useCardFreeze } from '@/hooks/useCardFreeze';
+
 /** Where in the sheet the user is. */
 type SheetStep = 'root' | 'limits' | 'edit';
 
@@ -51,6 +53,7 @@ interface ManageCardSheetProps {
    */
   onAddToWallet?: (wallet: DigitalWalletType) => void;
   canWithdraw?: boolean;
+  freeze?: ReturnType<typeof useCardFreeze>;
 }
 
 /**
@@ -105,6 +108,7 @@ const ManageCardSheet = ({
   source = 'spending_sheet',
   onAddToWallet,
   canWithdraw = false,
+  freeze,
 }: ManageCardSheetProps) => {
   // One piece of state so the step and the step it came from can never disagree about
   // which way the sheet is travelling.
@@ -379,6 +383,7 @@ const ManageCardSheet = ({
             approvalsCount={threeDsRequests.length}
             showSpendControls={isAvailable}
             onWithdraw={canWithdraw ? handleWithdraw : undefined}
+            freeze={freeze}
             mainCurrency={
               provider === CardProvider.WIREX
                 ? { label: MAIN_CURRENCY_LABEL[mainCurrency], onPress: handleMainCurrency }

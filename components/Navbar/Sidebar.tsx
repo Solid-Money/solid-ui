@@ -9,6 +9,7 @@ import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useDimension } from '@/hooks/useDimension';
+import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import { track } from '@/lib/analytics';
 import { getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
@@ -35,20 +36,27 @@ type SidebarItem = {
    * everything else also matches its nested routes.
    */
   match: string[];
+  matchWithoutRefresh?: string[];
+  uiRefresh?: boolean;
 };
 
 /**
- * Wallet, Savings, Rewards and Activity — the mobile tab bar's three tabs plus the
- * mobile header's bell, which has nowhere else to live on desktop.
+ * The mobile tabs and a direct entry to Activity for desktop.
  */
 const NAV_ITEMS: SidebarItem[] = [
   {
     label: 'Wallet',
     href: path.HOME,
     animatedIcon: 'wallet',
-    // The card lives on the wallet screen now (it opens as a pane), so its routes
-    // keep Wallet selected.
-    match: ['/', '/card', '/card-onboard'],
+    match: ['/'],
+    matchWithoutRefresh: ['/', '/card', '/card-onboard'],
+  },
+  {
+    label: 'Card',
+    href: path.CARD,
+    animatedIcon: 'card',
+    match: ['/card', '/card-onboard'],
+    uiRefresh: true,
   },
   {
     label: 'Earn',
@@ -117,6 +125,7 @@ const SidebarLink = ({ item, isActive }: SidebarLinkProps) => (
  */
 const Sidebar = () => {
   const pathname = usePathname();
+  const uiRefresh = useUiRefresh();
 
   return (
     <View style={{ width: SIDEBAR_COLUMN_WIDTH, padding: SIDEBAR_GUTTER }}>
@@ -145,11 +154,14 @@ const Sidebar = () => {
         </Pressable>
 
         <View className="mt-[54px] gap-[7px] px-[14px]">
-          {NAV_ITEMS.map(item => (
+          {NAV_ITEMS.filter(item => !item.uiRefresh || uiRefresh).map(item => (
             <SidebarLink
               key={item.label}
               item={item}
-              isActive={isItemActive(pathname, item.match)}
+              isActive={isItemActive(
+                pathname,
+                uiRefresh ? item.match : (item.matchWithoutRefresh ?? item.match),
+              )}
             />
           ))}
         </View>

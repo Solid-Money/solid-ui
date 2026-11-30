@@ -17,7 +17,7 @@ const mockUser: { current: { userId: string } | undefined } = { current: undefin
 const mockGetFeatureAccess = getFeatureAccess as jest.MockedFunction<typeof getFeatureAccess>;
 
 /** Mount the hook, let its query settle, and report what it answered. */
-const run = async (feature: 'onramper' | 'cashout') => {
+const run = async (feature: 'onramper' | 'cashout' | 'uiRefresh') => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const answers: boolean[] = [];
   const Probe = () => {
@@ -61,6 +61,26 @@ it('is closed until the server answers, so nothing flashes on', async () => {
 
   expect((await run('onramper'))[0]).toBe(false);
 });
+
+it.each([
+  ['user-1', true, true],
+  ['user-1', false, false],
+  ['previous-user', true, false],
+  [undefined, true, false],
+] as const)(
+  'only applies a UI refresh grant to the authenticated account (%s, %s)',
+  async (accountId, uiRefresh, expected) => {
+    mockGetFeatureAccess.mockResolvedValue({
+      accountId,
+      features: { uiRefresh, onramper: true, swap: true, cashout: true },
+    });
+
+    const answers = await run('uiRefresh');
+
+    expect(answers[0]).toBe(false);
+    expect(answers.at(-1)).toBe(expected);
+  },
+);
 
 it('stays closed when the request fails', async () => {
   mockGetFeatureAccess.mockRejectedValue(new Error('offline'));

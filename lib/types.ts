@@ -1453,10 +1453,18 @@ export interface WirexThreeDsDecisionResponse {
  * Features held back from the public. The server's whitelist decides who has
  * them — see useHasFeature.
  */
-export type WhitelistedFeature = 'cashApp' | 'onramper' | 'cashout' | 'supportChat' | 'swap';
+export type WhitelistedFeature =
+  | 'cashApp'
+  | 'onramper'
+  | 'cashout'
+  | 'supportChat'
+  | 'swap'
+  | 'uiRefresh';
 
 /** `GET /accounts/v1/feature-access`. */
 export interface FeatureAccessResponse {
+  /** Authenticated account for the response. Older deployments omit this. */
+  accountId?: string;
   features: Partial<Record<WhitelistedFeature, boolean>>;
 }
 

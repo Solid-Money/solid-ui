@@ -42,13 +42,7 @@ type Path = {
   /** Spending by month and category, opened from the Activity summary card. */
   ACTIVITY_INSIGHTS: Href;
   DEPOSIT: Href;
-  /**
-   * @deprecated Not a page any more — `/card` is a redirect shim that branches on
-   * card status (details / activate / country selection) so old deep links keep
-   * working. New navigation should name the destination directly:
-   * `CARD_COUNTRY_SELECTION` to start onboarding, `CARD_ACTIVATE` to resume
-   * issuance, `CARD_DETAILS` for an existing card.
-   */
+  /** The Card tab landing page. */
   CARD: Href;
   USER_KYC_INFO: Href;
   BANK_TRANSFER: Href;
@@ -123,9 +117,7 @@ type Path = {
   OVERVIEW: Href;
   /**
    * @deprecated Same story as `CARD` — `/card-onboard` served the standalone card
-   * waitlist page and is now a shim that hands off to `/card`. Name a real
-   * destination instead: `CARD_COUNTRY_SELECTION`, `CARD_ACTIVATE` or
-   * `CARD_DETAILS`.
+   * waitlist page and is now a shim that resumes the current setup flow.
    */
   CARD_WAITLIST: Href;
   CARD_WAITLIST_SUCCESS: Href;

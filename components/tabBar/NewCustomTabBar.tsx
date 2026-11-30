@@ -21,7 +21,12 @@ import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { CommonActions, getFocusedRouteNameFromRoute } from '@react-navigation/native';
 
 import { Text } from '@/components/ui/text';
-import { WHITELIST_TAB_LABELS, WHITELIST_TAB_NAMES } from '@/constants/tabs';
+import {
+  ACCOUNT_TAB_LABELS,
+  ACCOUNT_TAB_NAMES,
+  REFRESHED_ACCOUNT_TAB_NAMES,
+} from '@/constants/tabs';
+import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import { useCardHeroStore } from '@/store/useCardHeroStore';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
 
@@ -60,7 +65,6 @@ const PILL_EXTRA_HEIGHT = 16;
 
 // Matches NavbarMobile's GLASS_TRANSITION so the app's glass motion feels of a piece.
 const SLIDE_TIMING = { duration: 320, easing: Easing.out(Easing.cubic) };
-const VISIBLE_TAB_NAMES = WHITELIST_TAB_NAMES as readonly string[];
 
 /**
  * Tab routes that render without the bottom bar.
@@ -113,14 +117,22 @@ type TabButtonProps = {
   label: string;
   icon: React.ReactNode;
   isFocused: boolean;
+  uiRefresh: boolean;
   onPress: () => void;
   onLongPress: () => void;
   onLayout: (event: LayoutChangeEvent) => void;
 };
 
-function TabButton({ label, icon, isFocused, onPress, onLongPress, onLayout }: TabButtonProps) {
+function TabButton({
+  label,
+  icon,
+  isFocused,
+  uiRefresh,
+  onPress,
+  onLongPress,
+  onLayout,
+}: TabButtonProps) {
   const [pressed, setPressed] = useState(false);
-  const labelColor = isFocused ? ACTIVE_TAB_COLOR : INACTIVE_TAB_COLOR;
 
   const handlePressIn = () => {
     setPressed(true);
@@ -141,6 +153,10 @@ function TabButton({ label, icon, isFocused, onPress, onLongPress, onLayout }: T
 
   return (
     <Pressable
+      accessibilityLabel={uiRefresh ? label : undefined}
+      accessibilityRole={uiRefresh ? 'tab' : undefined}
+      accessibilityState={uiRefresh ? { selected: isFocused } : undefined}
+      aria-selected={uiRefresh ? isFocused : undefined}
       onPress={onPress}
       onLongPress={onLongPress}
       onPressIn={handlePressIn}
@@ -150,7 +166,17 @@ function TabButton({ label, icon, isFocused, onPress, onLongPress, onLayout }: T
     >
       <View style={[styles.tabContent, pressStyle]}>
         <View style={styles.iconWrapper}>{icon}</View>
-        <Text style={[styles.tabLabel, { color: labelColor }]}>{label}</Text>
+        {uiRefresh ? (
+          <Text className="font-medium text-white" style={styles.refreshedTabLabel}>
+            {label}
+          </Text>
+        ) : (
+          <Text
+            style={[styles.tabLabel, { color: isFocused ? ACTIVE_TAB_COLOR : INACTIVE_TAB_COLOR }]}
+          >
+            {label}
+          </Text>
+        )}
       </View>
     </Pressable>
   );
@@ -163,6 +189,7 @@ function TabButton({ label, icon, isFocused, onPress, onLongPress, onLayout }: T
  * from the previously active tab to the tapped one.
  */
 export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
+  const uiRefresh = useUiRefresh();
   const insets = useSafeAreaInsets();
   const blurTarget = useTabBarBlurTarget();
   const activeRoute = state.routes[state.index];
@@ -179,10 +206,14 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
   const gradientHeight = tabBarHeight + TAB_BAR_GRADIENT_EXTENSION;
   const gradientFadeEnd = (gradientHeight * 0.6) / (gradientHeight + TAB_BAR_GRADIENT_OFFSET);
 
-  const visibleRoutes = useMemo(
-    () => state.routes.filter(route => VISIBLE_TAB_NAMES.includes(route.name)),
-    [state.routes],
-  );
+  const visibleRoutes = useMemo(() => {
+    const accountTabs: readonly string[] = ACCOUNT_TAB_NAMES;
+    return uiRefresh
+      ? REFRESHED_ACCOUNT_TAB_NAMES.flatMap(name =>
+          state.routes.filter(route => route.name === name),
+        )
+      : state.routes.filter(route => accountTabs.includes(route.name));
+  }, [state.routes, uiRefresh]);
 
   // Index within visibleRoutes of the currently focused tab.
   const activeVisibleIndex = visibleRoutes.findIndex(
@@ -290,7 +321,7 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
           { top: -(TAB_BAR_GRADIENT_EXTENSION + TAB_BAR_GRADIENT_OFFSET) },
         ]}
       />
-      <View style={styles.row}>
+      <View style={[styles.row, uiRefresh && styles.refreshedRow]}>
         <Animated.View pointerEvents="none" style={[styles.pill, WEB_ACTIVE_PILL, pillStyle]}>
           {Platform.OS !== 'web' && (
             <>
@@ -309,7 +340,8 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
           const { options } = descriptors[route.key];
           const originalIndex = state.routes.findIndex(r => r.key === route.key);
 
-          const label = WHITELIST_TAB_LABELS[route.name] ?? options.title ?? route.name;
+          const label =
+            (uiRefresh ? undefined : ACCOUNT_TAB_LABELS[route.name]) ?? options.title ?? route.name;
           const isFocused =
             state.index === originalIndex ||
             (currentRouteName === 'savings' && route.name === 'earn');
@@ -321,11 +353,11 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
               canPreventDefault: true,
             });
 
-            if (route.name === 'index' && !event.defaultPrevented) {
+            if ((route.name === 'index' || route.name === 'card') && !event.defaultPrevented) {
               const cardPane = useCardPaneStore.getState();
               if (cardPane.isOpen) {
-                // Wallet scrolls to the top on this tap, so its card's saved
-                // position is no longer a destination for the return flight.
+                // Reset the Home pane when returning to Home or opening Card.
+                // Its saved card position may no longer be on screen.
                 useCardHeroStore.getState().end();
                 cardPane.close();
               }
@@ -355,6 +387,7 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
               label={label}
               icon={icon}
               isFocused={isFocused}
+              uiRefresh={uiRefresh}
               onPress={onPress}
               onLongPress={onLongPress}
               onLayout={e => {
@@ -383,6 +416,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
   },
+  refreshedRow: { marginHorizontal: 12 },
   pill: {
     position: 'absolute',
     left: 0,
@@ -407,8 +441,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabLabel: {
-    fontSize: 12,
-    marginTop: -2,
-  },
+  tabLabel: { fontSize: 12, marginTop: -2 },
+  refreshedTabLabel: { fontSize: 14 },
 });
