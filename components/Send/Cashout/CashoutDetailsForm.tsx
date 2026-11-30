@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown, Lock } from 'lucide-react-native';
 
 import { Button } from '@/components/ui/button';
+import { useDialogEntranceComplete } from '@/components/ui/dialog-entrance';
 import Input from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import { SEND_MODAL } from '@/constants/modals';
@@ -52,6 +53,7 @@ export const CashoutDetailsForm = ({
   fillAvailableHeight = false,
 }: { fillAvailableHeight?: boolean } = {}) => {
   const bottom = useSafeAreaInsets().bottom;
+  const dialogEntered = useDialogEntranceComplete();
   const formOrigin = useRef<View>(null);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const avoidKeyboard = fillAvailableHeight && Platform.OS !== 'web';
@@ -61,7 +63,10 @@ export const CashoutDetailsForm = ({
     }
   }, [avoidKeyboard]);
 
-  useEffect(measureFormOrigin, [measureFormOrigin]);
+  useEffect(() => {
+    // The entrance transform changes the window coordinates without another layout event.
+    if (dialogEntered) measureFormOrigin();
+  }, [dialogEntered, measureFormOrigin]);
   const setModal = useSendStore(state => state.setModal);
   const currency = useCashoutStore(state => state.currency);
   const paymentCode = useCashoutStore(state => state.paymentCode);

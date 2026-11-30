@@ -9,6 +9,7 @@ import { useVaultExchangeRate } from '@/hooks/useVaultExchangeRate';
 import {
   baseEurcUsdQuote,
   cardSpendableAssetsFor,
+  matchesAsset,
   soEurUsdPerShare,
   sumCardSpendableUSD,
   withoutExcludedAssets,
@@ -82,9 +83,19 @@ export const useCardSpendableBalanceUSD = (): {
     fetchStatus,
   } = useCardSpendDeployments();
   const assets = useCardSpendableAssets();
-  const soEurSpendable = assets.some(asset => asset.symbol === 'soEUR');
-  const soEurRate = useVaultExchangeRate('EUR', soEurSpendable);
-  const { usdPerEur, isLoading: isCardDetailsLoading } = useMainCurrency();
+  const soEurAsset = assets.find(asset => asset.symbol === 'soEUR');
+  const soEurRate = useVaultExchangeRate('EUR', !!soEurAsset);
+  const {
+    usdPerEur,
+    isLoading: isCardDetailsLoading,
+    isError: isCardDetailsError,
+  } = useMainCurrency();
+  const baseEurcPrice = baseEurcUsdQuote(tokens);
+  const holdsSpendableSoEur =
+    !!soEurAsset &&
+    !!tokens?.some(token => matchesAsset(token, soEurAsset) && Number(token.balance) > 0);
+  const isCardRateUnavailable =
+    isCardDetailsError && baseEurcPrice === undefined && !(usdPerEur && usdPerEur > 0);
 
   const data = useMemo(
     () => sumCardSpendableUSD(tokens, assets, soEurUsdPerShare(tokens, soEurRate.data, usdPerEur)),
@@ -92,9 +103,9 @@ export const useCardSpendableBalanceUSD = (): {
   );
   const isDeploymentsUnanswered = isPending && fetchStatus !== 'idle';
   const isSoEurPricePending =
-    soEurSpendable &&
+    !!soEurAsset &&
     ((soEurRate.isPending && soEurRate.fetchStatus !== 'idle') ||
-      (isCardDetailsLoading && baseEurcUsdQuote(tokens) === undefined));
+      (isCardDetailsLoading && baseEurcPrice === undefined));
 
   return {
     data,
@@ -103,7 +114,7 @@ export const useCardSpendableBalanceUSD = (): {
     isError:
       !!error ||
       (isDeploymentsError && deployments === undefined) ||
-      (soEurSpendable && soEurRate.isError),
+      (holdsSpendableSoEur && (soEurRate.isError || isCardRateUnavailable)),
   };
 };
 

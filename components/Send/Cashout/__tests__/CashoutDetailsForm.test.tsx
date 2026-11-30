@@ -1,7 +1,8 @@
 import React from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
 
 import { CashoutDetailsForm } from '@/components/Send/Cashout/CashoutDetailsForm';
+import { DialogEntranceContext } from '@/components/ui/dialog-entrance';
 import { SEND_MODAL } from '@/constants/modals';
 import { asTransfiError } from '@/lib/transfiErrors';
 import { useCashoutStore } from '@/store/useCashoutStore';
@@ -181,6 +182,31 @@ describe('CashoutDetailsForm', () => {
 
     act(() => mounted.update(<CashoutDetailsForm fillAvailableHeight />));
     expect(texts(root)).toContain('Example institution');
+  });
+
+  it('measures the form again once the native dialog has entered', () => {
+    query({ data: [PALMPAY] });
+    const platform = jest.replaceProperty(Platform, 'OS', 'ios');
+    const measureInWindow = jest.mocked(View.prototype.measureInWindow);
+    const tree = (entered: boolean) => (
+      <DialogEntranceContext.Provider value={entered}>
+        <CashoutDetailsForm fillAvailableHeight />
+      </DialogEntranceContext.Provider>
+    );
+
+    try {
+      act(() => {
+        mounted = create(tree(false));
+      });
+      measureInWindow.mockClear();
+
+      act(() => mounted.update(tree(true)));
+
+      expect(measureInWindow).toHaveBeenCalledTimes(1);
+    } finally {
+      measureInWindow.mockClear();
+      platform.restore();
+    }
   });
 
   describe('starting from the verified profile', () => {
