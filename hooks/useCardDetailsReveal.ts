@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 
 import { DUMMY_CARD_REVEAL, isDummyUserId } from '@/constants/dummyCard';
@@ -32,11 +32,13 @@ export interface UseCardDetailsRevealReturn {
  */
 export const useCardDetailsReveal = (
   provider?: CardProvider | null,
+  discardStaleReveal = false,
 ): UseCardDetailsRevealReturn => {
   const selectedUserId = useUserStore(state => state.users.find(user => user.selected)?.userId);
   const isDummyUser = isDummyUserId(selectedUserId);
   // Store card details in local state (not in React Query cache for PCI compliance)
   const [cardDetails, setCardDetails] = useState<CardDetailsRevealResponse | null>(null);
+  const requestId = useRef(0);
   // Wirex requires a signature from the card's own wallet before it releases the
   // PAN; Rain ignores this.
   const { signMessage } = useWalletMessageSigner();
@@ -47,9 +49,10 @@ export const useCardDetailsReveal = (
     error: mutationError,
     reset,
   } = useMutation({
-    mutationFn: () => revealCardDetailsComplete(provider ?? undefined, signMessage),
-    onSuccess: data => {
-      setCardDetails(data);
+    mutationFn: async (id: number) => {
+      const details = await revealCardDetailsComplete(provider ?? undefined, signMessage);
+      // A late response after leaving the card must not restore its number.
+      if (!discardStaleReveal || id === requestId.current) setCardDetails(details);
     },
     onError: err => {
       console.error('Card details reveal error:', err);
@@ -63,13 +66,22 @@ export const useCardDetailsReveal = (
       setCardDetails(DUMMY_CARD_REVEAL);
       return;
     }
-    await mutateAsync();
+    await mutateAsync(++requestId.current);
   }, [isDummyUser, mutateAsync]);
 
   const clearCardDetails = useCallback(() => {
+    requestId.current += 1;
     setCardDetails(null);
     reset(); // Clear mutation error state as well
   }, [reset]);
+
+  useEffect(() => {
+    if (!discardStaleReveal) return;
+    clearCardDetails();
+    return () => {
+      requestId.current += 1;
+    };
+  }, [selectedUserId, provider, clearCardDetails, discardStaleReveal]);
 
   // User copy, never the raw message; `failure` keeps the thrown value for reporting.
   const error = mutationError

@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sentry from '@sentry/react-native';
@@ -13,6 +14,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react-native';
+import { isAddress as isEvmAddress, isAddressEqual, zeroAddress } from 'viem';
 import { base, mainnet } from 'viem/chains';
 
 import SupportIcon from '@/assets/images/support-svg';
@@ -24,6 +26,7 @@ import CardActivityIcon from '@/components/Activity/CardActivityIcon';
 import CardCreditDetailsCard from '@/components/Activity/CardCreditDetailsCard';
 import CashbackDetailsCard from '@/components/Activity/CashbackDetailsCard';
 import NotEnoughToPayCard from '@/components/Activity/NotEnoughToPayCard';
+import SaveContactButton from '@/components/Activity/SaveContactButton';
 import AiApiChargeDetail from '@/components/AiApi/AiApiChargeDetail';
 import { CashbackDiamondIcon } from '@/components/Card/NewCardDetails/icons';
 import CopyToClipboard from '@/components/CopyToClipboard';
@@ -52,6 +55,7 @@ import { fetchActivityEvent, getCardTransaction } from '@/lib/api';
 import { getAsset } from '@/lib/assets';
 import { cashbackBaseUsd, usedCardCredit } from '@/lib/cardCredit';
 import getTokenIcon from '@/lib/getTokenIcon';
+import { isBridgePaymasterAddress } from '@/lib/protocolAddresses';
 import { formatDecimalAmount } from '@/lib/support/formatAmount';
 import {
   CardProvider,
@@ -82,6 +86,7 @@ import {
 } from '@/lib/utils/cardHelpers';
 import { getCashbackPurchaseId } from '@/lib/utils/cashbackActivity';
 import { CROSS_CHAIN_NETWORKS, NETWORK_ICONS } from '@/lib/utils/cross-chain-send';
+import { findSavingsSibling } from '@/lib/utils/deduplicateTransactions';
 import {
   getDepositProgressRows,
   isDepositWithSteps,
@@ -1011,6 +1016,27 @@ export default function ActivityDetail() {
 
   const finalActivity = activity || backendActivity;
 
+  // A savings deposit shows once in the feed, as its deposit row; the shares it minted and the
+  // vault transaction are on the backend's `_savings` row, which the feed folds away. Read from the
+  // cached list, or fetched once when the screen was opened without it.
+  const cachedSavingsSibling = useMemo(
+    () => (finalActivity ? findSavingsSibling(finalActivity, cachedActivities) : undefined),
+    [finalActivity, cachedActivities],
+  );
+  const mayHaveSavingsSibling =
+    finalActivity?.type === TransactionType.DEPOSIT &&
+    !!finalActivity.clientTxId &&
+    !finalActivity.clientTxId.endsWith('_savings') &&
+    !/^(direct_deposit_|blockscout_|webhook_)/.test(finalActivity.clientTxId);
+  const { data: fetchedSavingsSibling } = useQuery({
+    queryKey: ['activity-event', `${finalActivity?.clientTxId}_savings`],
+    queryFn: () =>
+      withRefreshToken(() => fetchActivityEvent(`${finalActivity!.clientTxId}_savings`)),
+    enabled: mayHaveSavingsSibling && !cachedSavingsSibling && !isActivitiesLoading,
+    retry: false,
+  });
+  const savingsSibling = cachedSavingsSibling ?? fetchedSavingsSibling;
+
   // Poll blockchain for receipt when activity is stuck at PROCESSING
   useTransactionReceiptPolling(finalActivity);
 
@@ -1206,6 +1232,50 @@ export default function ActivityDetail() {
     if (finalActivity?.url) Linking.openURL(finalActivity.url);
   }, [finalActivity?.url]);
 
+  // What a savings deposit added, from its `_savings` row (which the feed folds into this one):
+  // the shares and the vault transaction. Only once that row has its hash: until then its amount
+  // is the money put in, not the shares. From the decimal string, never a float.
+  const savingsRows = useMemo(() => {
+    if (!savingsSibling?.hash) return [];
+    const { amount, url, hash, symbol } = savingsSibling;
+    return [
+      amount && {
+        key: 'shares',
+        label: <Label>Added to savings</Label>,
+        value: (
+          <Value>
+            {formatDecimalAmount(amount, 6)} {formatSymbol(symbol)}
+          </Value>
+        ),
+      },
+      url && {
+        key: 'savings-explorer',
+        label: <Label>Savings transaction</Label>,
+        value: (
+          <Pressable
+            onPress={() => {
+              Linking.openURL(url).catch(() =>
+                Toast.show({
+                  type: 'error',
+                  text1: 'Could not open the savings transaction',
+                  text2: 'Please try again',
+                }),
+              );
+            }}
+            className="hover:opacity-70"
+          >
+            <View className="flex-row items-center gap-1">
+              <Underline textClassName={ROW_VALUE_TEXT} borderColor="rgba(255, 255, 255, 1)">
+                {eclipseAddress(hash)}
+              </Underline>
+              <ArrowUpRight color="white" size={16} />
+            </View>
+          </Pressable>
+        ),
+      },
+    ].filter(Boolean) as DetailRow[];
+  }, [savingsSibling]);
+
   const rows = useMemo(() => {
     if (!finalActivity) return [];
 
@@ -1215,6 +1285,23 @@ export default function ActivityDetail() {
         ? readBankDepositFee(metadata)
         : null;
 
+    // The other side of a plain send or receive, when nothing names it yet: offer to save it, so
+    // this row and every other transfer with that address read "Sent to Alice" from then on.
+    const counterparty =
+      finalActivity.type === TransactionType.RECEIVE
+        ? fromAddress
+        : finalActivity.type === TransactionType.SEND
+          ? toAddress
+          : undefined;
+    // Not the zero address (a mint's sender, which names no one) nor Solid's bridge contract
+    // (sending to it is always refused): neither is a contact to save.
+    const canSaveContact =
+      !!counterparty &&
+      isEvmAddress(counterparty) &&
+      !isAddressEqual(counterparty, zeroAddress) &&
+      !isBridgePaymasterAddress(counterparty) &&
+      !contacts.has(counterparty.toLowerCase());
+
     return [
       fromAddress && {
         key: 'from',
@@ -1223,6 +1310,9 @@ export default function ActivityDetail() {
           <View className="flex-row items-center gap-1">
             <Value>{eclipseAddress(fromAddress)}</Value>
             <CopyToClipboard text={fromAddress} />
+            {canSaveContact && counterparty === fromAddress && (
+              <SaveContactButton address={fromAddress} />
+            )}
           </View>
         ),
       },
@@ -1233,6 +1323,9 @@ export default function ActivityDetail() {
           <View className="flex-row items-center gap-1">
             <Value>{eclipseAddress(toAddress)}</Value>
             <CopyToClipboard text={toAddress} />
+            {canSaveContact && counterparty === toAddress && (
+              <SaveContactButton address={toAddress} />
+            )}
           </View>
         ),
       },
@@ -1361,6 +1454,7 @@ export default function ActivityDetail() {
             </Value>
           ),
         },
+      ...savingsRows,
       url &&
         hash && {
           key: 'explorer',
@@ -1385,6 +1479,8 @@ export default function ActivityDetail() {
     ].filter(Boolean) as DetailRow[];
   }, [
     finalActivity,
+    contacts,
+    savingsRows,
     isDeposit,
     isFund,
     isBridgeDeposit,
@@ -1523,6 +1619,7 @@ export default function ActivityDetail() {
         label: <Label>Fee</Label>,
         value: <Value>No fees</Value>,
       },
+      ...savingsRows,
       url &&
         hash && {
           key: 'explorer',
@@ -1542,6 +1639,7 @@ export default function ActivityDetail() {
   }, [
     finalActivity,
     depositStatus,
+    savingsRows,
     isPending,
     isDetected,
     isProcessing,

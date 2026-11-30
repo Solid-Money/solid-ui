@@ -56,6 +56,7 @@ export const portfolioFixture: ReturnType<typeof usePortfolio> = {
   netBalance: 2868.4002,
   isLoading: false,
   isError: false,
+  gaps: [],
   refresh: async () => {},
   nextUnlockAt: '2027-03-12T00:00:00Z',
   hasCardBalance: false,

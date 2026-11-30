@@ -26,6 +26,7 @@ import { cardDetailsQueryOptions } from '@/hooks/cardDetailsQueryOptions';
 import { useAiApiOverview } from '@/hooks/useAiApi';
 import { useBlackFridayPromotion } from '@/hooks/useBlackFridayCampaign';
 import { useCashbackDetails } from '@/hooks/useCashbackDetails';
+import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import {
   useOptInToRewards,
   useReferralSummary,
@@ -53,6 +54,7 @@ import RewardsSummaryCard from './RewardsSummaryCard';
 import { resolveTierUpgradeCardData } from './skipTheLine';
 import { resolveTierBenefitRates } from './tierBenefitCards';
 import TierBenefitsGrid from './TierBenefitsGrid';
+import TierHeadline from './TierHeadline';
 import TierMembershipSheet from './TierMembershipSheet';
 import TierTrialPill from './TierTrialPill';
 import TierUpgradeCard from './TierUpgradeCard';
@@ -69,6 +71,7 @@ import TierUpgradeCard from './TierUpgradeCard';
  */
 export default function RewardsScreenNew() {
   const isFocused = useIsFocused();
+  const uiRefresh = useUiRefresh();
   const selectedUserId = useUserStore(state => state.users.find(user => user.selected)?.userId);
   const { data: rewardsData, isLoading } = useRewardsUserData();
   const { data: referralSummary } = useReferralSummary();
@@ -279,12 +282,21 @@ export default function RewardsScreenNew() {
         <View className="mb-5 gap-5">
           <TabSummary
             headline={
-              <PointsHeadline
-                tier={currentTier}
-                points={totalPoints}
-                badge={<TierTrialPill trial={rewardsData?.activeTierTrial} />}
-                onPressTier={() => setIsMembershipSheetOpen(true)}
-              />
+              uiRefresh ? (
+                <TierHeadline
+                  tier={currentTier}
+                  points={totalPoints}
+                  trial={rewardsData?.activeTierTrial}
+                  onPressTier={() => setIsMembershipSheetOpen(true)}
+                />
+              ) : (
+                <PointsHeadline
+                  tier={currentTier}
+                  points={totalPoints}
+                  badge={<TierTrialPill trial={rewardsData?.activeTierTrial} />}
+                  onPressTier={() => setIsMembershipSheetOpen(true)}
+                />
+              )
             }
             actions={
               <View className={TAB_SUMMARY_ACTION_ROW}>

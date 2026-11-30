@@ -22,8 +22,14 @@ export const TabSummaryActionButton = ({
   primary = false,
   icon,
   className,
+  labelClassName,
   ...props
-}: ComponentProps<typeof Pressable> & { label: string; primary?: boolean; icon?: ReactNode }) => {
+}: ComponentProps<typeof Pressable> & {
+  label: string;
+  primary?: boolean;
+  icon?: ReactNode;
+  labelClassName?: string;
+}) => {
   const compact = useCompactTabSummaryActions();
 
   return (
@@ -48,6 +54,7 @@ export const TabSummaryActionButton = ({
           'native:min-w-0 native:shrink',
           compact ? 'text-[14px] leading-5' : 'text-[16px] leading-6',
           primary ? 'font-bold text-black' : 'font-semibold text-white',
+          labelClassName,
         )}
       >
         {label}
@@ -76,7 +83,7 @@ export const TabSummaryHeadline = ({
 
   return (
     <View className="items-center gap-1 px-4 pt-2">
-      <View className="min-h-6 items-center justify-center">{label}</View>
+      <View className="min-h-6 w-full items-center justify-center">{label}</View>
       {/* Rolling digits need room to animate without changing the layout. */}
       <View className="items-center justify-center" style={{ height: 54 * fontScale }}>
         {value}

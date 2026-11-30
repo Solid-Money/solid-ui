@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Platform, TouchableOpacity, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { Address } from 'viem';
 
@@ -13,6 +14,9 @@ import RainClosingHomeBanner from '@/components/Card/RainSunset/RainClosingHomeB
 import { RainClosingSheet } from '@/components/Card/RainSunset/RainClosingSheet';
 import EuroLaunchPopup from '@/components/Home/NewHome/EuroLaunchPopup';
 import HomeAssetsCard, { buildHomeAssets } from '@/components/Home/NewHome/HomeAssetsCard';
+import HomeAssetsSummaryCard, {
+  buildHomeAssetsSummary,
+} from '@/components/Home/NewHome/HomeAssetsSummaryCard';
 import HomeBalancePills from '@/components/Home/NewHome/HomeBalancePills';
 import HomeIncidentNotice, {
   IncidentNoticeSheet,
@@ -42,6 +46,7 @@ import { useCardDetails } from '@/hooks/useCardDetails';
 import { useCardProvider } from '@/hooks/useCardProvider';
 import { useCardStatus } from '@/hooks/useCardStatus';
 import { useCardStatusReadiness } from '@/hooks/useCardStatusReadiness';
+import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import { useHomeLinkAction } from '@/hooks/useHomeLinkAction';
 import { useHomeLoadTracking } from '@/hooks/useHomeLoadTracking';
 import { useHomePrompt } from '@/hooks/useHomePrompt';
@@ -76,6 +81,9 @@ import { useWhatsNewStore } from '@/store/useWhatsNewStore';
  */
 export default function HomeScreenNew() {
   useRenderMonitor({ componentName: MONITORED_COMPONENTS.HOME_SCREEN });
+
+  const uiRefresh = useUiRefresh();
+  const isFocused = useIsFocused();
 
   const { user } = useUser();
   const portfolio = usePortfolio();
@@ -249,11 +257,15 @@ export default function HomeScreenNew() {
     isTotalSavingsLoading ||
     isCardBalanceLoading ||
     portfolio.isLoading;
-  // While the live figures load, the ones this screen showed last time (lib/homeSnapshot),
-  // marked as updating, instead of skeletons. Null when there are none for this user.
+  // Loaded, but no part of the balance could be read: the failed reads are being retried
+  // quietly (lib/portfolioHealth). Never announced to the user.
+  const isBalanceUnknown = !isBalanceSectionLoading && portfolio.netBalance === undefined;
+  // While the live figures load — or are being retried because none could be read — the ones
+  // this screen showed last time (lib/homeSnapshot), marked as updating, instead of skeletons
+  // or a blank. Null when there are none for this user.
   const lastKnown = useMemo(
-    () => (isBalanceSectionLoading ? readHomeSnapshot(user?.userId) : null),
-    [isBalanceSectionLoading, user?.userId],
+    () => (isBalanceSectionLoading || isBalanceUnknown ? readHomeSnapshot(user?.userId) : null),
+    [isBalanceSectionLoading, isBalanceUnknown, user?.userId],
   );
   const isShowingSkeleton = isBalanceSectionLoading && !lastKnown;
 
@@ -333,7 +345,10 @@ export default function HomeScreenNew() {
       balance: { amount: displayTotal, symbol: displaySymbol },
       hasFunds,
       hasCard: userHasCard,
-      assets: buildHomeAssets(portfolioRef.current).map(asset => asset.snapshot),
+      assetsSummary: uiRefresh,
+      assets: uiRefresh
+        ? buildHomeAssetsSummary(portfolioRef.current)
+        : buildHomeAssets(portfolioRef.current).map(asset => asset.snapshot),
     });
   }, [
     isBalanceSectionLoading,
@@ -352,6 +367,9 @@ export default function HomeScreenNew() {
     portfolio.pendingWithdrawals,
     portfolio.hasCardBalance,
     portfolio.cardBalance,
+    portfolio.debt,
+    portfolio.lockedFuse,
+    uiRefresh,
   ]);
   // Which rung of the card funnel belongs under the card, if any — null once the
   // user is done or has snoozed the current one. See `resolveHomePromptStep`.
@@ -375,11 +393,11 @@ export default function HomeScreenNew() {
       animateCardHeroExit
       additionalContent={
         <>
-          <CardDetailsPane />
-          <SpendModeModals figures={spendModeFigures} />
+          <CardDetailsPane uiRefresh={uiRefresh} />
+          {(!uiRefresh || isFocused) && <SpendModeModals figures={spendModeFigures} />}
           <IncidentNoticeSheet />
           {/* Rain sunset: opened from the Home banner and the card notice alike. */}
-          <RainClosingSheet />
+          {(!uiRefresh || isFocused) && <RainClosingSheet />}
           <EuroLaunchPopup
             isWirexCardholder={showWirexTiles}
             // Undefined until the card details answer, so the popup never guesses "not on euro".
@@ -434,15 +452,7 @@ export default function HomeScreenNew() {
                     >
                       Updating…
                     </Text>
-                  ) : isBalanceSectionLoading ? null : displayTotal === undefined ? (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityLabel="Retry balances"
-                      onPress={() => void refetchAll()}
-                    >
-                      <Text className="text-sm text-brand">Balances unavailable · Retry</Text>
-                    </TouchableOpacity>
-                  ) : (
+                  ) : isBalanceSectionLoading || displayTotal === undefined ? null : (
                     <HomeBalancePills
                       dailyYield={
                         portfolio.dailyYield === undefined
@@ -460,23 +470,15 @@ export default function HomeScreenNew() {
           actions={
             <HeroExit spec={HERO_EXIT.actions}>
               {lastKnown ? (
-                <WalletActions hasFunds={lastKnown.hasFunds} hasCard={lastKnown.hasCard} />
+                <WalletActions
+                  hasFunds={lastKnown.hasFunds}
+                  hasCard={lastKnown.hasCard}
+                  uiRefresh={uiRefresh}
+                />
               ) : isBalanceSectionLoading ? (
                 <TabSummaryActionSkeleton count={3} />
               ) : (
-                <WalletActions hasFunds={hasFunds} hasCard={userHasCard} />
-              )}
-              {!isBalanceSectionLoading && displayTotal !== undefined && portfolio.isError && (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel="Retry balances"
-                  onPress={() => void refetchAll()}
-                  className="items-center px-4 pt-2"
-                >
-                  <Text className="text-[13px] text-white/50">
-                    Some balances unavailable · <Text className="text-[#94F27F]">Retry</Text>
-                  </Text>
-                </TouchableOpacity>
+                <WalletActions hasFunds={hasFunds} hasCard={userHasCard} uiRefresh={uiRefresh} />
               )}
             </HeroExit>
           }
@@ -485,8 +487,8 @@ export default function HomeScreenNew() {
         {/* HomeWalletCard brings its own px-4 and bleeds back out by the shadow the
             PNG bakes into each side, so the visible card lines up with the sections
             below rather than sitting inset. */}
-        <View className="gap-5">
-          {!isBalanceSectionLoading && (
+        <View className={uiRefresh ? undefined : 'gap-5'}>
+          {!uiRefresh && !isBalanceSectionLoading && (
             <HomeWalletCard
               hasCard={userHasCard}
               last4={cardDetails?.card_details?.last_4}
@@ -495,7 +497,7 @@ export default function HomeScreenNew() {
               spendMode={homeSpendMode}
             />
           )}
-          {showWirexTiles && !isBalanceSectionLoading && (
+          {!uiRefresh && showWirexTiles && !isBalanceSectionLoading && (
             <HeroExit spec={HERO_EXIT.belowCard}>
               <HomeSpendCashbackTiles figures={spendModeFigures} />
             </HeroExit>
@@ -516,7 +518,21 @@ export default function HomeScreenNew() {
         </View>
 
         <HeroExit spec={HERO_EXIT.belowCard}>
-          <HomeAssetsCard portfolio={portfolio} lastKnown={lastKnown?.assets} />
+          {uiRefresh ? (
+            <HomeAssetsSummaryCard
+              portfolio={portfolio}
+              lastKnown={lastKnown?.assetsSummary ? lastKnown.assets : undefined}
+              borrowApy={spendModeFigures.isLoading ? undefined : spendModeFigures.borrowApy}
+              onBorrowPress={
+                spendModeFigures.hasPosition ? () => router.push(path.CARD_CREDIT) : undefined
+              }
+            />
+          ) : (
+            <HomeAssetsCard
+              portfolio={portfolio}
+              lastKnown={lastKnown?.assetsSummary ? undefined : lastKnown?.assets}
+            />
+          )}
         </HeroExit>
 
         <HeroExit spec={HERO_EXIT.belowCard}>

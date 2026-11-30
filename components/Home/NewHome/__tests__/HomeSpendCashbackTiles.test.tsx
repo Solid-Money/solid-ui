@@ -59,6 +59,7 @@ const render = (override: Partial<SpendModeFigures> = {}) => {
   act(() => {
     tree = create(
       <HomeSpendCashbackTiles
+        variant="card"
         figures={{
           mode: 'cash',
           canChangeMode: true,
@@ -118,6 +119,15 @@ test('shows the mode alone when the change finished', () => {
   expect(texts(tree)).toContain('Credit mode');
   expect(texts(tree).some((text: string) => text.startsWith('Partly on'))).toBe(false);
   act(() => tree.unmount());
+});
+
+test('leaves a tile that cannot open the sheet without the warning', () => {
+  mockUnfinishedSwitch = { mode: 'credit', baseMode: 'cash' };
+  const tree = render({ canChangeMode: false });
+  expect(texts(tree)).toContain('Cash mode');
+  expect(texts(tree).some((text: string) => text.startsWith('Partly on'))).toBe(false);
+  act(() => tree.unmount());
+  mockUnfinishedSwitch = null;
 });
 
 test('hands the cashback sheet dollar figures for a dollar cardholder', () => {
@@ -254,7 +264,7 @@ test.each(['credit', 'smart'] as const)('uses the picker availability for %s mod
   act(() => tree.unmount());
 });
 
-test('opens the mode picker over Home without opening card details', () => {
+test('opens the mode picker without opening the card details pane', () => {
   const tree = render();
   const mode = tree.root.findAll(
     (node: any) =>

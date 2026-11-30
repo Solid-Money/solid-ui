@@ -8,7 +8,7 @@ import { useNativePriceQuery } from '@/hooks/useNativePriceUsd';
 import useUser from '@/hooks/useUser';
 import { useVaultBalance } from '@/hooks/useVault';
 import { useVaultExchangeRate } from '@/hooks/useVaultExchangeRate';
-import { savingsUsdValue } from '@/lib/portfolio';
+import { savingsUsdValue, SavingsValueGap, savingsValueGap } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
 
 import type { UsdVaultType } from '@/lib/vaultCurrency';
@@ -36,15 +36,21 @@ const btcVault = liveVault(VaultType.BTC);
  */
 type SavingsValuesByVault = Record<UsdVaultType, number>;
 export type ExactSavingsValuesByVault = Record<UsdVaultType, number | undefined>;
+/** Why a vault in {@link ExactSavingsValuesByVault} is undefined; absent when it has a value. */
+export type ExactSavingsGapsByVault = Partial<Record<UsdVaultType, SavingsValueGap>>;
 
 export const useTotalSavingsUSD = (): {
   data: number | undefined;
   valuesByVault: SavingsValuesByVault | undefined;
   exactValuesByVault: ExactSavingsValuesByVault | undefined;
+  /** For diagnostics only: which part of each unvalued vault is missing. */
+  exactGapsByVault: ExactSavingsGapsByVault | undefined;
   /** soEURC redeemable value in EUR; 0 when this build lists no EUR vault. */
   eurValue: number | undefined;
   /** soEURC shares held; 0 when this build lists no EUR vault. */
   eurShares: number | undefined;
+  /** EURC per soEURC share, when read; values shares held outside the wallet (credit escrow). */
+  eurRate: number | undefined;
   isEurLoading: boolean;
   isEurError: boolean;
   isLoading: boolean;
@@ -211,6 +217,46 @@ export const useTotalSavingsUSD = (): {
     btcPriceUsd,
   ]);
 
+  const exactGapsByVault = useMemo<ExactSavingsGapsByVault | undefined>(() => {
+    if (isLoading) return undefined;
+    const gaps: ExactSavingsGapsByVault = {
+      [VaultType.USDC]: isErrorBalanceUsdc
+        ? 'balance'
+        : savingsValueGap(balanceUsdc, exchangeRateUsdc),
+      [VaultType.FUSE]: isErrorBalanceFuse
+        ? 'balance'
+        : savingsValueGap(balanceFuse, exchangeRateFuse, Number(fusePriceUsd)),
+      [VaultType.ETH]: isErrorBalanceEth
+        ? 'balance'
+        : savingsValueGap(balanceEth, exchangeRateEth, Number(ethPriceUsd)),
+      [VaultType.BTC]: !btcVault
+        ? undefined
+        : isErrorBalanceBtc
+          ? 'balance'
+          : savingsValueGap(balanceBtc, exchangeRateBtc, Number(btcPriceUsd)),
+    };
+    return Object.fromEntries(
+      Object.entries(gaps).filter(([, gap]) => gap !== undefined),
+    ) as ExactSavingsGapsByVault;
+  }, [
+    isLoading,
+    isErrorBalanceUsdc,
+    isErrorBalanceFuse,
+    isErrorBalanceEth,
+    isErrorBalanceBtc,
+    balanceUsdc,
+    balanceFuse,
+    balanceEth,
+    balanceBtc,
+    exchangeRateUsdc,
+    exchangeRateFuse,
+    exchangeRateEth,
+    exchangeRateBtc,
+    fusePriceUsd,
+    ethPriceUsd,
+    btcPriceUsd,
+  ]);
+
   // soEURC in EUR: shares × the soEURC→EURC rate, EURC read at par with the euro.
   // Same leniency as `valuesByVault` — a missing rate reads as 1:1.
   const isEurLoading = !!eurVault && (isLoadingBalanceEur || (hasEurBalance && isLoadingRateEur));
@@ -229,8 +275,16 @@ export const useTotalSavingsUSD = (): {
     data,
     valuesByVault,
     exactValuesByVault,
+    exactGapsByVault,
     eurValue,
     eurShares: !eurVault ? 0 : isLoadingBalanceEur ? undefined : (balanceEur ?? 0),
+    eurRate:
+      eurVault &&
+      exchangeRateEur !== undefined &&
+      Number.isFinite(exchangeRateEur) &&
+      exchangeRateEur > 0
+        ? exchangeRateEur
+        : undefined,
     isEurLoading,
     isEurError: !!eurVault && (isErrorBalanceEur || (hasEurBalance && isErrorRateEur)),
     isLoading,
