@@ -238,9 +238,20 @@ export const settleStatusRead = <T>(
 ): T | null => (isLatest ? snapshot : (cached ?? null));
 
 /**
- * Whether an accepted batch's outcome is settled: once the account's EntryPoint nonce has moved
- * past the batch's, that operation (or another with its nonce) was included and can never land
- * later. Until then it may still land, and sending another would race it.
+ * How long a recorded batch whose nonce never moved is still treated as possibly landing. A
+ * bundler drops an operation it could not include well inside this, so past it the batch was
+ * never going to land, and holding the user off any longer would only strand them.
  */
-export const isInFlightSettled = (inFlightNonce: bigint, currentNonce: bigint): boolean =>
-  currentNonce > inFlightNonce;
+export const IN_FLIGHT_TTL_MS = 30 * 60 * 1000;
+
+/**
+ * Whether a recorded batch's outcome is settled, so another may be sent: the account's EntryPoint
+ * nonce has moved past the batch's (that slot was used and can never land again), or the record
+ * is older than {@link IN_FLIGHT_TTL_MS}. Until then it may still land, and sending another would
+ * race it.
+ */
+export const isInFlightSettled = (
+  inFlightNonce: bigint,
+  currentNonce: bigint,
+  ageMs = 0,
+): boolean => currentNonce > inFlightNonce || ageMs > IN_FLIGHT_TTL_MS;

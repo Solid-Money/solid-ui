@@ -3,6 +3,12 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import mmkvStorage from '@/lib/mmvkStorage';
 
+/** A turn-on batch about to be, or already, sent: its EntryPoint nonce and when it was recorded. */
+export interface InFlightBatch {
+  nonce: string;
+  recordedAt: number;
+}
+
 interface StocksConsentState {
   /** Safe address (lowercase) → the terms version it accepted. */
   accepted: Record<string, string>;
@@ -12,9 +18,10 @@ interface StocksConsentState {
    * whose outcome never came back. While its nonce is unused it can still land, so no second
    * batch is sent.
    */
-  inFlight: Record<string, string>;
-  setInFlight: (safeAddress: string, nonce: bigint) => void;
-  clearInFlight: (safeAddress: string) => void;
+  inFlight: Record<string, InFlightBatch>;
+  setInFlight: (safeAddress: string, batch: InFlightBatch) => void;
+  /** Clears only the record for `nonce`: a newer batch's record is left alone. */
+  clearInFlight: (safeAddress: string, nonce: string) => void;
 }
 
 const STOCKS_CONSENT_STORAGE_KEY = 'stocks-consent-storage';
@@ -36,14 +43,14 @@ export const useStocksConsentStore = create<StocksConsentState>()(
           accepted: { ...state.accepted, [safeAddress.toLowerCase()]: termsVersion },
         })),
       inFlight: {},
-      setInFlight: (safeAddress: string, nonce: bigint) =>
-        set(state => ({
-          inFlight: { ...state.inFlight, [safeAddress.toLowerCase()]: nonce.toString() },
-        })),
-      clearInFlight: (safeAddress: string) =>
+      setInFlight: (safeAddress: string, batch: InFlightBatch) =>
+        set(state => ({ inFlight: { ...state.inFlight, [safeAddress.toLowerCase()]: batch } })),
+      clearInFlight: (safeAddress: string, nonce: string) =>
         set(state => {
+          const key = safeAddress.toLowerCase();
+          if (state.inFlight[key]?.nonce !== nonce) return state;
           const inFlight = { ...state.inFlight };
-          delete inFlight[safeAddress.toLowerCase()];
+          delete inFlight[key];
           return { inFlight };
         }),
     }),

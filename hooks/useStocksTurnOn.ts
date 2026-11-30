@@ -22,8 +22,10 @@ import { SolidCashModuleV3_ABI } from '@/lib/abis/SolidCashModuleV3';
 import { track } from '@/lib/analytics';
 import { getCardSpendDeployments, getCardTransactions } from '@/lib/api';
 import { sanitizeTechnicalMessage } from '@/lib/errors';
+import { UserCopyError } from '@/lib/errors/UserCopyError';
 import {
   executeTransactions,
+  isUserOperationError,
   USER_CANCELLED_TRANSACTION,
   UserOperationRevertedError,
 } from '@/lib/execute';
@@ -315,8 +317,9 @@ export const useStocksTurnOn = () => {
       address: safeAddress,
       entryPointAddress: entryPoint07Address,
     });
-    if (isInFlightSettled(BigInt(recorded), current)) {
-      clearInFlight(safeAddress);
+    if (isInFlightSettled(BigInt(recorded.nonce), current, Date.now() - recorded.recordedAt)) {
+      // Only this record: a newer batch recorded meanwhile keeps its own.
+      clearInFlight(safeAddress, recorded.nonce);
       return false;
     }
     return true;
@@ -391,7 +394,15 @@ export const useStocksTurnOn = () => {
       const transactions = buildStocksTurnOnTransactions(safeAddress, snapshot, STOCKS_TERMS_HASH);
       const client = await safeAA(STOCKS_CORE_CHAIN, user.suborgId, user.signWith);
 
-      let accepted = false;
+      // The batch is recorded before it can reach the bundler, not when the bundler answers: an
+      // answer lost on the way back would otherwise leave no record of a batch that may land.
+      const nonce = await getAccountNonce(publicClient(base.id), {
+        address: safeAddress,
+        entryPointAddress: entryPoint07Address,
+      });
+      const nonceKey = nonce.toString();
+      let broadcasting = false;
+
       try {
         const result = await executeTransactions(
           client,
@@ -399,15 +410,18 @@ export const useStocksTurnOn = () => {
           'Failed to turn on Stocks',
           STOCKS_CORE_CHAIN,
           // Accepted by the bundler: the passkey is done, and the rest is waiting for the block.
-          (_userOpHash, nonce) => {
-            accepted = true;
-            setInFlight(safeAddress, nonce);
+          () => {
             if (isCurrent(session)) setPhase('submitting');
           },
+          async () => {
+            broadcasting = true;
+            setInFlight(safeAddress, { nonce: nonceKey, recordedAt: Date.now() });
+          },
+          nonce,
         );
 
-        // Landed, so its outcome is known.
-        if (result !== USER_CANCELLED_TRANSACTION) clearInFlight(safeAddress);
+        // Landed, or never signed: either way its outcome is known.
+        clearInFlight(safeAddress, nonceKey);
 
         if (result === USER_CANCELLED_TRANSACTION) {
           if (isCurrent(session)) setPhase('idle');
@@ -417,17 +431,26 @@ export const useStocksTurnOn = () => {
 
         return { kind: 'done', transactionHash: result.transactionHash, moved: needsMove };
       } catch (executeError) {
-        // Before the bundler took it, nothing was sent: an ordinary failure. A confirmed revert
-        // is final too: the batch is atomic, so nothing changed and it can be tried again.
-        if (executeError instanceof UserOperationRevertedError) clearInFlight(safeAddress);
-        if (!accepted || executeError instanceof UserOperationRevertedError) throw executeError;
+        // Known not to land: it failed before it was sent, the bundler or its simulation turned
+        // it away, or it was included and reverted (atomic, so nothing changed). An ordinary
+        // failure, and it can be tried again.
+        if (
+          !broadcasting ||
+          executeError instanceof UserOperationRevertedError ||
+          executeError instanceof UserCopyError ||
+          isUserOperationError(executeError)
+        ) {
+          clearInFlight(safeAddress, nonceKey);
+          throw executeError;
+        }
 
-        // After, the batch may already be in a block, or still on its way. Only the chain can
-        // say it landed; nothing short of that is a "nothing changed".
+        // Anything else: it may be in a block already, or still on its way. Only the chain can
+        // say it landed; nothing short of that is a "nothing changed". The record stays, so no
+        // second batch is sent until this nonce is used or the record expires.
         if (needsMove) {
           try {
             if (isV3Live(await readFresh())) {
-              clearInFlight(safeAddress);
+              clearInFlight(safeAddress, nonceKey);
               return { kind: 'done', moved: true };
             }
           } catch {

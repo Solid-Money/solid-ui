@@ -4,6 +4,7 @@ import { Safe_ABI } from '@/lib/abis/Safe';
 import { SolidCashModuleV3_ABI } from '@/lib/abis/SolidCashModuleV3';
 import {
   buildStocksTurnOnTransactions,
+  IN_FLIGHT_TTL_MS,
   isInFlightSettled,
   pendingCardPayments,
   settleStatusRead,
@@ -252,5 +253,10 @@ describe('isInFlightSettled', () => {
 
   it('settles once the nonce has moved past it', () => {
     expect(isInFlightSettled(7n, 8n)).toBe(true);
+  });
+
+  it('settles a record whose nonce never moved once it has expired', () => {
+    expect(isInFlightSettled(7n, 7n, IN_FLIGHT_TTL_MS - 1)).toBe(false);
+    expect(isInFlightSettled(7n, 7n, IN_FLIGHT_TTL_MS + 1)).toBe(true);
   });
 });
