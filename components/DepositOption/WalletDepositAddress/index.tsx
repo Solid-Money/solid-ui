@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ImageSourcePropType, Pressable, ScrollView, View } from 'react-native';
+import {
+  ImageSourcePropType,
+  Pressable,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
@@ -51,7 +57,10 @@ import {
   WALLET_DEPOSIT_LEARN_URL,
 } from './constants';
 import { useWalletDepositViewer } from './useWalletDepositViewer';
-import WalletDepositSelectors, { WalletDepositNetworkList } from './WalletDepositSelectors';
+import WalletDepositSelectors, {
+  NETWORK_LIST_BOTTOM,
+  WalletDepositNetworkList,
+} from './WalletDepositSelectors';
 
 /** Design caps the QR at 259px; below that it tracks the card width. */
 const QR_MAX_SIZE = 259;
@@ -66,6 +75,12 @@ const CARD_PADDING = 20;
  */
 const QR_QUIET_ZONE = 10;
 const INLINE_ICON_STYLE = { width: 16, height: 16, borderRadius: 8 };
+/**
+ * The most of the window the deposit status above "Copy address" may take. Past
+ * it, a long status (a rejected deposit and why) scrolls on its own rather than
+ * pushing the button off a short window.
+ */
+const STATUS_MAX_WINDOW_SHARE = 0.25;
 const BELOW_MINIMUM_WARNING = 'Deposits below the minimum will not be credited or refunded';
 
 /** In the QR's place when its address cannot be had: why, and a retry. */
@@ -117,6 +132,7 @@ const WalletDepositAddress = () => {
   const [isNetworkOpen, setIsNetworkOpen] = useState(false);
   const hasOpenedActivity = useRef(false);
   const { bottom } = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
 
   const network = useMemo(
     () => getWalletDepositNetworks().find(item => item.chainId === chainId),
@@ -348,6 +364,9 @@ const WalletDepositAddress = () => {
   // Whether a deposit has been seen, pinned above "Copy address" rather than at
   // the end of the scroll area: there it sat below the fold on a short window,
   // so the screen looked as if it was doing nothing while the user waited.
+  // `RhinoDepositStatus` shows nothing until there is an address.
+  const hasDepositStatus =
+    (!!rhino && !!rhinoSelection && !!address) || watchesDirectSession || safeDeposit.isWatching;
   const depositStatus = (
     <>
       {rhino && rhinoSelection ? (
@@ -558,7 +577,12 @@ const WalletDepositAddress = () => {
   return (
     <View className="min-h-0 flex-1">
       <ScrollView
+        testID="wallet-deposit-address-scroll"
         className="min-h-0 flex-1"
+        // The open network list floats over the content rather than in its flow,
+        // so the content has to reach as far as the list can for its last rows
+        // to be scrolled to.
+        contentContainerStyle={isNetworkOpen ? { minHeight: NETWORK_LIST_BOTTOM } : undefined}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         nestedScrollEnabled
@@ -566,7 +590,17 @@ const WalletDepositAddress = () => {
         {addressContent}
       </ScrollView>
       <View className="shrink-0 gap-y-4 pt-4" style={{ paddingBottom: 16 + bottom }}>
-        {depositStatus}
+        {hasDepositStatus ? (
+          <ScrollView
+            testID="wallet-deposit-status"
+            style={{ maxHeight: Math.round(windowHeight * STATUS_MAX_WINDOW_SHARE) }}
+            contentContainerClassName="gap-y-4"
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled
+          >
+            {depositStatus}
+          </ScrollView>
+        ) : null}
         <Button
           variant="brand"
           className="h-12 w-full rounded-full"

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView } from 'react-native';
+import { Dimensions, ScrollView } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { arbitrum, base, fuse, mainnet, polygon } from 'viem/chains';
 
@@ -68,6 +68,7 @@ jest.mock('@/components/Card/CardFund/DepositScanningIndicator', () => 'DepositS
 jest.mock('@/components/DepositOption/WalletDepositAddress/WalletDepositSelectors', () => ({
   __esModule: true,
   default: 'WalletDepositSelectors',
+  NETWORK_LIST_BOTTOM: 467,
   WalletDepositNetworkList: 'WalletDepositNetworkList',
 }));
 jest.mock('@/lib/assets', () => ({ getAsset: (path: string) => path }));
@@ -222,6 +223,15 @@ const texts = (): string[] =>
 
 const qrValues = (): string[] =>
   root.root.findAllByType('QRCode').map((node: any) => node.props.value);
+
+/** The address content's scroll area, or the deposit status's above "Copy address". */
+const scrollAreas = (testID: 'wallet-deposit-address-scroll' | 'wallet-deposit-status') =>
+  root.root.findAll((node: any) => node.type === ScrollView && node.props.testID === testID);
+
+const textsIn = (node: any): string[] =>
+  node
+    .findAll((child: any) => child.type === 'Text')
+    .map((child: any) => [child.props.children].flat().join(''));
 
 const pressByLabel = (label: string) => {
   const control = root.root.findAllByProps({ accessibilityLabel: label })[0];
@@ -464,10 +474,12 @@ describe('WalletDepositAddress off Fuse, rhino.fi’s row', () => {
     mockRhinoAddress.mockReturnValue({ ...rhinoAddressFor(undefined), isFetching: true });
     render();
 
-    expect(root.root.findByType(ScrollView).findAllByType('Button')).toHaveLength(0);
+    expect(scrollAreas('wallet-deposit-address-scroll')[0].findAllByType('Button')).toHaveLength(0);
     expect(root.root.findAllByType('Skeleton')).toHaveLength(2);
     expect(qrValues()).toEqual([]);
     expect(copyButton().props.disabled).toBe(true);
+    // Nothing to watch yet, so no empty status region adds a gap above the button.
+    expect(scrollAreas('wallet-deposit-status')).toHaveLength(0);
 
     mockRhinoAddress.mockImplementation(rhinoAddressFor);
     act(() => root.update(<WalletDepositAddress />));
@@ -475,8 +487,27 @@ describe('WalletDepositAddress off Fuse, rhino.fi’s row', () => {
     expect(root.root.findAllByType('Skeleton')).toHaveLength(0);
     expect(qrValues()).toEqual([RHINO_ADDRESS]);
     expect(copyButton().props.disabled).toBe(false);
+    // Bounded, so a long status scrolls on its own instead of pushing the
+    // button off a short window.
+    const [status] = scrollAreas('wallet-deposit-status');
+    expect(textsIn(status)).toContain('Scanning for deposits');
+    expect(status.props.style).toEqual({
+      maxHeight: Math.round(Dimensions.get('window').height * 0.25),
+    });
     await act(async () => copyButton().props.onPress());
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith(RHINO_ADDRESS);
+  });
+
+  it('keeps the scroll content as tall as the open network list reaches', () => {
+    render();
+    const content = () => scrollAreas('wallet-deposit-address-scroll')[0];
+
+    expect(content().props.contentContainerStyle).toBeUndefined();
+    act(() => root.root.findByType('WalletDepositSelectors').props.onToggleNetwork());
+    // The list floats over the content, so rows past its end could not be
+    // scrolled to.
+    expect(root.root.findAllByType('WalletDepositNetworkList')).toHaveLength(1);
+    expect(content().props.contentContainerStyle).toEqual({ minHeight: 467 });
   });
 
   it('offers a retry when rhino.fi’s routes cannot be had', () => {
@@ -730,11 +761,10 @@ describe('WalletDepositAddress for USDT', () => {
     expect(texts()).toContain('Scanning for deposits');
     // Pinned with "Copy address", not at the end of the scroll area where a
     // short window hid it below the fold.
-    const scrollTexts = root.root
-      .findByType(ScrollView)
-      .findAll((node: any) => node.type === 'Text')
-      .map((node: any) => [node.props.children].flat().join(''));
-    expect(scrollTexts).not.toContain('Scanning for deposits');
+    expect(textsIn(scrollAreas('wallet-deposit-address-scroll')[0])).not.toContain(
+      'Scanning for deposits',
+    );
+    expect(textsIn(scrollAreas('wallet-deposit-status')[0])).toContain('Scanning for deposits');
 
     pressByLabel('Deposit details');
 
