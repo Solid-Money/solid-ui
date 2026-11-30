@@ -104,7 +104,7 @@ const SidebarLink = ({ item, isActive }: SidebarLinkProps) => (
     accessibilityRole="link"
     accessibilityState={{ selected: isActive }}
     onPress={() => {
-      if (item.href === path.CARD) closeCardPaneForNavigation();
+      if (item.href === path.CARD) closeCardPaneForNavigation({ clearSpendMode: true });
       router.navigate(item.href);
     }}
     className={cn(

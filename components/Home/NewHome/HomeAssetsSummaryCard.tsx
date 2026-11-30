@@ -90,11 +90,13 @@ export const buildHomeAssetsSummary = (portfolio: Portfolio): HomeSnapshotAsset[
     });
   }
   if (cash.length > 0) {
+    const { total, complete } = sumKnownValues(cash.map(asset => asset.valueUsd));
+    const symbols = [...new Set(cash.map(asset => asset.symbol))].slice(0, 3).join(', ');
     assets.push({
       key: 'cash-summary',
       title: 'Cash',
-      value: sumKnownValues(cash.map(asset => asset.valueUsd)).total,
-      subtitle: [...new Set(cash.map(asset => asset.symbol))].slice(0, 3).join(', '),
+      value: total,
+      subtitle: complete ? symbols : `Prices incomplete · ${symbols}`,
       icon: { type: 'kind', kind: 'usdc' },
       href: path.ASSETS,
     });

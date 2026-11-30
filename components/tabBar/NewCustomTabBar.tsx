@@ -350,6 +350,13 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
         {visibleRoutes.map((route, visibleIndex) => {
           const { options } = descriptors[route.key];
           const originalIndex = state.routes.findIndex(r => r.key === route.key);
+          const isCardTab = uiRefresh && route.name === 'card';
+          let params = route.params;
+          if (isCardTab && params && 'legacyEntry' in params) {
+            const cardParams: Record<string, unknown> = { ...params };
+            delete cardParams.legacyEntry;
+            params = cardParams;
+          }
 
           const label =
             (uiRefresh ? undefined : ACCOUNT_TAB_LABELS[route.name]) ?? options.title ?? route.name;
@@ -364,13 +371,13 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
               canPreventDefault: true,
             });
 
-            if ((route.name === 'index' || route.name === 'card') && !event.defaultPrevented) {
-              closeCardPaneForNavigation();
+            if ((route.name === 'index' || isCardTab) && !event.defaultPrevented) {
+              closeCardPaneForNavigation({ clearSpendMode: isCardTab });
             }
 
             if (state.index !== originalIndex && !event.defaultPrevented) {
               navigation.dispatch({
-                ...CommonActions.navigate(route),
+                ...CommonActions.navigate({ ...route, params }),
                 target: state.key,
               });
             }
@@ -393,9 +400,7 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
               icon={icon}
               isFocused={isFocused}
               uiRefresh={uiRefresh}
-              href={
-                uiRefresh && Platform.OS === 'web' ? buildHref(route.name, route.params) : undefined
-              }
+              href={uiRefresh && Platform.OS === 'web' ? buildHref(route.name, params) : undefined}
               onPress={onPress}
               onLongPress={onLongPress}
               onLayout={e => {

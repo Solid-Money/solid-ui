@@ -154,6 +154,35 @@ describe('CashoutDetailsForm', () => {
     expect(button(root, 'Continue')).toBeDefined();
   });
 
+  it('keeps an open field selector when the pilot layout becomes available', () => {
+    query({
+      data: [
+        {
+          ...PALMPAY,
+          fields: [
+            {
+              key: 'institution',
+              label: 'Institution',
+              type: 'select',
+              required: true,
+              options: [{ value: 'example', label: 'Example institution' }],
+            },
+          ],
+        },
+      ],
+    });
+    const root = render();
+    const selector = root
+      .findAllByProps({ accessibilityLabel: 'Institution: not chosen' })
+      .find((node: any) => typeof node.props.onPress === 'function');
+
+    act(() => selector.props.onPress());
+    expect(texts(root)).toContain('Example institution');
+
+    act(() => mounted.update(<CashoutDetailsForm fillAvailableHeight />));
+    expect(texts(root)).toContain('Example institution');
+  });
+
   describe('starting from the verified profile', () => {
     // What a one-method country (EUR → SEPA) reaches straight from the list:
     // the holder is locked, the address comes pre-filled, the IBAN is typed.

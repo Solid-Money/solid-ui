@@ -36,10 +36,11 @@ interface DetailRowProps {
   label: string;
   value: string;
   onCopy: () => void;
+  copyDisabled: boolean;
 }
 
 /** "Name on card / JOHN DOE" with a half-strength copy button on the right. */
-const DetailRow = ({ label, value, onCopy }: DetailRowProps) => (
+const DetailRow = ({ label, value, onCopy, copyDisabled }: DetailRowProps) => (
   <View style={styles.detailRow}>
     <View style={styles.detailText}>
       <Text style={styles.detailLabel}>{label}</Text>
@@ -48,6 +49,7 @@ const DetailRow = ({ label, value, onCopy }: DetailRowProps) => (
     <CopyButton
       accessibilityLabel={`Copy ${label.toLowerCase()}`}
       onCopy={onCopy}
+      disabled={copyDisabled}
       style={styles.detailCopy}
     />
   </View>
@@ -94,6 +96,7 @@ const CardDetailsPanel = ({
   const contentTop = layoutWidth * CONTENT_TOP_FRACTION;
   const collapsedHeight = contentTop + COLLAPSED_CONTENT - (compact ? 8 : 0);
   const expandedHeight = contentTop + EXPANDED_CONTENT;
+  const copyDisabled = hideCollapsedContent && !isRevealed;
 
   // 0 → 1 as the panel opens. The height, the toggle's position and the detail
   // rows' fade all read from it, so they stay locked together.
@@ -143,9 +146,19 @@ const CardDetailsPanel = ({
         pointerEvents={isRevealed ? 'box-none' : 'none'}
         style={[styles.details, { top: contentTop }, detailsStyle]}
       >
-        <DetailRow label="Name on card" value={values.nameOnCard} onCopy={onCopyName} />
+        <DetailRow
+          label="Name on card"
+          value={values.nameOnCard}
+          onCopy={onCopyName}
+          copyDisabled={copyDisabled}
+        />
         <View style={styles.detailGap} />
-        <DetailRow label="Issuing country" value={values.issuingCountry} onCopy={onCopyCountry} />
+        <DetailRow
+          label="Issuing country"
+          value={values.issuingCountry}
+          onCopy={onCopyCountry}
+          copyDisabled={copyDisabled}
+        />
         <View style={styles.divider} />
       </Animated.View>
       <AnimatedPressable

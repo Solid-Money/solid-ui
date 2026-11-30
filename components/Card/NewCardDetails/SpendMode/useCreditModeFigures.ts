@@ -302,11 +302,12 @@ export const combineCreditFigures = (
  * while `enabled` — the spend-mode sheet passes whether it is open.
  */
 export const useCreditModeFigures = ({ enabled }: { enabled: boolean }) => {
-  const { position, borrowApyPerSecond, isReadPending, readError } = useCardSpendRegistration();
+  const { position, borrowApyPerSecond, isReadPending, readError, isV2ReadUnavailable } =
+    useCardSpendRegistration();
   const { data: positions, base } = useCardCreditPositions({ enabled });
   const isPositionLoading =
     isReadPending || (enabled && base.isPending && base.fetchStatus !== 'idle');
-  const isPositionError = !!readError || (enabled && base.isError);
+  const isPositionError = !!readError || isV2ReadUnavailable || (enabled && base.isError);
   const { formatMicroUsd } = useCardDisplayCurrency();
   const { order: collateralOrder, canEdit } = useCollateralOrder();
 

@@ -47,7 +47,12 @@ import { useCardPaneStore } from '@/store/useCardPaneStore';
 
 export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusResponse }) {
   const isFocused = useIsFocused();
-  const { data: cardDetails, isLoading: isCardLoading, refetch } = useCardDetails();
+  const {
+    data: cardDetails,
+    isLoading: isCardLoading,
+    isError: isCardError,
+    refetchWithBalance,
+  } = useCardDetails();
   const freeze = useCardFreeze(cardDetails);
   const { provider } = useCardProvider();
   const { data: customer } = useCustomer();
@@ -84,8 +89,9 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
   const isBalanceLoading = isCardLoading || (isWirex && isSpendableLoading);
   const available = cardDetails?.balances?.available?.amount;
   const balanceUsd = isWirex ? spendable : available == null ? undefined : Number(available);
+  const isBalanceError = isWirex ? isSpendableError : isCardError;
   const displayBalance =
-    balanceUsd !== undefined && Number.isFinite(balanceUsd) && !(isWirex && isSpendableError)
+    balanceUsd !== undefined && Number.isFinite(balanceUsd) && !isBalanceError
       ? toDisplayAmount(balanceUsd)
       : undefined;
   const title =
@@ -167,7 +173,11 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
               <Text className="text-base font-medium text-white/70">Spendable</Text>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => void (isWirex ? refetchAll() : refetch())}
+                onPress={() =>
+                  void (isWirex
+                    ? Promise.all([borrowPosition.refetchGate(), refetchAll()])
+                    : refetchWithBalance())
+                }
               >
                 <Text className="text-brand">Balance unavailable · Retry</Text>
               </Pressable>

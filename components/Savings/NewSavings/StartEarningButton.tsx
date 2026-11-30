@@ -15,6 +15,7 @@ const DepositTriggerButton = ({
   ...props
 }: { label: string } & React.ComponentProps<typeof Pressable>) => (
   <Pressable
+    accessibilityRole="button"
     {...props}
     className="h-[50px] w-full flex-row items-center justify-center rounded-full bg-white transition-all active:scale-95 active:opacity-80"
   >

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -52,6 +52,16 @@ export const CashoutDetailsForm = ({
   fillAvailableHeight = false,
 }: { fillAvailableHeight?: boolean } = {}) => {
   const bottom = useSafeAreaInsets().bottom;
+  const formOrigin = useRef<View>(null);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const avoidKeyboard = fillAvailableHeight && Platform.OS !== 'web';
+  const measureFormOrigin = useCallback(() => {
+    if (avoidKeyboard) {
+      formOrigin.current?.measureInWindow((_x, y) => setKeyboardOffset(y));
+    }
+  }, [avoidKeyboard]);
+
+  useEffect(measureFormOrigin, [measureFormOrigin]);
   const setModal = useSendStore(state => state.setModal);
   const currency = useCashoutStore(state => state.currency);
   const paymentCode = useCashoutStore(state => state.paymentCode);
@@ -249,16 +259,22 @@ export const CashoutDetailsForm = ({
     </>
   );
 
-  return fillAvailableHeight ? (
-    <KeyboardAvoidingView
-      className="min-h-0 flex-1 gap-6"
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      enabled={Platform.OS !== 'web'}
+  return (
+    <View
+      ref={formOrigin}
+      onLayout={measureFormOrigin}
+      collapsable={!avoidKeyboard}
+      className={fillAvailableHeight ? 'min-h-0 flex-1' : undefined}
     >
-      {form}
-    </KeyboardAvoidingView>
-  ) : (
-    <View className="gap-6">{form}</View>
+      <KeyboardAvoidingView
+        className={cn('gap-6', fillAvailableHeight && 'min-h-0 flex-1')}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        enabled={avoidKeyboard}
+        keyboardVerticalOffset={keyboardOffset}
+      >
+        {form}
+      </KeyboardAvoidingView>
+    </View>
   );
 };
 

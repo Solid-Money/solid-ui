@@ -12,6 +12,7 @@ interface CopyButtonProps {
   accessibilityLabel: string;
   /** Card ovals scale with the artwork, so their glyphs aren't the design size. */
   size?: number;
+  disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -19,7 +20,7 @@ interface CopyButtonProps {
  * Copy affordance that turns into a tick for a moment once used. Both glyphs share a
  * box, so the swap reads as the icon changing rather than the control moving.
  */
-const CopyButton = ({ onCopy, accessibilityLabel, size, style }: CopyButtonProps) => {
+const CopyButton = ({ onCopy, accessibilityLabel, size, disabled, style }: CopyButtonProps) => {
   const [hasCopied, setHasCopied] = useState(false);
   const resetTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -40,6 +41,7 @@ const CopyButton = ({ onCopy, accessibilityLabel, size, style }: CopyButtonProps
     <Pressable
       accessibilityLabel={hasCopied ? 'Copied' : accessibilityLabel}
       accessibilityRole="button"
+      disabled={disabled}
       hitSlop={12}
       onPress={handlePress}
       style={style}

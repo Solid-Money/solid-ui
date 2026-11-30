@@ -10,6 +10,7 @@ const mockBaseGate = {
   isError: false,
   refetchGate: jest.fn(),
 };
+let mockV2ReadUnavailable: boolean;
 const mockBasePosition = {
   isPending: false,
   fetchStatus: 'idle',
@@ -26,6 +27,7 @@ jest.mock('@/hooks/useCardSpendRegistration', () => ({
     borrowApyPerSecond: 0n,
     isReadPending: false,
     readError: null,
+    isV2ReadUnavailable: mockV2ReadUnavailable,
   }),
 }));
 jest.mock('@/hooks/useCollateralOrder', () => ({
@@ -50,6 +52,7 @@ const readSummary = () => {
 };
 
 beforeEach(() => {
+  mockV2ReadUnavailable = false;
   Object.assign(mockBaseGate, { isLive: false, isLoading: false, isError: false });
   Object.assign(mockBasePosition, { isPending: false, fetchStatus: 'idle', isError: false });
 });
@@ -77,4 +80,10 @@ it('waits on a live Base read paused offline', () => {
   mockBasePosition.fetchStatus = 'paused';
 
   expect(readSummary()).toMatchObject({ isLoading: true, isError: false, figures: null });
+});
+
+it('reports an unavailable position when the configured Fuse v2 read fails', () => {
+  mockV2ReadUnavailable = true;
+
+  expect(readSummary()).toMatchObject({ isLoading: false, isError: true, figures: null });
 });

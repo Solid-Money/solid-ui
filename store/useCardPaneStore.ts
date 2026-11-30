@@ -57,9 +57,12 @@ export const useCardPaneStore = create<CardPaneState>(set => ({
 }));
 
 /** Leaving for another card surface invalidates the pane's saved position. */
-export const closeCardPaneForNavigation = () => {
+export const closeCardPaneForNavigation = ({ clearSpendMode = false } = {}) => {
   const pane = useCardPaneStore.getState();
-  if (!pane.isOpen) return;
+  if (!pane.isOpen) {
+    if (clearSpendMode && pane.isSpendModeOpen) pane.closeSpendMode();
+    return;
+  }
   useCardHeroStore.getState().end();
   pane.close();
 };

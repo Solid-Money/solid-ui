@@ -60,9 +60,8 @@ export const useCardSpendableAssets = (): CardSpendableAsset[] => {
  * cents — and then jumped to the full balance when the list landed.
  *
  * "Not yet answered" is pending while fetching or paused: a launch offline pauses the query,
- * and `isLoading` alone reads a paused query as settled. A failed list is an answer — the
- * query leaves pending — and the figure falls back to the Fuse set, which the card can always
- * reach. A disabled query (no user yet) is idle and does not hold the figure.
+ * and `isLoading` alone reads a paused query as settled. A list that fails without cached
+ * data leaves the Fuse-only subtotal with an error. A disabled query (no user yet) is idle.
  *
  * soEUR counts at the price the spend-mode sheet's "Your balance" gives it, so the Cash figure
  * above that panel matches it. It waits on that price the same way, rather than landing without
@@ -76,7 +75,12 @@ export const useCardSpendableBalanceUSD = (): {
   isError: boolean;
 } => {
   const { tokens, isLoading, error } = useBalances();
-  const { isPending, fetchStatus } = useCardSpendDeployments();
+  const {
+    data: deployments,
+    isPending,
+    isError: isDeploymentsError,
+    fetchStatus,
+  } = useCardSpendDeployments();
   const assets = useCardSpendableAssets();
   const soEurSpendable = assets.some(asset => asset.symbol === 'soEUR');
   const soEurRate = useVaultExchangeRate('EUR', soEurSpendable);
@@ -96,7 +100,10 @@ export const useCardSpendableBalanceUSD = (): {
     data,
     isLoading: isLoading || isDeploymentsUnanswered || isSoEurPricePending,
     isSoEurPricePending,
-    isError: !!error || (soEurSpendable && soEurRate.isError),
+    isError:
+      !!error ||
+      (isDeploymentsError && deployments === undefined) ||
+      (soEurSpendable && soEurRate.isError),
   };
 };
 
