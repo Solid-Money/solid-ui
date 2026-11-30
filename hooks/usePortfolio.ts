@@ -401,6 +401,16 @@ export function usePortfolio() {
     if (membership.isError) list.push('membership');
     if ((lockedFuse ?? 0) > 0 && fusePrice.isError && !list.includes('price.fuse'))
       list.push('price.fuse');
+    // The same for savings valued at a price whose refetch failed: the savings hook reads the
+    // same price queries, and keeps valuing at the last price, so it reports no gap of its own.
+    const priceFailed: [UsdVaultType, boolean][] = [
+      [VaultType.FUSE, fusePrice.isError],
+      [VaultType.ETH, ethPrice.isError],
+      [VaultType.BTC, btcPrice.isError],
+    ];
+    for (const [type, failed] of priceFailed)
+      if (failed && (exactSavings?.[type] ?? 0) > 0)
+        list.push(gapId('savings', String(type).toLowerCase(), 'price'));
     // A Fuse debt whose position the spend registration could not describe. Debt owed only to
     // Base is described by the card's credit screen, not by this registration.
     if ((fuseDebt ?? 0) > 0 && !creditDetailsAvailable) list.push(gapId('credit', 'details'));
@@ -414,6 +424,9 @@ export function usePortfolio() {
     membership.isError,
     lockedFuse,
     fusePrice.isError,
+    ethPrice.isError,
+    btcPrice.isError,
+    exactSavings,
     fuseDebt,
     creditDetailsAvailable,
     portfolio.isComplete,

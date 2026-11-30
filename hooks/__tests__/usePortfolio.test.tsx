@@ -18,15 +18,19 @@ let mockRegistration: any;
 let mockCard: any;
 let mockCardStatus: any;
 let mockProvider: string;
-let mockPriceError: boolean;
+/** The price queries (by key) whose last read failed; they keep their cached price. */
+let mockPriceErrors: Set<string>;
 let mockPending: { withdrawals: any[]; totalUsd: number };
 let model: ReturnType<typeof usePortfolio>;
 let root: any;
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ refetchQueries: () => Promise.resolve() }),
   useQuery: (options: { queryKey: unknown[]; enabled?: boolean }) => {
-    mockQueryOptions.set(String(options.queryKey[0]), options);
-    return { data: undefined, isLoading: false, isError: false };
+    const key = String(options.queryKey[0]);
+    mockQueryOptions.set(key, options);
+    return key === 'btcPriceUsd'
+      ? { data: '90000', isLoading: false, isError: mockPriceErrors.has(key) }
+      : { data: undefined, isLoading: false, isError: false };
   },
 }));
 jest.mock('@/constants/spendModuleDeployments', () => ({
@@ -68,10 +72,10 @@ jest.mock('@/hooks/useCardProvider', () => ({
   useCardProvider: () => ({ provider: mockProvider }),
 }));
 jest.mock('@/hooks/useNativePriceUsd', () => ({
-  useNativePriceQuery: (chain: number) => ({
+  useNativePriceQuery: (chain: number, key: string) => ({
     data: chain === 122 ? '0.012' : '4000',
     isLoading: false,
-    isError: mockPriceError,
+    isError: mockPriceErrors.has(key),
   }),
 }));
 jest.mock('@/hooks/useAnalytics', () => ({
@@ -98,7 +102,7 @@ beforeEach(() => {
     isError: false,
   };
   mockProvider = CardProvider.WIREX;
-  mockPriceError = false;
+  mockPriceErrors = new Set();
   mockPending = { withdrawals: [], totalUsd: 0 };
   mockRegistration = {
     position: {},
@@ -243,10 +247,37 @@ it('still reads credit custody when the tier-membership API fails', () => {
   expect(model.gaps).toEqual(['membership']);
 });
 it('flags stale locked FUSE prices when the price refresh fails', () => {
-  mockPriceError = true;
+  mockPriceErrors = new Set(['fusePriceUsd']);
   act(() => root.update(<Probe />));
   expect(model.isError).toBe(true);
   expect(model.gaps).toEqual(['price.fuse']);
+});
+it('flags savings valued at a cached price whose refresh failed, for the vaults held', () => {
+  mockSavings = {
+    ...mockSavings,
+    exactValuesByVault: { ...mockSavings.exactValuesByVault, [VaultType.BTC]: 900 },
+  };
+  mockPriceErrors = new Set(['ethPriceUsd', 'btcPriceUsd']);
+  act(() => root.update(<Probe />));
+  // The cached figures stay on screen...
+  expect(model.earnTotal).toBeCloseTo(3770);
+  // ...flagged, so the failed reads are retried quietly and reported.
+  expect(model.isError).toBe(true);
+  expect(model.gaps).toEqual(['savings.btc.price', 'savings.eth.price']);
+
+  // A vault with nothing in it does not care about its price.
+  mockSavings = {
+    ...mockSavings,
+    exactValuesByVault: { ...mockSavings.exactValuesByVault, [VaultType.BTC]: 0 },
+  };
+  act(() => root.update(<Probe />));
+  expect(model.gaps).toEqual(['savings.eth.price']);
+
+  // The gap clears once the price reads again.
+  mockPriceErrors = new Set();
+  act(() => root.update(<Probe />));
+  expect(model.isError).toBe(false);
+  expect(model.gaps).toEqual([]);
 });
 it('names the savings part that is missing, down to a missing price', () => {
   mockSavings = {
