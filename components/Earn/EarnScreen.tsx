@@ -6,6 +6,7 @@ import EarnYieldBoostCard from '@/components/Earn/EarnYieldBoostCard';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
 import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
+import { StocksTurnOnProvider } from '@/components/Stocks/TurnOn/StocksTurnOnProvider';
 import { useAPYs, useMaxAPY } from '@/hooks/useAnalytics';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
@@ -147,22 +148,25 @@ export default function EarnScreen() {
         <SavingsHelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
       }
     >
-      <EarnView
-        isLoading={isLoading}
-        total={total}
-        apyLabel={apyLabel}
-        totalEarned={totalEarned}
-        past30={past30}
-        products={products}
-        onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
-        boost={
-          <>
-            {/* Draws nothing unless the "Hold in Earn" tier route is staged to this user. */}
-            <EarnTierBalanceCard />
-            <EarnYieldBoostCard />
-          </>
-        }
-      />
+      {/* Hosts Turn on Stocks for the stock entry points under Earn (see StocksTurnOnProvider). */}
+      <StocksTurnOnProvider>
+        <EarnView
+          isLoading={isLoading}
+          total={total}
+          apyLabel={apyLabel}
+          totalEarned={totalEarned}
+          past30={past30}
+          products={products}
+          onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
+          boost={
+            <>
+              {/* Draws nothing unless the "Hold in Earn" tier route is staged to this user. */}
+              <EarnTierBalanceCard />
+              <EarnYieldBoostCard />
+            </>
+          }
+        />
+      </StocksTurnOnProvider>
     </PageLayout>
   );
 }
