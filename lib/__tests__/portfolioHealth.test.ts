@@ -149,6 +149,28 @@ it('does not call gaps persistent when the last refetch closed them', async () =
   );
 });
 
+it('ignores a stale complete report while the verdict is pending', async () => {
+  notePortfolioHealth(queryClient, 'u1', ['credit']);
+  for (const delay of RECOVERY_DELAYS_MS) {
+    jest.advanceTimersByTime(delay);
+    await flush();
+  }
+  const revision = getPortfolioVerdictRevision();
+  // A render from before the last refetch reports complete, late: it must not end the episode.
+  notePortfolioHealth(queryClient, 'u1', [], revision - 1);
+  expect(event).not.toHaveBeenCalledWith('portfolio_recovered', expect.anything());
+  expect(getPortfolioGaps()).toEqual(['credit']);
+
+  // The render after the last (failed) refetch still has the gap: persisting, not a new episode.
+  notePortfolioHealth(queryClient, 'u1', ['credit'], revision);
+  expect(issue).toHaveBeenCalledTimes(1);
+  expect(event).toHaveBeenLastCalledWith(
+    'portfolio_incomplete',
+    expect.objectContaining({ phase: 'persisting' }),
+  );
+  expect(event.mock.calls.filter(([, props]) => props.phase === 'detected')).toHaveLength(1);
+});
+
 it('forgets the previous account as soon as another one starts loading', async () => {
   notePortfolioHealth(queryClient, 'u1', ['credit']);
   expect(getPortfolioGaps()).toEqual(['credit']);

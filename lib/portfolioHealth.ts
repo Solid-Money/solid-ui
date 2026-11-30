@@ -222,6 +222,9 @@ export const notePortfolioHealth = (
 ): void => {
   notePortfolioAccount(userId);
   if (!userId) return;
+  // While the verdict is pending, a report from a render before the last refetch settled is
+  // stale, complete or not: it decides nothing and changes nothing.
+  if (episode?.verdictAt !== undefined && seenRevision < episode.verdictAt) return;
   const sorted = [...new Set(gaps)].sort();
   currentGaps = sorted;
 
@@ -245,7 +248,7 @@ export const notePortfolioHealth = (
     }
     episode.gaps = sorted;
     // Still incomplete as the last refetch left it: the gaps outlasted every quiet retry.
-    if (episode.verdictAt !== undefined && seenRevision >= episode.verdictAt) {
+    if (episode.verdictAt !== undefined) {
       episode.verdictAt = undefined;
       onPersisting(episode);
     }
