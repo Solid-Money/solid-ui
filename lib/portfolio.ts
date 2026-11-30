@@ -32,6 +32,22 @@ export const savingsUsdValue = (
   return Number.isFinite(value) ? value : undefined;
 };
 
+/** Why {@link savingsUsdValue} has no value: the share balance, the share rate or the price. */
+export type SavingsValueGap = 'balance' | 'rate' | 'price';
+
+/** The reason {@link savingsUsdValue} returns undefined for these inputs, or undefined if it doesn't. */
+export const savingsValueGap = (
+  shares: number | undefined,
+  rate: number | undefined,
+  price: number | undefined = 1,
+): SavingsValueGap | undefined => {
+  if (shares === undefined || !Number.isFinite(shares) || shares < 0) return 'balance';
+  if (shares === 0) return undefined;
+  if (!rate || !Number.isFinite(rate) || rate < 0) return 'rate';
+  if (!price || !Number.isFinite(price) || price < 0) return 'price';
+  return savingsUsdValue(shares, rate, price) === undefined ? 'balance' : undefined;
+};
+
 export const portfolioVaultType = (address: string, chainId: number): VaultType | undefined => {
   const lower = address?.toLowerCase();
   return VAULTS.find(vault =>

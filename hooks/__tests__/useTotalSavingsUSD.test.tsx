@@ -5,7 +5,7 @@ import { VaultType } from '@/lib/types';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 type Query = { data: number | undefined; isLoading: boolean; isError: boolean };
-// Keyed by vault name (USDC / FUSE / ETH / EUR), so the order the hook reads
+// Keyed by vault name (USDC / FUSE / ETH / EUR / BTC), so the order the hook reads
 // the vaults in does not matter.
 let mockBalances: Record<string, Query>;
 let mockRates: Record<string, Query>;
@@ -23,6 +23,7 @@ jest.mock('@/hooks/useVaultExchangeRate', () => ({
   useVaultExchangeRate: (name: string) => mockRates[name],
 }));
 jest.mock('@/hooks/useNativePriceUsd', () => ({ useNativePriceQuery: () => mockPrice }));
+jest.mock('@/hooks/useBtcPriceUsd', () => ({ useBtcPriceQuery: () => mockPrice }));
 function Probe() {
   const value = useTotalSavingsUSD();
   React.useEffect(() => {
@@ -34,12 +35,19 @@ const success = (data: number): Query => ({ data, isLoading: false, isError: fal
 const loading: Query = { data: undefined, isLoading: true, isError: false };
 const failed: Query = { data: undefined, isLoading: false, isError: true };
 beforeEach(() => {
-  mockBalances = { USDC: success(10), FUSE: success(0), ETH: success(0), EUR: success(0) };
+  mockBalances = {
+    USDC: success(10),
+    FUSE: success(0),
+    ETH: success(0),
+    EUR: success(0),
+    BTC: success(0),
+  };
   mockRates = {
     USDC: success(1.2),
     FUSE: success(1.1),
     ETH: success(1.1),
     EUR: success(1),
+    BTC: success(1),
   };
   mockPrice = success(2);
   act(() => {
@@ -59,6 +67,8 @@ it('keeps the lenient total other screens rely on when a funded rate is unavaila
   // Savings and Earn render this; undefined would hold them on a skeleton forever.
   expect(model.data).toBe(10);
   expect(model.exactValuesByVault?.[VaultType.USDC]).toBeUndefined();
+  // For diagnostics: which part is missing.
+  expect(model.exactGapsByVault).toEqual({ [VaultType.USDC]: 'rate' });
   expect(model.isError).toBe(true);
 });
 it('marks only the failed vault unavailable in the exact values', () => {
@@ -66,6 +76,7 @@ it('marks only the failed vault unavailable in the exact values', () => {
   act(() => root.update(<Probe />));
   expect(model.exactValuesByVault?.[VaultType.FUSE]).toBeUndefined();
   expect(model.exactValuesByVault?.[VaultType.USDC]).toBe(12);
+  expect(model.exactGapsByVault).toEqual({ [VaultType.FUSE]: 'balance' });
   expect(model.data).toBe(12);
   expect(model.isError).toBe(true);
 });
@@ -74,6 +85,7 @@ it('leaves funded native shares unpriced in the exact values when the price fail
   mockPrice = failed;
   act(() => root.update(<Probe />));
   expect(model.exactValuesByVault?.[VaultType.FUSE]).toBeUndefined();
+  expect(model.exactGapsByVault).toEqual({ [VaultType.FUSE]: 'price' });
   expect(model.data).toBe(12);
   expect(model.isError).toBe(true);
 });
@@ -83,6 +95,7 @@ it('does not need a price or rate to value a confirmed empty vault', () => {
   act(() => root.update(<Probe />));
   expect(model.data).toBe(12);
   expect(model.exactValuesByVault?.[VaultType.FUSE]).toBe(0);
+  expect(model.exactGapsByVault).toEqual({});
   expect(model.isError).toBe(false);
 });
 

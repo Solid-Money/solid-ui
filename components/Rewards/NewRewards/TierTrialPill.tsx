@@ -62,25 +62,42 @@ const formatExpiry = (expiresAt: string | null): string | null => {
  *
  * Renders nothing without a running trial: an ordinary tier needs no countdown.
  */
-const TierTrialPill = ({ trial }: { trial?: TierTrial | null }) => {
+const TierTrialPill = ({ trial, variant }: { trial?: TierTrial | null; variant?: 'paired' }) => {
   const [isOpen, setIsOpen] = useState(false);
 
   if (!trial || trial.status !== 'active') return null;
 
   const tierName = getTierDisplayName(trial.tier);
   const expiry = formatExpiry(trial.expiresAt);
+  const remaining = trialRemainingLabel(trial);
+  const isPaired = variant === 'paired';
 
   return (
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${tierName} trial, ${trialRemainingLabel(trial)}. Tap for details.`}
+        accessibilityLabel={`${tierName} trial, ${remaining}. Tap for details.`}
         onPress={() => setIsOpen(true)}
         hitSlop={8}
-        className={`${TAB_SUMMARY_BADGE} bg-brand/15 transition-opacity active:opacity-70`}
+        className={
+          isPaired
+            ? 'min-h-[35px] min-w-0 flex-initial items-center justify-center rounded-full bg-brand/15 px-2 py-[6px] transition-opacity active:opacity-70'
+            : `${TAB_SUMMARY_BADGE} bg-brand/15 transition-opacity active:opacity-70`
+        }
       >
-        <Text className={`${TAB_SUMMARY_BADGE_LABEL} text-brand`}>
-          {tierName} trial · {trialRemainingLabel(trial)}
+        <Text
+          className={
+            isPaired
+              ? 'text-center font-medium text-brand'
+              : `${TAB_SUMMARY_BADGE_LABEL} text-brand`
+          }
+          style={
+            isPaired
+              ? { fontFamily: 'MonaSans_500Medium', fontSize: 14, lineHeight: 20 }
+              : undefined
+          }
+        >
+          {tierName} trial · {remaining}
         </Text>
       </Pressable>
 

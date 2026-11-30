@@ -8,6 +8,7 @@ import PageLayout from '@/components/PageLayout';
 import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
 import { StocksTurnOnProvider } from '@/components/Stocks/TurnOn/StocksTurnOnProvider';
 import { useAPYs, useMaxAPY } from '@/hooks/useAnalytics';
+import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
 import { useVaultInterestEarned } from '@/hooks/useVaultInterestEarned';
@@ -31,6 +32,7 @@ import { openYieldProduct } from './yieldProducts';
  * container reads the data; `EarnView` lays it out.
  */
 export default function EarnScreen() {
+  const uiRefresh = useUiRefresh();
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   useVaultDetailPrefetch();
   const portfolio = usePortfolio();
@@ -151,6 +153,7 @@ export default function EarnScreen() {
       {/* Hosts Turn on Stocks for the stock entry points under Earn (see StocksTurnOnProvider). */}
       <StocksTurnOnProvider>
         <EarnView
+          uiRefresh={uiRefresh}
           isLoading={isLoading}
           total={total}
           apyLabel={apyLabel}

@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { cashToken, portfolioFixture, spendFixture } from '@/components/Assets/__tests__/fixtures';
 import { AssetsOverview } from '@/components/Assets/AssetsScreen';
 import HomeAssetsCard from '@/components/Home/NewHome/HomeAssetsCard';
+import HomeAssetsSummaryCard from '@/components/Home/NewHome/HomeAssetsSummaryCard';
 import { PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
 import { groupPortfolioCash } from '@/lib/portfolio';
 
@@ -11,6 +12,7 @@ const { act, create } = jest.requireActual('react-test-renderer');
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), canGoBack: () => false, replace: jest.fn() },
 }));
+jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/hooks/usePortfolio', () => ({ usePortfolio: jest.fn() }));
 jest.mock('@/hooks/useActivityRefresh', () => ({ useActivityRefresh: jest.fn() }));
 jest.mock('@/hooks/useWirexBankAccounts', () => ({ useWirexUnifiedBalances: jest.fn() }));
@@ -31,6 +33,7 @@ jest.mock(
 );
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/components/ui/skeleton', () => 'Skeleton');
+jest.mock('@/components/Earn/YieldIcon', () => 'YieldIcon');
 jest.mock('@/components/RenderTokenIcon', () => 'TokenIcon');
 jest.mock('@/lib/getTokenIcon', () => () => ({ type: 'image', source: 'token-icon' }));
 jest.mock('@/components/BalanceHeadline', () => ({
@@ -187,16 +190,20 @@ it('shows the yield estimate per day, per month when a day is under a cent, or n
   render({ dailyYield: 0.0001, monthlyYield: 0.003 });
   expect(textContent()).not.toContain('est.');
 });
-it('keeps an unavailable total distinct from zero and offers retry', () => {
-  render({ isError: true, totalAssets: undefined, netBalance: undefined });
+it('keeps an unavailable total distinct from zero without asking the user to retry', () => {
+  render({ isError: true, totalAssets: undefined, netBalance: undefined, gaps: ['wallet'] });
   expect(textContent()).not.toContain('$3218.40');
   expect(textContent()).toContain('—');
-  press('Retry balances');
-  expect(refresh).toHaveBeenCalledTimes(1);
+  // Retried quietly (lib/portfolioHealth) and reported to developers, never announced.
+  expect(textContent()).not.toContain('unavailable');
+  expect(textContent()).not.toContain('Retry');
+  expect(root.root.findAllByProps({ accessibilityLabel: 'Retry balances' })).toHaveLength(0);
+  expect(refresh).not.toHaveBeenCalled();
 });
 it('does not show invented credit terms or a repayment action while the position is unavailable', () => {
-  render({ creditDetailsAvailable: false, isError: true });
-  expect(textContent()).toContain('Credit details unavailable');
+  render({ creditDetailsAvailable: false, isError: true, gaps: ['credit.details'] });
+  expect(textContent()).toContain('Card credit');
+  expect(textContent()).not.toContain('unavailable');
   expect(textContent()).not.toContain('left to spend');
   expect(textContent()).not.toContain('Repay');
   expect(root.root.findAllByProps({ accessibilityLabel: 'View Borrowed' })).toHaveLength(0);
@@ -288,7 +295,80 @@ it('shows a share token the savings reads miss as its product, not as soUSD', ()
   expect(textContent()).toContain('4.5% APY');
   expect(root.root.findAllByProps({ accessibilityLabel: 'View soUSD' })).toHaveLength(0);
 });
-it('says when balances are unavailable and opens Assets from there', () => {
-  renderHome({ isError: true });
-  expect(textContent()).toContain('Some balances are unavailable');
+it('never tells the user that balances are unavailable or asks them to retry', () => {
+  renderHome({ isError: true, gaps: ['savings.eth.price'] });
+  expect(textContent()).toContain('USD Yield');
+  expect(textContent()).not.toContain('unavailable');
+  expect(textContent()).not.toContain('retry');
+});
+it('keeps the saved rows on home while none of the balance can be read', () => {
+  const nothingRead = {
+    isError: true,
+    gaps: ['wallet'],
+    netBalance: undefined,
+    totalAssets: undefined,
+    earnAssets: [],
+    stableAssets: [],
+    cryptoAssets: [],
+    cashAssets: [],
+    lockedFuse: 0,
+    lockedTotal: 0,
+    pendingWithdrawals: [],
+  };
+  act(() => {
+    root = create(
+      <HomeAssetsCard
+        portfolio={{ ...portfolioFixture, ...nothingRead }}
+        lastKnown={[
+          {
+            key: 'earn:usdc',
+            title: 'USD Yield',
+            value: 2560,
+            icon: { type: 'yield', vaultType: 'usdc' as never },
+            href: '/savings',
+          },
+        ]}
+      />,
+    );
+  });
+  expect(textContent()).toContain('USD Yield');
+  expect(textContent()).not.toContain('unavailable');
+  // Once something is read again the live rows take over: here there are none, so it hides.
+  act(() => {
+    root.update(
+      <HomeAssetsCard
+        portfolio={{ ...portfolioFixture, ...nothingRead, netBalance: 0, totalAssets: 0 }}
+        lastKnown={null}
+      />,
+    );
+  });
+  expect(root.toJSON()).toBeNull();
+});
+it('stays out of the way when nothing could be listed yet', () => {
+  renderHome({
+    isError: true,
+    gaps: ['wallet'],
+    earnAssets: [],
+    stableAssets: [],
+    cryptoAssets: [],
+    cashAssets: [],
+    lockedFuse: 0,
+    lockedTotal: 0,
+    pendingWithdrawals: [],
+  });
+  expect(root.toJSON()).toBeNull();
+});
+
+it('groups Earn, Cash and Borrowed when rendered in the pilot', () => {
+  const repay = jest.fn();
+  act(() => {
+    root = create(<HomeAssetsSummaryCard portfolio={portfolioFixture} onBorrowPress={repay} />);
+  });
+
+  expect(textContent()).toContain('Up to 4.5% APY');
+  expect(textContent()).toContain('USDC, ETH, FUSE');
+  expect(textContent()).toContain('−$350.00');
+
+  press('View Borrowed');
+  expect(repay).toHaveBeenCalledTimes(1);
 });

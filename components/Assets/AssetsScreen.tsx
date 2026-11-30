@@ -236,21 +236,6 @@ export function AssetsOverview({
           )}
         </View>
 
-        {portfolio.isError && (
-          <View className="gap-[12px] rounded-[20px] bg-card p-[16px]">
-            <Text className="text-[14px] text-white/70">
-              Some balances or prices are unavailable. Amounts may be incomplete or out of date.
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Retry balances"
-              onPress={() => void refetchAll()}
-            >
-              <Text className="text-[14px] font-medium text-[#94F27F]">Retry</Text>
-            </Pressable>
-          </View>
-        )}
-
         {portfolio.isLoading ? (
           <>
             {[0, 1, 2].map(index => (
@@ -309,7 +294,12 @@ export function AssetsOverview({
                       // EUR Yield earns nothing yet, and Earn shows that as 0.0%, not "—".
                       apy={eurYield.apy ?? 0}
                       icon={<YieldIcon vaultType={VaultType.EUR} badge="live" />}
-                      subtitle={`${formatTokenAmount(eurYield.shareAmount)} ${yieldVault(VaultType.EUR).vaultToken}`}
+                      subtitle={[
+                        `${formatTokenAmount(eurYield.shareAmount)} ${yieldVault(VaultType.EUR).vaultToken}`,
+                        eurYield.backsCredit && 'backs your credit',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                       trailing={<EurYieldAmount eurYield={eurYield} />}
                       onPress={() => router.push(openYieldProduct(VaultType.EUR) as Href)}
                     />
@@ -361,8 +351,10 @@ export function AssetsOverview({
                   icon={<PortfolioIcon kind="card" />}
                   value={-portfolio.debt!}
                   subtitle={
+                    // Without the card's credit registration there are no rates to quote; the
+                    // row still says what it is rather than that something is missing.
                     !portfolio.creditDetailsAvailable
-                      ? 'Credit details unavailable'
+                      ? 'Card credit'
                       : figures.isLoading
                         ? 'Loading credit details'
                         : `${figures.borrowApy} APY · ${figures.availableToBorrow.replace(/\.00$/, '')} left to spend`

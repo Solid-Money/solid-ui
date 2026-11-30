@@ -9,6 +9,7 @@ import { useVaultExchangeRate } from '@/hooks/useVaultExchangeRate';
 import {
   baseEurcUsdQuote,
   cardSpendableAssetsFor,
+  matchesAsset,
   soEurUsdPerShare,
   sumCardSpendableUSD,
   withoutExcludedAssets,
@@ -60,9 +61,8 @@ export const useCardSpendableAssets = (): CardSpendableAsset[] => {
  * cents — and then jumped to the full balance when the list landed.
  *
  * "Not yet answered" is pending while fetching or paused: a launch offline pauses the query,
- * and `isLoading` alone reads a paused query as settled. A failed list is an answer — the
- * query leaves pending — and the figure falls back to the Fuse set, which the card can always
- * reach. A disabled query (no user yet) is idle and does not hold the figure.
+ * and `isLoading` alone reads a paused query as settled. A list that fails without cached
+ * data leaves the Fuse-only subtotal with an error. A disabled query (no user yet) is idle.
  *
  * soEUR counts at the price the spend-mode sheet's "Your balance" gives it, so the Cash figure
  * above that panel matches it. It waits on that price the same way, rather than landing without
@@ -73,13 +73,29 @@ export const useCardSpendableBalanceUSD = (): {
   data: number;
   isLoading: boolean;
   isSoEurPricePending: boolean;
+  isError: boolean;
 } => {
-  const { tokens, isLoading } = useBalances();
-  const { isPending, fetchStatus } = useCardSpendDeployments();
+  const { tokens, isLoading, error } = useBalances();
+  const {
+    data: deployments,
+    isPending,
+    isError: isDeploymentsError,
+    fetchStatus,
+  } = useCardSpendDeployments();
   const assets = useCardSpendableAssets();
-  const soEurSpendable = assets.some(asset => asset.symbol === 'soEUR');
-  const soEurRate = useVaultExchangeRate('EUR', soEurSpendable);
-  const { usdPerEur, isLoading: isCardDetailsLoading } = useMainCurrency();
+  const soEurAsset = assets.find(asset => asset.symbol === 'soEUR');
+  const soEurRate = useVaultExchangeRate('EUR', !!soEurAsset);
+  const {
+    usdPerEur,
+    isLoading: isCardDetailsLoading,
+    isError: isCardDetailsError,
+  } = useMainCurrency();
+  const baseEurcPrice = baseEurcUsdQuote(tokens);
+  const holdsSpendableSoEur =
+    !!soEurAsset &&
+    !!tokens?.some(token => matchesAsset(token, soEurAsset) && Number(token.balance) > 0);
+  const isCardRateUnavailable =
+    isCardDetailsError && baseEurcPrice === undefined && !(usdPerEur && usdPerEur > 0);
 
   const data = useMemo(
     () => sumCardSpendableUSD(tokens, assets, soEurUsdPerShare(tokens, soEurRate.data, usdPerEur)),
@@ -87,14 +103,18 @@ export const useCardSpendableBalanceUSD = (): {
   );
   const isDeploymentsUnanswered = isPending && fetchStatus !== 'idle';
   const isSoEurPricePending =
-    soEurSpendable &&
+    !!soEurAsset &&
     ((soEurRate.isPending && soEurRate.fetchStatus !== 'idle') ||
-      (isCardDetailsLoading && baseEurcUsdQuote(tokens) === undefined));
+      (isCardDetailsLoading && baseEurcPrice === undefined));
 
   return {
     data,
     isLoading: isLoading || isDeploymentsUnanswered || isSoEurPricePending,
     isSoEurPricePending,
+    isError:
+      !!error ||
+      (isDeploymentsError && deployments === undefined) ||
+      (holdsSpendableSoEur && (soEurRate.isError || isCardRateUnavailable)),
   };
 };
 

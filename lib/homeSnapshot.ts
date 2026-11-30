@@ -52,7 +52,9 @@ export type HomeSnapshot = {
   balance: { amount: number; symbol: string };
   hasFunds: boolean;
   hasCard: boolean;
-  /** Every Assets row, largest first, as last drawn. */
+  /** Whether the last draw used the grouped assets card. */
+  assetsSummary?: boolean;
+  /** The Assets rows as last drawn. */
   assets: HomeSnapshotAsset[];
 };
 
@@ -123,6 +125,7 @@ const isSnapshot = (value: unknown): value is HomeSnapshot => {
     typeof snapshot.balance.symbol === 'string' &&
     typeof snapshot.hasFunds === 'boolean' &&
     typeof snapshot.hasCard === 'boolean' &&
+    (snapshot.assetsSummary === undefined || typeof snapshot.assetsSummary === 'boolean') &&
     Array.isArray(snapshot.assets) &&
     snapshot.assets.every(isAsset)
   );

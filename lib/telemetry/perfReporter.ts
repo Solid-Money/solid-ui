@@ -71,6 +71,11 @@ export type PerfSampleInput = {
     slowestChain?: number;
     slowestChainMs?: number;
   };
+  /**
+   * Parts of the balance that could not be read when home became ready (lib/portfolioHealth),
+   * e.g. `savings.eth.price`. Never shown to the user; empty or absent when complete.
+   */
+  portfolioGaps?: string[];
   jsHeapMb?: number;
 };
 
@@ -139,6 +144,20 @@ const appVersion = (): string | undefined => {
 const compact = <T extends Record<string, unknown>>(value: T): T =>
   Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
 
+/** The endpoint takes up to 16 gap ids of up to 64 identifier characters each. */
+const MAX_PORTFOLIO_GAPS = 16;
+const MAX_GAP_LENGTH = 64;
+
+const portfolioGaps = (gaps: unknown): string[] | undefined => {
+  if (!Array.isArray(gaps)) return undefined;
+  const valid = [
+    ...new Set(
+      gaps.map(gap => ident(gap, MAX_GAP_LENGTH)).filter((gap): gap is string => gap !== undefined),
+    ),
+  ].slice(0, MAX_PORTFOLIO_GAPS);
+  return valid.length ? valid : undefined;
+};
+
 /** The sample as the endpoint validates it; anything out of range is clamped or left out. */
 export const toPerfSample = (input: PerfSampleInput, now = new Date()): PerfSample => {
   const platform = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
@@ -204,6 +223,7 @@ export const toPerfSample = (input: PerfSampleInput, now = new Date()): PerfSamp
       .map(query => compact(query))
       .slice(0, 10),
     tokenFetch,
+    portfolioGaps: portfolioGaps(input.portfolioGaps),
     networkType: ident(getNetworkType(), 16),
     jsHeapMb: int(input.jsHeapMb, 100_000),
   }) as PerfSample;
