@@ -20,7 +20,11 @@ import { SolidCashModuleV3_ABI } from '@/lib/abis/SolidCashModuleV3';
 import { track } from '@/lib/analytics';
 import { getCardSpendDeployments, getCardTransactions } from '@/lib/api';
 import { sanitizeTechnicalMessage } from '@/lib/errors';
-import { executeTransactions, USER_CANCELLED_TRANSACTION } from '@/lib/execute';
+import {
+  executeTransactions,
+  USER_CANCELLED_TRANSACTION,
+  UserOperationRevertedError,
+} from '@/lib/execute';
 import {
   buildStocksTurnOnTransactions,
   type EscrowedToken,
@@ -248,11 +252,26 @@ export const useStocksTurnOn = () => {
   const beginSession = () => ++sessionRef.current;
   const isCurrent = (session: number) => session === sessionRef.current;
 
+  // Every read of the two cores takes a number, and only the latest one started may publish to
+  // the shared cache entry `status` reads. Two reads can overlap (a background refetch and a
+  // Continue, or a stale check and a new one), and an older snapshot landing last would bring
+  // back a `needs-move` the chain has already moved past.
+  const readSeqRef = useRef(0);
+
   const query = useQuery({
     queryKey: [STOCKS_CORE_QUERY_KEY, safeAddress],
     queryFn: async () => {
+      const seq = ++readSeqRef.current;
       const v2Address = await resolveV2Address(queryClient, user?.userId);
-      return readStocksCore(safeAddress as Address, v2Address);
+      const snapshot = await readStocksCore(safeAddress as Address, v2Address);
+      // Superseded: keep what the newer read published rather than overwrite it.
+      if (seq !== readSeqRef.current) {
+        return (
+          queryClient.getQueryData<StocksCoreSnapshot>([STOCKS_CORE_QUERY_KEY, safeAddress]) ??
+          snapshot
+        );
+      }
+      return snapshot;
     },
     enabled: isConfigured && !!safeAddress,
     staleTime: 60_000,
@@ -267,9 +286,13 @@ export const useStocksTurnOn = () => {
 
   const readFresh = useCallback(async () => {
     if (!safeAddress) throw new Error('Your wallet is still setting up. Please try again shortly.');
+    const seq = ++readSeqRef.current;
     const v2Address = await resolveV2Address(queryClient, user?.userId);
     const snapshot = await readStocksCore(safeAddress, v2Address);
-    queryClient.setQueryData([STOCKS_CORE_QUERY_KEY, safeAddress], snapshot);
+    // The caller always gets its own read; only the latest read started reaches the cache.
+    if (seq === readSeqRef.current) {
+      queryClient.setQueryData([STOCKS_CORE_QUERY_KEY, safeAddress], snapshot);
+    }
     return snapshot;
   }, [queryClient, safeAddress, user?.userId]);
 
@@ -358,8 +381,9 @@ export const useStocksTurnOn = () => {
 
         return { kind: 'done', transactionHash: result.transactionHash, moved: needsMove };
       } catch (executeError) {
-        // Before the bundler took it, nothing was sent: an ordinary failure.
-        if (!accepted) throw executeError;
+        // Before the bundler took it, nothing was sent: an ordinary failure. A confirmed revert
+        // is final too: the batch is atomic, so nothing changed and it can be tried again.
+        if (!accepted || executeError instanceof UserOperationRevertedError) throw executeError;
 
         // After, the batch may already be in a block, or still on its way. Only the chain can
         // say it landed; nothing short of that is a "nothing changed".
