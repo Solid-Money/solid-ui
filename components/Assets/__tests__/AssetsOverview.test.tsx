@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { cashToken, portfolioFixture, spendFixture } from '@/components/Assets/__tests__/fixtures';
 import { AssetsOverview } from '@/components/Assets/AssetsScreen';
 import HomeAssetsCard from '@/components/Home/NewHome/HomeAssetsCard';
+import HomeAssetsSummaryCard from '@/components/Home/NewHome/HomeAssetsSummaryCard';
 import { PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
 import { groupPortfolioCash } from '@/lib/portfolio';
 
@@ -11,6 +12,7 @@ const { act, create } = jest.requireActual('react-test-renderer');
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), canGoBack: () => false, replace: jest.fn() },
 }));
+jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/hooks/usePortfolio', () => ({ usePortfolio: jest.fn() }));
 jest.mock('@/hooks/useActivityRefresh', () => ({ useActivityRefresh: jest.fn() }));
 jest.mock('@/hooks/useWirexBankAccounts', () => ({ useWirexUnifiedBalances: jest.fn() }));
@@ -31,6 +33,7 @@ jest.mock(
 );
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/components/ui/skeleton', () => 'Skeleton');
+jest.mock('@/components/Earn/YieldIcon', () => 'YieldIcon');
 jest.mock('@/components/RenderTokenIcon', () => 'TokenIcon');
 jest.mock('@/lib/getTokenIcon', () => () => ({ type: 'image', source: 'token-icon' }));
 jest.mock('@/components/BalanceHeadline', () => ({
@@ -354,4 +357,18 @@ it('stays out of the way when nothing could be listed yet', () => {
     pendingWithdrawals: [],
   });
   expect(root.toJSON()).toBeNull();
+});
+
+it('groups Earn, Cash and Borrowed when rendered in the pilot', () => {
+  const repay = jest.fn();
+  act(() => {
+    root = create(<HomeAssetsSummaryCard portfolio={portfolioFixture} onBorrowPress={repay} />);
+  });
+
+  expect(textContent()).toContain('Up to 4.5% APY');
+  expect(textContent()).toContain('USDC, ETH, FUSE');
+  expect(textContent()).toContain('−$350.00');
+
+  press('View Borrowed');
+  expect(repay).toHaveBeenCalledTimes(1);
 });

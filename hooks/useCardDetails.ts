@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { isDummyUserId } from '@/constants/dummyCard';
@@ -34,10 +34,11 @@ export const useCardDetails = () => {
   const detailsQuery = useQuery(cardDetailsQueryOptions(selectedUserId));
   const { provider } = useCardProvider();
   const isRealtimeLive = useRealtimeStore(selectIsRealtimeLive);
+  const hasRainCardDetails = !isDummyUser && provider === CardProvider.RAIN && !!detailsQuery.data;
   const balanceQuery = useQuery({
     queryKey: cardBalanceQueryKey(selectedUserId),
     queryFn: () => withRefreshToken(() => getCardBalance()),
-    enabled: !isDummyUser && provider === CardProvider.RAIN && !!detailsQuery.data,
+    enabled: hasRainCardDetails,
     retry: false,
     refetchInterval: isRealtimeLive ? CARD_BALANCE_LIVE_POLL_MS : CARD_BALANCE_POLL_MS,
   });
@@ -58,9 +59,19 @@ export const useCardDetails = () => {
     return details;
   }, [detailsQuery.data, provider, balanceQuery.data]);
 
+  const refetchDetails = detailsQuery.refetch;
+  const refetchRainBalance = balanceQuery.refetch;
+
+  const refetchWithBalance = useCallback(async () => {
+    if (!hasRainCardDetails) return refetchDetails();
+    const [details] = await Promise.all([refetchDetails(), refetchRainBalance()]);
+    return details;
+  }, [hasRainCardDetails, refetchDetails, refetchRainBalance]);
+
   return useMemo(
     () => ({
       ...detailsQuery,
+      refetchWithBalance,
       data: mergedData,
       isError: detailsQuery.isError || (provider === CardProvider.RAIN && balanceQuery.isError),
       error: detailsQuery.error ?? (provider === CardProvider.RAIN ? balanceQuery.error : null),
@@ -71,6 +82,7 @@ export const useCardDetails = () => {
     [
       detailsQuery,
       mergedData,
+      refetchWithBalance,
       provider,
       balanceQuery.isLoading,
       balanceQuery.isError,

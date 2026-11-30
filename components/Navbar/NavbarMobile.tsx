@@ -56,7 +56,7 @@ type NavbarMobileProps = {
   /** Left-side action shown for signed-in users. */
   leftAction?: 'profile' | 'back';
   /** Right-side action shown for signed-in users. 'help' replaces support with a single "?" button. */
-  rightAction?: 'default' | 'help' | 'none';
+  rightAction?: 'default' | 'card-support' | 'help' | 'none';
   onHelpPress?: () => void;
   /**
    * Animate the left/right buttons out while a card hero transition runs. Only the
@@ -133,7 +133,7 @@ const NavbarMobile = ({
     rightAction === 'none' ? null : rightAction === 'help' ? (
       <HeaderHelpButton onPress={() => onHelpPress?.()} />
     ) : (
-      <HeaderSupportButton />
+      <HeaderSupportButton variant={rightAction === 'card-support' ? 'card' : 'default'} />
     );
   const leftActionButton =
     leftAction === 'back' ? <BackButton variant="header" /> : <HeaderProfileButton />;

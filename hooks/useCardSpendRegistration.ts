@@ -2000,6 +2000,9 @@ export function useCardSpendRegistration({
 
     isLoading: query.isLoading,
     readError: query.error,
+    // v1 can answer even when the configured v2 contract read did not.
+    isV2ReadUnavailable: isEnabled && preferV2 && registration?.v2Available === false,
+    isReadPending: isEnabled && query.isPending && query.fetchStatus !== 'idle',
     isSwitchingMode: switchModeMutation.isPending,
     isRegistering: mutation.isPending,
     isUpdatingLimit: updateMutation.isPending,

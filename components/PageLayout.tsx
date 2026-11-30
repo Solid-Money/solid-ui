@@ -70,7 +70,7 @@ interface PageLayoutProps {
 
   // Mobile navbar right-side action override (e.g. Savings screen's "?" help button)
   mobileHeaderLeftAction?: 'profile' | 'back';
-  mobileHeaderRightAction?: 'default' | 'help' | 'none';
+  mobileHeaderRightAction?: 'default' | 'card-support' | 'help' | 'none';
   onMobileHeaderHelpPress?: () => void;
 
   // Animate the mobile navbar buttons out while a card hero transition runs

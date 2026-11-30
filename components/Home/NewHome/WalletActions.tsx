@@ -38,6 +38,7 @@ interface WalletActionsProps {
    * flow for either issuer, to the wallet with no card at all.
    */
   hasCard?: boolean;
+  uiRefresh?: boolean;
 }
 
 /**
@@ -55,11 +56,18 @@ interface WalletActionsProps {
  *   name. `canDepositToCard` stays false for them, which is what routes them here.
  * - No card → the wallet deposit flow.
  */
-const WalletActions = ({ hasFunds, hasCard }: WalletActionsProps) => {
+const WalletActions = ({ hasFunds, hasCard, uiRefresh = false }: WalletActionsProps) => {
   const compact = useCompactTabSummaryActions();
   const { provider } = useCardProvider();
   const fundsGoToCard = Boolean(hasCard) && canDepositToCard(provider);
-  const addFundsTrigger = <TabSummaryActionButton label="Add Funds" primary className="w-full" />;
+  const addFundsTrigger = (
+    <TabSummaryActionButton
+      label="Add Funds"
+      primary
+      className="w-full"
+      labelClassName={uiRefresh ? 'font-semibold' : undefined}
+    />
+  );
   const [isCardModalOpen, setIsCardModalOpen] = useState(false);
 
   return (
