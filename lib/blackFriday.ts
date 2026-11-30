@@ -74,7 +74,14 @@ export function blackFridayOffer(
     return undefined;
   }
 
-  const lockFuse = offer.lockAvailable && offer.lockFuse > 0 ? offer.lockFuse : undefined;
+  // Only a lock the sale actually lowers is shown as part of it. One quoted at
+  // the pre-sale amount or more read as the discounted price under "30% OFF"
+  // (a lock pinned before the sale, quoted by a backend that never re-priced
+  // it). And a tier the user already holds has nothing left to lock for.
+  const lockFuse =
+    offer.lockAvailable && offer.lockFuse > 0 && !offer.held && offer.lockFuse < design.beforeFuse
+      ? offer.lockFuse
+      : undefined;
   const cashbackTitle = benefits?.cardCashback.title;
   const rate = Number(cashbackTitle?.match(/^([0-9.]+)%$/)?.[1]);
   const cashbackCap = benefits?.cardCashbackCap.title.match(/[$€][\d,.]+/)?.[0];

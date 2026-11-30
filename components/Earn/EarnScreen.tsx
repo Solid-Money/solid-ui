@@ -7,6 +7,7 @@ import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
 import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
 import { useAPYs, useMaxAPY } from '@/hooks/useAnalytics';
+import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
 import { useVaultInterestEarned } from '@/hooks/useVaultInterestEarned';
@@ -30,6 +31,7 @@ import { openYieldProduct } from './yieldProducts';
  * container reads the data; `EarnView` lays it out.
  */
 export default function EarnScreen() {
+  const uiRefresh = useUiRefresh();
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   useVaultDetailPrefetch();
   const portfolio = usePortfolio();
@@ -148,6 +150,7 @@ export default function EarnScreen() {
       }
     >
       <EarnView
+        uiRefresh={uiRefresh}
         isLoading={isLoading}
         total={total}
         apyLabel={apyLabel}

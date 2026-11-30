@@ -1,0 +1,87 @@
+import React from 'react';
+
+import { EURC_TOKENS } from '@/constants/bridge';
+import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
+import { useCardSpendableBalanceUSD } from '@/hooks/useCardSpendableBalance';
+import { ADDRESSES } from '@/lib/config';
+import { TokenBalance, TokenType } from '@/lib/types';
+
+const { act, create } = jest.requireActual('react-test-renderer');
+
+const chainId = BASE_SPEND_DEPLOYMENT.chainId;
+const soEurAddress = ADDRESSES.base.soEurcVault;
+const eurcAddress = BASE_SPEND_DEPLOYMENT.spendTokenAddress ?? EURC_TOKENS[chainId].address;
+const mockDeployment = {
+  chainId,
+  available: true,
+  enabled: true,
+  spendTokens: [soEurAddress, eurcAddress],
+};
+let mockTokens: TokenBalance[];
+let mockCardDetailsError: boolean;
+
+jest.mock('@/lib/wagmi', () => ({}));
+jest.mock('@/hooks/useBalances', () => ({
+  useBalances: () => ({ tokens: mockTokens, isLoading: false }),
+}));
+jest.mock('@/hooks/useEuroSpendEnablement', () => ({
+  useCardSpendDeployments: () => ({
+    data: { deployments: [mockDeployment] },
+    isPending: false,
+    isError: false,
+  }),
+}));
+jest.mock('@/hooks/useSpendOrder', () => ({ useSpendOrder: () => ({ excluded: [] }) }));
+jest.mock('@/hooks/useVaultExchangeRate', () => ({
+  useVaultExchangeRate: () => ({ data: 1.2, isPending: false, isError: false }),
+}));
+jest.mock('@/hooks/useMainCurrency', () => ({
+  useMainCurrency: () => ({ isLoading: false, isError: mockCardDetailsError }),
+}));
+
+const holding = (ticker: string, address: string, quoteRate: number): TokenBalance => ({
+  contractTickerSymbol: ticker,
+  contractName: ticker,
+  contractAddress: address,
+  balance: '1000000',
+  contractDecimals: 6,
+  quoteRate,
+  type: TokenType.ERC20,
+  chainId,
+});
+
+const readBalance = () => {
+  let result: ReturnType<typeof useCardSpendableBalanceUSD> | undefined;
+  const Probe = () => {
+    const balance = useCardSpendableBalanceUSD();
+    React.useEffect(() => {
+      result = balance;
+    }, [balance]);
+    return null;
+  };
+  let root: ReturnType<typeof create>;
+  act(() => {
+    root = create(<Probe />);
+  });
+  act(() => root.unmount());
+  return result;
+};
+
+beforeEach(() => {
+  mockTokens = [holding('soEUR', soEurAddress, 0)];
+  mockCardDetailsError = true;
+});
+
+it('reports unavailable when card details fail and leave held soEUR unpriced', () => {
+  expect(readBalance()).toMatchObject({ isLoading: false, isError: true });
+});
+
+it('uses a Base EURC quote even when card details fail', () => {
+  mockTokens.push(holding('EURC', eurcAddress, 1));
+  expect(readBalance()).toMatchObject({ data: 2.2, isError: false });
+});
+
+it('keeps a successful card details read without a euro rate distinct from a failed read', () => {
+  mockCardDetailsError = false;
+  expect(readBalance()).toMatchObject({ isError: false });
+});

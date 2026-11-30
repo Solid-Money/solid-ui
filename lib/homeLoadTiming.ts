@@ -2,6 +2,7 @@ import { AppState, AppStateStatus } from 'react-native';
 
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
+import { getPortfolioGaps } from '@/lib/portfolioHealth';
 import { getAuthRefreshSince } from '@/lib/telemetry/authTiming';
 import { watchNetworkType } from '@/lib/telemetry/networkType';
 import { perfNow, spanMs } from '@/lib/telemetry/perfClock';
@@ -221,6 +222,7 @@ export const takeStartupLoadDetails = (origin?: number) => {
     slowQueries: slowQueriesSince(startup.startedAt),
     tokenFetch: tokenFetchFields(getTokenFetchTimingSince(startup.startedAt)),
     authRefreshMs: getAuthRefreshSince(startup.startedAt)?.ms,
+    portfolioGaps: getPortfolioGaps(),
     startedAt: startup.startedAt,
   };
 };
@@ -312,8 +314,12 @@ const finishResume = (
   const freshMs = spanMs(episode.startedAt, episode.freshAt ?? (timedOut ? at : undefined));
   const slow =
     !!timedOut || (homeReadyMs ?? 0) > 0 || (freshMs ?? 0) >= SLOW_FRESH_MS || stillLoading;
-  const sampleRate = slow ? 1 : FAST_RESUME_SAMPLE_RATE;
-  if (!slow && Math.random() >= sampleRate) return;
+  // A return where part of the balance couldn't be read is always reported, like a slow one:
+  // it is what developers need to see (lib/portfolioHealth).
+  const portfolioGaps = getPortfolioGaps();
+  const mustReport = slow || portfolioGaps.length > 0;
+  const sampleRate = mustReport ? 1 : FAST_RESUME_SAMPLE_RATE;
+  if (!mustReport && Math.random() >= sampleRate) return;
 
   const waits = gateWaits(episode, episode.startedAt);
   const queries = slowQueriesSince(episode.startedAt);
@@ -346,6 +352,7 @@ const finishResume = (
     token_pricing_ms: tokenFetch?.pricingMs,
     token_slowest_chain: tokenFetch?.slowestChain,
     token_failed_chains: tokenFetch?.failedChains.join(','),
+    portfolio_gaps: portfolioGaps.length ? portfolioGaps.join(',') : undefined,
   });
 
   reportPerfSample({
@@ -364,6 +371,7 @@ const finishResume = (
     gateWaits: waits,
     slowQueries: queries,
     tokenFetch: tokenFetchFields(tokenFetch),
+    portfolioGaps,
   });
 };
 

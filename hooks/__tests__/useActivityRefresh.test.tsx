@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react
 import { useActivityRefresh } from '@/hooks/useActivityRefresh';
 import { useSyncActivities, useSyncStore } from '@/hooks/useSyncActivities';
 import { fetchActivityEvents, syncActivities } from '@/lib/api';
+import { installDevLogSink } from '@/lib/telemetry/devLog';
 import {
   ActivityEvent,
   ActivityEvents,
@@ -154,7 +155,9 @@ describe('manual account refresh', () => {
   });
 
   it('reloads server rows after sync failure, waits for remaining queries and allows retry', async () => {
-    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const warnLog = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const devEvent = jest.fn();
+    installDevLogSink({ event: devEvent, issue: jest.fn(), breadcrumb: jest.fn() });
     (syncActivities as jest.Mock).mockRejectedValueOnce(new Error('Offline'));
     const balances = deferred<string>();
     observe(['tokenBalances', '0xABC'], () => balances.promise);
@@ -173,13 +176,19 @@ describe('manual account refresh', () => {
       await promise;
     });
     expect(results[0].isRefreshing).toBe(false);
-    expect(Toast.show).toHaveBeenCalledTimes(1);
+    // Never a "couldn't refresh, pull to try again" toast: developers get the failure instead.
+    expect(Toast.show).not.toHaveBeenCalled();
+    expect(devEvent).toHaveBeenCalledWith(
+      'account_refresh_failed',
+      expect.objectContaining({ failure_count: expect.any(Number) }),
+    );
     await act(async () => {
       await results[0].refetchAll();
     });
     expect(syncActivities).toHaveBeenCalledTimes(2);
     expect(results[0].isRefreshing).toBe(false);
-    errorLog.mockRestore();
+    installDevLogSink(null);
+    warnLog.mockRestore();
   });
 
   it('does not fetch shared caches for an account left during sync', async () => {

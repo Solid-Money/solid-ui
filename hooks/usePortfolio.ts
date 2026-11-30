@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Address, formatUnits, zeroAddress } from 'viem';
-import { fuse, mainnet } from 'viem/chains';
+import { Address, formatUnits, parseUnits, zeroAddress } from 'viem';
+import { base, fuse, mainnet } from 'viem/chains';
 
+import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
 import { useMaxAPY } from '@/hooks/useAnalytics';
 import { usePendingBaseWithdrawals } from '@/hooks/useBaseWithdrawRequests';
 import { useBtcPriceQuery } from '@/hooks/useBtcPriceUsd';
@@ -10,8 +11,8 @@ import { useCardDetails } from '@/hooks/useCardDetails';
 import { useCardProvider } from '@/hooks/useCardProvider';
 import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
 import { useCardStatus } from '@/hooks/useCardStatus';
-import { useNativePriceQuery } from '@/hooks/useNativePriceUsd';
-import { usePortfolioCustody } from '@/hooks/usePortfolioCustody';
+import { PriceUnavailableError, useNativePriceQuery } from '@/hooks/useNativePriceUsd';
+import { CreditModuleRef, usePortfolioCustody } from '@/hooks/usePortfolioCustody';
 import { useTierMembership } from '@/hooks/useTierMembership';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
 import useUser from '@/hooks/useUser';
@@ -22,13 +23,20 @@ import {
   bridgedShareValues,
   cashValue,
   groupPortfolioCash,
+  portfolioShareVaultType,
   portfolioTotals,
-  portfolioVaultType,
   savingsUsdValue,
   sumKnownValues,
   sumPortfolioValues,
   vaultShareHoldings,
 } from '@/lib/portfolio';
+import {
+  gapId,
+  getPortfolioVerdictRevision,
+  notePortfolioAccount,
+  notePortfolioHealth,
+  subscribePortfolioVerdict,
+} from '@/lib/portfolioHealth';
 import { refreshAccountQueries } from '@/lib/refreshAccountQueries';
 import { Vault, VaultType } from '@/lib/types';
 import { hasCard } from '@/lib/utils';
@@ -47,13 +55,42 @@ const PORTFOLIO_VAULTS = LIVE_VAULTS.filter(
   (vault): vault is Vault & { type: UsdVaultType } => !isEurVault(vault.type),
 );
 
-const CREDIT_MODULES = [
-  ...new Set(
-    [ADDRESSES.fuse.cashModuleV2, ...ADDRESSES.fuse.retiredCashModulesV2].filter(
-      address => address.toLowerCase() !== zeroAddress,
-    ),
-  ),
-];
+/**
+ * Every card credit module a Safe can owe to or have collateral escrowed in: the Fuse core and
+ * the cores it replaced, and the Base instance (EURC, with its own book of debt and collateral).
+ * Leaving one out reads its debt as nothing: a Base borrower's headline would count the
+ * collateral's worth but not what is owed against it.
+ */
+export const CREDIT_MODULES: readonly CreditModuleRef[] = [
+  ...[ADDRESSES.fuse.cashModuleV2, ...ADDRESSES.fuse.retiredCashModulesV2]
+    .filter(address => !!address && address.toLowerCase() !== zeroAddress)
+    .map(address => ({ chainId: fuse.id, address })),
+  ...(BASE_SPEND_DEPLOYMENT.moduleAddress
+    ? [{ chainId: base.id, address: BASE_SPEND_DEPLOYMENT.moduleAddress }]
+    : []),
+].filter(
+  (module, index, all) =>
+    all.findIndex(
+      other =>
+        other.chainId === module.chainId &&
+        other.address.toLowerCase() === module.address.toLowerCase(),
+    ) === index,
+);
+
+/**
+ * The soEURC→EURC rate in the accountant's own 6-decimal fixed point. useVaultExchangeRate reads
+ * it as an integer and divides by 10⁶, so the integer comes back exactly from 6 decimal places.
+ * Missing or unusable reads as 1:1, as the wallet's soEURC figure does.
+ */
+const SOEURC_RATE_DECIMALS = 6;
+const SOEURC_RATE_ONE = 10n ** BigInt(SOEURC_RATE_DECIMALS);
+const soEurcRateUnits = (rate: number | undefined): bigint =>
+  rate !== undefined && Number.isFinite(rate) && rate > 0
+    ? parseUnits(rate.toFixed(SOEURC_RATE_DECIMALS), SOEURC_RATE_DECIMALS)
+    : SOEURC_RATE_ONE;
+
+/** `unpriced.<SYMBOL>`: a holding the price lookups could not value. */
+const unpricedGap = (symbol: string | undefined) => gapId('unpriced', symbol || 'unknown');
 
 /** One reconciled model for the home summary and the full Assets screen. */
 export function usePortfolio() {
@@ -102,11 +139,38 @@ export function usePortfolio() {
     (exactSavings?.[VaultType.ETH] ?? 0) > 0,
   );
   const btcPrice = useBtcPriceQuery((exactSavings?.[VaultType.BTC] ?? 0) > 0);
-  const holdsEurYield = (savings.eurValue ?? 0) > 0;
+  // soEURC escrowed as Base credit collateral is still the user's EUR Yield. Summed exactly in
+  // token units (bigint, at the finest decimals among them) and valued in fixed point at the
+  // soEURC rate; each figure becomes a number once, for display, like every other on screen.
+  const escrowedEur = useMemo(() => {
+    const escrowed = (credit?.collateral ?? []).filter(
+      token => portfolioShareVaultType(token.contractAddress) === VaultType.EUR,
+    );
+    if (!escrowed.length) return { shares: 0, valueEur: 0 };
+    const decimals = Math.max(...escrowed.map(token => token.contractDecimals));
+    const total = escrowed.reduce(
+      (sum, token) =>
+        sum + BigInt(token.balance) * 10n ** BigInt(decimals - token.contractDecimals),
+      0n,
+    );
+    // 1:1 until the rate is read, as the wallet's soEURC figure does.
+    const rate = soEurcRateUnits(savings.eurRate);
+    return {
+      shares: Number(formatUnits(total, decimals)),
+      valueEur: Number(formatUnits((total * rate) / SOEURC_RATE_ONE, decimals)),
+    };
+  }, [credit, savings.eurRate]);
+  const holdsEurYield = (savings.eurValue ?? 0) > 0 || escrowedEur.shares > 0;
   // Only for the "≈ $" line beside soEURC's euro value; it never enters a dollar total.
   const eurcPrice = useQuery({
     queryKey: ['eurcPriceUsd'],
-    queryFn: () => fetchTokenPriceUsd('EURC'),
+    // Throws rather than resolving to undefined, so a missed lookup is retried (see
+    // PriceUnavailableError).
+    queryFn: async () => {
+      const price = await fetchTokenPriceUsd('EURC');
+      if (price != null && Number(price) > 0) return price;
+      throw new PriceUnavailableError('EURC');
+    },
     enabled: holdsEurYield,
     staleTime: 60_000,
   });
@@ -135,9 +199,11 @@ export function usePortfolio() {
 
     // Each vault: savings on its own networks + shares bridged elsewhere + shares escrowed as
     // credit collateral. An unknown part leaves the vault showing what is known, flagged.
+    const gaps: string[] = [];
     const earnAssets = PORTFOLIO_VAULTS.map(vault => {
+      // By address on any chain: a share escrowed on Base is the same product as one on Fuse.
       const heldCollateral = collateral.filter(
-        token => portfolioVaultType(token.contractAddress, token.chainId) === vault.type,
+        token => portfolioShareVaultType(token.contractAddress) === vault.type,
       );
       const escrowedValue = !credit
         ? undefined
@@ -149,11 +215,14 @@ export function usePortfolio() {
               ),
             ),
           );
-      const parts = sumKnownValues([
-        exactSavings?.[vault.type],
-        vault.type in bridged ? bridged[vault.type] : 0,
-        escrowedValue,
-      ]);
+      const bridgedValue = vault.type in bridged ? bridged[vault.type] : 0;
+      const parts = sumKnownValues([exactSavings?.[vault.type], bridgedValue, escrowedValue]);
+      const vaultKey = String(vault.type).toLowerCase();
+      if (exactSavings?.[vault.type] === undefined)
+        gaps.push(gapId('savings', vaultKey, savings.exactGapsByVault?.[vault.type] ?? 'unknown'));
+      if (bridgedValue === undefined) gaps.push(gapId('bridged', vaultKey));
+      // No custody read at all is the `credit` gap below; this is collateral it could not price.
+      if (credit && escrowedValue === undefined) gaps.push(gapId('collateral', vaultKey));
       const apy = apys[vault.type];
       const price =
         vault.type === VaultType.ETH
@@ -191,6 +260,11 @@ export function usePortfolio() {
       !wallet.error &&
       wallet.failedChainIds.length === 0 &&
       cash.unpricedCount === 0;
+    if (walletUnavailable) gaps.push('wallet');
+    else if (wallet.error) gaps.push(gapId('wallet', 'stale'));
+    for (const chainId of wallet.failedChainIds) gaps.push(gapId('wallet', 'chain', chainId));
+    for (const asset of cashAssets)
+      if (asset.valueUsd === undefined) gaps.push(unpricedGap(asset.symbol));
 
     const lockedTotal =
       lockedFuse === undefined ? undefined : savingsUsdValue(lockedFuse, Number(fusePrice.data));
@@ -201,6 +275,12 @@ export function usePortfolio() {
         : undefined;
     const hasIncompleteCard = cardStatus.isError || (cardHasOwnBalance && cardDetails.isError);
     const debt = credit?.debtUsd;
+    if (lockedFuse === undefined) gaps.push('lock');
+    else if (lockedTotal === undefined) gaps.push(gapId('price', 'fuse'));
+    if (hasIncompleteCard || cardBalance === undefined) gaps.push('card');
+    if (!credit) gaps.push('credit');
+    if (pendingWithdrawals.withdrawals.some(item => item.amountUsd === undefined))
+      gaps.push('withdrawals');
     const totals = portfolioTotals({
       earn: earn.total,
       locked: lockedTotal,
@@ -230,14 +310,20 @@ export function usePortfolio() {
     const monthlyYield = periodYield(12);
 
     // EUR Yield, held in euros. Its dollar figure is an estimate for display and ordering only.
+    // soEURC escrowed as Base credit collateral is still the user's: it counts here, at the same
+    // rate as the wallet's shares (1:1 until the rate is read, as the wallet figure does).
     const usdPerEurc = Number(eurcPrice.data);
+    const eurValue =
+      savings.eurValue === undefined ? undefined : savings.eurValue + escrowedEur.valueEur;
     const eurYield =
-      savings.eurValue === undefined
+      eurValue === undefined
         ? undefined
         : {
-            valueEur: savings.eurValue,
-            valueUsdEstimate: usdPerEurc > 0 ? savings.eurValue * usdPerEurc : undefined,
-            shareAmount: savings.eurShares ?? 0,
+            valueEur: eurValue,
+            valueUsdEstimate: usdPerEurc > 0 ? eurValue * usdPerEurc : undefined,
+            shareAmount: (savings.eurShares ?? 0) + escrowedEur.shares,
+            escrowedShareAmount: escrowedEur.shares,
+            backsCredit: escrowedEur.shares > 0,
             apy: !eurApy.isAPYsLoading && eurApy.maxAPY > 0 ? eurApy.maxAPY : undefined,
           };
 
@@ -260,6 +346,9 @@ export function usePortfolio() {
       eurYield,
       pendingWithdrawals: pendingWithdrawals.withdrawals,
       withdrawingTotal: pendingWithdrawals.totalUsd,
+      /** Debt owed to the Fuse modules, which the card's spend registration describes. */
+      fuseDebt: credit ? (credit.debtUsdByChain[fuse.id] ?? 0) : undefined,
+      modelGaps: gaps,
       ...totals,
     };
   }, [
@@ -268,6 +357,7 @@ export function usePortfolio() {
     wallet.error,
     wallet.failedChainIds,
     exactSavings,
+    savings.exactGapsByVault,
     usdApy,
     fuseApy,
     ethApy,
@@ -275,6 +365,7 @@ export function usePortfolio() {
     btcApy,
     savings.eurValue,
     savings.eurShares,
+    escrowedEur,
     eurcPrice.data,
     lockedFuse,
     fusePrice.data,
@@ -297,14 +388,70 @@ export function usePortfolio() {
     ((lockedFuse ?? 0) > 0 && fusePrice.isLoading) ||
     cardStatus.isLoading ||
     (cardHasOwnBalance && cardDetails.isLoading);
-  // "Some balances are unavailable": anything missing, unpriced or stale. Drives the banner and
-  // the incomplete marker; it never replaces the figures that did load.
-  const isError =
-    !isLoading &&
-    (!model.isComplete ||
-      membership.isError ||
-      ((lockedFuse ?? 0) > 0 && fusePrice.isError) ||
-      ((model.debt ?? 0) > 0 && !creditDetailsAvailable));
+  // Incomplete: anything missing, unpriced or stale. Never shown to the user and never replaces
+  // the figures that did load; it keeps partial figures out of the home snapshot, and its
+  // `gaps` (which parts) are retried quietly and reported to developers (lib/portfolioHealth).
+  const { modelGaps, fuseDebt, ...portfolio } = model;
+  const gaps = useMemo(() => {
+    if (isLoading) return [];
+    const list = [...modelGaps];
+    // A refetch that failed keeps the last figures on screen, but they are no longer current.
+    if (custody.credit.isError) list.push('credit');
+    if (custody.locked.isError) list.push('lock');
+    if (membership.isError) list.push('membership');
+    if ((lockedFuse ?? 0) > 0 && fusePrice.isError && !list.includes('price.fuse'))
+      list.push('price.fuse');
+    // The same for savings valued at a price whose refetch failed: the savings hook reads the
+    // same price queries, and keeps valuing at the last price, so it reports no gap of its own.
+    const priceFailed: [UsdVaultType, boolean][] = [
+      [VaultType.FUSE, fusePrice.isError],
+      [VaultType.ETH, ethPrice.isError],
+      [VaultType.BTC, btcPrice.isError],
+    ];
+    for (const [type, failed] of priceFailed)
+      if (failed && (exactSavings?.[type] ?? 0) > 0)
+        list.push(gapId('savings', String(type).toLowerCase(), 'price'));
+    // A Fuse debt whose position the spend registration could not describe. Debt owed only to
+    // Base is described by the card's credit screen, not by this registration.
+    if ((fuseDebt ?? 0) > 0 && !creditDetailsAvailable) list.push(gapId('credit', 'details'));
+    if (!portfolio.isComplete && !list.length) list.push('unknown');
+    return [...new Set(list)].sort();
+  }, [
+    isLoading,
+    modelGaps,
+    custody.credit.isError,
+    custody.locked.isError,
+    membership.isError,
+    lockedFuse,
+    fusePrice.isError,
+    ethPrice.isError,
+    btcPrice.isError,
+    exactSavings,
+    fuseDebt,
+    creditDetailsAvailable,
+    portfolio.isComplete,
+  ]);
+  const isError = !isLoading && gaps.length > 0;
+  const gapsKey = gaps.join(',');
+  // Moves on when the quiet retries end: this render then reads the queries as the last refetch
+  // left them, and its report settles whether the gaps persisted (lib/portfolioHealth).
+  const verdictRevision = useSyncExternalStore(
+    subscribePortfolioVerdict,
+    getPortfolioVerdictRevision,
+    getPortfolioVerdictRevision,
+  );
+  useEffect(() => {
+    // While loading the gaps are unknown, but whose portfolio this is already is: another
+    // account's gaps and retries end now.
+    if (isLoading) notePortfolioAccount(user?.userId);
+    else
+      notePortfolioHealth(
+        queryClient,
+        user?.userId,
+        gapsKey ? gapsKey.split(',') : [],
+        verdictRevision,
+      );
+  }, [isLoading, gapsKey, queryClient, user?.userId, verdictRevision]);
   const refresh = useCallback(
     () =>
       user?.safeAddress
@@ -329,9 +476,11 @@ export function usePortfolio() {
     lastPendingIds.current = pendingIds;
   }, [pendingIds, queryClient, user?.userId, user?.safeAddress]);
   return {
-    ...model,
+    ...portfolio,
     isLoading,
     isError,
+    /** Which parts are missing, for diagnostics only (see lib/portfolioHealth). */
+    gaps,
     refresh,
     nextUnlockAt: membership.data?.lock.nextUnlockAt,
     hasCardBalance,

@@ -1,7 +1,7 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { useFeatureAccess, useHasFeature } from '@/hooks/useFeatureAccess';
+import { useFeatureAccess, useHasFeature, useUiRefresh } from '@/hooks/useFeatureAccess';
 import { getFeatureAccess } from '@/lib/api';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -13,15 +13,23 @@ jest.mock('@/hooks/useUser', () => ({
   default: () => ({ user: mockUser.current }),
 }));
 
-const mockUser: { current: { userId: string } | undefined } = { current: undefined };
+jest.mock('@/store/useUserStore', () => ({
+  useUserStore: (select: (state: { pendingAuthUserId: string | null }) => unknown) =>
+    select({ pendingAuthUserId: mockUser.pendingAuthUserId }),
+}));
+
+const mockUser: {
+  current: { userId: string } | undefined;
+  pendingAuthUserId: string | null;
+} = { current: undefined, pendingAuthUserId: null };
 const mockGetFeatureAccess = getFeatureAccess as jest.MockedFunction<typeof getFeatureAccess>;
 
 /** Mount the hook, let its query settle, and report what it answered. */
-const run = async (feature: 'onramper' | 'cashout') => {
+const run = async (useAccess: () => boolean) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const answers: boolean[] = [];
   const Probe = () => {
-    answers.push(useHasFeature(feature));
+    answers.push(useAccess());
     return null;
   };
   let root: any;
@@ -45,6 +53,7 @@ beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   jest.clearAllMocks();
   mockUser.current = { userId: 'user-1' };
+  mockUser.pendingAuthUserId = null;
 });
 
 it('answers with what the server says for that feature', async () => {
@@ -52,32 +61,54 @@ it('answers with what the server says for that feature', async () => {
     features: { cashApp: true, onramper: true, cashout: false },
   });
 
-  expect((await run('onramper')).at(-1)).toBe(true);
-  expect((await run('cashout')).at(-1)).toBe(false);
+  expect((await run(() => useHasFeature('onramper'))).at(-1)).toBe(true);
+  expect((await run(() => useHasFeature('cashout'))).at(-1)).toBe(false);
 });
 
 it('is closed until the server answers, so nothing flashes on', async () => {
   mockGetFeatureAccess.mockResolvedValue({ features: { onramper: true } });
 
-  expect((await run('onramper'))[0]).toBe(false);
+  expect((await run(() => useHasFeature('onramper')))[0]).toBe(false);
+});
+
+it.each([true, false, undefined])(
+  'uses only Onramper access to enable the UI pilot (%s)',
+  async onramper => {
+    mockGetFeatureAccess.mockResolvedValue({
+      features: { onramper, swap: true, cashout: true },
+    });
+
+    const answers = await run(useUiRefresh);
+
+    expect(answers[0]).toBe(false);
+    expect(answers.at(-1)).toBe(onramper === true);
+  },
+);
+
+it('withholds the UI pilot during a passkey account switch', async () => {
+  mockUser.pendingAuthUserId = 'user-1';
+  mockGetFeatureAccess.mockResolvedValue({ features: { onramper: true } });
+
+  expect(await run(useUiRefresh)).not.toContain(true);
+  expect(mockGetFeatureAccess).not.toHaveBeenCalled();
 });
 
 it('stays closed when the request fails', async () => {
   mockGetFeatureAccess.mockRejectedValue(new Error('offline'));
 
-  expect(await run('onramper')).not.toContain(true);
+  expect(await run(() => useHasFeature('onramper'))).not.toContain(true);
 });
 
 it('stays closed for a feature the server does not name', async () => {
   mockGetFeatureAccess.mockResolvedValue({ features: {} });
 
-  expect((await run('cashout')).at(-1)).toBe(false);
+  expect((await run(() => useHasFeature('cashout'))).at(-1)).toBe(false);
 });
 
 it('does not ask without a signed-in user', async () => {
   mockUser.current = undefined;
 
-  expect(await run('onramper')).not.toContain(true);
+  expect(await run(() => useHasFeature('onramper'))).not.toContain(true);
   expect(mockGetFeatureAccess).not.toHaveBeenCalled();
 });
 

@@ -55,6 +55,7 @@ const render = (override: Partial<SpendModeFigures> = {}) => {
   act(() => {
     tree = create(
       <HomeSpendCashbackTiles
+        variant="card"
         figures={{
           mode: 'cash',
           canChangeMode: true,
@@ -225,7 +226,7 @@ test.each(['cash', 'credit', 'smart'] as const)(
   },
 );
 
-test('opens the mode picker over Home without opening card details', () => {
+test('opens the mode picker without opening the card details pane', () => {
   const tree = render();
   const mode = tree.root.findAll(
     (node: any) =>

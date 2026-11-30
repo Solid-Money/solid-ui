@@ -9,11 +9,13 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { BlurView } from 'expo-blur';
 import * as DialogPrimitive from '@rn-primitives/dialog';
 
 import { AppToast } from '@/components/Toast';
 import { CIRCULAR_CONTROL_CLASS_NAME } from '@/components/ui/circular-control';
+import { DialogEntranceContext } from '@/components/ui/dialog-entrance';
 import { useDimension } from '@/hooks/useDimension';
 import { X } from '@/lib/icons/X';
 import { cn } from '@/lib/utils';
@@ -113,6 +115,33 @@ const DialogOverlay = Platform.select({
   web: DialogOverlayWeb,
   default: DialogOverlayNative,
 });
+
+const NativeDialogBody = ({
+  children,
+  isScreenMedium,
+  fullWidth,
+}: React.PropsWithChildren<{ isScreenMedium: boolean; fullWidth: boolean }>) => {
+  const [entered, setEntered] = React.useState(false);
+  const finishEntrance = React.useCallback(() => setEntered(true), []);
+  const entering = (
+    isScreenMedium
+      ? FadeIn.duration(150)
+      : FadeInDown.springify().stiffness(300).damping(12).mass(0.8)
+  ).withCallback(finished => {
+    'worklet';
+    if (finished) scheduleOnRN(finishEntrance);
+  });
+
+  return (
+    <Animated.View
+      className={fullWidth ? 'w-full' : undefined}
+      entering={entering}
+      exiting={FadeOutDown.duration(180)}
+    >
+      <DialogEntranceContext.Provider value={entered}>{children}</DialogEntranceContext.Provider>
+    </Animated.View>
+  );
+};
 
 const DialogContent = React.forwardRef<
   DialogPrimitive.ContentRef,
@@ -245,11 +274,7 @@ const DialogContent = React.forwardRef<
       };
     }, [isWebBounce]);
 
-    const enteringAnimation = isScreenMedium
-      ? FadeIn.duration(150)
-      : Platform.OS === 'web'
-        ? undefined // Using useAnimatedStyle for web instead
-        : FadeInDown.springify().stiffness(300).damping(12).mass(0.8);
+    const webEntering = isScreenMedium ? FadeIn.duration(150) : undefined;
 
     const content = (
       <DialogPrimitive.Content
@@ -312,13 +337,9 @@ const DialogContent = React.forwardRef<
                   : 'justify-center',
             )}
           >
-            <Animated.View
-              className={isNativeBottomSheet ? 'w-full' : undefined}
-              entering={enteringAnimation}
-              exiting={FadeOutDown.duration(180)}
-            >
+            <NativeDialogBody isScreenMedium={isScreenMedium} fullWidth={isNativeBottomSheet}>
               {content}
-            </Animated.View>
+            </NativeDialogBody>
             <AppToast />
           </View>
         </DialogPortal>
@@ -371,7 +392,7 @@ const DialogContent = React.forwardRef<
       <DialogPortal hostName={portalHost}>
         <DialogOverlay className={cn(shouldAlignTop && 'justify-start', overlayClassName)}>
           <Animated.View
-            entering={enteringAnimation}
+            entering={webEntering}
             exiting={isScreenMedium ? FadeOut.duration(150) : FadeOutDown.duration(180)}
             style={isWebBounce ? webBounceStyle : undefined}
           >

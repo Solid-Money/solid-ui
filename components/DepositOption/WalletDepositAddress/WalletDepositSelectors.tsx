@@ -28,11 +28,17 @@ const LIST_TOP = 35 + 12;
 /** Tall enough to cover the QR card the open list floats over. */
 const BACKDROP_HEIGHT = 900;
 /**
- * About eight rows. Only applied once rhino.fi's other chains lengthen the list: it
- * floats over the screen rather than in its flow, so rows past the end of the
- * content beneath could never be scrolled to.
+ * About eight rows, past which the list scrolls on its own. It floats over the
+ * screen rather than in its flow, so rows past the end of the content beneath
+ * could never be scrolled to: see `NETWORK_LIST_BOTTOM`.
  */
 const LONG_LIST_MAX_HEIGHT = 420;
+/**
+ * The furthest the open list reaches below the top of the selectors. The address
+ * screen keeps its scroll content at least this tall while the list is open, so
+ * every row stays reachable however short the content beneath is.
+ */
+export const NETWORK_LIST_BOTTOM = LIST_TOP + LONG_LIST_MAX_HEIGHT;
 
 const styles = StyleSheet.create({
   overlay: {
@@ -44,7 +50,7 @@ const styles = StyleSheet.create({
   backdrop: {
     height: BACKDROP_HEIGHT,
   },
-  longList: {
+  list: {
     maxHeight: LONG_LIST_MAX_HEIGHT,
   },
 });
@@ -290,18 +296,16 @@ export const WalletDepositNetworkList = ({
         className="overflow-hidden rounded-[15px] bg-card web:shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
         style={styles.overlay}
       >
-        {extraNetworks.length ? (
-          <ScrollView
-            style={styles.longList}
-            nestedScrollEnabled
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {rows}
-          </ScrollView>
-        ) : (
-          rows
-        )}
+        {/* Bounded whether or not rhino.fi's other chains lengthen the list, so
+            it never reaches past `NETWORK_LIST_BOTTOM`. */}
+        <ScrollView
+          style={styles.list}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {rows}
+        </ScrollView>
       </View>
     </>
   );

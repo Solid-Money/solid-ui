@@ -48,6 +48,7 @@ import { CARD_FROZEN_BY_SOLID_MESSAGE } from '@/constants/errors';
 import { path } from '@/constants/path';
 import { useBaseCreditInstance } from '@/hooks/useCardCreditPositions';
 import { useCardDetails } from '@/hooks/useCardDetails';
+import { useCardFreeze } from '@/hooks/useCardFreeze';
 import { useCardProvider } from '@/hooks/useCardProvider';
 import {
   CardSpendRegistrationSource,
@@ -92,7 +93,7 @@ const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
  * these sections animate in, both over the one app background, which is exactly
  * what the design's timeline describes.
  */
-const CardDetailsPane = () => {
+const CardDetailsPane = ({ uiRefresh = false }: { uiRefresh?: boolean }) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   // On desktop this pane is a column beside the sidebar, not the whole window.
@@ -115,6 +116,7 @@ const CardDetailsPane = () => {
   );
 
   const { data: cardDetails, refetch, dataUpdatedAt } = useCardDetails();
+  const refreshFreeze = useCardFreeze(cardDetails);
   const { data: cardStatus } = useCardStatus();
   // Rain sunset: the card-closing notice under the card art.
   const { sunset: rainSunset } = useRainSunset();
@@ -373,6 +375,7 @@ const CardDetailsPane = () => {
       >
         <View className="mx-auto w-full max-w-[40rem] px-4" style={columnAlignmentStyle}>
           <CardRevealSection
+            uiRefresh={uiRefresh}
             last4={cardDetails?.card_details?.last_4}
             cardholderName={cardDetails?.cardholder_name}
             provider={provider}
@@ -392,9 +395,9 @@ const CardDetailsPane = () => {
             <HeroEnter spec={HERO_ENTER.actions} style={styles.actionsRow}>
               <CardActionsRow
                 isCardFrozen={isCardFrozen}
-                canToggleFreeze={canToggleFreeze}
-                isFreezing={isFreezing}
-                onFreezeToggle={handleFreezeToggle}
+                canToggleFreeze={uiRefresh ? refreshFreeze.canToggleFreeze : canToggleFreeze}
+                isFreezing={uiRefresh ? refreshFreeze.isFreezing : isFreezing}
+                onFreezeToggle={uiRefresh ? refreshFreeze.onFreezeToggle : handleFreezeToggle}
                 onManagePress={openSpendSheet}
                 canAddFunds={canAddFundsToCard(fundsAccess)}
               />
@@ -575,6 +578,7 @@ const CardDetailsPane = () => {
           setIsAddToWalletOpen(true);
         }}
         canWithdraw={canWithdrawFromCard(fundsAccess)}
+        freeze={uiRefresh ? refreshFreeze : undefined}
       />
       {/* Gated on `isOpen` like every other modal here: this pane stays mounted
           behind the wallet screen, and a modal that ignored that would reopen

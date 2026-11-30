@@ -29,6 +29,71 @@ describe('Black Friday tier presentation', () => {
     });
   });
 
+  /** An early Prime locker, before the backend re-priced pinned locks. */
+  it('never shows a lock at the pre-sale price as the sale price', () => {
+    const ultra: TierOffer = {
+      ...prime,
+      tier: RewardsTier.ULTRA,
+      annualFeeUsd: 999,
+      firstYearFeeUsd: 699,
+      lockFuse: 600_000,
+    };
+
+    const offer = blackFridayOffer(RewardsTier.ULTRA, ultra, undefined, live, now);
+
+    expect(offer).toMatchObject({ beforeUsd: 999, saleUsd: 699 });
+    expect(offer?.lockFuse).toBeUndefined();
+    expect(offer?.beforeFuse).toBeUndefined();
+  });
+
+  it('strikes the pre-sale amount through once the lock is quoted at the sale price', () => {
+    const ultra: TierOffer = {
+      ...prime,
+      tier: RewardsTier.ULTRA,
+      annualFeeUsd: 999,
+      firstYearFeeUsd: 699,
+      lockFuse: 420_000,
+    };
+
+    expect(blackFridayOffer(RewardsTier.ULTRA, ultra, undefined, live, now)).toMatchObject({
+      beforeFuse: 600_000,
+      lockFuse: 420_000,
+    });
+  });
+
+  /** A lock pinned before an earlier price rise is cheaper still, and theirs. */
+  it('shows a lock below the sale price without a pre-sale amount', () => {
+    const offer = blackFridayOffer(
+      RewardsTier.ULTRA,
+      {
+        ...prime,
+        tier: RewardsTier.ULTRA,
+        annualFeeUsd: 999,
+        firstYearFeeUsd: 699,
+        lockFuse: 400_000,
+      },
+      undefined,
+      live,
+      now,
+    );
+
+    expect(offer?.lockFuse).toBe(400_000);
+    expect(offer?.beforeFuse).toBeUndefined();
+  });
+
+  it('offers no lock for a tier the user already holds', () => {
+    const offer = blackFridayOffer(
+      RewardsTier.PRIME,
+      { ...prime, held: true },
+      undefined,
+      live,
+      now,
+    );
+
+    expect(offer).toMatchObject({ beforeUsd: 199, saleUsd: 139 });
+    expect(offer?.lockFuse).toBeUndefined();
+  });
+
   it('hides sale presentation when Promotions is switched off, even with a cached quote', () => {
     expect(
       blackFridayOffer(RewardsTier.PRIME, prime, undefined, { ...live, enabled: false }, now),

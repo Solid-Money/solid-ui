@@ -79,6 +79,7 @@ import {
 } from '@/lib/queryPersistence';
 import { markStartup } from '@/lib/startupTiming';
 import { isSupportChatFocused, SUPPORT_PUSH_TYPE } from '@/lib/support/focus';
+import { installDevLog } from '@/lib/telemetry/devLogSink';
 import { installShownErrorReporter } from '@/lib/telemetry/installShownErrorReporter';
 import { installToastReporter } from '@/lib/telemetry/installToastReporter';
 import { setCurrentScreen } from '@/lib/telemetry/reportError';
@@ -181,6 +182,8 @@ configureObserve();
 installShownErrorReporter();
 installToastReporter();
 installSentryUserSync();
+// Developer-only diagnostics (lib/telemetry/devLog) go to GlitchTip and Amplitude from here on.
+installDevLog();
 
 export function ErrorBoundary(props: ErrorBoundaryProps) {
   return <AppErrorBoundary {...props} />;

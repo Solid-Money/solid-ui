@@ -32,10 +32,17 @@ const tileRipple =
 
 type HomeSpendCashbackTilesProps = {
   figures: Pick<SpendModeFigures, 'mode' | 'canChangeMode' | 'availableToSpend' | 'isLoading'>;
+  spendLabel?: string;
+  variant?: 'home' | 'card';
 };
 
 /** Figma 27864:7806 / 27864:7789, beneath the Wirex card on home. */
-const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
+const HomeSpendCashbackTiles = ({
+  figures,
+  spendLabel,
+  variant = 'home',
+}: HomeSpendCashbackTilesProps) => {
+  const isCardTab = variant === 'card';
   const [tileWidth, setTileWidth] = useState(TILE_ARTWORK_WIDTH);
   const tilePadding = tileWidth < 160 ? 12 : tileWidth < 180 ? 16 : 20;
   // Web Text truncates instead of auto-fitting. Keep the full captions visible
@@ -58,7 +65,7 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
   // What one payment can use, not the picker's totals: one side (Fuse or Base) pays a whole
   // payment, so the total could read "enough" for a payment that still declines.
   const available = figures.availableToSpend;
-  const modeLabel = `${SPEND_MODE_COPY[figures.mode].label} mode`;
+  const modeLabel = spendLabel ?? `${SPEND_MODE_COPY[figures.mode].label} mode`;
 
   return (
     <View style={styles.row}>
@@ -88,10 +95,14 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
               />
             </View>
           </View>
-          <View style={styles.modeChip}>
+          <View style={[styles.modeChip, isCardTab && styles.plainChip]}>
             <Text
               numberOfLines={1}
-              style={[styles.chipText, tileWidth < 160 && styles.compactChipText]}
+              style={[
+                styles.chipText,
+                isCardTab && styles.plainChipText,
+                tileWidth < 160 && styles.compactChipText,
+              ]}
             >
               {modeLabel}
             </Text>
@@ -153,10 +164,14 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
                   />
                 </View>
               </View>
-              <View style={styles.cashbackChip}>
+              <View style={[styles.cashbackChip, isCardTab && styles.plainChip]}>
                 <Text
                   numberOfLines={1}
-                  style={[styles.chipText, tileWidth < 160 && styles.compactChipText]}
+                  style={[
+                    styles.chipText,
+                    isCardTab && styles.plainChipText,
+                    tileWidth < 160 && styles.compactChipText,
+                  ]}
                 >
                   {rate}% Cashback
                 </Text>
@@ -225,7 +240,14 @@ const styles = StyleSheet.create({
     paddingRight: 11,
     paddingVertical: 5,
   },
+  plainChip: {
+    backgroundColor: 'transparent',
+    paddingLeft: 0,
+    paddingRight: 0,
+    paddingVertical: 0,
+  },
   chipText: { color: '#FFFFFF', fontFamily: 'MonaSans_500Medium', fontSize: 14, lineHeight: 20 },
+  plainChipText: { fontSize: 16, lineHeight: 22 },
   compactChipText: { fontSize: 12 },
   down: { width: 14, height: 14 },
   amount: {

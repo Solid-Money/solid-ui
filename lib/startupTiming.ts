@@ -286,6 +286,7 @@ export const buildStartupTimingPayload = ({
     token_failed_chains: load?.tokenFetch?.failedChains?.length
       ? load.tokenFetch.failedChains.join(',')
       : undefined,
+    portfolio_gaps: load?.portfolioGaps?.length ? load.portfolioGaps.join(',') : undefined,
     update_id: updateId,
     js_heap_mb: jsHeapMb,
   };
@@ -349,6 +350,7 @@ export const reportHomeContentReady = (queryClient: QueryClient) => {
     gateWaits: load.gateWaits,
     slowQueries: load.slowQueries,
     tokenFetch: load.tokenFetch,
+    portfolioGaps: load.portfolioGaps,
     jsHeapMb: payload.js_heap_mb,
   });
 };
