@@ -41,11 +41,11 @@ export function getVisibleActivities(activities: ActivityEvent[]): ActivityEvent
       // Guard against invalid timestamps
       const timestampA = a.timestamp ? new Date(a.timestamp).getTime() : 0;
       const timestampB = b.timestamp ? new Date(b.timestamp).getTime() : 0;
-      
+
       // Handle NaN cases (invalid date strings)
       const dateA = isNaN(timestampA) ? 0 : timestampA;
       const dateB = isNaN(timestampB) ? 0 : timestampB;
-      
+
       return dateB - dateA;
     });
 }
@@ -89,16 +89,21 @@ export function formatActivityTimestamp(timestampSeconds: number | string): stri
   if (!seconds || Number.isNaN(seconds)) return null;
 
   try {
-    return new Intl.DateTimeFormat('en-US', {
+    const date = new Date(seconds * 1000);
+    // Date and time formatted apart and joined here. Formatting them together and swapping a comma
+    // for " at" depended on where the platform's ICU put its commas: current ones write
+    // "Nov 27, 2026, 9:41 PM", so the first comma went and rows read "Nov 27 at 2026, 9:41 PM".
+    const day = new Intl.DateTimeFormat('en-US', {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
+    }).format(date);
+    const time = new Intl.DateTimeFormat('en-US', {
       hour: 'numeric',
       minute: '2-digit',
       hour12: true,
-    })
-      .format(new Date(seconds * 1000))
-      .replace(',', ' at');
+    }).format(date);
+    return `${day} at ${time}`;
   } catch {
     return null;
   }

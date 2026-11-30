@@ -3652,6 +3652,15 @@ export interface AddressBookResponse {
   token?: string;
 }
 
+/** An address the feed can name without a contact (`GET /address-book/known`). */
+export interface KnownAddressResponse {
+  /** Lowercased. */
+  address: string;
+  /** "your wallet", "Solid Cashback", … — read into "Received from …" / "Sent to …". */
+  name: string;
+  kind: 'own' | 'solid';
+}
+
 export type AgentSummary = {
   agentEoaAddress?: string;
 };
