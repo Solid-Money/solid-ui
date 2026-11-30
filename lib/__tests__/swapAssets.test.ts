@@ -2,11 +2,13 @@ import { WNATIVE } from '@cryptoalgebra/fuse-sdk';
 import { zeroAddress } from 'viem';
 
 import { isSwapPairOpen, SWAP_LIST } from '@/constants/swapChains';
-import { ADDRESSES } from '@/lib/config';
+import { PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
 import {
   assetDisplayName,
-  getAssetSections,
-  payAssetSections,
+  getAssetRows,
+  matchesSwapAsset,
+  payAssetRows,
+  SwapAssetRow,
   swapFeeFootnote,
 } from '@/lib/swapAssets';
 import { SwapAssetWithBalance } from '@/lib/types/lifi-swap';
@@ -17,15 +19,6 @@ const ETHEREUM = 1;
 const BSC = 56;
 const ARBITRUM = 42161;
 const POLYGON = 137;
-
-const NAMES: Record<number, string> = {
-  [FUSE]: 'Fuse',
-  [BASE]: 'Base',
-  [ETHEREUM]: 'Ethereum',
-  [BSC]: 'BNB Chain',
-  [ARBITRUM]: 'Arbitrum',
-};
-const chainName = (id: number) => NAMES[id] ?? String(id);
 
 /** The row a symbol joins on the swap list, where that isn't the symbol itself. */
 const LIST_NAME: Record<string, string> = {
@@ -65,8 +58,7 @@ const asset = (
   };
 };
 
-const titles = (sections: { title: string; rows: { name: string }[] }[]) =>
-  sections.map(section => `${section.title}: ${section.rows.map(row => row.name).join(', ')}`);
+const keys = (rows: SwapAssetRow[]) => rows.map(row => row.key);
 
 const key = (a: SwapAssetWithBalance) => `${a.chainId}:${a.address.toLowerCase()}`;
 
@@ -114,94 +106,66 @@ describe('You pay', () => {
   const bridgedFuse = asset('FUSE', BASE, 50, { balanceUsd: 0.4 });
   const notHeld = asset('EURC', ETHEREUM, 0);
 
-  const sections = payAssetSections(
-    [
-      usdcFuse,
-      usdcBase,
-      usdt,
-      eurc,
-      usdYield,
-      fuseNative,
-      wfuse,
-      ethBase,
-      usdYieldBase,
-      usdcArbitrum,
-      ethYield,
-      oldUsdc,
-      bridgedFuse,
-      notHeld,
-    ],
-    { chainName },
-  );
+  const rows = payAssetRows([
+    usdcFuse,
+    usdcBase,
+    usdt,
+    eurc,
+    usdYield,
+    fuseNative,
+    wfuse,
+    ethBase,
+    usdYieldBase,
+    usdcArbitrum,
+    ethYield,
+    oldUsdc,
+    bridgedFuse,
+    notHeld,
+  ]);
 
-  it('groups held coins from the swap list, euros with the dollars, and WFUSE with crypto', () => {
-    expect(titles(sections)).toEqual([
-      'Stablecoins: USDC, EURC, USDT',
-      'Earn: USD Yield, USD Yield on Base, ETH Yield on Fuse',
-      'Crypto: ETH, FUSE, WFUSE',
-      'Can’t be swapped yet: USDC on Arbitrum, Fuse Bridged USDC (Deprecated), FUSE on Base',
-    ]);
+  it('orders the joined list by total held value across categories', () => {
+    expect(keys(rows)).toEqual(['USDC', 'ETH', 'USD Yield', 'EURC', 'USDT', 'FUSE', 'WFUSE']);
   });
 
-  it('counts USDC across networks and pays from the one holding most', () => {
-    const usdc = sections[0].rows[0];
-    expect(usdc.subtitle).toBe('On 2 networks');
-    expect(usdc.asset).toBe(usdcFuse);
-    expect(usdc.members).not.toContain(oldUsdc);
+  it('groups USDC under its display name with its canonical ticker', () => {
+    const usdc = rows[0];
+    expect(usdc).toMatchObject({
+      name: 'USD Coin',
+      symbol: 'USDC',
+      category: 'stablecoins',
+      asset: usdcFuse,
+      members: [usdcFuse, usdcBase],
+    });
     expect(usdc.balanceUsd).toBeCloseTo(42.1);
   });
 
-  it('names the network of a coin held only off Fuse', () => {
-    expect(sections[2].rows[0].subtitle).toBe('On Base');
-  });
-
-  it('shows every earn held, greying the ones withdrawn in Earn rather than swapped', () => {
-    const [swappable, ...withdrawn] = sections[1].rows;
-    expect(swappable.disabled).toBe(false);
-    expect(withdrawn.map(row => row.asset)).toEqual([usdYieldBase, ethYield]);
-    for (const row of withdrawn) {
-      expect(row.disabled).toBe(true);
-      expect(row.subtitle).toBe('Withdraw it in Earn instead');
+  it('leaves out holdings the swap can’t take: Earn shares withdrawn in Earn, other networks, old coins', () => {
+    const shown = rows.flatMap(row => row.members);
+    for (const unswappable of [usdYieldBase, usdcArbitrum, ethYield, oldUsdc, bridgedFuse]) {
+      expect(shown).not.toContain(unswappable);
     }
   });
 
-  it('greys out what the list leaves out', () => {
-    expect(sections[3].rows.every(row => row.disabled)).toBe(true);
-    expect(sections[3].rows[0].subtitle).toBe('Not on the swap list yet');
+  it('leaves out what isn’t held, the rest of the list and Earn included', () => {
+    const rows = payAssetRows([
+      asset('USDT', FUSE, 0),
+      usdcFuse,
+      asset('soFUSE', FUSE, 0),
+      asset('soEURC', BASE, 0, { swappable: false }),
+      usdYield,
+      notHeld,
+    ]);
+    expect(keys(rows)).toEqual(['USDC', 'USD Yield']);
   });
 
-  it('lists the rest of the swap list and Earn too, greyed, after what is held', () => {
-    const sections = payAssetSections(
-      [
-        asset('USDT', FUSE, 0),
-        usdcFuse,
-        asset('soFUSE', FUSE, 0),
-        asset('soEURC', BASE, 0, { swappable: false }),
-        usdYield,
-      ],
-      { chainName },
-    );
-    expect(titles(sections)).toEqual([
-      'Stablecoins: USDC, USDT',
-      'Earn: USD Yield, FUSE Yield, EUR Yield',
-    ]);
-    const [usdc, usdt] = sections[0].rows;
-    expect(usdc.disabled).toBe(false);
-    expect(usdt).toMatchObject({ disabled: true, subtitle: 'Dollar coin' });
-    expect(sections[1].rows[1]).toMatchObject({ disabled: true, subtitle: 'Earn on FUSE' });
-    expect(sections[1].rows[2]).toMatchObject({
-      disabled: true,
-      subtitle: 'Deposit and withdraw it in Earn',
-    });
+  it('shows nothing when nothing held can be swapped', () => {
+    expect(payAssetRows([usdcArbitrum, ethYield, notHeld])).toEqual([]);
   });
 
-  it('searches by product name and by symbol', () => {
-    expect(titles(payAssetSections([usdYield, usdt], { chainName, query: 'yield' }))).toEqual([
-      'Earn: USD Yield',
-    ]);
-    expect(titles(payAssetSections([usdYield, usdt], { chainName, query: 'sousd' }))).toEqual([
-      'Earn: USD Yield',
-    ]);
+  it('searches by display name, ticker, and the underlying token metadata', () => {
+    expect(keys(rows.filter(row => matchesSwapAsset(row, 'USD Coin')))).toEqual(['USDC']);
+    expect(keys(rows.filter(row => matchesSwapAsset(row, 'usdce')))).toEqual(['USDC']);
+    expect(keys(rows.filter(row => matchesSwapAsset(row, 'sousd')))).toEqual(['USD Yield']);
   });
 });
 
@@ -224,51 +188,62 @@ describe('You get', () => {
     asset('VOLT', FUSE),
   ];
   const all = [...listed, ...unlisted];
-  /** What can be picked: the rows that aren't greyed. */
-  const offered = (...args: Parameters<typeof getAssetSections>) =>
-    getAssetSections(...args)
-      .map(section => ({ ...section, rows: section.rows.filter(row => !row.disabled) }))
-      .filter(section => section.rows.length > 0);
+  const offered = getAssetRows;
 
-  it('lists the whole swap list and Earn, greying what the paying coin can’t become', () => {
+  it('lists only what the paying coin can become, nothing off the swap list', () => {
     const from = find('USDC', FUSE);
-    const sections = getAssetSections(all, { from, reachable: null, chainName });
-    expect(titles(sections)).toEqual([
-      'Stablecoins: USDC, USDT, EURC',
-      'Earn: USD Yield, FUSE Yield, ETH Yield',
-      'Crypto: FUSE, WFUSE, ETH, WETH, cbBTC, WBTC, AAVE, ENA, SOL, UNI',
+    const rows = offered(all, { from, reachable: null });
+    expect(keys(rows)).toEqual([
+      'USDC',
+      'USDT',
+      'EURC',
+      'USD Yield',
+      'FUSE Yield',
+      'FUSE',
+      'WFUSE',
+      'ETH',
+      'WETH',
+      'cbBTC',
+      'WBTC',
+      'AAVE',
+      'ENA',
+      'SOL',
+      'UNI',
     ]);
-    const row = (name: string) =>
-      sections.flatMap(section => section.rows).find(candidate => candidate.name === name)!;
-    expect(row('EURC')).toMatchObject({
-      disabled: false,
-      subtitle: 'Euro coin · arrives on Base',
+    expect(rows.find(row => row.key === 'EURC')).toMatchObject({
+      name: 'Euro Coin',
+      symbol: 'EURC',
     });
-    expect(row('ETH')).toMatchObject({ disabled: false, subtitle: 'Ether · arrives on Base' });
-    expect(row('ETH Yield')).toMatchObject({
-      disabled: true,
-      subtitle: 'Deposit it in Earn instead',
-    });
-    expect(row('FUSE').disabled).toBe(false);
+    expect(rows.find(row => row.key === 'ETH')).toMatchObject({ name: 'Ethereum', symbol: 'ETH' });
   });
 
-  it('greys the coin being paid with when it is on no other network', () => {
+  it('leaves out the coin being paid with when it is on no other network', () => {
     const from = find('FUSE', FUSE);
-    const fuseRow = getAssetSections(all, { from, reachable: null, chainName })
-      .flatMap(section => section.rows)
-      .find(row => row.name === 'FUSE');
-    expect(fuseRow).toMatchObject({ disabled: true, subtitle: 'You’re paying with this' });
+    const names = keys(offered(all, { from, reachable: null }));
+    expect(names).not.toContain('FUSE');
+    expect(names).toContain('WFUSE');
   });
 
   it('offers Base, Ethereum and BNB Chain coins for a Fuse coin, the Fuse one first', () => {
     const from = find('soUSD', FUSE);
-    const sections = offered(all, { from, reachable: null, chainName });
-    expect(titles(sections)).toEqual([
-      'Stablecoins: USDC, USDT, EURC',
-      'Earn: FUSE Yield',
-      'Crypto: FUSE, WFUSE, ETH, WETH, cbBTC, WBTC, AAVE, ENA, SOL, UNI',
+    const rows = offered(all, { from, reachable: null });
+    expect(keys(rows)).toEqual([
+      'USDC',
+      'USDT',
+      'EURC',
+      'FUSE Yield',
+      'FUSE',
+      'WFUSE',
+      'ETH',
+      'WETH',
+      'cbBTC',
+      'WBTC',
+      'AAVE',
+      'ENA',
+      'SOL',
+      'UNI',
     ]);
-    const [usdc, , eurc] = sections[0].rows;
+    const [usdc, , eurc] = rows;
     expect(usdc.members).toEqual([
       find('USDC', FUSE),
       find('USDC', BASE),
@@ -277,16 +252,14 @@ describe('You get', () => {
     ]);
     expect(eurc).toMatchObject({
       asset: find('EURC', BASE),
-      subtitle: 'Euro coin · arrives on Base',
+      name: 'Euro Coin',
     });
   });
 
   it('offers WFUSE and the other networks’ coins for FUSE', () => {
     const from = find('FUSE', FUSE);
-    const crypto = offered(all, { from, reachable: null, chainName }).find(
-      section => section.key === 'crypto',
-    );
-    expect(crypto?.rows.map(row => row.name)).toEqual([
+    const crypto = offered(all, { from, reachable: null }).filter(row => row.category === 'crypto');
+    expect(keys(crypto)).toEqual([
       'WFUSE',
       'ETH',
       'WETH',
@@ -308,70 +281,92 @@ describe('You get', () => {
 
   it('offers Fuse coins for a Base coin, Earn included, and the other networks', () => {
     const from = find('USDC', BASE);
-    const sections = offered(all, { from, reachable: null, chainName });
-    expect(titles(sections)).toEqual([
-      'Stablecoins: USDC, USDT, EURC',
-      'Earn: USD Yield, FUSE Yield',
-      'Crypto: FUSE, WFUSE, ETH, WETH, cbBTC, WBTC, AAVE, ENA, SOL, UNI',
+    const rows = offered(all, { from, reachable: null });
+    expect(keys(rows)).toEqual([
+      'USDC',
+      'USDT',
+      'EURC',
+      'USD Yield',
+      'FUSE Yield',
+      'FUSE',
+      'WFUSE',
+      'ETH',
+      'WETH',
+      'cbBTC',
+      'WBTC',
+      'AAVE',
+      'ENA',
+      'SOL',
+      'UNI',
     ]);
-    const [usdc, usdt, eurc] = sections[0].rows;
+    const [usdc, usdt, eurc] = rows;
     expect(usdc.members).toEqual([find('USDC', FUSE), find('USDC', ETHEREUM), find('USDC', BSC)]);
-    expect(usdc.subtitle).toBe('Dollar coin · card and Send use it · arrives on Fuse');
     expect(usdt.asset).toBe(find('USDT', BASE));
-    expect(usdt.subtitle).toBe('Dollar coin');
     expect(usdt.members).toContain(find('USDT', FUSE));
     expect(eurc.asset).toBe(find('EURC', BASE));
-    expect(sections[1].rows[0].subtitle).toBe('Earn on USD · arrives on Fuse');
-    expect(sections[2].rows[0].subtitle).toBe('Fuse token · arrives on Fuse');
   });
 
   it('delivers on the paying network when it can, then Fuse, then Base before Ethereum', () => {
     const from = find('USDT', BSC);
-    const sections = offered(all, { from, reachable: null, chainName });
-    const inSection = (sectionKey: string) =>
-      sections.find(section => section.key === sectionKey)!.rows;
-    expect(inSection('stablecoins').map(row => row.asset)).toEqual([
+    const rows = offered(all, { from, reachable: null });
+    const stablecoins = rows.filter(row => row.category === 'stablecoins');
+    expect(stablecoins.map(row => row.asset)).toEqual([
       find('USDC', BSC),
       find('USDT', FUSE),
       find('EURC', BASE),
     ]);
-    expect(inSection('crypto').find(row => row.name === 'ETH')?.subtitle).toBe(
-      'Ether · arrives on Base',
-    );
+    expect(rows.find(row => row.key === 'ETH')?.asset).toBe(find('ETH', BASE));
   });
 
   it('keeps to the backend’s routes off Fuse once it has them, and offers Fuse whatever they say', () => {
     const from = find('ETH', BASE);
     const reachable = new Set([key(find('USDT', BASE)), key(find('EURC', ETHEREUM))]);
-    const sections = getAssetSections(all, { from, reachable, chainName });
-    const rows = sections.flatMap(section => section.rows);
-    expect(titles(offered(all, { from, reachable, chainName }))).toEqual([
-      'Stablecoins: USDC, USDT, EURC',
-      'Earn: USD Yield, FUSE Yield',
-      'Crypto: FUSE, WFUSE',
+    const rows = offered(all, { from, reachable });
+    expect(keys(rows)).toEqual([
+      'USDC',
+      'USDT',
+      'EURC',
+      'USD Yield',
+      'FUSE Yield',
+      'FUSE',
+      'WFUSE',
     ]);
-    const row = (name: string) => rows.find(candidate => candidate.name === name)!;
+    const row = (key: string) => rows.find(candidate => candidate.key === key)!;
     // LI.FI's map has no route to USDC off Fuse, so it arrives on Fuse.
     expect(row('USDC').members).toEqual([find('USDC', FUSE)]);
     expect(row('USDT').asset).toBe(find('USDT', BASE));
     expect(row('EURC').asset).toBe(find('EURC', ETHEREUM));
-    expect(row('WETH')).toMatchObject({ disabled: true, subtitle: 'Not with ETH on Base yet' });
+    expect(row('WETH')).toBeUndefined();
   });
 
-  it('offers every coin from a Fuse coin, whatever LI.FI’s route map says', () => {
+  it('keeps to the backend’s list off Fuse for a Fuse coin, and offers every Fuse coin', () => {
     const from = find('USDC', FUSE);
-    const reachable = new Set<string>();
-    const sections = offered(all, { from, reachable, chainName });
-    expect(titles(sections)).toEqual([
-      'Stablecoins: USDC, USDT, EURC',
-      'Earn: USD Yield, FUSE Yield',
-      'Crypto: FUSE, WFUSE, ETH, WETH, cbBTC, WBTC, AAVE, ENA, SOL, UNI',
-    ]);
-    expect(sections[0].rows[0].members).toEqual([
-      find('USDC', BASE),
-      find('USDC', ETHEREUM),
-      find('USDC', BSC),
-    ]);
+    // What a sponsored swap delivers off Fuse: USDC, ETH on Base, USDT off Base.
+    const reachable = new Set(
+      [
+        find('USDC', BASE),
+        find('USDC', ETHEREUM),
+        find('USDC', BSC),
+        find('USDT', ETHEREUM),
+        find('USDT', BSC),
+        find('ETH', BASE),
+      ].map(key),
+    );
+    const rows = offered(all, { from, reachable });
+    expect(keys(rows)).toEqual(['USDC', 'USDT', 'USD Yield', 'FUSE Yield', 'FUSE', 'WFUSE', 'ETH']);
+    const [usdc, usdt] = rows;
+    expect(usdc.members).toEqual([find('USDC', BASE), find('USDC', ETHEREUM), find('USDC', BSC)]);
+    expect(usdt.asset).toBe(find('USDT', FUSE));
+    expect(usdt.members).not.toContain(find('USDT', BASE));
+  });
+
+  it('offers only Fuse coins for a Fuse coin that can’t leave Fuse', () => {
+    const from = find('FUSE Yield', FUSE);
+    const rows = offered(all, { from, reachable: new Set<string>() });
+    expect(keys(rows)).toEqual(['USDC', 'USDT', 'USD Yield', 'FUSE', 'WFUSE']);
+    for (const row of rows) {
+      expect(row.members.every(member => member.chainId === FUSE)).toBe(true);
+    }
   });
 });
 
@@ -381,9 +376,13 @@ describe('names and fee copy', () => {
     expect(assetDisplayName({ symbol: 'USDCe' })).toBe('USDC');
   });
 
-  it('names a listed coin by the list, whatever this build’s vault calls itself', () => {
+  it('names the canonical Fuse USD Yield contract by its listing for any ticker', () => {
     expect(
-      assetDisplayName({ symbol: 'fUSDC', chainId: FUSE, address: ADDRESSES.fuse.vault }),
+      assetDisplayName({
+        symbol: 'fUSDC',
+        chainId: FUSE,
+        address: PRODUCTION_VAULT_ADDRESSES.fuse.vault,
+      }),
     ).toBe('USD Yield');
   });
 

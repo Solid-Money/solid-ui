@@ -4,6 +4,10 @@ import {
   formatWalletDepositMinimum,
   getAllWalletDepositTokens,
   getDefaultWalletDepositSelection,
+  getWalletDepositChoices,
+  getWalletDepositCoin,
+  getWalletDepositCoinName,
+  getWalletDepositCoinOf,
   getWalletDepositExtraNetworks,
   getWalletDepositExtraRow,
   getWalletDepositMinimum,
@@ -16,15 +20,19 @@ import {
   getWalletOwnAddress,
   getWalletRhinoSelection,
   groupWalletDepositTokens,
+  isWalletDepositCoin,
   matchesWalletDepositSearch,
-  offersWalletDepositEurc,
   resolveWalletDepositChain,
   resolveWalletDepositExtraChain,
   resolveWalletDepositMinimum,
   resolveWalletDepositSymbol,
 } from '@/components/DepositOption/WalletDepositAddress/constants';
 import { BRIDGE_TOKENS } from '@/constants/bridge';
-import { isWalletDepositContract, WALLET_DEPOSIT_TOKENS } from '@/constants/walletDepositTokens';
+import {
+  isWalletDepositContract,
+  WALLET_DEPOSIT_COINS,
+  WALLET_DEPOSIT_TOKENS,
+} from '@/constants/walletDepositTokens';
 import {
   RHINO_ASSETS,
   RHINO_ASSETS_WITH_BASE_USDT_ROUTES,
@@ -38,11 +46,6 @@ import { CardProvider, DepositAsset, RhinoDepositAssetsResponse } from '@/lib/ty
 // The module resolves icons through the asset barrel; what is under test is
 // which chains and currencies are offered and what each pairing's floor is.
 jest.mock('@/lib/assets', () => ({ getAsset: (path: string) => path }));
-// qa/preview builds, where SLVx is offered; production is in its own file.
-jest.mock('@/lib/config', () => ({
-  ...jest.requireActual('@/lib/config'),
-  isDevFeatureEnabled: true,
-}));
 
 const symbolsOf = (tokens: { symbol: string }[]) => tokens.map(token => token.symbol);
 /**
@@ -54,6 +57,31 @@ const READY: RhinoAssetsState = { status: 'ready', assets: RHINO_ASSETS };
 const BASIC = { rhino: READY };
 /** Someone offered the new deposit tokens, as everyone is on qa/preview builds. */
 const ALL = { hasNewTokens: true, rhino: READY };
+/** Base's currencies, each the Safe there but ETH (see `getWalletOwnAddress`). */
+const BASE_SYMBOLS = [
+  'USDC',
+  'USDT',
+  'EURC',
+  'ETH',
+  'WBTC',
+  'cbBTC',
+  'cbZEC',
+  'AAVE',
+  'SOL',
+  'WETH',
+];
+/** rhino.fi's routes, less its ETH on Arbitrum. */
+const withoutArbitrumEth = (): RhinoAssetsState => ({
+  status: 'ready',
+  assets: {
+    ...RHINO_ASSETS,
+    chains: RHINO_ASSETS.chains.map(chain =>
+      chain.chain === 'ARBITRUM'
+        ? { ...chain, tokens: chain.tokens.filter(token => token.symbol !== 'ETH') }
+        : chain,
+    ),
+  },
+});
 const WIREX = { provider: CardProvider.WIREX, hasNewTokens: true, rhino: READY };
 const RAIN = { provider: CardProvider.RAIN, hasNewTokens: true, rhino: READY };
 const chainIdsOf = (networks: { chainId: number }[]) => networks.map(network => network.chainId);
@@ -63,7 +91,7 @@ describe('getWalletDepositMinimum', () => {
     expect(getWalletDepositMinimum(mainnet.id, 'USDC')).toBe('10');
     expect(getWalletDepositMinimum(base.id, 'USDC')).toBe('1');
     expect(getWalletDepositMinimum(arbitrum.id, 'USDT')).toBe('1');
-    expect(getWalletDepositMinimum(optimism.id, 'USDC')).toBe('1');
+    expect(getWalletDepositMinimum(bsc.id, 'USDC')).toBe('1');
   });
 
   // A floor is a number of tokens, so an asset that is not worth ~$1 a unit needs
@@ -72,12 +100,13 @@ describe('getWalletDepositMinimum', () => {
     expect(getWalletDepositMinimum(mainnet.id, 'ETH')).toBe('0.005');
     expect(getWalletDepositMinimum(mainnet.id, 'WETH')).toBe('0.005');
     expect(getWalletDepositMinimum(fuse.id, 'FUSE')).toBe('500');
-    expect(getWalletDepositMinimum(mainnet.id, 'WBTC')).toBe('0.00015');
-    expect(getWalletDepositMinimum(optimism.id, 'OP')).toBe('80');
+    expect(getWalletDepositMinimum(base.id, 'cbBTC')).toBe('0.00015');
+    expect(getWalletDepositMinimum(base.id, 'cbZEC')).toBe('0.01');
+    expect(getWalletDepositMinimum(base.id, 'BTC')).toBe('0.00015');
   });
 
   // Each currency the screen offers has a floor of its own, so none quotes the
-  // chain's — "Send at least 10 WBTC" on Ethereum.
+  // chain's — "Send at least 10 cbBTC" on Ethereum.
   it('has a floor for every currency that is not a dollar or euro stablecoin', () => {
     const stablecoins = new Set(['USDC', 'USDT', 'EURC']);
     WALLET_DEPOSIT_TOKENS.filter(token => !stablecoins.has(token.symbol)).forEach(token => {
@@ -136,7 +165,8 @@ describe('formatWalletDepositMinimum', () => {
 });
 
 describe('getWalletDepositTokens', () => {
-  // Off Fuse, a chain carries what rhino.fi takes from it, and Base the rest.
+  // Off Base and Fuse, a chain carries what rhino.fi takes from it; Base and
+  // Fuse are our own, and carry every currency they have a contract for.
   it('lists the currencies the chain actually carries', () => {
     expect(symbolsOf(getWalletDepositTokens(polygon.id, ALL))).toEqual(['USDC', 'USDT']);
     expect(symbolsOf(getWalletDepositTokens(fuse.id, ALL))).toEqual([
@@ -145,21 +175,19 @@ describe('getWalletDepositTokens', () => {
       'FUSE',
       'WFUSE',
     ]);
-    // rhino.fi takes USDT on Optimism, which our own pipeline never watched.
-    expect(symbolsOf(getWalletDepositTokens(optimism.id, ALL))).toEqual(['USDC', 'USDT', 'ETH']);
+    // Not a chain of the list, though rhino.fi takes dollars there.
+    expect(getWalletDepositTokens(optimism.id, ALL)).toEqual([]);
     expect(symbolsOf(getWalletDepositTokens(bsc.id, ALL))).toEqual(['USDC', 'USDT', 'ETH', 'WBTC']);
-    expect(symbolsOf(getWalletDepositTokens(base.id, ALL))).toEqual([
+    expect(symbolsOf(getWalletDepositTokens(arbitrum.id, ALL))).toEqual(['USDC', 'USDT', 'ETH']);
+    // No WETH: rhino.fi takes none, and it would stay on Ethereum in the Safe.
+    expect(symbolsOf(getWalletDepositTokens(mainnet.id, ALL))).toEqual([
       'USDC',
       'USDT',
+      'EURC',
       'ETH',
       'WBTC',
-      'cbBTC',
-      'UNI',
-      'ENA',
-      'AAVE',
-      'SOL',
-      'WETH',
     ]);
+    expect(symbolsOf(getWalletDepositTokens(base.id, ALL))).toEqual(BASE_SYMBOLS);
   });
 
   // Base's USDT, ETH and the rest are offered here only: `BRIDGE_TOKENS[base.id]`
@@ -167,26 +195,16 @@ describe('getWalletDepositTokens', () => {
   it('offers currencies beyond what BRIDGE_TOKENS lists for the chain', () => {
     expect(Object.keys(BRIDGE_TOKENS[base.id].tokens ?? {})).toEqual(['USDC']);
     expect(symbolsOf(getWalletDepositTokens(base.id, ALL))).toEqual(
-      expect.arrayContaining(['USDC', 'USDT', 'ETH', 'WETH', 'WBTC', 'cbBTC', 'SOL']),
+      expect.arrayContaining(['USDC', 'USDT', 'ETH', 'WETH', 'cbBTC', 'cbZEC', 'SOL']),
     );
-    expect(BRIDGE_TOKENS[optimism.id]).toBeUndefined();
   });
 
   // Base and Fuse are our own, so they need nothing from rhino.fi; every other
   // chain is rhino.fi's, and waits for its routes.
   it('lists only what Base and Fuse take until rhino.fi’s routes are in', () => {
-    expect(symbolsOf(getWalletDepositTokens(base.id, { hasNewTokens: true }))).toEqual([
-      'USDC',
-      'USDT',
-      'ETH',
-      'WBTC',
-      'cbBTC',
-      'UNI',
-      'ENA',
-      'AAVE',
-      'SOL',
-      'WETH',
-    ]);
+    expect(symbolsOf(getWalletDepositTokens(base.id, { hasNewTokens: true }))).toEqual(
+      BASE_SYMBOLS,
+    );
     expect(symbolsOf(getWalletDepositTokens(polygon.id, { hasNewTokens: true }))).toEqual([]);
     expect(symbolsOf(getWalletDepositTokens(fuse.id, { hasNewTokens: true }))).toEqual([
       'USDC',
@@ -204,8 +222,8 @@ describe('getWalletDepositTokens', () => {
 describe('getWalletDepositTokenIcon', () => {
   it("draws each currency with its own mark, whatever the chain's entry carries", () => {
     expect(getWalletDepositTokenIcon('USDC')).toBe('images/usdc-4x.png');
-    expect(getWalletDepositTokenIcon('PAXG')).toBe('images/paxg.png');
-    expect(getWalletDepositTokenIcon('OP')).toBe('images/op.png');
+    expect(getWalletDepositTokenIcon('cbZEC')).toBe('images/zec.png');
+    expect(getWalletDepositTokenIcon('SOL')).toBe('images/sol.png');
   });
 
   it('falls back to the USDC mark for a currency it does not know', () => {
@@ -220,17 +238,14 @@ describe('getWalletDepositNetworks', () => {
       polygon.id,
       base.id,
       arbitrum.id,
-      optimism.id,
       bsc.id,
       fuse.id,
     ]);
   });
 
-  // Optimism is not a bridge source, so its name and icon come from elsewhere.
-  it('names a chain that is not in BRIDGE_TOKENS', () => {
-    const optimismNetwork = getWalletDepositNetworks().find(n => n.chainId === optimism.id);
-    expect(optimismNetwork?.name).toBe('Optimism');
-    expect(optimismNetwork?.icon).toBeTruthy();
+  // rhino.fi takes deposits on Optimism, but the list has no row there.
+  it('offers no Optimism row', () => {
+    expect(chainIdsOf(getWalletDepositNetworks(ALL))).not.toContain(optimism.id);
   });
 });
 
@@ -277,6 +292,30 @@ describe('getWalletOwnAddress', () => {
     });
   });
 
+  // rhino.fi is not trusted to take USDT on Base, and the Safe can spend it.
+  it('shows the Safe for USDT on Base', () => {
+    [null, CardProvider.WIREX].forEach(provider => {
+      expect(getWalletOwnAddress(base.id, 'USDT', provider)).toEqual({ kind: 'safe' });
+    });
+  });
+
+  // Every other row off Base and Fuse is rhino.fi's.
+  it('mints nothing for the rest off Base and Fuse', () => {
+    [mainnet.id, polygon.id, arbitrum.id, bsc.id].forEach(chainId => {
+      expect(getWalletOwnAddress(chainId, 'USDC', CardProvider.WIREX)).toBeUndefined();
+    });
+  });
+
+  // Base is where every wallet deposit lands: rhino.fi would only pay it back
+  // there, so it is the Safe, whoever sends it and whatever rhino.fi lists.
+  it('shows the Safe on Base for every currency but ETH', () => {
+    [null, CardProvider.WIREX, CardProvider.RAIN].forEach(provider =>
+      ['USDC', 'EURC', 'cbBTC', 'WETH'].forEach(symbol =>
+        expect(getWalletOwnAddress(base.id, symbol, provider)).toEqual({ kind: 'safe' }),
+      ),
+    );
+  });
+
   // The card spends WETH, not ETH: our wallet deposit address on Base wraps it.
   it('mints the wallet address for ETH on Base, which wraps it', () => {
     [null, CardProvider.WIREX].forEach(provider => {
@@ -285,22 +324,6 @@ describe('getWalletOwnAddress', () => {
         session('WALLET'),
       );
     });
-  });
-
-  // rhino.fi is not trusted to take USDT on Base, and the Safe can spend it.
-  it('shows the Safe for USDT on Base', () => {
-    [null, CardProvider.WIREX].forEach(provider => {
-      expect(getWalletOwnAddress(base.id, 'USDT', provider)).toEqual({ kind: 'safe' });
-    });
-  });
-
-  // Every other row off Fuse is rhino.fi's; Base is the Safe only for a currency
-  // rhino.fi takes nowhere (see `getWalletDepositRow`).
-  it('mints nothing for the rest off Fuse', () => {
-    [mainnet.id, polygon.id, arbitrum.id, optimism.id, bsc.id].forEach(chainId => {
-      expect(getWalletOwnAddress(chainId, 'USDC', CardProvider.WIREX)).toBeUndefined();
-    });
-    expect(getWalletOwnAddress(base.id, 'cbBTC', null)).toEqual({ kind: 'safe' });
   });
 });
 
@@ -370,7 +393,7 @@ describe('resolveWalletDepositSymbol', () => {
     expect(resolveWalletDepositSymbol(base.id, 'USDC', ALL)).toBe('USDC');
     expect(resolveWalletDepositSymbol(base.id, 'USDT', ALL)).toBe('USDT');
     expect(resolveWalletDepositSymbol(base.id, 'ETH', ALL)).toBe('ETH');
-    expect(resolveWalletDepositSymbol(bsc.id, 'WBTC', ALL)).toBe('WBTC');
+    expect(resolveWalletDepositSymbol(bsc.id, 'ETH', ALL)).toBe('ETH');
   });
 
   // Otherwise the screen would quote a minimum for a pairing that does not exist.
@@ -378,7 +401,7 @@ describe('resolveWalletDepositSymbol', () => {
     expect(resolveWalletDepositSymbol(polygon.id, 'ETH', ALL)).toBe('USDC');
     expect(resolveWalletDepositSymbol(base.id, 'FUSE', ALL)).toBe('USDC');
     expect(resolveWalletDepositSymbol(fuse.id, 'ETH', ALL)).toBe('USDC');
-    expect(resolveWalletDepositSymbol(arbitrum.id, 'OP', ALL)).toBe('USDC');
+    expect(resolveWalletDepositSymbol(arbitrum.id, 'cbBTC', ALL)).toBe('USDC');
   });
 
   it("picks the chain's first currency when none was chosen yet", () => {
@@ -393,8 +416,7 @@ describe('resolveWalletDepositSymbol', () => {
 describe('getDefaultWalletDepositSelection', () => {
   /**
    * Base: it carries nearly every currency on offer, at a fraction of
-   * Ethereum's gas. The address there is the user's rhino.fi address, which pays
-   * the Safe on Base.
+   * Ethereum's gas. The address there is our own: the Safe.
    */
   it('opens on USDC over Base', () => {
     expect(getDefaultWalletDepositSelection()).toEqual({ chainId: base.id, symbol: 'USDC' });
@@ -412,18 +434,18 @@ describe('getAllWalletDepositTokens', () => {
     expect(new Set(symbols).size).toBe(symbols.length);
   });
 
-  // The design's order: stablecoins, then ETH first among the crypto, Mark's
-  // list after it, and the wrapped natives last.
+  // The design's order: stablecoins, then ETH first among the crypto, the
+  // Bitcoins and FUSE after it, then Mark's list, and the wrapped natives last.
   it('lists them in the order "Select token" shows them', () => {
     expect(symbolsOf(getAllWalletDepositTokens(ALL))).toEqual([
       'USDC',
       'USDT',
+      'EURC',
       'ETH',
       'WBTC',
-      'FUSE',
       'cbBTC',
-      'UNI',
-      'ENA',
+      'FUSE',
+      'cbZEC',
       'AAVE',
       'SOL',
       'WETH',
@@ -431,15 +453,16 @@ describe('getAllWalletDepositTokens', () => {
     ]);
   });
 
-  // rhino.fi takes none of them, and they have no Base contract for the Safe.
-  it('leaves out a currency with no rhino.fi route and no Base contract', () => {
+  // The tokens retired with the Base-only collateral list. WBTC is back, for soBTC.
+  it('leaves out the retired tokens', () => {
     const symbols = symbolsOf(getAllWalletDepositTokens(ALL));
-    ['PAXG', 'SLVx', 'ZEC', 'NEAR', 'WLD', 'ARB', 'OP'].forEach(symbol =>
+    ['PAXG', 'SLVx', 'ZEC', 'NEAR', 'WLD', 'ARB', 'OP', 'UNI', 'ENA'].forEach(symbol =>
       expect(symbols).not.toContain(symbol),
     );
   });
 
-  it('offers one of them again once rhino.fi takes it', () => {
+  // The list decides what is on offer; rhino.fi only decides where.
+  it('offers no token off the list, whatever rhino.fi takes', () => {
     const withOp: RhinoAssetsState = {
       status: 'ready',
       assets: {
@@ -454,7 +477,7 @@ describe('getAllWalletDepositTokens', () => {
         ),
       },
     };
-    expect(symbolsOf(getAllWalletDepositTokens({ ...ALL, rhino: withOp }))).toContain('OP');
+    expect(symbolsOf(getAllWalletDepositTokens({ ...ALL, rhino: withOp }))).not.toContain('OP');
   });
 
   it('carries the full name each row shows under the ticker', () => {
@@ -463,7 +486,7 @@ describe('getAllWalletDepositTokens', () => {
     );
     expect(names).toMatchObject({
       USDC: 'USD Coin',
-      WBTC: 'Wrapped Bitcoin',
+      cbZEC: 'Coinbase Wrapped ZEC',
       cbBTC: 'Coinbase Wrapped BTC',
       WFUSE: 'Wrapped FUSE',
     });
@@ -501,12 +524,12 @@ describe('matchesWalletDepositSearch', () => {
 
   it('matches a name', () => {
     expect(search('bitcoin')).toEqual(['WBTC', 'cbBTC']);
-    expect(search('uniswap')).toEqual(['UNI']);
     expect(search('solana')).toEqual(['SOL']);
   });
 
   it('matches what a person might type instead', () => {
-    expect(search('coinbase')).toEqual(['cbBTC']);
+    expect(search('coinbase')).toEqual(['cbBTC', 'cbZEC']);
+    expect(search('zcash')).toEqual(['cbZEC']);
     expect(search('ethereum')).toEqual(['ETH']);
   });
 
@@ -516,34 +539,155 @@ describe('matchesWalletDepositSearch', () => {
   });
 });
 
+/** A "Select token" row as the test reads it: a coin by name, a token by ticker. */
+const choiceLabel = (choice: Parameters<typeof isWalletDepositCoin>[0]) =>
+  isWalletDepositCoin(choice)
+    ? `${choice.name} (${symbolsOf(choice.tokens).join(', ')})`
+    : choice.symbol;
+
+describe('WALLET_DEPOSIT_COINS', () => {
+  it('names only tokens the list has, each under one coin', () => {
+    const symbols = WALLET_DEPOSIT_COINS.flatMap(coin => coin.symbols);
+    expect(new Set(symbols).size).toBe(symbols.length);
+    symbols.forEach(symbol =>
+      expect(WALLET_DEPOSIT_TOKENS.some(token => token.symbol === symbol)).toBe(true),
+    );
+  });
+
+  it('keeps each coin in the group its tokens are in', () => {
+    WALLET_DEPOSIT_COINS.forEach(coin =>
+      coin.symbols.forEach(symbol =>
+        expect(WALLET_DEPOSIT_TOKENS.find(token => token.symbol === symbol)?.group).toBe(
+          coin.group,
+        ),
+      ),
+    );
+  });
+});
+
+describe('getWalletDepositChoices', () => {
+  // Ether, Bitcoin and Fuse each one row, where their first token was listed.
+  it('folds each coin’s tokens into one row for the coin', () => {
+    expect(getWalletDepositChoices(ALL).map(choiceLabel)).toEqual([
+      'USDC',
+      'USDT',
+      'EURC',
+      'Ether (ETH, WETH)',
+      'Bitcoin (WBTC, cbBTC)',
+      'Fuse (FUSE, WFUSE)',
+      'cbZEC',
+      'AAVE',
+      'SOL',
+    ]);
+  });
+
+  it('lists a coin’s tokens in the order its screen shows them', () => {
+    const withBitcoin = { ...ALL, rhino: { status: 'ready', assets: RHINO_ASSETS_WITH_BITCOIN } };
+    const bitcoin = getWalletDepositChoices(withBitcoin as typeof ALL).find(
+      choice => isWalletDepositCoin(choice) && choice.coin === 'bitcoin',
+    );
+    expect(bitcoin && choiceLabel(bitcoin)).toBe('Bitcoin (BTC, WBTC, cbBTC)');
+  });
+
+  // With nothing to pick between, the one token is listed as itself.
+  it('lists a coin offered as one token as that token', () => {
+    expect(getWalletDepositChoices(BASIC).map(choiceLabel)).toEqual([
+      'USDC',
+      'USDT',
+      'EURC',
+      'Ether (ETH, WETH)',
+      'WBTC',
+      'Fuse (FUSE, WFUSE)',
+    ]);
+  });
+
+  it('draws a coin with its own mark, under the crypto heading', () => {
+    const groups = groupWalletDepositTokens(getWalletDepositChoices(ALL));
+    const crypto = groups.find(group => group.key === 'crypto')?.tokens ?? [];
+    const ether = crypto.find(isWalletDepositCoin);
+    expect(ether).toMatchObject({ coin: 'ether', name: 'Ether', icon: 'images/eth.png' });
+  });
+});
+
+describe('getWalletDepositCoinOf', () => {
+  it('finds the coin row a token is listed under', () => {
+    expect(getWalletDepositCoinOf('WETH', ALL)?.coin).toBe('ether');
+    expect(getWalletDepositCoinOf('cbBTC', ALL)?.coin).toBe('bitcoin');
+    expect(getWalletDepositCoinOf('FUSE', ALL)?.coin).toBe('fuse');
+  });
+
+  it('finds none for a token listed as itself', () => {
+    expect(getWalletDepositCoinOf('USDC', ALL)).toBeUndefined();
+    // cbBTC is not everyone's yet, and native BTC waits on rhino.fi's Bitcoin.
+    expect(getWalletDepositCoinOf('WBTC', BASIC)).toBeUndefined();
+    expect(getWalletDepositCoinOf(undefined, ALL)).toBeUndefined();
+  });
+});
+
+describe('getWalletDepositCoin', () => {
+  it('lists the coin’s tokens this person is offered', () => {
+    expect(symbolsOf(getWalletDepositCoin('bitcoin', ALL)?.tokens ?? [])).toEqual([
+      'WBTC',
+      'cbBTC',
+    ]);
+    expect(symbolsOf(getWalletDepositCoin('bitcoin', BASIC)?.tokens ?? [])).toEqual(['WBTC']);
+    expect(getWalletDepositCoin('dogecoin', ALL)).toBeUndefined();
+  });
+
+  it('names the coin its screen is titled with', () => {
+    expect(getWalletDepositCoinName('bitcoin')).toBe('Bitcoin');
+    expect(getWalletDepositCoinName(undefined)).toBeUndefined();
+  });
+});
+
+describe('matchesWalletDepositSearch on a coin', () => {
+  const search = (query: string) =>
+    getWalletDepositChoices(ALL)
+      .filter(choice => matchesWalletDepositSearch(choice, query))
+      .map(choiceLabel);
+
+  it('matches the coin’s name, or any of its tokens', () => {
+    expect(search('btc')).toEqual(['Bitcoin (WBTC, cbBTC)']);
+    expect(search('Bitcoin')).toEqual(['Bitcoin (WBTC, cbBTC)']);
+    expect(search('weth')).toEqual(['Ether (ETH, WETH)']);
+    expect(search('ethereum')).toEqual(['Ether (ETH, WETH)']);
+    expect(search('wfuse')).toEqual(['Fuse (FUSE, WFUSE)']);
+  });
+
+  it('finds every coin with a token that answers', () => {
+    expect(search('coinbase')).toEqual(['Bitcoin (WBTC, cbBTC)', 'cbZEC']);
+    expect(search('wrapped')).toEqual([
+      'Ether (ETH, WETH)',
+      'Bitcoin (WBTC, cbBTC)',
+      'Fuse (FUSE, WFUSE)',
+      'cbZEC',
+      'SOL',
+    ]);
+  });
+});
+
 describe('getWalletDepositNetworksForToken', () => {
   it('only offers the chains that carry the currency', () => {
     expect(chainIdsOf(getWalletDepositNetworksForToken('ETH', ALL))).toEqual([
       mainnet.id,
       base.id,
       arbitrum.id,
-      optimism.id,
       bsc.id,
     ]);
     expect(chainIdsOf(getWalletDepositNetworksForToken('FUSE', ALL))).toEqual([fuse.id]);
     expect(chainIdsOf(getWalletDepositNetworksForToken('WFUSE', ALL))).toEqual([fuse.id]);
   });
 
-  // WBTC has contracts on six chains; rhino.fi takes it on three.
-  it('offers a currency rhino.fi takes on the chains it takes it on, and no others', () => {
-    expect(chainIdsOf(getWalletDepositNetworksForToken('WBTC', ALL))).toEqual([
-      mainnet.id,
-      base.id,
-      bsc.id,
-    ]);
+  // Base is our own whatever rhino.fi lists; the rest go with its routes.
+  it('offers a currency off Base only on the chains rhino.fi takes it on', () => {
+    expect(
+      chainIdsOf(getWalletDepositNetworksForToken('ETH', { ...ALL, rhino: withoutArbitrumEth() })),
+    ).toEqual([mainnet.id, base.id, bsc.id]);
   });
 
   it('offers a currency rhino.fi takes nowhere on Base alone, as the Safe', () => {
-    ['WETH', 'cbBTC', 'UNI', 'ENA', 'AAVE', 'SOL'].forEach(symbol =>
+    ['WETH', 'cbBTC', 'cbZEC', 'AAVE', 'SOL'].forEach(symbol =>
       expect(chainIdsOf(getWalletDepositNetworksForToken(symbol, ALL))).toEqual([base.id]),
-    );
-    ['PAXG', 'OP', 'ZEC'].forEach(symbol =>
-      expect(getWalletDepositNetworksForToken(symbol, ALL)).toEqual([]),
     );
   });
 
@@ -553,17 +697,15 @@ describe('getWalletDepositNetworksForToken', () => {
       polygon.id,
       base.id,
       arbitrum.id,
-      optimism.id,
       bsc.id,
       fuse.id,
     ]);
-    // USDT: rhino.fi's everywhere it takes it, Optimism included; the Safe on Base.
+    // USDT: rhino.fi's everywhere it takes it; the Safe on Base.
     expect(chainIdsOf(getWalletDepositNetworksForToken('USDT', ALL))).toEqual([
       mainnet.id,
       polygon.id,
       base.id,
       arbitrum.id,
-      optimism.id,
       bsc.id,
       fuse.id,
     ]);
@@ -577,7 +719,6 @@ describe('getWalletDepositNetworksForToken', () => {
         chainIdsOf(getWalletDepositNetworksForToken(symbol, RAIN)),
       ),
     );
-    expect(chainIdsOf(getWalletDepositNetworksForToken('USDC', WIREX))).toContain(optimism.id);
   });
 
   it('offers only Base and Fuse until rhino.fi’s routes are in', () => {
@@ -600,37 +741,16 @@ describe('getWalletDepositNetworksForToken', () => {
 });
 
 describe('resolveWalletDepositChain', () => {
-  it('opens every currency Base carries on Base, unless it has a home of its own', () => {
+  it('opens every currency Base carries on Base', () => {
     expect(resolveWalletDepositChain('USDC', undefined, ALL)).toBe(base.id);
     expect(resolveWalletDepositChain('USDT', undefined, ALL)).toBe(base.id);
     expect(resolveWalletDepositChain('ETH', undefined, ALL)).toBe(base.id);
     expect(resolveWalletDepositChain('WETH', undefined, ALL)).toBe(base.id);
+    expect(resolveWalletDepositChain('EURC', undefined, ALL)).toBe(base.id);
     expect(resolveWalletDepositChain('cbBTC', undefined, ALL)).toBe(base.id);
-    expect(resolveWalletDepositChain('WBTC', undefined, ALL)).toBe(base.id);
-    expect(resolveWalletDepositChain('UNI', undefined, ALL)).toBe(base.id);
-    expect(resolveWalletDepositChain('ENA', undefined, ALL)).toBe(base.id);
+    expect(resolveWalletDepositChain('cbZEC', undefined, ALL)).toBe(base.id);
     expect(resolveWalletDepositChain('AAVE', undefined, ALL)).toBe(base.id);
     expect(resolveWalletDepositChain('SOL', undefined, ALL)).toBe(base.id);
-  });
-
-  it("opens a currency on its home chain, the one it's sent on, once rhino.fi takes it there", () => {
-    const withArb: RhinoAssetsState = {
-      status: 'ready',
-      assets: {
-        ...RHINO_ASSETS,
-        chains: RHINO_ASSETS.chains.map(chain =>
-          chain.chain === 'ETHEREUM' || chain.chain === 'ARBITRUM'
-            ? {
-                ...chain,
-                tokens: [...chain.tokens, rhinoToken('ARB', [rhinoRoute('WALLET', 'ARB')])],
-              }
-            : chain,
-        ),
-      },
-    };
-    expect(resolveWalletDepositChain('ARB', undefined, { ...ALL, rhino: withArb })).toBe(
-      arbitrum.id,
-    );
   });
 
   // USDC on Base is the default, and Base is our own whatever rhino.fi lists.
@@ -654,36 +774,41 @@ describe('resolveWalletDepositChain', () => {
   it('keeps the current chain when it carries the currency', () => {
     expect(resolveWalletDepositChain('USDC', polygon.id, ALL)).toBe(polygon.id);
     expect(resolveWalletDepositChain('ETH', mainnet.id, ALL)).toBe(mainnet.id);
-    expect(resolveWalletDepositChain('WBTC', bsc.id, ALL)).toBe(bsc.id);
+    expect(resolveWalletDepositChain('ETH', bsc.id, ALL)).toBe(bsc.id);
   });
 
   it('moves to Base when the current chain does not carry the currency', () => {
     expect(resolveWalletDepositChain('ETH', polygon.id, ALL)).toBe(base.id);
     expect(resolveWalletDepositChain('USDC', 999_999, ALL)).toBe(base.id);
-    // rhino.fi does not take WBTC on Arbitrum.
-    expect(resolveWalletDepositChain('WBTC', arbitrum.id, ALL)).toBe(base.id);
+    expect(resolveWalletDepositChain('cbBTC', arbitrum.id, ALL)).toBe(base.id);
+    expect(
+      resolveWalletDepositChain('ETH', arbitrum.id, { ...ALL, rhino: withoutArbitrumEth() }),
+    ).toBe(base.id);
   });
 });
 
 /**
- * The tokens and chains added with Optimism are rolled out to the internal team
- * first (`useDepositTokensAccess`). Until someone is given them, the screen
- * offers exactly what it did before: nothing they have not been offered may
- * appear, and nothing they had may go.
+ * The new deposit tokens are rolled out to the internal team first
+ * (`useDepositTokensAccess`). Until someone is given them, the screen offers
+ * what every user is offered (`releasedOn`), where rhino.fi or our own
+ * pipeline can take it.
  */
 describe('without the new deposit tokens', () => {
-  it('offers only the currencies everyone had', () => {
+  // WBTC included: it is everyone's on each chain it is taken on.
+  it('offers only the currencies released to everyone', () => {
     expect(symbolsOf(getAllWalletDepositTokens(BASIC))).toEqual([
       'USDC',
       'USDT',
+      'EURC',
       'ETH',
+      'WBTC',
       'FUSE',
       'WETH',
       'WFUSE',
     ]);
     expect(
       symbolsOf(getAllWalletDepositTokens({ provider: CardProvider.WIREX, rhino: READY })),
-    ).toEqual(['USDC', 'USDT', 'EURC', 'ETH', 'FUSE', 'WETH', 'WFUSE']);
+    ).toEqual(['USDC', 'USDT', 'EURC', 'ETH', 'WBTC', 'FUSE', 'WETH', 'WFUSE']);
   });
 
   it('offers each on the chains it was offered on, and none on Optimism', () => {
@@ -695,6 +820,8 @@ describe('without the new deposit tokens', () => {
       bsc.id,
       fuse.id,
     ]);
+    // ETH is everyone's on Ethereum, through rhino.fi, and on Base, through our
+    // wallet deposit address, which wraps it.
     expect(chainIdsOf(getWalletDepositNetworksForToken('ETH', BASIC))).toEqual([
       mainnet.id,
       base.id,
@@ -709,10 +836,18 @@ describe('without the new deposit tokens', () => {
     expect(symbolsOf(getWalletDepositTokens(base.id, BASIC))).toEqual([
       'USDC',
       'USDT',
+      'EURC',
       'ETH',
+      'WBTC',
       'WETH',
     ]);
-    expect(symbolsOf(getWalletDepositTokens(mainnet.id, BASIC))).toEqual(['USDC', 'USDT', 'ETH']);
+    expect(symbolsOf(getWalletDepositTokens(mainnet.id, BASIC))).toEqual([
+      'USDC',
+      'USDT',
+      'EURC',
+      'ETH',
+      'WBTC',
+    ]);
     expect(symbolsOf(getWalletDepositTokens(polygon.id, BASIC))).toEqual(['USDC', 'USDT']);
     expect(symbolsOf(getWalletDepositTokens(fuse.id, BASIC))).toEqual([
       'USDC',
@@ -724,6 +859,7 @@ describe('without the new deposit tokens', () => {
 
   it('moves a currency off a chain it is not offered on yet', () => {
     expect(resolveWalletDepositSymbol(optimism.id, 'USDC', BASIC)).toBeUndefined();
+    // To Base, where everyone is offered it, as anyone's ETH opens.
     expect(resolveWalletDepositChain('ETH', arbitrum.id, BASIC)).toBe(base.id);
   });
 
@@ -733,21 +869,14 @@ describe('without the new deposit tokens', () => {
 });
 
 /**
- * EURC is offered to Wirex cardholders only, on Ethereum and Base, through
- * rhino.fi's wallet route, which pays their Safe on Base.
+ * EURC is offered to everyone: on Base as the Safe, and on Ethereum through
+ * rhino.fi's wallet route, which pays it to the same Safe on Base.
  */
 describe('EURC', () => {
-  it('is offered to Wirex cardholders only', () => {
-    expect(offersWalletDepositEurc(CardProvider.WIREX)).toBe(true);
-    expect(offersWalletDepositEurc(CardProvider.RAIN)).toBe(false);
-    expect(offersWalletDepositEurc(null)).toBe(false);
-    expect(offersWalletDepositEurc(undefined)).toBe(false);
-  });
-
-  it('is left out unless the cardholder is Wirex', () => {
-    expect(symbolsOf(getAllWalletDepositTokens(ALL))).not.toContain('EURC');
-    expect(symbolsOf(getAllWalletDepositTokens(RAIN))).not.toContain('EURC');
-    expect(symbolsOf(getWalletDepositTokens(base.id, ALL))).not.toContain('EURC');
+  it('is offered to everyone, card or none', () => {
+    [ALL, RAIN, WIREX, BASIC].forEach(viewer =>
+      expect(symbolsOf(getAllWalletDepositTokens(viewer))).toContain('EURC'),
+    );
   });
 
   it('follows the other stablecoins in "Select token"', () => {
@@ -756,8 +885,9 @@ describe('EURC', () => {
   });
 
   // Circle's EURC on Ethereum, which rhino.fi pays out as EURC on Base.
-  it('is offered on Ethereum and Base, through rhino.fi', () => {
+  it('is offered on Ethereum through rhino.fi, and on Base as the Safe', () => {
     expect(symbolsOf(getWalletDepositTokens(base.id, WIREX))).toContain('EURC');
+    expect(getWalletDepositRow(base.id, 'EURC', WIREX)).toEqual({ kind: 'own' });
     expect(symbolsOf(getWalletDepositTokens(mainnet.id, WIREX))).toContain('EURC');
     expect(chainIdsOf(getWalletDepositNetworksForToken('EURC', WIREX))).toEqual([
       mainnet.id,
@@ -890,15 +1020,19 @@ describe('getWalletDepositRow', () => {
   // rhino.fi would only pay a deposit sent on Base back to Base.
   it('keeps Base our own, whatever rhino.fi lists there', () => {
     [ALL, WIREX].forEach(viewer =>
-      ['USDC', 'ETH', 'WBTC', 'WETH', 'cbBTC'].forEach(symbol =>
+      ['USDC', 'EURC', 'ETH', 'WETH', 'cbBTC'].forEach(symbol =>
         expect(getWalletDepositRow(base.id, symbol, viewer)).toEqual({ kind: 'own' }),
       ),
     );
-    expect(getWalletDepositRow(base.id, 'EURC', WIREX)).toEqual({ kind: 'own' });
+    const noBase = withAssets({
+      ...RHINO_ASSETS,
+      chains: RHINO_ASSETS.chains.filter(chain => chain.chain !== 'BASE'),
+    });
+    expect(getWalletDepositRow(base.id, 'USDC', noBase)).toEqual({ kind: 'own' });
   });
 
   it('serves every row off Base and Fuse through rhino.fi', () => {
-    expect(getWalletDepositRow(bsc.id, 'WBTC', ALL)).toMatchObject({ kind: 'rhino' });
+    expect(getWalletDepositRow(bsc.id, 'ETH', ALL)).toMatchObject({ kind: 'rhino' });
     // A Wirex cardholder's USDC goes to the Safe on Base like everyone's.
     [mainnet.id, arbitrum.id].forEach(chainId =>
       expect(getWalletDepositRow(chainId, 'USDC', WIREX)).toMatchObject({
@@ -914,41 +1048,31 @@ describe('getWalletDepositRow', () => {
 
   // Never the Safe, and never a minted address, on a row rhino.fi does not take.
   it('offers no row rhino.fi does not take a currency it takes elsewhere from', () => {
-    expect(getWalletDepositRow(polygon.id, 'WBTC', ALL)).toEqual({ kind: 'none' });
-    expect(getWalletDepositRow(arbitrum.id, 'WBTC', ALL)).toEqual({ kind: 'none' });
-    const noBaseUsdc = withAssets({
-      ...RHINO_ASSETS,
-      chains: RHINO_ASSETS.chains.filter(chain => chain.chain !== 'BASE'),
-    });
-    // Base is our own even then.
-    expect(getWalletDepositRow(base.id, 'USDC', noBaseUsdc)).toEqual({ kind: 'own' });
+    expect(
+      getWalletDepositRow(arbitrum.id, 'ETH', { ...ALL, rhino: withoutArbitrumEth() }),
+    ).toEqual({ kind: 'none' });
   });
 
   it('shows the Safe on Base alone for a currency rhino.fi takes nowhere', () => {
     expect(getWalletDepositRow(base.id, 'WETH', ALL)).toEqual({ kind: 'own' });
     expect(getWalletDepositRow(mainnet.id, 'WETH', ALL)).toEqual({ kind: 'none' });
     expect(getWalletDepositRow(base.id, 'cbBTC', ALL)).toEqual({ kind: 'own' });
-    expect(getWalletDepositRow(mainnet.id, 'PAXG', ALL)).toEqual({ kind: 'none' });
+    expect(getWalletDepositRow(mainnet.id, 'cbBTC', ALL)).toEqual({ kind: 'none' });
   });
 
-  // A list before WBTC and the same-chain routes: WBTC is taken nowhere, so it
-  // is the Safe on Base; nor is EURC, so that is the Safe too.
   it('falls to the Safe on Base for a currency none of whose rows rhino.fi takes', () => {
-    const qaToday = withAssets(
+    const noEurc = withAssets(
       {
         ...RHINO_ASSETS,
-        chains: RHINO_ASSETS.chains
-          .filter(chain => chain.chain !== 'BASE')
-          .map(chain => ({
-            ...chain,
-            tokens: chain.tokens.filter(t => t.symbol !== 'WBTC' && t.symbol !== 'EURC'),
-          })),
+        chains: RHINO_ASSETS.chains.map(chain => ({
+          ...chain,
+          tokens: chain.tokens.filter(t => t.symbol !== 'EURC'),
+        })),
       },
       CardProvider.WIREX,
     );
-    expect(getWalletDepositRow(base.id, 'WBTC', qaToday)).toEqual({ kind: 'own' });
-    expect(getWalletDepositRow(mainnet.id, 'WBTC', qaToday)).toEqual({ kind: 'none' });
-    expect(getWalletDepositRow(base.id, 'EURC', qaToday)).toEqual({ kind: 'own' });
+    expect(getWalletDepositRow(base.id, 'EURC', noEurc)).toEqual({ kind: 'own' });
+    expect(getWalletDepositRow(mainnet.id, 'EURC', noEurc)).toEqual({ kind: 'none' });
   });
 
   // Their dollars match the wallet route now, so the card route makes no difference.
@@ -984,9 +1108,9 @@ describe('getWalletDepositRow', () => {
   });
 
   // Everywhere else rhino.fi's wallet route, which pays the Safe on Base as USDC.
-  it('serves USDT off Base and Fuse through rhino.fi, Optimism included', () => {
+  it('serves USDT off Base and Fuse through rhino.fi', () => {
     [ALL, WIREX].forEach(viewer =>
-      [mainnet.id, polygon.id, arbitrum.id, optimism.id, bsc.id].forEach(chainId =>
+      [mainnet.id, polygon.id, arbitrum.id, bsc.id].forEach(chainId =>
         expect(getWalletDepositRow(chainId, 'USDT', viewer)).toMatchObject({
           kind: 'rhino',
           selection: { chainId, tokenSymbol: 'USDT', destinationType: 'WALLET' },
@@ -1000,7 +1124,7 @@ describe('getWalletDepositRow', () => {
   it('decides no other row until rhino.fi’s routes are in, nor when they cannot be had', () => {
     [
       [mainnet.id, 'USDC'],
-      [mainnet.id, 'WBTC'],
+      [mainnet.id, 'EURC'],
       [arbitrum.id, 'ETH'],
       [polygon.id, 'USDC'],
     ].forEach(([chainId, symbol]) => {
@@ -1016,7 +1140,7 @@ describe('getWalletDepositRow', () => {
       kind: 'loading',
     });
     // Base is our own, and waits for nothing.
-    ['USDC', 'ETH', 'WBTC', 'WETH', 'cbBTC'].forEach(symbol => {
+    ['USDC', 'ETH', 'WETH', 'cbBTC'].forEach(symbol => {
       expect(getWalletDepositRow(base.id, symbol, LOADING)).toEqual({ kind: 'own' });
       expect(getWalletDepositRow(base.id, symbol, UNAVAILABLE)).toEqual({ kind: 'own' });
     });
@@ -1024,7 +1148,7 @@ describe('getWalletDepositRow', () => {
 
   it('has no row for a pairing the person is not offered', () => {
     expect(getWalletDepositRow(base.id, 'FUSE', ALL)).toEqual({ kind: 'none' });
-    expect(getWalletDepositRow(base.id, 'EURC', ALL)).toEqual({ kind: 'none' });
+    expect(getWalletDepositRow(base.id, 'cbBTC', BASIC)).toEqual({ kind: 'none' });
     expect(getWalletDepositRow(base.id, 'DOGE', ALL)).toEqual({ kind: 'none' });
   });
 });
@@ -1081,9 +1205,11 @@ describe('getWalletDepositExtraNetworks', () => {
     ]);
   });
 
-  it('has none for a currency the person is not offered, nor before the routes are in', () => {
-    expect(getWalletDepositExtraNetworks('EURC', ALL)).toEqual([]);
+  // EURC is everyone's here, Wirex cardholder or not.
+  it('has none for a currency off the list, nor before the routes are in', () => {
+    expect(chainsOf(getWalletDepositExtraNetworks('EURC', ALL))).toEqual(['SOLANA', 'ARC']);
     expect(chainsOf(getWalletDepositExtraNetworks('EURC', WIREX))).toEqual(['SOLANA', 'ARC']);
+    expect(getWalletDepositExtraNetworks('DOGE', ALL)).toEqual([]);
     expect(getWalletDepositExtraNetworks('USDC', { rhino: { status: 'loading' } })).toEqual([]);
     expect(getWalletDepositExtraNetworks('USDC', { rhino: { status: 'unavailable' } })).toEqual([]);
   });
@@ -1110,6 +1236,18 @@ describe('getWalletDepositExtraRow', () => {
     });
   });
 
+  it('is the rhino.fi address for Bitcoin, for native BTC', () => {
+    expect(
+      getWalletDepositExtraRow('BITCOIN', 'BTC', {
+        hasNewTokens: true,
+        rhino: { status: 'ready', assets: RHINO_ASSETS_WITH_BITCOIN },
+      }),
+    ).toEqual({
+      kind: 'rhino',
+      selection: { chain: 'BITCOIN', tokenSymbol: 'BTC', destinationType: 'WALLET' },
+    });
+  });
+
   it('waits for the routes, and has none where the chain does not take the currency', () => {
     expect(getWalletDepositExtraRow('SOLANA', 'USDC', { rhino: { status: 'loading' } })).toEqual({
       kind: 'loading',
@@ -1129,7 +1267,7 @@ describe('native BTC', () => {
   const WITH_BITCOIN: RhinoAssetsState = { status: 'ready', assets: RHINO_ASSETS_WITH_BITCOIN };
   const NEW_TOKENS = { hasNewTokens: true, rhino: WITH_BITCOIN };
 
-  it('is listed once rhino.fi takes it on Bitcoin, after ETH and before WBTC', () => {
+  it('is listed once rhino.fi takes it on Bitcoin, just before WBTC', () => {
     const symbols = symbolsOf(getAllWalletDepositTokens(NEW_TOKENS));
     expect(symbols).toContain('BTC');
     expect(symbols.indexOf('BTC')).toBe(symbols.indexOf('WBTC') - 1);
@@ -1140,13 +1278,14 @@ describe('native BTC', () => {
     ).not.toContain('BTC');
   });
 
-  // A new deposit token on every chain it has: the internal team in production
-  // until it is rolled out, everyone on qa/preview builds.
-  it('is offered only to those given the new deposit tokens', () => {
+  // Released to everyone, like every network only rhino.fi serves.
+  it('is offered to everyone, with or without the new deposit tokens', () => {
     const basic = { rhino: WITH_BITCOIN };
-    expect(symbolsOf(getAllWalletDepositTokens(basic))).not.toContain('BTC');
-    expect(getWalletDepositExtraNetworks('BTC', basic)).toEqual([]);
-    expect(getWalletDepositExtraRow('BITCOIN', 'BTC', basic)).toEqual({ kind: 'none' });
+    expect(symbolsOf(getAllWalletDepositTokens(basic))).toContain('BTC');
+    expect(getWalletDepositExtraNetworks('BTC', basic).map(chain => chain.chain)).toEqual([
+      'BITCOIN',
+    ]);
+    expect(getWalletDepositExtraRow('BITCOIN', 'BTC', basic)).toMatchObject({ kind: 'rhino' });
   });
 
   it('has no row of the list’s own, only Bitcoin under "More networks"', () => {
@@ -1171,7 +1310,8 @@ describe('native BTC', () => {
     expect(resolveWalletDepositExtraChain('BTC', 'TRON', NEW_TOKENS)).toBe('BITCOIN');
     // A currency with rows of its own goes back to them, as before.
     expect(resolveWalletDepositExtraChain('USDC', undefined, NEW_TOKENS)).toBeUndefined();
-    expect(resolveWalletDepositExtraChain('WBTC', 'BITCOIN', NEW_TOKENS)).toBeUndefined();
+    expect(resolveWalletDepositExtraChain('cbBTC', 'BITCOIN', NEW_TOKENS)).toBeUndefined();
+    // Tron takes USDT, so a screen on Tron stays there.
     expect(resolveWalletDepositExtraChain('USDT', 'TRON', NEW_TOKENS)).toBe('TRON');
     // Nowhere to open while Bitcoin is off.
     expect(resolveWalletDepositExtraChain('BTC', undefined, ALL)).toBeUndefined();
@@ -1207,14 +1347,14 @@ describe('with rhino.fi off', () => {
     );
   });
 
-  it('keeps the Safe on Base for every currency with a Base contract', () => {
-    ['ETH', 'WETH', 'WBTC', 'cbBTC', 'UNI'].forEach(symbol =>
+  // ETH included, to our wallet address there; EURC loses Ethereum, rhino.fi's.
+  it('keeps Base our own for every currency with a Base contract', () => {
+    ['EURC', 'ETH', 'WETH', 'cbBTC', 'cbZEC', 'AAVE', 'SOL'].forEach(symbol =>
       expect(chainIdsOf(getWalletDepositNetworksForToken(symbol, OFF))).toEqual([base.id]),
     );
     ['FUSE', 'WFUSE'].forEach(symbol =>
       expect(chainIdsOf(getWalletDepositNetworksForToken(symbol, OFF))).toEqual([fuse.id]),
     );
-    expect(getWalletDepositNetworksForToken('PAXG', OFF)).toEqual([]);
   });
 
   it('serves every row it offers as our own, with no retry', () => {
@@ -1264,7 +1404,6 @@ describe('with rhino.fi off', () => {
     const symbols = symbolsOf(getAllWalletDepositTokens(OFF));
     expect(symbols).toEqual(expect.arrayContaining(['USDC', 'USDT', 'ETH', 'cbBTC', 'FUSE']));
     expect(symbols).not.toContain('BTC');
-    expect(symbols).not.toContain('PAXG');
   });
 
   it('offers no "More networks", and moves off a chain from there', () => {
@@ -1277,5 +1416,39 @@ describe('with rhino.fi off', () => {
   it('opens on USDC over Base, as it does with rhino.fi on', () => {
     expect(resolveWalletDepositChain('USDC', undefined, OFF)).toBe(base.id);
     expect(resolveWalletDepositChain('ETH', mainnet.id, OFF)).toBe(base.id);
+  });
+});
+
+/** WBTC, for soBTC: into the Safe on Base, which the Base vault takes. */
+describe('WBTC', () => {
+  // rhino.fi pays WBTC sent on Ethereum or BNB Chain to the Safe on Base; Base
+  // itself is the Safe. Polygon and Arbitrum carry WBTC, but rhino.fi takes
+  // none there, so they are not offered.
+  it('is taken on Ethereum and BNB Chain through rhino.fi, and on Base to the Safe', () => {
+    expect(getWalletDepositNetworksForToken('WBTC', ALL).map(network => network.chainId)).toEqual([
+      mainnet.id,
+      base.id,
+      bsc.id,
+    ]);
+    expect(getWalletDepositRow(mainnet.id, 'WBTC', ALL)).toMatchObject({ kind: 'rhino' });
+    expect(getWalletDepositRow(bsc.id, 'WBTC', ALL)).toMatchObject({ kind: 'rhino' });
+    expect(getWalletDepositRow(base.id, 'WBTC', ALL)).toMatchObject({ kind: 'own' });
+  });
+
+  // Released to everyone on each chain it is taken on.
+  it('is offered to everyone, with or without the new deposit tokens', () => {
+    expect(symbolsOf(getAllWalletDepositTokens(BASIC))).toContain('WBTC');
+    expect(chainIdsOf(getWalletDepositNetworksForToken('WBTC', BASIC))).toEqual([
+      mainnet.id,
+      base.id,
+      bsc.id,
+    ]);
+    expect(getWalletDepositExtraNetworks('WBTC', BASIC).map(chain => chain.chain)).toEqual([
+      'AVALANCHE',
+    ]);
+  });
+
+  it('floors at about $10 until the pipeline prices it', () => {
+    expect(getWalletDepositMinimum(base.id, 'WBTC')).toBe('0.00015');
   });
 });

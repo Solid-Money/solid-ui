@@ -8,6 +8,7 @@ import {
   KeyRound,
   Percent,
   Plus,
+  Tag,
   Terminal,
   Wallet,
 } from 'lucide-react-native';
@@ -20,10 +21,12 @@ import { track } from '@/lib/analytics';
 import { showErrorToast } from '@/lib/errors';
 
 import {
+  formatAiApiBillingFunds,
   formatAiApiCashback,
   formatAiApiLastUsed,
   formatAiApiLimit,
   formatAiApiMonth,
+  formatAiApiNotCounted,
   formatAiApiPaidFrom,
   formatAiApiRate,
   formatAiApiShortDate,
@@ -79,6 +82,20 @@ const SectionHeading = ({ title, action }: { title: string; action?: ReactNode }
   </View>
 );
 
+/** A section heading's action: "New key", "Add funds". */
+const HeadingAction = ({ label, onPress }: { label: string; onPress: () => void }) => (
+  <Pressable
+    accessibilityRole="button"
+    accessibilityLabel={label}
+    onPress={onPress}
+    hitSlop={8}
+    className="flex-row items-center gap-1.5 rounded-full bg-card px-3 py-[7px] active:opacity-70 web:hover:bg-[#262626]"
+  >
+    <Plus size={14} color="white" strokeWidth={AI_API_ICON_STROKE} />
+    <Text className="text-[13px] font-medium text-white">{label}</Text>
+  </Pressable>
+);
+
 /**
  * The one notice the dashboard leads with, most serious first: every key
  * stopped (and why), then charges that will fail, then one key at its limit.
@@ -102,7 +119,6 @@ const StatusBanner = ({
       await allow({
         requiredMandateUsd: billing.requiredMandateUsd,
         moduleAddress: billing.moduleAddress,
-        moduleEnabled: billing.mandate?.moduleEnabled ?? false,
         periodSeconds: billing.periodSeconds,
         chainId: billing.chainId,
       });
@@ -134,15 +150,17 @@ const StatusBanner = ({
         body={
           covered
             ? 'Your Wallet has enough again. Start your agents to settle the waiting charge.'
-            : `Your Wallet doesn’t have enough ${formatAiApiPaidFrom(
+            : `Your Wallet doesn’t have enough ${formatAiApiBillingFunds(
                 billing.billingTokens,
-              )} on Base. Add funds and they start again right away.`
+              )} on Base. ${formatAiApiNotCounted(
+                billing.billingTokens,
+              )} Add funds and they start again right away.`
         }
         actionLabel={covered ? 'Start again' : 'Add funds'}
         isLoading={retry.isPending}
         onAction={() => {
           if (covered) return startAgain();
-          track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED);
+          track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED, { source: 'banner' });
           onAddFunds();
         }}
       />
@@ -181,12 +199,14 @@ const StatusBanner = ({
       <AiApiBanner
         icon={<CirclePause {...BANNER_ICON} />}
         title="Your agents are paused"
-        body={`Your Wallet doesn’t have enough ${formatAiApiPaidFrom(
+        body={`Your Wallet doesn’t have enough ${formatAiApiBillingFunds(
           billing.billingTokens,
-        )} on Base to pay for what they use. Add funds and they start again within a minute.`}
+        )} on Base to pay for what they use. ${formatAiApiNotCounted(
+          billing.billingTokens,
+        )} Add funds and they start again within a minute.`}
         actionLabel="Add funds"
         onAction={() => {
-          track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED);
+          track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED, { source: 'banner' });
           onAddFunds();
         }}
       />
@@ -221,6 +241,7 @@ const AiApiDashboard = ({
   onNewKey,
   onOpenSetup,
   onOpenHowItWorks,
+  onOpenModels,
   onAddFunds,
 }: {
   overview: AiApiOverview;
@@ -230,6 +251,8 @@ const AiApiDashboard = ({
   onNewKey: () => void;
   onOpenSetup: () => void;
   onOpenHowItWorks: () => void;
+  /** Every model the key can call, with its price. */
+  onOpenModels: () => void;
   onAddFunds: () => void;
 }) => {
   const { month, daily, keys, topModels, billing } = overview;
@@ -273,51 +296,54 @@ const AiApiDashboard = ({
         />
       </View>
 
-      <AiApiGroup>
-        <AiApiRow
-          icon={<Wallet {...ICON} />}
-          title="Paid from"
-          subtitle={
-            billing.billingTokens.length > 0
-              ? `${formatAiApiPaidFrom(billing.billingTokens)} on Base`
-              : undefined
-          }
-          value={
-            billing.walletBalanceUsd === null
-              ? 'Wallet'
-              : `Wallet · ${formatAiApiUsd(billing.walletBalanceUsd)}`
+      {/* Always offered, not only once the Wallet runs short: topping up
+          ahead keeps the agents from stopping at all. */}
+      <View className="gap-3">
+        <SectionHeading
+          title="Billing"
+          action={
+            <HeadingAction
+              label="Add funds"
+              onPress={() => {
+                track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED, { source: 'dashboard' });
+                onAddFunds();
+              }}
+            />
           }
         />
-        <AiApiDivider />
-        <AiApiRow
-          icon={<Percent {...ICON} />}
-          title="Cashback this month"
-          subtitle={`${overview.cashbackTier} · ${formatAiApiRate(overview.cashbackRate)} back${
-            overview.cashbackMonthlyCapUsd > 0
-              ? `, up to ${formatAiApiLimit(overview.cashbackMonthlyCapUsd)} a month`
-              : ''
-          }`}
-          value={formatAiApiCashback(month.cashbackUsd)}
-        />
-      </AiApiGroup>
+        <AiApiGroup>
+          <AiApiRow
+            icon={<Wallet {...ICON} />}
+            title="Paid from"
+            subtitle={
+              billing.billingTokens.length > 0
+                ? `${formatAiApiPaidFrom(billing.billingTokens)} on Base`
+                : undefined
+            }
+            value={
+              billing.walletBalanceUsd === null
+                ? 'Wallet'
+                : `Wallet · ${formatAiApiUsd(billing.walletBalanceUsd)}`
+            }
+          />
+          <AiApiDivider />
+          <AiApiRow
+            icon={<Percent {...ICON} />}
+            title="Cashback this month"
+            subtitle={`${overview.cashbackTier} · ${formatAiApiRate(overview.cashbackRate)} back${
+              overview.cashbackMonthlyCapUsd > 0
+                ? `, up to ${formatAiApiLimit(overview.cashbackMonthlyCapUsd)} a month`
+                : ''
+            }`}
+            value={formatAiApiCashback(month.cashbackUsd)}
+          />
+        </AiApiGroup>
+      </View>
 
       <View className="gap-3">
         <SectionHeading
           title="API keys"
-          action={
-            canCreateKey ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="New key"
-                onPress={onNewKey}
-                hitSlop={8}
-                className="flex-row items-center gap-1.5 rounded-full bg-card px-3 py-[7px] active:opacity-70 web:hover:bg-[#262626]"
-              >
-                <Plus size={14} color="white" strokeWidth={AI_API_ICON_STROKE} />
-                <Text className="text-[13px] font-medium text-white">New key</Text>
-              </Pressable>
-            ) : null
-          }
+          action={canCreateKey ? <HeadingAction label="New key" onPress={onNewKey} /> : null}
         />
         <AiApiGroup>
           {keys.map((key, index) => {
@@ -366,6 +392,8 @@ const AiApiDashboard = ({
 
       <AiApiGroup>
         <AiApiRow icon={<Terminal {...ICON} />} title="Set up an agent" onPress={onOpenSetup} />
+        <AiApiDivider />
+        <AiApiRow icon={<Tag {...ICON} />} title="Models & prices" onPress={onOpenModels} />
         <AiApiDivider />
         <AiApiRow icon={<Info {...ICON} />} title="How it works" onPress={onOpenHowItWorks} />
       </AiApiGroup>

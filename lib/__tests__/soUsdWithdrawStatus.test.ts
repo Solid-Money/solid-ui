@@ -1,4 +1,5 @@
 import { encodeAbiParameters, encodeEventTopics, Hex } from 'viem';
+import { base } from 'viem/chains';
 
 import BoringQueue_ABI from '@/lib/abis/BoringQueue';
 import { readBaseWithdrawRequest } from '@/lib/soUsdWithdrawStatus';
@@ -92,7 +93,7 @@ it('leaves the amount unknown when the request asked for something other than US
 describe('on a stock vault queue', () => {
   const STOCK_QUEUE = '0xA764c1Ab9A1De069Fc201A209C306337Ed72f7D9';
   const AAPLC = '0xb200000000000000000000C2e324d24d7eEcd1fb';
-  const read = () => readBaseWithdrawRequest(TX, STOCK_QUEUE, { readOutcome: true });
+  const read = () => readBaseWithdrawRequest(TX, STOCK_QUEUE, base.id, { readOutcome: true });
   const eventsOf = (cancelled: unknown[], solved: unknown[]) =>
     mockClient.getContractEvents.mockImplementation(async ({ eventName }) =>
       eventName === 'OnChainWithdrawCancelled' ? cancelled : solved,

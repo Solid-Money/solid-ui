@@ -9,6 +9,7 @@ import { Text } from '@/components/ui/text';
 import { CHAIN_NAMES } from '@/constants/chains';
 import { getStockVault } from '@/constants/stockVaults';
 import { useDimension } from '@/hooks/useDimension';
+import { formatBtcAmount } from '@/lib/soBtc';
 import { VaultType } from '@/lib/types';
 import { eclipseAddress, formatNumber } from '@/lib/utils';
 
@@ -35,7 +36,9 @@ const productDetails = (type: VaultType): Detail[] => {
       ? `$${formatNumber(minimum, 2, 0)}`
       : type === VaultType.EUR
         ? `€${formatNumber(minimum, 2, 0)}`
-        : `${formatNumber(minimum, 4, 0)} ${stock?.stockToken.symbol ?? (type === VaultType.ETH ? 'ETH' : 'FUSE')}`;
+        : type === VaultType.BTC
+          ? formatBtcAmount(minimum, 'WBTC')
+          : `${formatNumber(minimum, 4, 0)} ${stock?.stockToken.symbol ?? (type === VaultType.ETH ? 'ETH' : 'FUSE')}`;
   return [
     ...(type === VaultType.USDC ? [{ label: 'Fee', value: '10% of interest earned' }] : []),
     { label: 'APY shown', value: 'After fees' },
@@ -43,6 +46,13 @@ const productDetails = (type: VaultType): Detail[] => {
     // The soEURC and stock vault queues keep a request open for at least three days.
     ...(type === VaultType.EUR || stock
       ? [{ label: 'Withdrawals', value: 'Up to about 3 days' }]
+      : []),
+    // Every soBTC withdrawal is paid in WBTC on Ethereum, after the shares move there.
+    ...(type === VaultType.BTC
+      ? [
+          { label: 'Withdraw to', value: 'WBTC on Ethereum' },
+          { label: 'Withdrawals', value: 'Usually within 3 days' },
+        ]
       : []),
     ...(minimumLabel ? [{ label: 'Minimum deposit', value: minimumLabel }] : []),
     ...(type === VaultType.USDC ? [{ label: 'Built with', value: 'Veda' }] : []),

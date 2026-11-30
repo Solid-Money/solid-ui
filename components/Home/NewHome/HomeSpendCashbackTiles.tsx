@@ -6,18 +6,15 @@ import { router } from 'expo-router';
 
 import { SPEND_MODE_COPY } from '@/components/Card/NewCardDetails/SpendMode/spendModes';
 import CashbackDetailsSheet from '@/components/Rewards/NewRewards/CashbackDetailsSheet';
+import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { useCardDetails } from '@/hooks/useCardDetails';
+import { useCashbackDetails } from '@/hooks/useCashbackDetails';
 import { useRewardsUserData } from '@/hooks/useRewards';
-import {
-  CASHBACK_EARNED_COLOR,
-  monthlyCashbackCap,
-  monthlyCashbackTotal,
-} from '@/lib/cashbackProgress';
+import { CASHBACK_EARNED_COLOR } from '@/lib/cashbackProgress';
 import { resolveUserCashbackRate, TIER_CASHBACK_RATES } from '@/lib/tierCashback';
 import { RewardsTier } from '@/lib/types';
-import { formatBalanceUSD } from '@/lib/utils';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
 
 import type { SpendModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
@@ -26,6 +23,8 @@ const spendGlow = require('@/assets/images/home-spend-tiles/spend-glow.svg');
 const cashbackGlow = require('@/assets/images/home-spend-tiles/cashback-glow.svg');
 const down = require('@/assets/images/home-spend-tiles/down.svg');
 const TILE_ARTWORK_WIDTH = 182;
+const AMOUNT_LINE_HEIGHT = 31;
+const AMOUNT_SKELETON_HEIGHT = 18;
 const tilePressClassName =
   'ios:active:bg-[#2A2A2A] native:transition-transform native:duration-200 native:ease-out native:active:scale-[0.98] native:active:opacity-90 bg-[#1C1C1C]';
 const tileRipple =
@@ -57,11 +56,8 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
   const { data: rewardsData } = useRewardsUserData();
   const { data: cardDetails } = useCardDetails();
   const rate = resolveUserCashbackRate(rewardsData) || TIER_CASHBACK_RATES[RewardsTier.CORE];
-  const cashbackThisMonth = rewardsData?.cashbackThisMonth ?? 0;
-  const earnedThisMonth = monthlyCashbackTotal(
-    cashbackThisMonth,
-    rewardsData?.cashbackPendingThisMonth,
-  );
+  const cashbackDetails = useCashbackDetails(rewardsData, cardDetails);
+  const { monthlyCashbackLabel } = cashbackDetails;
   // The Cash segment's empty-state text is "Add funds"; the home tile always
   // shows a balance. Credit and Smart use the same availability as the picker.
   const available =
@@ -108,14 +104,18 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
             )}
           </View>
           <View>
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.7}
-              style={styles.amount}
-            >
-              {figures.isLoading ? '—' : available}
-            </Text>
+            {figures.isLoading ? (
+              <Skeleton style={styles.amountSkeleton} />
+            ) : (
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+                style={styles.amount}
+              >
+                {available}
+              </Text>
+            )}
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
@@ -131,11 +131,7 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
         <CashbackDetailsSheet
           triggerContainerClassName=""
           cashbackRate={rate}
-          cashbackThisMonth={cashbackThisMonth}
-          cashbackPendingThisMonth={rewardsData?.cashbackPendingThisMonth}
-          maxCashbackMonthly={monthlyCashbackCap(rewardsData)}
-          tierMonthlyCap={rewardsData?.maxCashbackMonthly}
-          allTimeCashback={Math.max(cardDetails?.cashback?.totalUsdValue ?? 0, cashbackThisMonth)}
+          {...cashbackDetails}
           onGetMoreCashback={() => router.push(path.REWARDS_BENEFITS)}
           trigger={
             <Pressable
@@ -171,12 +167,12 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
               </View>
               <View>
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={2}
                   adjustsFontSizeToFit
                   minimumFontScale={0.7}
                   style={[styles.amount, styles.cashbackAmount]}
                 >
-                  +{formatBalanceUSD(earnedThisMonth)}
+                  {monthlyCashbackLabel === undefined ? '—' : `+${monthlyCashbackLabel}`}
                 </Text>
                 <Text
                   numberOfLines={1}
@@ -236,7 +232,19 @@ const styles = StyleSheet.create({
   chipText: { color: '#FFFFFF', fontFamily: 'MonaSans_500Medium', fontSize: 14, lineHeight: 20 },
   compactChipText: { fontSize: 12 },
   down: { width: 14, height: 14 },
-  amount: { color: '#FFFFFF', fontFamily: 'MonaSans_600SemiBold', fontSize: 22, lineHeight: 31 },
+  amount: {
+    color: '#FFFFFF',
+    fontFamily: 'MonaSans_600SemiBold',
+    fontSize: 22,
+    lineHeight: AMOUNT_LINE_HEIGHT,
+  },
+  amountSkeleton: {
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    height: AMOUNT_SKELETON_HEIGHT,
+    marginVertical: (AMOUNT_LINE_HEIGHT - AMOUNT_SKELETON_HEIGHT) / 2,
+    maxWidth: '100%',
+    width: 72,
+  },
   cashbackAmount: { color: CASHBACK_EARNED_COLOR },
   caption: {
     color: 'rgba(255,255,255,0.7)',

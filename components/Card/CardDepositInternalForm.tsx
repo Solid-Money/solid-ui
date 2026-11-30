@@ -18,7 +18,7 @@ import {
   Leaf,
   Wallet as WalletIcon,
 } from 'lucide-react-native';
-import { Address, erc20Abi, formatUnits, TransactionReceipt } from 'viem';
+import { Address, erc20Abi, formatUnits, parseUnits, TransactionReceipt } from 'viem';
 import { fuse, mainnet } from 'viem/chains';
 import { useReadContract } from 'wagmi';
 import { z } from 'zod';
@@ -26,6 +26,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import DepositPublicAddress from '@/components/DepositOption/DepositPublicAddress';
 import Max from '@/components/Max';
+import TierBalanceOutflowNotice from '@/components/TierBalance/TierBalanceOutflowNotice';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -50,6 +51,7 @@ import { useCardProvider } from '@/hooks/useCardProvider';
 import useDepositFromSolidUsdc from '@/hooks/useDepositFromSolidUsdc';
 import { usePreviewDepositToCard } from '@/hooks/usePreviewDepositToCard';
 import useSwapAndBridgeToCard from '@/hooks/useSwapAndBridgeToCard';
+import { useTierBalanceOutflowWarning } from '@/hooks/useTierBalance';
 import useUser from '@/hooks/useUser';
 import { track } from '@/lib/analytics';
 import { getAsset } from '@/lib/assets';
@@ -60,6 +62,8 @@ import {
   isProduction,
 } from '@/lib/config';
 import { showFailureSheet } from '@/lib/errors';
+import { sponsoredMinimumCopy, useSponsoredMinimum } from '@/lib/sponsoredMinimum';
+import { fixedPointUsd, parseTokenUnits } from '@/lib/tierBalance';
 import {
   CardProvider,
   DepositCategory,
@@ -609,6 +613,26 @@ export default function CardDepositInternalForm() {
 
   const isWalletSourceGaslessGated = isProduction && watchedFrom === CardDepositSource.WALLET;
 
+  // Savings go through the Fuse paymaster, which only sponsors a card deposit
+  // from its minimum (0.1 soUSD when this was written). Below it every try
+  // reverted as "Couldn't add funds to your card".
+  const { data: savingsMinimum } = useSponsoredMinimum(ADDRESSES.fuse.cardDepositManager);
+  const isSavingsSource = watchedFrom === CardDepositSource.SAVINGS;
+
+  // Topping up from savings spends soUSD out of Earn, which can cost a tier held
+  // or being built on the "Hold in Earn" route. Priced at the soUSD rate read
+  // above, or the share's wallet quote until that lands.
+  const savingsOutflowUsd = useMemo(() => {
+    if (!isSavingsSource) return 0;
+    // soUSD shares are 6-decimal; parsed to base units, never to a float.
+    const units = parseTokenUnits(watchedAmount ? String(watchedAmount) : undefined, 6);
+    return fixedPointUsd(units, 6, exchangeRate > 0 ? exchangeRate : soUsdToken?.quoteRate || 0);
+  }, [isSavingsSource, watchedAmount, exchangeRate, soUsdToken?.quoteRate]);
+  const { warning: tierBalanceWarning, proceed: proceedPastWarning } = useTierBalanceOutflowWarning(
+    'card_topup',
+    savingsOutflowUsd,
+  );
+
   const schema = useMemo(() => {
     return z.object({
       amount: z
@@ -623,11 +647,27 @@ export default function CardDepositInternalForm() {
             Number(val) >= Number(EXPO_PUBLIC_MINIMUM_CARD_DEPOSIT_AMOUNT),
           { error: `Minimum deposit is ${EXPO_PUBLIC_MINIMUM_CARD_DEPOSIT_AMOUNT} ${tokenSymbol}` },
         )
+        .refine(
+          val => {
+            if (!isSavingsSource || savingsMinimum === undefined) return true;
+            try {
+              return parseUnits(val, 6) >= savingsMinimum;
+            } catch {
+              return false;
+            }
+          },
+          {
+            error:
+              savingsMinimum !== undefined
+                ? sponsoredMinimumCopy('deposit', savingsMinimum, 'soUSD')
+                : 'Amount is below the minimum',
+          },
+        )
         .refine(val => Number(val) <= balanceAmount, {
           error: `Available balance is ${formatNumber(balanceAmount)} ${tokenSymbol}`,
         }),
     });
-  }, [balanceAmount, tokenSymbol, isWalletSourceGaslessGated]);
+  }, [balanceAmount, tokenSymbol, isWalletSourceGaslessGated, isSavingsSource, savingsMinimum]);
 
   const formattedBalance = balanceAmount.toString();
 
@@ -715,6 +755,7 @@ export default function CardDepositInternalForm() {
   const onSubmit = useCallback(
     async (data: any) => {
       if (!user) return;
+      proceedPastWarning();
 
       // Track submission
       const trackingParams: Record<string, unknown> = {
@@ -837,6 +878,7 @@ export default function CardDepositInternalForm() {
       setTransaction,
       swapAndBridge,
       updateActivity,
+      proceedPastWarning,
     ],
   );
 
@@ -1029,6 +1071,8 @@ export default function CardDepositInternalForm() {
           isLoading={isEstimatedUSDCLoading}
         />
       )}
+
+      {isSavingsSource && <TierBalanceOutflowNotice warning={tierBalanceWarning} />}
 
       {/* {watchedFrom !== CardDepositSource.EXTERNAL && (
         <DestinationDisplay

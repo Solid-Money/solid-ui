@@ -1,10 +1,18 @@
-import { formatUnits } from 'viem';
+import { formatUnits, zeroAddress } from 'viem';
 import { arbitrum, base, fuse, mainnet } from 'viem/chains';
 
-import { BRIDGE_TOKENS, type BridgeToken, EURC_TOKENS } from '@/constants/bridge';
+import {
+  BRIDGE_TOKENS,
+  type BridgeToken,
+  EURC_TOKENS,
+  SOBTC_DEPOSIT_TOKENS,
+  SOETH_BASE_DEPOSIT_TOKENS,
+} from '@/constants/bridge';
 import { getStockVault, getStockVaultByStockSymbol } from '@/constants/stockVaults';
 import { VAULTS } from '@/constants/vaults';
 import { PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
+import { SOBTC_ADDRESSES } from '@/lib/soBtc';
+import { isSoEthBaseConfigured } from '@/lib/soEthWithdraw';
 import { DepositMethod, TokenBalance, Vault, VaultDepositConfig, VaultType } from '@/lib/types';
 
 const DEFAULT_METHODS: DepositMethod[] = [
@@ -47,6 +55,7 @@ const productionShares = [
     address: PRODUCTION_VAULT_ADDRESSES.ethereum.soEthVault,
   },
   { type: VaultType.ETH, chainId: fuse.id, address: PRODUCTION_VAULT_ADDRESSES.fuse.soEthVault },
+  { type: VaultType.ETH, chainId: base.id, address: PRODUCTION_VAULT_ADDRESSES.base.soEthVault },
 ];
 
 /** Display APY only for known share contracts, including production shares in a dev wallet.
@@ -77,6 +86,33 @@ export const isVaultShareToken = (contractAddress?: string): boolean => {
 
   return LIVE_VAULTS.some(vault => vault.vaults.some(v => v.address.toLowerCase() === address));
 };
+
+/**
+ * Every Earn share token the app knows, lowercased: each vault's shares on
+ * Fuse, Base and Ethereum, the production shares a development wallet may hold,
+ * and soBTC on both its chains even in a build that does not list the vault.
+ */
+const EARN_SHARE_ADDRESSES: ReadonlySet<string> = new Set(
+  [
+    ...VAULTS.flatMap(vault => vault.vaults.map(entry => entry.address)),
+    ...Object.values(PRODUCTION_VAULT_ADDRESSES).flatMap(chain => Object.values(chain)),
+    SOBTC_ADDRESSES.base.vault,
+    SOBTC_ADDRESSES.ethereum.vault,
+  ]
+    .map(address => address.toLowerCase())
+    .filter(address => address !== zeroAddress),
+);
+
+/**
+ * Whether a token is an Earn share (soUSD, soEURC, soETH, soBTC, soFUSE) on any
+ * chain — the test for "moving this takes money out of Earn".
+ *
+ * Matched by address against every chain at once, not against the token's own
+ * chain or Fuse alone: shares bridge between Fuse, Base and Ethereum and keep
+ * counting toward Earn wherever they sit.
+ */
+export const isEarnShareToken = (address?: string): boolean =>
+  !!address && EARN_SHARE_ADDRESSES.has(address.toLowerCase());
 
 /**
  * The vault a wallet token belongs to — matched either as the vault share token
@@ -122,6 +158,15 @@ export const getAllowedTokensForChain = (chainId: number, vault?: Vault): string
   if (vault?.depositConfig?.supportedTokens.includes(EURC_SYMBOL) && EURC_TOKENS[chainId]) {
     tokens.push(EURC_SYMBOL);
   }
+  // ETH and WETH on Base are offered to soETH alone, from its own table: in
+  // BRIDGE_TOKENS they would be offered to bridging and card funding as well.
+  if (vault?.type === VaultType.ETH && chainId === base.id && isSoEthBaseConfigured) {
+    tokens.push(...Object.keys(SOETH_BASE_DEPOSIT_TOKENS));
+  }
+  // WBTC on Ethereum and on Base is offered to soBTC alone, from its own table.
+  if (vault?.type === VaultType.BTC) {
+    tokens.push(...Object.keys(SOBTC_DEPOSIT_TOKENS[chainId] ?? {}));
+  }
   // Likewise a stock vault's stock token, which only that vault takes, on Base.
   const stock = getStockVault(vault?.type);
   if (stock && chainId === base.id) tokens.push(stock.stockToken.symbol);
@@ -145,13 +190,16 @@ const getStockDepositToken = (chainId: number, symbol: string): BridgeToken | un
 };
 
 /**
- * The token a vault deposit sends: BRIDGE_TOKENS for everything but EURC and the
- * stock tokens, which have their own tables so that listing one for its vault does
- * not offer it anywhere else.
+ * The token a vault deposit sends: BRIDGE_TOKENS for everything but EURC, soETH's
+ * Base ETH/WETH, soBTC's WBTC and the stock tokens, which have their own tables so
+ * that listing them for their vault does not offer them anywhere else.
  */
 export const getVaultDepositToken = (chainId: number, symbol: string): BridgeToken | undefined =>
   BRIDGE_TOKENS[chainId]?.tokens?.[symbol] ??
-  (symbol === EURC_SYMBOL ? EURC_TOKENS[chainId] : getStockDepositToken(chainId, symbol));
+  (symbol === EURC_SYMBOL ? EURC_TOKENS[chainId] : undefined) ??
+  (chainId === base.id ? SOETH_BASE_DEPOSIT_TOKENS[symbol] : undefined) ??
+  SOBTC_DEPOSIT_TOKENS[chainId]?.[symbol] ??
+  getStockDepositToken(chainId, symbol);
 
 /** The wallet-token fields `hasDepositableWalletBalance` reads. */
 type DepositableToken = Pick<TokenBalance, 'chainId' | 'contractTickerSymbol' | 'balance'>;
@@ -162,7 +210,7 @@ type DepositableToken = Pick<TokenBalance, 'chainId' | 'contractTickerSymbol' | 
  *
  * Not the same question as "does the wallet hold anything": the deposit-from-Solid
  * form is per-vault and per-chain (soUSD takes USDC/USDT on any bridged chain,
- * soETH takes ETH/WETH on Ethereum, soFUSE takes FUSE/WFUSE on Fuse, soEURC takes
+ * soETH takes ETH/WETH on Ethereum and Base, soFUSE takes FUSE/WFUSE on Fuse, soEURC takes
  * EURC on Base), so someone holding only FUSE has funds but none the USD vault
  * could take.
  */

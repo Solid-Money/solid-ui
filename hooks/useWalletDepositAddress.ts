@@ -25,6 +25,10 @@ export const WALLET_DEPOSIT_ADDRESS_QUERY_KEY = 'wallet-deposit-address';
  *   Base as a `WALLET` session the backend bridges to the Safe on Base.
  * - The Safe, everywhere else it is offered, where the deposit lands as sent.
  *
+ * `toSafe` overrides all of that: the Safe, for everyone. It is for a flow that
+ * funds something charged from the Safe itself, such as the AI API on Base,
+ * where a minted address would carry the deposit to a balance it cannot draw on.
+ *
  * Minting a session is a POST, so a failure is not retried into a loop; the
  * caller shows the failure rather than quietly falling back to the Safe, which
  * would hand out an address the deposit would be stranded on.
@@ -32,11 +36,19 @@ export const WALLET_DEPOSIT_ADDRESS_QUERY_KEY = 'wallet-deposit-address';
 export const useWalletDepositAddress = (
   chainId: number,
   symbol: string,
-  { enabled = true, rhinoOff = false }: { enabled?: boolean; rhinoOff?: boolean } = {},
+  {
+    enabled = true,
+    rhinoOff = false,
+    toSafe = false,
+  }: { enabled?: boolean; rhinoOff?: boolean; toSafe?: boolean } = {},
 ) => {
   const { user } = useUser();
   const { provider } = useCardProvider();
-  const own = enabled ? getWalletOwnAddress(chainId, symbol, provider, { rhinoOff }) : undefined;
+  const own = !enabled
+    ? undefined
+    : toSafe
+      ? ({ kind: 'safe' } as const)
+      : getWalletOwnAddress(chainId, symbol, provider, { rhinoOff });
   const sessionDestination = own?.kind === 'session' ? own.destinationType : undefined;
 
   const { data, isLoading, isError } = useQuery({

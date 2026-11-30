@@ -71,6 +71,8 @@ jest.mock('@/hooks/useBaseWithdrawRequests', () => ({
     !(mockHasStockSubgraph && activity.symbol?.toLowerCase() === 'soaapl') &&
     activity.status === 'success' &&
     !!activity.hash,
+  // The real key adds the queue; here the map is keyed by hash alone.
+  baseWithdrawRequestKey: (activity: { hash: string }) => activity.hash.toLowerCase(),
   useBaseWithdrawRequests: () => mockBaseRequests,
 }));
 jest.mock('@/hooks/useStockVaultTransactions', () => ({

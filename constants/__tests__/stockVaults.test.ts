@@ -13,6 +13,7 @@ import {
 } from '@/constants/stockVaults';
 import { VAULTS } from '@/constants/vaults';
 import { getVaultKey, isSolidTokenSymbol, VAULT_META } from '@/constants/withdraw';
+import { isSoBtcConfigured } from '@/lib/soBtc';
 import { VaultType } from '@/lib/types';
 import { getAllowedTokensForChain, getDefaultDepositSelection } from '@/lib/vaults';
 
@@ -106,13 +107,16 @@ describe('the stock vault config', () => {
 describe('the stock vaults in VAULTS', () => {
   // useSavingStore persists the selected vault as an index into VAULTS.
   it('come after every earlier vault, so a persisted index keeps its vault', () => {
-    expect(VAULTS.slice(0, 4).map(vault => vault.type)).toEqual([
+    // BTC Yield is listed only in a build with both soBTC deployments.
+    const earlier = [
       VaultType.USDC,
       VaultType.FUSE,
       VaultType.ETH,
       VaultType.EUR,
-    ]);
-    expect(VAULTS.slice(4).map(vault => vault.type)).toEqual(STOCK_VAULT_TYPES);
+      ...(isSoBtcConfigured ? [VaultType.BTC] : []),
+    ];
+    expect(VAULTS.slice(0, earlier.length).map(vault => vault.type)).toEqual(earlier);
+    expect(VAULTS.slice(earlier.length).map(vault => vault.type)).toEqual(STOCK_VAULT_TYPES);
   });
 
   it('are named for the stock they hold and take only it, on Base, from the Solid wallet', () => {

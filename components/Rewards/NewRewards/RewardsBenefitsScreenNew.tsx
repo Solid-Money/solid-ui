@@ -24,22 +24,28 @@ import PageLayout from '@/components/PageLayout';
 import { BackButton } from '@/components/ui/back-button';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useBlackFridayCampaign } from '@/hooks/useBlackFridayCampaign';
 import { useCardProvider } from '@/hooks/useCardProvider';
 import { useCardStatus } from '@/hooks/useCardStatus';
+import { useReferralCountdown } from '@/hooks/useReferralCountdown';
 import { useRewardsUserData, useTierBenefits } from '@/hooks/useRewards';
 import { useSavingsFundFlow } from '@/hooks/useSavingsFundFlow';
+import { useAddToEarn } from '@/hooks/useTierBalance';
 import { useTierMembership } from '@/hooks/useTierMembership';
+import { track } from '@/lib/analytics';
 import { type BlackFridayOffer, blackFridayOffer } from '@/lib/blackFriday';
 import { isHigherTier } from '@/lib/rewardsUpgrade';
+import { activeTierBalance, tierBalanceTrack } from '@/lib/tierBalance';
 import {
   availableRoutes,
   canPayCashFor,
   findOffer,
   formatPriceUsd,
+  isOfferOnSale,
   offerFirstYearFeeUsd,
 } from '@/lib/tierUpgrade';
-import { RewardsTier } from '@/lib/types';
+import { RewardsTier, type TierBalanceTrackDto } from '@/lib/types';
 import { useSwapState } from '@/store/swapStore';
 import { useDepositStore } from '@/store/useDepositStore';
 import { useRewardsUpgradeStore } from '@/store/useRewardsUpgradeStore';
@@ -83,27 +89,46 @@ const PremiumUpgradeFooter = ({
   onUpgradePress,
   cta,
   sale,
+  quoteSaleEndsAt,
+  quoteRefreshFailed,
+  onSaleExpired,
 }: {
   selectedTier: RewardsTier;
   /** The button, its subtitle and whether it does anything — see `tierUpgradeCta`. */
   cta: TierUpgradeCta;
   sale?: BlackFridayOffer;
+  quoteSaleEndsAt?: string | null;
+  quoteRefreshFailed: boolean;
+  onSaleExpired: () => Promise<unknown>;
   onUpgradePress: (tier: RewardsTier.PRIME | RewardsTier.ULTRA) => void;
 }) => {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const { label: actionLabel, subtitle: ctaSubtitle, enabled, held } = cta;
-  const saleAction = actionLabel === 'Upgrade' || actionLabel === 'Keep' ? sale : undefined;
-  const canUpgrade = enabled && !saleAction?.preview;
+  const purchaseAction = actionLabel === 'Upgrade' || actionLabel === 'Keep';
+  const saleTime = useReferralCountdown(sale?.endsAt ?? quoteSaleEndsAt);
+  const saleExpired = saleTime?.isElapsed === true;
+  const saleAction = purchaseAction && !saleExpired ? sale : undefined;
+  // The last membership response can still contain the sale quote after the deadline.
+  const awaitingCurrentPrice = purchaseAction && saleExpired && !!quoteSaleEndsAt;
+  const canRetryPrice = awaitingCurrentPrice && quoteRefreshFailed;
+  const canPress =
+    canRetryPrice || (enabled && !(purchaseAction && sale?.preview) && !awaitingCurrentPrice);
+
+  useEffect(() => {
+    if (awaitingCurrentPrice) void onSaleExpired();
+  }, [awaitingCurrentPrice, onSaleExpired, quoteSaleEndsAt]);
   const standardLabel =
     actionLabel === 'Upgrade'
       ? `Upgrade to ${TIER_LABELS[selectedTier]}`
       : actionLabel === 'Keep'
         ? `Keep ${TIER_LABELS[selectedTier]}`
         : actionLabel;
-  const label = saleAction
-    ? `${standardLabel} for ${formatPriceUsd(saleAction.saleUsd)}`
-    : standardLabel;
+  const label = canRetryPrice
+    ? 'Try again'
+    : saleAction
+      ? `${standardLabel} for ${formatPriceUsd(saleAction.saleUsd)}`
+      : standardLabel;
   // Gone, not greyed out, for any tier the user already has.
   //
   // Was `selectedTier !== currentTier`, which only ever hid the footer on the
@@ -194,6 +219,12 @@ const PremiumUpgradeFooter = ({
               </Text>
               {` · ${formatPriceUsd(saleAction.saleUsd)} first year, then ${formatPriceUsd(saleAction.beforeUsd)}/year`}
             </>
+          ) : awaitingCurrentPrice ? (
+            canRetryPrice ? (
+              'Unable to load the current membership price'
+            ) : (
+              'Updating the membership price…'
+            )
           ) : (
             ctaSubtitle
           )}
@@ -202,15 +233,19 @@ const PremiumUpgradeFooter = ({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={label}
-            accessibilityState={{ disabled: !canUpgrade }}
-            disabled={!canUpgrade}
+            accessibilityState={{ disabled: !canPress }}
+            disabled={!canPress}
             onPress={() => {
-              if (canUpgrade) onUpgradePress(tier);
+              if (canRetryPrice) {
+                void onSaleExpired();
+              } else if (canPress) {
+                onUpgradePress(tier);
+              }
             }}
-            className={`mt-[14px] h-[50px] items-center justify-center rounded-full ${canUpgrade ? 'bg-[#94F27F] active:opacity-80' : 'bg-white/10'}`}
+            className={`mt-[14px] h-[50px] items-center justify-center rounded-full ${canPress ? 'bg-[#94F27F] active:opacity-80' : 'bg-white/10'}`}
           >
             <Text
-              className={`font-semibold ${canUpgrade ? 'text-black' : 'text-white/70'}`}
+              className={`font-semibold ${canPress ? 'text-black' : 'text-white/70'}`}
               style={{
                 fontFamily: 'MonaSans_600SemiBold',
                 fontSize: 16,
@@ -260,10 +295,18 @@ function RewardsBenefitsForAccount({ initialTier }: { initialTier: RewardsTier |
           target => target.tier === tier && target.requiredFuse > 0,
         )
       : undefined;
-  const { data: membership, isError: membershipError } = useTierMembership({
+  const {
+    data: membership,
+    isError: membershipError,
+    isFetching: isMembershipFetching,
+    refetch: refetchMembership,
+  } = useTierMembership({
     refreshInterval: campaign.banner ? 15_000 : undefined,
   });
   const openTierUpgrade = useTierUpgradeStore(state => state.open);
+  // The "Hold in Earn" route, for a user it is staged to; null for everyone else.
+  const balance = activeTierBalance(membership);
+  const addToEarn = useAddToEarn('tier_benefits');
   const [selectedTierOverride, setSelectedTierOverride] = useState<RewardsTier | null>(initialTier);
   const [isUpgradeSheetOpen, setIsUpgradeSheetOpen] = useState(false);
   const [upgradeTier, setUpgradeTier] = useState<RewardsTier.PRIME | RewardsTier.ULTRA>(
@@ -326,17 +369,48 @@ function RewardsBenefitsForAccount({ initialTier }: { initialTier: RewardsTier |
     if (!membership?.enabled || !offer || offer.held) return [];
     return availableRoutes(offer, membership.contracts);
   };
-  const saleFor = (tier: RewardsTier) => {
+  const cashOfferFor = (tier: RewardsTier) => {
     const offer = findOffer(membership, tier);
-    return blackFridayOffer(
+    return membership?.enabled && offer && canPayCashFor(offer, membership.contracts)
+      ? offer
+      : undefined;
+  };
+  const saleFor = (tier: RewardsTier) =>
+    blackFridayOffer(
       tier,
-      !membershipError && membership?.enabled && offer && canPayCashFor(offer, membership.contracts)
-        ? offer
-        : undefined,
+      membershipError ? undefined : cashOfferFor(tier),
       tierBenefits?.find(benefit => benefit.tier === tier),
       campaign,
     );
+  const selectedCashOffer = cashOfferFor(selectedTier);
+
+  /**
+   * This tier's "Hold in Earn" track, when the page should offer it: Prime and
+   * Ultra, unless the user already holds the tier by another route and the
+   * track has nothing to report.
+   */
+  const balanceTrackFor = (tier: RewardsTier): TierBalanceTrackDto | undefined => {
+    if (!balance || tier === RewardsTier.CORE) return undefined;
+    const balanceTrack = tierBalanceTrack(balance, tier);
+    const holdsTier = !isHigherTier(tier, membership?.currentTier ?? RewardsTier.CORE);
+    return holdsTier && balanceTrack.status === 'none' ? undefined : balanceTrack;
   };
+
+  // Reported once per tier and state, when its page is the one on screen.
+  const selectedBalanceTrack = balanceTrackFor(selectedTier);
+  const viewedBalanceTracks = useRef(new Set<string>());
+  useEffect(() => {
+    if (!selectedBalanceTrack) return;
+    const key = `${selectedBalanceTrack.tier}:${selectedBalanceTrack.status}`;
+    if (viewedBalanceTracks.current.has(key)) return;
+    viewedBalanceTracks.current.add(key);
+    track(TRACKING_EVENTS.TIER_BALANCE_OPTION_VIEWED, {
+      route: 'balance',
+      tier: selectedBalanceTrack.tier,
+      status: selectedBalanceTrack.status,
+      surface: 'tier_benefits',
+    });
+  }, [selectedBalanceTrack]);
 
   const ctaFor = (tier: RewardsTier) => {
     const offer = findOffer(membership, tier);
@@ -480,6 +554,9 @@ function RewardsBenefitsForAccount({ initialTier }: { initialTier: RewardsTier |
           selectedTier={selectedTier}
           cta={ctaFor(selectedTier)}
           sale={saleFor(selectedTier)}
+          quoteSaleEndsAt={isOfferOnSale(selectedCashOffer) ? selectedCashOffer?.saleEndsAt : null}
+          quoteRefreshFailed={membershipError && !isMembershipFetching}
+          onSaleExpired={refetchMembership}
           onUpgradePress={handleUpgradePress}
         />
       )}
@@ -597,6 +674,9 @@ function RewardsBenefitsForAccount({ initialTier }: { initialTier: RewardsTier |
                   showCardFx={showCardFx}
                   offer={membership?.enabled ? findOffer(membership, tier) : undefined}
                   contracts={membership?.contracts}
+                  balance={balance}
+                  balanceTrack={balanceTrackFor(tier)}
+                  onAddToEarn={addToEarn}
                   blackFriday={saleFor(tier)}
                   showUpgradeSpace={
                     !ctaFor(tier).held &&
@@ -604,9 +684,11 @@ function RewardsBenefitsForAccount({ initialTier }: { initialTier: RewardsTier |
                   }
                   subtitle={(() => {
                     const pointsEnabled = membership?.pointsUnlockEnabled ?? true;
-                    const offerCopy = membership?.enabled
-                      ? tierOfferSubtitle(findOffer(membership, tier), membership.contracts)
-                      : null;
+                    const offerCopy = tierOfferSubtitle(
+                      membership?.enabled ? findOffer(membership, tier) : undefined,
+                      membership?.contracts,
+                      balanceTrackFor(tier),
+                    );
                     const copy =
                       tier === RewardsTier.CORE
                         ? 'Starting tier'
@@ -624,6 +706,9 @@ function RewardsBenefitsForAccount({ initialTier }: { initialTier: RewardsTier |
                           fontSize: 16 * Math.min(pageWidth / 420, 1),
                           lineHeight: 20,
                           color: 'rgba(255,255,255,0.7)',
+                          // Three ways to a tier can run to a second line.
+                          textAlign: 'center',
+                          paddingHorizontal: 16,
                         }}
                       >
                         {copy}

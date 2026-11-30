@@ -13,6 +13,7 @@ const { act, create } = require('react-test-renderer');
 let mockCardStatus = CardStatus.ACTIVE;
 let mockCustomerStatus = KycStatus.APPROVED;
 let mockProvider = CardProvider.WIREX;
+let mockIsFocused = true;
 
 jest.mock('@/hooks/useCardDetails', () => ({
   useCardDetails: () => ({ data: { status: mockCardStatus } }),
@@ -42,10 +43,21 @@ jest.mock('@/components/Card/NewCardDetails/SpendMode/SpendModeHelpModal', () =>
   __esModule: true,
   default: 'SpendModeHelpModal',
 }));
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn() },
+  useFocusEffect: (effect: () => void | (() => void)) => {
+    const { useEffect } = jest.requireActual('react');
+    const isFocused = mockIsFocused;
+    useEffect(() => (isFocused ? effect() : undefined), [effect, isFocused]);
+  },
+}));
+jest.mock('@react-navigation/native', () => ({ useIsFocused: () => mockIsFocused }));
 jest.mock('@/components/Card/WirexCardFundModal', () => ({
   __esModule: true,
   default: 'WirexCardFundModal',
 }));
+// "Edit order" is cohort-gated through these reads; the selector tests here don't need them live.
+jest.mock('@/hooks/useSpendOrder', () => ({ useSpendOrder: () => ({ canEdit: true }) }));
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/components/Card/NewCardDetails/icons', () => ({ InlineChevronIcon: 'Chevron' }));
 
@@ -59,12 +71,17 @@ const render = (canChangeMode = true) => {
   });
 };
 const open = () => act(() => useCardPaneStore.getState().openSpendMode());
+const setFocused = (focused: boolean) => {
+  mockIsFocused = focused;
+  act(() => tree.update(<SpendModeModals figures={{ mode: 'cash', canChangeMode: true }} />));
+};
 
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   mockCardStatus = CardStatus.ACTIVE;
   mockCustomerStatus = KycStatus.APPROVED;
   mockProvider = CardProvider.WIREX;
+  mockIsFocused = true;
   useCardPaneStore.setState({ isOpen: false, isSpendModeOpen: false, originRect: null });
   useSpendModeHelpStore.setState({ shownByUserId: {} });
 });
@@ -97,6 +114,35 @@ test('opens and dismisses over Home, with help only on the first opening', () =>
   expect(help().isOpen).toBe(false);
   act(() => sheet().onHelpPress());
   expect(help().isOpen).toBe(true);
+});
+
+test('View Credit details keeps the drawer open and restores the Credit preview on return', () => {
+  const { router } = jest.requireMock('expo-router');
+  router.push.mockClear();
+  useSpendModeHelpStore.getState().markShown('user-a');
+  render();
+  open();
+  expect(sheet().initialMode).toBe('cash');
+  expect(router.push).not.toHaveBeenCalled();
+
+  act(() => sheet().onViewCreditDetails());
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: '/card/credit',
+    params: { source: 'spend-mode' },
+  });
+  setFocused(false);
+  expect(sheet().isOpen).toBe(true);
+  expect(sheet().isSuspended).toBe(true);
+
+  setFocused(true);
+  expect(sheet().isOpen).toBe(true);
+  expect(sheet().isSuspended).toBe(false);
+  expect(sheet().activeMode).toBe('cash');
+  expect(sheet().initialMode).toBe('credit');
+
+  act(() => sheet().onOpenChange(false));
+  open();
+  expect(sheet().initialMode).toBe('cash');
 });
 
 test('leaves an already open card pane and its return position intact', () => {
@@ -182,9 +228,14 @@ test('Android Back dismisses the selector while retaining the card pane undernea
   useSpendModeHelpStore.getState().markShown('user-a');
   render();
   open();
+  setFocused(false);
+  expect(remove).toHaveBeenCalledTimes(1);
+  expect(sheet().isOpen).toBe(true);
+  setFocused(true);
+  expect(addListener).toHaveBeenCalledTimes(2);
   const back = addListener.mock.calls.at(-1)?.[1];
   act(() => expect(back?.()).toBe(true));
   expect(sheet().isOpen).toBe(false);
   expect(useCardPaneStore.getState().isOpen).toBe(true);
-  expect(remove).toHaveBeenCalled();
+  expect(remove).toHaveBeenCalledTimes(2);
 });

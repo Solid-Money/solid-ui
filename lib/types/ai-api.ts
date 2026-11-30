@@ -4,6 +4,17 @@ export type AiApiPauseReason = 'wallet_empty' | 'billing_mandate' | 'admin';
 /** What a key reads as on the dashboard. */
 export type AiApiKeyStatus = 'active' | 'limit_reached' | 'paused' | 'disabled';
 
+/** Tokens used, split the way they are priced. */
+export interface AiApiTokenSplit {
+  /** Input read at the full price. */
+  input: number;
+  /** Input read from the provider's prompt cache. */
+  cachedInput: number;
+  /** Input written to the provider's prompt cache. */
+  cacheWrite: number;
+  output: number;
+}
+
 export interface AiApiKey {
   id: string;
   name: string;
@@ -13,6 +24,8 @@ export interface AiApiKey {
   spentThisMonthUsd: number;
   cashbackThisMonthUsd: number;
   requestsThisMonth: number;
+  /** This month's tokens on this key. Missing on an older backend. */
+  tokensThisMonth?: AiApiTokenSplit;
   status: AiApiKeyStatus;
   lastUsedAt: string | null;
   createdAt: string;
@@ -53,6 +66,56 @@ export interface AiApiBilling {
    * refused until funds arrive, without the account being paused.
    */
   walletShort: boolean;
+  /**
+   * How much the Wallet must receive, in USD, for agents to run again, rounded
+   * up to the cent: 0 when nothing is missing, null when the balance could not
+   * be read. Absent from a backend that predates it.
+   */
+  walletShortfallUsd?: number | null;
+}
+
+/** One model on the price list. Prices are USD per million tokens. */
+export interface AiApiModel {
+  id: string;
+  name: string;
+  /** Who makes it: "Anthropic". */
+  provider: string | null;
+  /** Its logo, uploaded from the admin dashboard; null shows its initial. */
+  logoUrl: string | null;
+  /** What Solid charges. */
+  inputUsdPerMTok: number;
+  outputUsdPerMTok: number;
+  /** What Solid charges for cached input; null (or missing, on an older backend) shows none. */
+  cachedInputUsdPerMTok?: number | null;
+  /** The model maker's own list price; null when we don't show a discount. */
+  officialInputUsdPerMTok: number | null;
+  officialOutputUsdPerMTok: number | null;
+  /**
+   * Solid charges nothing for it, cache writes included: the backend's own
+   * test, the one that sends it upstream under its free-only key. Missing on
+   * an older backend, where the prices above decide.
+   */
+  free?: boolean;
+  /**
+   * Average output speed over the last ~24h of streamed requests, in tokens a
+   * second. Null when too few requests were seen; missing on an older backend.
+   */
+  tokensPerSecond?: number | null;
+  /**
+   * Average time to the first token over the same requests, in milliseconds.
+   * Null when too few requests were seen; missing on an older backend.
+   */
+  timeToFirstTokenMs?: number | null;
+}
+
+/** One tier's AI cashback terms. */
+export interface AiApiCashbackTier {
+  /** Core, Prime or Ultra. */
+  tier: string;
+  /** 0.5 is 50%. */
+  rate: number;
+  /** USD a month. 0 means no cap. */
+  monthlyCapUsd: number;
 }
 
 export interface AiApiOverview {
@@ -63,6 +126,8 @@ export interface AiApiOverview {
   cashbackMonthlyCapUsd: number;
   /** The tier those terms are for: Core, Prime or Ultra. */
   cashbackTier: string;
+  /** Every tier's terms, lowest first. Missing on an older backend. */
+  cashbackTiers?: AiApiCashbackTier[];
   /** Days each charge's cashback is held before it lands in USD Yield. */
   cashbackSettlementDays: number;
   /** Base URL without `/v1`; null means "use the API host". */
@@ -70,7 +135,9 @@ export interface AiApiOverview {
   limitOptionsUsd: number[];
   maxMonthlyLimitUsd: number;
   maxKeys: number;
-  models: { id: string; name: string }[];
+  /** The models a key can call, most used across all users first. */
+  models: AiApiModel[];
+  /** The model the setup guide suggests. */
   defaultModel: string | null;
   month: {
     key: string;
@@ -78,6 +145,8 @@ export interface AiApiOverview {
     cashbackUsd: number;
     requests: number;
     resetsAt: string;
+    /** This month's tokens across every key. Missing on an older backend. */
+    tokens?: AiApiTokenSplit;
   };
   /** One entry per day of the month so far, today last. */
   daily: { day: string; spentUsd: number }[];
@@ -139,4 +208,6 @@ export interface AiApiChargeMetadata {
   cashbackPayoutAt?: string | null;
   cashbackPaidAt?: string | null;
   cashbackTxHash?: string | null;
+  /** The chain `cashbackTxHash` is on: Base (8453) or Fuse (122). */
+  cashbackChainId?: number | null;
 }

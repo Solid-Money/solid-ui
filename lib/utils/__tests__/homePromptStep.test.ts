@@ -89,6 +89,26 @@ describe('resolveHomePromptStep — the pre-card rungs', () => {
     );
   });
 
+  it('offers nothing for a card the Rain sunset closed: its own banner speaks', () => {
+    expect(
+      step({
+        ...noCard,
+        cardStatus: {
+          status: CardStatus.INACTIVE,
+          kycStatus: KycStatus.APPROVED,
+          rainSunset: {
+            hasRainCard: false,
+            cardClosed: true,
+            notice: false,
+            closesAt: null,
+            newCardAvailable: false,
+            maxLeftoverUsd: 1,
+          },
+        },
+      }),
+    ).toBeNull();
+  });
+
   it('keeps offering activation for a closed card support has to replace', () => {
     expect(
       step({
@@ -199,6 +219,20 @@ describe('resolveHomePromptStep — the Wirex steps', () => {
 
   it('outranks the wallet nudge as well as cashback', () => {
     expect(step({ holdsUnusableEurc: true })).toBe('euro-spending');
+  });
+
+  it('asks to use the Base balance the card cannot reach', () => {
+    expect(step({ ...spent, holdsUnreachableBase: true })).toBe('base-spending');
+    expect(step({ holdsUnreachableBase: true })).toBe('base-spending');
+  });
+
+  it('puts the decline and the EURC banner ahead of the Base one', () => {
+    expect(step({ ...spent, hasUncoveredDecline: true, holdsUnreachableBase: true })).toBe(
+      'card-declined',
+    );
+    expect(step({ ...spent, holdsUnusableEurc: true, holdsUnreachableBase: true })).toBe(
+      'euro-spending',
+    );
   });
 
   it('leaves "Fund your wallet" first for a cardholder who never funded', () => {

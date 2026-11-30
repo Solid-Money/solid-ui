@@ -45,6 +45,15 @@ export const DEPOSIT_MODAL = {
     name: 'open_deposit_token',
     number: 1.95,
   },
+  /**
+   * A coin's tokens ("Bitcoin": BTC, WBTC, cbBTC) — which of them the deposit
+   * address is for, reached from the coin's row in "Select token" and from the
+   * address screen's currency pill.
+   */
+  OPEN_DEPOSIT_COIN: {
+    name: 'open_deposit_coin',
+    number: 1.96,
+  },
   OPEN_OPTIONS: {
     name: 'open_options',
     number: 2,
@@ -219,6 +228,25 @@ export const DEPOSIT_MODAL = {
   OPEN_ORCHESTRA_ERROR: {
     name: 'open_orchestra_error',
     number: 32,
+  },
+  /**
+   * Apple Pay / Google Pay top-up through Wirex's hosted checkout: how much, the
+   * summary with Wirex's Pay button under it, then where the top-up is. Entered
+   * from the first "Deposit with" row, and run embedded by the Wirex card's
+   * funding options. Numbered after every other step so entering it always
+   * animates forward.
+   */
+  OPEN_WALLET_TOPUP_AMOUNT: {
+    name: 'open_wallet_topup_amount',
+    number: 33,
+  },
+  OPEN_WALLET_TOPUP_REVIEW: {
+    name: 'open_wallet_topup_review',
+    number: 34,
+  },
+  OPEN_WALLET_TOPUP_STATUS: {
+    name: 'open_wallet_topup_status',
+    number: 35,
   },
 };
 
@@ -426,7 +454,7 @@ export const SWAP_MODAL = {
     name: 'open_lifi_status',
     number: 2,
   },
-  // The new swap flow (behind NEW_SWAP_FLOW): form, pickers, review, outcome.
+  // The new swap flow (behind useNewSwapFlow): form, pickers, review, outcome.
   OPEN_PAY_PICKER: {
     name: 'open_pay_picker',
     number: 2,

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { formatUnits } from 'viem';
-import { fuse as fuseChain } from 'viem/chains';
+import { base, fuse as fuseChain } from 'viem/chains';
 
 import { formatUsd } from '@/constants/cardSpendModule';
 import {
@@ -20,15 +20,35 @@ import {
   type CardBorrowPosition,
   useCardSpendRegistration,
 } from '@/hooks/useCardSpendRegistration';
+import { useCollateralOrder } from '@/hooks/useCollateralOrder';
 import { useCardDisplayCurrency } from '@/hooks/useMainCurrency';
+import {
+  type CollateralAssetKey,
+  collateralAssetKeyOf,
+  DEFAULT_COLLATERAL_ORDER,
+  sortByCollateralOrder,
+} from '@/lib/utils/collateralOrder';
 
 import type { BorrowedSummaryFigures } from '@/components/Card/NewCardDetails/SpendMode/SpendModePanels';
 
 /**
  * A collateral row's mark: the yield glyphs for Solid's own shares, the token's logo for the
- * crypto Base takes as collateral.
+ * stablecoins and the crypto Base takes as collateral.
  */
-export type CollateralIcon = 'usd' | 'eur' | 'cbbtc' | 'weth' | 'sol' | 'aave' | 'zec';
+export type CollateralIcon =
+  | 'usd'
+  | 'eur'
+  | 'usdc'
+  | 'usdt'
+  | 'eurc'
+  | 'eth'
+  | 'cbbtc'
+  | 'sobtc'
+  | 'wbtc'
+  | 'weth'
+  | 'sol'
+  | 'aave'
+  | 'zec';
 
 /** One "Collateral assets" row (Figma 29123:9528, 29123:9541). */
 export interface CollateralRowFigures {
@@ -40,6 +60,8 @@ export interface CollateralRowFigures {
   value: string;
   /** "≈ $81.60" under a euro value; absent for a dollar one. */
   usdEquivalent?: string;
+  /** "LTV 90%" under the label: the token's own LTV. Absent when the module sets none. */
+  ltv?: string;
 }
 
 /** One instance's loan, as the borrow-position sheet lists it. */
@@ -51,13 +73,24 @@ export interface BorrowPositionFigures extends BorrowedSummaryFigures {
   risk: BorrowRisk;
 }
 
-/** The Credit panel of the spend-mode sheet: the borrowed block over the collateral list. */
+/** Combined figures for the Spend mode sheet and Credit page. */
 export interface CreditModeFigures extends BorrowedSummaryFigures {
   /** What is left to borrow across every instance — the figure under the Credit segment. */
   availableToBorrow: string;
+  /** The rows that are listed, in the cardholder's collateral order. */
   collateral: CollateralRowFigures[];
+  /**
+   * Every collateral the card can lock on any instance, held or not, in the cardholder's
+   * collateral order. With fewer than two there is nothing to order, so no "Edit order".
+   */
+  collateralKeys: CollateralAssetKey[];
   /** Debt on any instance. */
   hasDebt: boolean;
+  /**
+   * The chip beside "Borrowed": the closest any loan is to liquidation, since each instance
+   * liquidates on its own. `none` with debt reads "Healthy".
+   */
+  risk: BorrowRisk;
   /** A line worth naming on any instance, drawn or not. */
   hasLine: boolean;
   /**
@@ -69,29 +102,54 @@ export interface CreditModeFigures extends BorrowedSummaryFigures {
 }
 
 /**
- * What each collateral token is, as the app names it: the savings product for Solid's shares,
- * the asset's own name for the crypto Base takes.
+ * What each collateral token is, as the app names it: the savings product for Solid's shares, the
+ * ticker for the Base stablecoins (as the spend order names them), the asset's own name for the
+ * crypto Base takes. Fuse's USDC.e and USDT are never collateral, so never reach these rows.
  */
-const COLLATERAL_LABEL: Record<string, { label: string; icon: CollateralIcon }> = {
+export const COLLATERAL_LABEL: Readonly<Record<string, { label: string; icon: CollateralIcon }>> = {
   soUSD: { label: 'USD Yield', icon: 'usd' },
   soEUR: { label: 'EUR Yield', icon: 'eur' },
+  USDC: { label: 'USDC', icon: 'usdc' },
+  USDT: { label: 'USDT', icon: 'usdt' },
+  EURC: { label: 'EURC', icon: 'eurc' },
+  soETH: { label: 'ETH Yield', icon: 'eth' },
   cbBTC: { label: 'Bitcoin', icon: 'cbbtc' },
+  soBTC: { label: 'BTC Yield', icon: 'sobtc' },
+  WBTC: { label: 'Wrapped Bitcoin', icon: 'wbtc' },
   WETH: { label: 'Ethereum', icon: 'weth' },
   SOL: { label: 'Solana', icon: 'sol' },
   AAVE: { label: 'Aave', icon: 'aave' },
   cbZEC: { label: 'Zcash', icon: 'zec' },
 };
 
+const isBase = (asset: Pick<CreditCollateralAsset, 'chainId'>): boolean =>
+  asset.chainId === base.id;
+
+/**
+ * What the app calls a collateral token: the savings product for Solid's shares, the asset's own
+ * name for the crypto. soUSD backs a line on Fuse and on Base, so the Base one says so.
+ */
+export const collateralName = (asset: Pick<CreditCollateralAsset, 'symbol' | 'chainId'>): string =>
+  asset.symbol === 'soUSD' && isBase(asset)
+    ? 'USD Yield on Base'
+    : (COLLATERAL_LABEL[asset.symbol]?.label ?? (asset.symbol || 'Collateral'));
+
+/** Its mark, as the collateral rows draw it. */
+export const collateralIcon = (symbol: string): CollateralIcon =>
+  COLLATERAL_LABEL[symbol]?.icon ?? (symbol === 'soEUR' ? 'eur' : 'usd');
+
 /** Solid's yield shares: listed even at zero, since they are what the line is built on. */
 const YIELD_SYMBOLS: readonly string[] = ['soUSD', 'soEUR'];
 
 /**
- * Whether a collateral asset gets a row. The yield shares always do, as before; the crypto Base
- * accepts only when the Safe holds some — four rows of "$0.00" for coins nobody deposited would
- * bury the ones that matter.
+ * Whether a collateral asset gets a row. soUSD on Fuse and soEUR always do, as before; everything
+ * else only when the Safe holds some — four rows of "$0.00" for coins nobody deposited would bury
+ * the ones that matter. That includes soUSD on Base, which would otherwise be a second "$0.00" USD
+ * Yield row beside Fuse's, and soETH, which backs the line only for whoever holds it.
  */
 const listsCollateral = (asset: CreditCollateralAsset): boolean =>
-  YIELD_SYMBOLS.includes(asset.symbol) || asset.amount > 0n;
+  (YIELD_SYMBOLS.includes(asset.symbol) && !(asset.symbol === 'soUSD' && isBase(asset))) ||
+  asset.amount > 0n;
 
 /** "USD Yield", "Bitcoin and USD Yield", "Bitcoin, Solana and USD Yield". */
 const joinLabels = (labels: string[]): string =>
@@ -111,6 +169,13 @@ const heldLabels = (collateral: readonly CreditCollateralAsset[] | undefined): s
 const backedBy = (collateral: readonly CreditCollateralAsset[] | undefined): string =>
   joinLabels(heldLabels(collateral));
 
+const RISK_ORDER: readonly BorrowRisk[] = ['none', 'caution', 'at-risk'];
+const worstRisk = (risks: readonly BorrowRisk[]): BorrowRisk =>
+  risks.reduce<BorrowRisk>(
+    (worst, risk) => (RISK_ORDER.indexOf(risk) > RISK_ORDER.indexOf(worst) ? risk : worst),
+    'none',
+  );
+
 /** The health factor of a position with no debt, as the module reports it. */
 const MAX_UINT256 = 2n ** 256n - 1n;
 
@@ -123,15 +188,28 @@ const formatMoney = (amount: bigint, currency: 'USD' | 'EUR'): string =>
     maximumFractionDigits: 2,
   });
 
+const WAD = 10n ** 18n;
+
+/**
+ * "LTV 60%" from the module's WAD LTV, to a tenth of a percent when it is not whole. The figure
+ * is the token's own `getTokenConfig(token).ltv`, before the buffer a credit spend borrows under.
+ */
+export const formatLtv = (ltvWad: bigint): string | undefined => {
+  if (ltvWad <= 0n) return undefined;
+  const percent = Number((ltvWad * 1000n) / WAD) / 10;
+  return `LTV ${Number.isInteger(percent) ? percent : percent.toFixed(1)}%`;
+};
+
 const collateralRow = (asset: CreditCollateralAsset): CollateralRowFigures => {
   const named = COLLATERAL_LABEL[asset.symbol];
   const isEuro = asset.valueEur !== undefined;
   return {
     key: `${asset.chainId}:${asset.token}`,
-    label: named?.label ?? (asset.symbol || 'Collateral'),
+    label: collateralName(asset),
     icon: named?.icon ?? (isEuro ? 'eur' : 'usd'),
     value: isEuro ? formatMoney(asset.valueEur!, 'EUR') : formatMoney(asset.valueUsd, 'USD'),
     usdEquivalent: isEuro ? `≈ ${formatMoney(asset.valueUsd, 'USD')}` : undefined,
+    ltv: formatLtv(asset.ltvWad),
   };
 };
 
@@ -157,6 +235,8 @@ export const combineCreditFigures = (
   positions: CardCreditPositions | undefined,
   /** Formats a 6-decimal USD figure; the main currency's formatter on screen. */
   format: (amount: bigint) => string = formatUsd,
+  /** The cardholder's collateral order, which the rows are listed in. */
+  collateralOrder: readonly CollateralAssetKey[] = DEFAULT_COLLATERAL_ORDER,
 ): CreditModeFigures => {
   const instances = [
     {
@@ -172,8 +252,29 @@ export const combineCreditFigures = (
   ];
 
   const debt = instances.reduce((sum, instance) => sum + instance.debtUsd, 0n);
+  const loans = instances
+    .filter(instance => instance.debtUsd > 0n)
+    .map(instance => ({
+      chainId: instance.chainId,
+      borrowed: format(instance.debtUsd),
+      creditLimit: format(instance.creditLineUsd),
+      borrowApy: formatApy(borrowApyPercent(instance.borrowApyPerSecond)),
+      borrowedProgress: borrowedProgress(instance.debtUsd, instance.creditLineUsd),
+      backedBy: backedBy(instance.collateral),
+      risk: borrowRisk(instance.healthFactorWad, instance.debtUsd),
+    }));
   const line = instances.reduce((sum, instance) => sum + instance.creditLineUsd, 0n);
   const headroom = instances.reduce((sum, instance) => sum + instance.creditHeadroomUsd, 0n);
+  // What can be locked: a token off the collateral list stays in the loan model while it is
+  // escrowed, but is no longer one the card locks.
+  const accepted = [
+    ...(positions?.fuse?.collateral ?? []),
+    ...(positions?.base?.collateral ?? []),
+  ].filter(asset => asset.listedAsCollateral);
+  const keyOf = (asset: CreditCollateralAsset) => collateralAssetKeyOf(asset.symbol, asset.chainId);
+  const lockable = new Set(
+    accepted.map(keyOf).filter((key): key is CollateralAssetKey => key !== undefined),
+  );
 
   return {
     borrowed: format(debt),
@@ -181,22 +282,16 @@ export const combineCreditFigures = (
     borrowApy: formatApy(borrowApyPercent(combinedBorrowRate(instances))),
     borrowedProgress: borrowedProgress(debt, line),
     availableToBorrow: format(headroom),
-    collateral: [...(positions?.fuse?.collateral ?? []), ...(positions?.base?.collateral ?? [])]
-      .filter(listsCollateral)
-      .map(collateralRow),
+    // In the order the card locks them. soUSD on Fuse and on Base share one key, and keep Fuse
+    // first between them.
+    collateral: sortByCollateralOrder(accepted.filter(listsCollateral), keyOf, collateralOrder).map(
+      collateralRow,
+    ),
+    collateralKeys: sortByCollateralOrder([...lockable], key => key, collateralOrder),
     hasDebt: debt > 0n,
     hasLine: line > 0n,
-    positions: instances
-      .filter(instance => instance.debtUsd > 0n)
-      .map(instance => ({
-        chainId: instance.chainId,
-        borrowed: format(instance.debtUsd),
-        creditLimit: format(instance.creditLineUsd),
-        borrowApy: formatApy(borrowApyPercent(instance.borrowApyPerSecond)),
-        borrowedProgress: borrowedProgress(instance.debtUsd, instance.creditLineUsd),
-        backedBy: backedBy(instance.collateral),
-        risk: borrowRisk(instance.healthFactorWad, instance.debtUsd),
-      })),
+    risk: worstRisk(loans.map(loan => loan.risk)),
+    positions: loans,
   };
 };
 
@@ -204,15 +299,25 @@ export const combineCreditFigures = (
  * {@link combineCreditFigures} for the signed-in cardholder. Reads the per-asset breakdown only
  * while `enabled` — the spend-mode sheet passes whether it is open.
  */
-export const useCreditModeFigures = ({ enabled }: { enabled: boolean }): CreditModeFigures => {
+export const useCreditModeFigures = ({ enabled }: { enabled: boolean }) => {
   const { position, borrowApyPerSecond } = useCardSpendRegistration();
   const { data: positions } = useCardCreditPositions({ enabled });
   const { formatMicroUsd } = useCardDisplayCurrency();
+  const { order: collateralOrder, canEdit } = useCollateralOrder();
 
-  return useMemo(
-    () => combineCreditFigures(position, borrowApyPerSecond, positions, formatMicroUsd),
-    [position, borrowApyPerSecond, positions, formatMicroUsd],
-  );
+  return useMemo(() => {
+    const figures = combineCreditFigures(
+      position,
+      borrowApyPerSecond,
+      positions,
+      formatMicroUsd,
+      collateralOrder,
+    );
+    return {
+      ...figures,
+      canEditCollateralOrder: canEdit && figures.collateralKeys.length > 1,
+    };
+  }, [position, borrowApyPerSecond, positions, formatMicroUsd, collateralOrder, canEdit]);
 };
 
 export default useCreditModeFigures;

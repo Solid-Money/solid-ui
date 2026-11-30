@@ -36,7 +36,7 @@ export const ASSETS = {
   },
   'animations/credit-help-two-ways.mp4': {
     module: require('@/assets/animations/credit-help-two-ways.mp4'),
-    hash: 'b78d365a',
+    hash: 'e50cea14',
   },
   'animations/figma-credit-help-source/figma-credit-help-keep-earning.mp4': {
     module: require('@/assets/animations/figma-credit-help-source/figma-credit-help-keep-earning.mp4'),
@@ -200,29 +200,33 @@ export const ASSETS = {
     module: require('@/assets/images/ai-api/agent-opencode.svg'),
     hash: 'a5e54299',
   },
+  'images/ai-api/antseed-ant.svg': {
+    module: require('@/assets/images/ai-api/antseed-ant.svg'),
+    hash: 'c907f826',
+  },
   'images/ai-api/model-claude.svg': {
     module: require('@/assets/images/ai-api/model-claude.svg'),
-    hash: 'd0b1efce',
+    hash: '7f66e6f6',
   },
   'images/ai-api/model-deepseek.svg': {
     module: require('@/assets/images/ai-api/model-deepseek.svg'),
-    hash: 'a1c3b3d2',
+    hash: '1af469b1',
   },
-  'images/ai-api/model-gemini.svg': {
-    module: require('@/assets/images/ai-api/model-gemini.svg'),
-    hash: '1e881f7e',
+  'images/ai-api/model-glm.svg': {
+    module: require('@/assets/images/ai-api/model-glm.svg'),
+    hash: '13762a5f',
   },
-  'images/ai-api/model-meta.svg': {
-    module: require('@/assets/images/ai-api/model-meta.svg'),
-    hash: 'd9e9614a',
-  },
-  'images/ai-api/model-mistral.svg': {
-    module: require('@/assets/images/ai-api/model-mistral.svg'),
-    hash: 'a6759454',
+  'images/ai-api/model-kimi.svg': {
+    module: require('@/assets/images/ai-api/model-kimi.svg'),
+    hash: '20aecd43',
   },
   'images/ai-api/model-openai.svg': {
     module: require('@/assets/images/ai-api/model-openai.svg'),
-    hash: '1eae3bf1',
+    hash: '05098715',
+  },
+  'images/ai-api/saving-help.svg': {
+    module: require('@/assets/images/ai-api/saving-help.svg'),
+    hash: 'd1f86286',
   },
   'images/app-update-hero.png': {
     module: require('@/assets/images/app-update-hero.png'),
@@ -450,6 +454,34 @@ export const ASSETS = {
   'images/cbbtc.png': { module: require('@/assets/images/cbbtc.png'), hash: '7524ef4e' },
   'images/celo.png': { module: require('@/assets/images/celo.png'), hash: '2a6d4d98' },
   'images/checkmark.tsx': { module: require('@/assets/images/checkmark.tsx'), hash: '66caebb4' },
+  'images/coin-earn/chevron-right-slim.svg': {
+    module: require('@/assets/images/coin-earn/chevron-right-slim.svg'),
+    hash: '70815d2a',
+  },
+  'images/coin-earn/chevron-right.svg': {
+    module: require('@/assets/images/coin-earn/chevron-right.svg'),
+    hash: '4e3c7b28',
+  },
+  'images/coin-earn/trending-up-slim.svg': {
+    module: require('@/assets/images/coin-earn/trending-up-slim.svg'),
+    hash: 'e5599538',
+  },
+  'images/coin-earn/trending-up.svg': {
+    module: require('@/assets/images/coin-earn/trending-up.svg'),
+    hash: '9b6c78eb',
+  },
+  'images/collateral-help-locked.svg': {
+    module: require('@/assets/images/collateral-help-locked.svg'),
+    hash: '084f6d5d',
+  },
+  'images/collateral-help-ltv.svg': {
+    module: require('@/assets/images/collateral-help-ltv.svg'),
+    hash: '4fe5fb16',
+  },
+  'images/collateral-help-sell-point.svg': {
+    module: require('@/assets/images/collateral-help-sell-point.svg'),
+    hash: '629e77f5',
+  },
   'images/copy.tsx': { module: require('@/assets/images/copy.tsx'), hash: '25734d53' },
   'images/delete-account.tsx': {
     module: require('@/assets/images/delete-account.tsx'),
@@ -729,7 +761,7 @@ export const ASSETS = {
   'images/gnosis.png': { module: require('@/assets/images/gnosis.png'), hash: '45d981b5' },
   'images/google-pay-circle.tsx': {
     module: require('@/assets/images/google-pay-circle.tsx'),
-    hash: 'c87a29c8',
+    hash: '315b524b',
   },
   'images/google_pay.png': { module: require('@/assets/images/google_pay.png'), hash: '78c91f8f' },
   'images/gray_onboarding_bg.png': {
@@ -786,6 +818,18 @@ export const ASSETS = {
     hash: '6fe74800',
   },
   'images/info-error.tsx': { module: require('@/assets/images/info-error.tsx'), hash: '75c1c092' },
+  'images/invite/card-glass-desktop.png': {
+    module: require('@/assets/images/invite/card-glass-desktop.png'),
+    hash: '983b39bd',
+  },
+  'images/invite/card-glass-mobile.png': {
+    module: require('@/assets/images/invite/card-glass-mobile.png'),
+    hash: 'aaf51c63',
+  },
+  'images/invite/hero-light.jpg': {
+    module: require('@/assets/images/invite/hero-light.jpg'),
+    hash: 'dd5a0829',
+  },
   'images/invite-yellow.png': {
     module: require('@/assets/images/invite-yellow.png'),
     hash: '0175f2e5',
@@ -1113,9 +1157,17 @@ export const ASSETS = {
     module: require('@/assets/images/referral-new-whatsapp.png'),
     hash: '6a535fd2',
   },
+  'images/referral-v4/card-16.svg': {
+    module: require('@/assets/images/referral-v4/card-16.svg'),
+    hash: '83913ba2',
+  },
   'images/referral-v4/card-40.svg': {
     module: require('@/assets/images/referral-v4/card-40.svg'),
     hash: '795f910d',
+  },
+  'images/referral-v4/card-bonus-16.svg': {
+    module: require('@/assets/images/referral-v4/card-bonus-16.svg'),
+    hash: 'bfb16c04',
   },
   'images/referral-v4/chevron-16.svg': {
     module: require('@/assets/images/referral-v4/chevron-16.svg'),
@@ -1672,6 +1724,10 @@ export const ASSETS = {
     module: require('@/assets/images/spend-mode-badge-dot.svg'),
     hash: 'ca18418a',
   },
+  'images/spend-mode-collateral-btc.svg': {
+    module: require('@/assets/images/spend-mode-collateral-btc.svg'),
+    hash: 'cb9fac79',
+  },
   'images/spend-mode-collateral-eur.svg': {
     module: require('@/assets/images/spend-mode-collateral-eur.svg'),
     hash: '8b001621',
@@ -1679,6 +1735,10 @@ export const ASSETS = {
   'images/spend-mode-collateral-usd.svg': {
     module: require('@/assets/images/spend-mode-collateral-usd.svg'),
     hash: '7a6755dc',
+  },
+  'images/spend-mode-credit-details-chevron.svg': {
+    module: require('@/assets/images/spend-mode-credit-details-chevron.svg'),
+    hash: '39b56859',
   },
   'images/spend-mode-credit-notice-badge.svg': {
     module: require('@/assets/images/spend-mode-credit-notice-badge.svg'),

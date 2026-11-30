@@ -921,7 +921,6 @@ export const useSubscribeToTier = () => {
         const state = await confirmTierSubscription({
           tier,
           transactionHash: result.transactionHash,
-          ...(discounted ? { expectedFirstYearUsd: priceUsd } : {}),
           ...(funding ? { funding } : {}),
         });
 

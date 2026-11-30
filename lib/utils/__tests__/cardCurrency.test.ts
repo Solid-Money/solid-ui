@@ -9,6 +9,7 @@ import {
   shortfallOf,
   spendableDisplay,
   usdToEur,
+  withTileAvailable,
 } from '@/lib/utils/cardCurrency';
 
 const EUR_SPENDABLE = {
@@ -147,6 +148,65 @@ describe('declinedPaymentFigures', () => {
       payment: { amount: 18.75, currency: 'EUR' },
     });
   });
+
+  it('uses the USD authorization value for credit and displays credit in the main currency', () => {
+    const figures = declinedPaymentFigures(
+      {
+        amount: '364.90',
+        currency: 'ILS',
+        usd_amount: '110.96',
+        spend_details: { card_amount: '100.42', card_currency: 'EUR' },
+      },
+      { available: { amount: '0', currency: 'usd' } },
+      { mode: 'credit', availableUsd: 32.4, displayUsdPerEur: 1.1657 },
+    );
+
+    expect(figures.payment).toEqual({ amount: 100.42, currency: 'EUR' });
+    expect(figures.available).toEqual({ amount: 27.79, currency: 'EUR' });
+    expect(figures.comparable).toMatchObject({ payment: 110.96, available: 32.4 });
+  });
+
+  it.each([5, 20])('chooses one Smart path with $%s credit', availableUsd => {
+    const figures = declinedPaymentFigures({ amount: '32', currency: 'USD' }, EUR_SPENDABLE, {
+      mode: 'smart',
+      availableUsd,
+    });
+
+    expect(figures.available).toEqual({ amount: Math.max(14.46, availableUsd), currency: 'USD' });
+    expect(figures.comparable?.available).toBeLessThan(32);
+    expect(figures.cashComparable?.available).toBe(14.46);
+  });
+
+  it('keeps the cash balance in Smart mode while credit is unavailable', () => {
+    const figures = declinedPaymentFigures({ amount: '12', currency: 'USD' }, EUR_SPENDABLE, {
+      mode: 'smart',
+    });
+    expect(figures.comparable?.available).toBe(14.46);
+    expect(figures.cashComparable).toEqual(figures.comparable);
+  });
+
+  it("quotes the tile's Smart number as it is, and keeps the cash path for a top-up", () => {
+    // The tile reads the larger of cash and credit. Weighed against cash again, a near tie showed
+    // the backend's cash figure, cents off the tile.
+    const figures = declinedPaymentFigures({ amount: '32', currency: 'USD' }, EUR_SPENDABLE, {
+      mode: 'smart',
+      availableUsd: 14.4,
+      isTileFigure: true,
+    });
+
+    expect(figures.available).toEqual({ amount: 14.4, currency: 'USD' });
+    expect(figures.comparable).toMatchObject({ payment: 32, available: 14.4 });
+    expect(figures.cashComparable?.available).toBe(14.46);
+  });
+
+  it('keeps the credit balance in Smart mode while cash is unavailable', () => {
+    const figures = declinedPaymentFigures({ amount: '50', currency: 'USD' }, undefined, {
+      mode: 'smart',
+      availableUsd: 100,
+    });
+    expect(figures.comparable?.available).toBe(100);
+    expect(figures.cashComparable).toBeUndefined();
+  });
 });
 
 describe('chooseDeclineFix', () => {
@@ -193,6 +253,70 @@ describe('chooseDeclineFix', () => {
       }),
     ).toBe('add_funds');
   });
+
+  /** The Oct 2026 case: declined nine times with 37 USDC on Base and Base never turned on. */
+  it('turns on Base when the dollars there cover the whole payment', () => {
+    expect(
+      chooseDeclineFix({
+        payment: { amount: 19.57, currency: 'EUR' },
+        merchantCurrency: 'EUR',
+        unusableEurc: 0,
+        unreachableBaseUsd: 37.61,
+        paymentUsd: 22.53,
+        swapValueUsd: 37.61,
+        shortfallUsd: 22.53,
+      }),
+    ).toBe('turn_on_base');
+  });
+
+  it('pays any shop, not only a euro one', () => {
+    expect(
+      chooseDeclineFix({
+        payment: { amount: 40, currency: 'USD' },
+        merchantCurrency: 'BRL',
+        unusableEurc: 0,
+        unreachableBaseUsd: 50,
+        paymentUsd: 40,
+      }),
+    ).toBe('turn_on_base');
+  });
+
+  it('does not, when Base falls short of the payment — it would decline again', () => {
+    expect(
+      chooseDeclineFix({
+        payment: euroPayment,
+        merchantCurrency: 'EUR',
+        unusableEurc: 0,
+        unreachableBaseUsd: 15,
+        paymentUsd: 21.4,
+        swapValueUsd: 1_200,
+        shortfallUsd: 21.4,
+      }),
+    ).toBe('swap');
+  });
+
+  it('does not, before the payment has a dollar figure', () => {
+    expect(
+      chooseDeclineFix({
+        payment: euroPayment,
+        merchantCurrency: 'EUR',
+        unusableEurc: 0,
+        unreachableBaseUsd: 500,
+      }),
+    ).toBe('add_funds');
+  });
+
+  it('leaves EURC that covers a euro payment to euro spending', () => {
+    expect(
+      chooseDeclineFix({
+        payment: euroPayment,
+        merchantCurrency: 'EUR',
+        unusableEurc: 229.79,
+        unreachableBaseUsd: 500,
+        paymentUsd: 21.4,
+      }),
+    ).toBe('turn_on_euro');
+  });
 });
 
 describe('euro main currency', () => {
@@ -211,5 +335,55 @@ describe('euro main currency', () => {
   it('formats euros like dollars: cents only when there are any', () => {
     expect(formatEur(211.45)).toBe('€211.45');
     expect(formatEur(1000)).toBe('€1,000');
+  });
+});
+
+describe('withTileAvailable', () => {
+  // T-174: the banner said €10.02 under a tile reading €36.54. The backend counts cash only; in
+  // Credit mode the tile counts the credit line.
+  const CASH_ONLY = {
+    available: { amount: '11.38', currency: 'usd' as const },
+    available_in_card_currency: { ...EUR_SPENDABLE.available_in_card_currency, amount: '10.02' },
+  };
+
+  it("puts the tile's euro figure in place of the backend's, to the cent", () => {
+    const onTile = withTileAvailable(CASH_ONLY, { usd: 41.5, eur: 36.54 });
+
+    expect(onTile.available).toEqual({ amount: '41.5', currency: 'usd' });
+    expect(onTile.available_in_card_currency).toEqual({
+      ...CASH_ONLY.available_in_card_currency,
+      amount: '36.54',
+    });
+  });
+
+  it("makes the declined receipt quote the tile's number", () => {
+    const figures = declinedPaymentFigures(
+      {
+        amount: '149',
+        currency: 'ILS',
+        spend_details: { card_amount: '39.80', card_currency: 'EUR' },
+      },
+      withTileAvailable(CASH_ONLY, { usd: 41.5, eur: 36.54 }),
+    );
+
+    expect(figures.available).toEqual({ amount: 36.54, currency: 'EUR' });
+    expect(figures.comparable).toMatchObject({ payment: 39.8, available: 36.54, currency: 'EUR' });
+  });
+
+  it("converts at the card's quote, rounded down, when the tile shows dollars", () => {
+    // 41.5 / 1.1358 = 36.538…
+    const onTile = withTileAvailable(CASH_ONLY, { usd: 41.5 });
+
+    expect(onTile.available_in_card_currency?.amount).toBe('36.53');
+  });
+
+  it('stays in dollars when there is no card-currency quote', () => {
+    const onTile = withTileAvailable(
+      { available: { amount: '11.38', currency: 'usd' } },
+      { usd: 41.5, eur: 36.54 },
+    );
+
+    expect(onTile.available).toEqual({ amount: '41.5', currency: 'usd' });
+    expect(onTile.available_in_card_currency).toBeUndefined();
   });
 });

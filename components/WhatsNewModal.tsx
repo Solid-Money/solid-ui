@@ -40,11 +40,19 @@ const MEDIA_RADIUS = 16;
 /** Same backdrop as the single image or video. */
 const BACKDROP = 'rgba(0, 0, 0, 0.7)';
 const MEDIA_CORNERS = { borderRadius: MEDIA_RADIUS };
+/** The card never comes closer than this to the top of the screen (and, from `md` up, the bottom). */
+const CARD_SCREEN_MARGIN = 24;
 
 interface WhatsNewModalProps {
   whatsNew: WhatsNew;
   isOpen: boolean;
   onClose: () => void;
+  /**
+   * The slide to open on: 0 normally, the page a push or link named otherwise
+   * (`?whatsNewStep=`). Read on mount; the lazy wrapper remounts this for a
+   * different page, so every opening starts where it was asked to.
+   */
+  initialStep?: number;
 }
 
 interface SlideProps {
@@ -189,14 +197,29 @@ const ArrowButton = ({
  * moves to the next slide, and closes on the last. A slide's video plays muted
  * and on loop while it is on screen, with its poster until the first frame.
  */
-const WhatsNewModal = ({ whatsNew, isOpen, onClose }: WhatsNewModalProps) => {
+const WhatsNewModal = ({ whatsNew, isOpen, onClose, initialStep = 0 }: WhatsNewModalProps) => {
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const { isScreenMedium: isWide } = useDimension();
   const insets = useSafeAreaInsets();
   const layout = carouselLayout({ width: screenWidth, height: screenHeight }, isWide);
   const steps = whatsNew.steps;
   const pagerRef = useRef<ScrollView>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const startIndex = Math.max(0, Math.min(initialStep, steps.length - 1));
+  const [activeIndex, setActiveIndex] = useState(startIndex);
+  // The page width the pager was last placed at, null until the first time.
+  // Until it is placed at the current width, its scroll events are ignored:
+  // before the first placement they would move a linked slide back to the
+  // first, and after a resize they carry the old width's offset, which read
+  // at the new width names a neighbouring slide.
+  const placedWidthRef = useRef<number | null>(null);
+  // A native scroll event is a snapshot that can arrive late: one sent before a
+  // rotation can land after the pager has been placed at the new width, at any
+  // time. So on native the slide follows only the user's own swipe, from the
+  // drag until the pager comes to rest. React Native Web reads the live offset
+  // as it dispatches, so there every scroll event counts (a trackpad swipe
+  // sends no drag events).
+  const followsEveryScroll = Platform.OS === 'web';
+  const isSwipingRef = useRef(false);
   const [isClosing, setIsClosing] = useState(false);
   const closedRef = useRef(false);
 
@@ -204,9 +227,16 @@ const WhatsNewModal = ({ whatsNew, isOpen, onClose }: WhatsNewModalProps) => {
   const cta = step ? slideCta(step) : null;
   const isLast = activeIndex >= steps.length - 1;
 
+  // Mounted only while open (see LazyWhatsNewModal), so once per showing, with
+  // the slide it opened on: 1 normally, the linked one from a push.
   useEffect(() => {
-    if (isOpen) track(TRACKING_EVENTS.WHATS_NEW_VIEWED, whatsNewViewedProps(whatsNew, 'popup'));
-  }, [isOpen, whatsNew]);
+    if (isOpen) {
+      track(TRACKING_EVENTS.WHATS_NEW_VIEWED, {
+        ...whatsNewViewedProps(whatsNew, 'popup'),
+        step: startIndex + 1,
+      });
+    }
+  }, [isOpen, startIndex, whatsNew]);
 
   const dismiss = (method: WhatsNewDismissMethod) => {
     if (closedRef.current) return;
@@ -245,16 +275,44 @@ const WhatsNewModal = ({ whatsNew, isOpen, onClose }: WhatsNewModalProps) => {
     [layout.pageWidth, steps.length],
   );
 
-  // Follows a swipe. Web doesn't always send momentum-end after a manual
-  // scroll, so the nearest page is taken on every scroll event.
-  const handleScroll = useCallback(
+  // Puts the pager on the active slide whenever its slides are laid out. The
+  // first time, that is the slide a link named (contentOffset covers iOS; web
+  // and Android only scroll once there is content to scroll). After a rotation
+  // or a window resize it keeps the slide the user was on.
+  const placePager = useCallback(() => {
+    if (!layout.pageWidth) return;
+    const index = placedWidthRef.current === null ? startIndex : activeIndex;
+    pagerRef.current?.scrollTo({ x: index * layout.pageWidth, animated: false });
+    placedWidthRef.current = layout.pageWidth;
+    // A swipe under way when the screen rotated may still deliver snapshots
+    // from before the rotation, so it stops counting here. It counts again
+    // from its momentum, which starts after this and ends where it rests.
+    isSwipingRef.current = false;
+  }, [activeIndex, layout.pageWidth, startIndex]);
+
+  // The nearest page to an offset the user scrolled to becomes the slide.
+  const followOffset = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (!layout.pageWidth) return;
+      if (!layout.pageWidth || placedWidthRef.current !== layout.pageWidth) return;
+      if (!followsEveryScroll && !isSwipingRef.current) return;
       const index = Math.round(event.nativeEvent.contentOffset.x / layout.pageWidth);
       const bounded = Math.max(0, Math.min(index, steps.length - 1));
       setActiveIndex(current => (current === bounded ? current : bounded));
     },
-    [layout.pageWidth, steps.length],
+    [followsEveryScroll, layout.pageWidth, steps.length],
+  );
+
+  // A swipe: the drag, then the momentum that snaps it to a page, if any.
+  const handleSwipeStart = useCallback(() => {
+    isSwipingRef.current = true;
+  }, []);
+  // Where the pager came to rest ends the swipe.
+  const handleSwipeEnd = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      followOffset(event);
+      isSwipingRef.current = false;
+    },
+    [followOffset],
   );
 
   const handlePrimary = () => {
@@ -268,6 +326,13 @@ const WhatsNewModal = ({ whatsNew, isOpen, onClose }: WhatsNewModalProps) => {
   };
 
   const primaryLabel = cta?.label ?? (isLast ? 'Done' : 'Next');
+  // The media is capped to the screen, but an admin's title and text are not:
+  // on a short screen the card stops at the screen's edge and its body scrolls,
+  // so the button (and on a phone the close X, which stays above) is reachable.
+  const bottomGap = Math.max(insets.bottom, 16);
+  const cardMaxHeight = isWide
+    ? screenHeight - CARD_SCREEN_MARGIN * 2
+    : screenHeight - insets.top - CARD_SCREEN_MARGIN - bottomGap;
   const entering = isWide
     ? FadeIn.duration(150)
     : FadeInDown.springify().stiffness(300).damping(12).mass(0.8);
@@ -302,9 +367,7 @@ const WhatsNewModal = ({ whatsNew, isOpen, onClose }: WhatsNewModalProps) => {
       <View
         style={[
           styles.root,
-          isWide
-            ? styles.centered
-            : { justifyContent: 'flex-end', paddingBottom: Math.max(insets.bottom, 16) },
+          isWide ? styles.centered : { justifyContent: 'flex-end', paddingBottom: bottomGap },
         ]}
       >
         <Pressable
@@ -321,6 +384,7 @@ const WhatsNewModal = ({ whatsNew, isOpen, onClose }: WhatsNewModalProps) => {
             styles.card,
             {
               width: layout.cardWidth,
+              maxHeight: Math.max(cardMaxHeight, 0),
               padding: layout.padding,
               paddingTop: isWide ? layout.padding : 16,
               paddingBottom: isWide ? 33 : 21,
@@ -334,82 +398,96 @@ const WhatsNewModal = ({ whatsNew, isOpen, onClose }: WhatsNewModalProps) => {
             </View>
           )}
 
-          <View>
-            <ScrollView
-              ref={pagerRef}
-              horizontal
-              pagingEnabled
-              bounces={false}
-              overScrollMode="never"
-              showsHorizontalScrollIndicator={false}
-              scrollEnabled={steps.length > 1}
-              onScroll={handleScroll}
-              onMomentumScrollEnd={handleScroll}
-              scrollEventThrottle={16}
-              style={{ width: layout.pageWidth }}
-            >
-              {steps.map((item, index) => (
-                <Slide
-                  key={`${index}-${item.imageUrl}`}
-                  step={item}
-                  width={layout.pageWidth}
-                  mediaHeight={layout.mediaHeight}
-                  textInset={layout.textInset}
-                  isWide={isWide}
-                  isActive={isOpen && !isClosing && index === activeIndex}
-                />
-              ))}
-            </ScrollView>
-
-            {isWide ? <View style={styles.wideClose}>{closeButton}</View> : null}
-          </View>
-
-          {isWide ? (
-            <View
-              className="mt-8 flex-row items-center justify-between"
-              style={{ paddingHorizontal: layout.textInset }}
-            >
-              {steps.length > 1 ? (
-                <View className="flex-row items-center gap-3.5">
-                  <ArrowButton
-                    direction="previous"
-                    disabled={activeIndex === 0}
-                    onPress={() => goTo(activeIndex - 1)}
-                  />
-                  <Dots count={steps.length} activeIndex={activeIndex} />
-                  <ArrowButton
-                    direction="next"
-                    disabled={isLast}
-                    onPress={() => goTo(activeIndex + 1)}
-                  />
-                </View>
-              ) : (
-                <View />
-              )}
-              <Button
-                variant="brand"
-                onPress={handlePrimary}
-                className="h-12 rounded-full px-7"
-                accessibilityLabel={primaryLabel}
+          <ScrollView
+            style={styles.cardBody}
+            bounces={false}
+            overScrollMode="never"
+            showsVerticalScrollIndicator={false}
+          >
+            <View>
+              <ScrollView
+                ref={pagerRef}
+                horizontal
+                pagingEnabled
+                bounces={false}
+                overScrollMode="never"
+                showsHorizontalScrollIndicator={false}
+                scrollEnabled={steps.length > 1}
+                onScroll={followOffset}
+                onScrollBeginDrag={handleSwipeStart}
+                // Released on a page: no momentum follows.
+                onScrollEndDrag={handleSwipeEnd}
+                onMomentumScrollBegin={handleSwipeStart}
+                onMomentumScrollEnd={handleSwipeEnd}
+                scrollEventThrottle={16}
+                style={{ width: layout.pageWidth }}
+                // Opens on the linked slide without first drawing slide 1.
+                contentOffset={{ x: startIndex * layout.pageWidth, y: 0 }}
+                onContentSizeChange={placePager}
               >
-                <Text className="text-[17px] font-semibold text-black">{primaryLabel}</Text>
-              </Button>
+                {steps.map((item, index) => (
+                  <Slide
+                    key={`${index}-${item.imageUrl}`}
+                    step={item}
+                    width={layout.pageWidth}
+                    mediaHeight={layout.mediaHeight}
+                    textInset={layout.textInset}
+                    isWide={isWide}
+                    isActive={isOpen && !isClosing && index === activeIndex}
+                  />
+                ))}
+              </ScrollView>
+
+              {isWide ? <View style={styles.wideClose}>{closeButton}</View> : null}
             </View>
-          ) : (
-            <>
-              <View className="mt-6 items-center">
-                <Dots count={steps.length} activeIndex={activeIndex} />
-              </View>
-              <Button
-                variant="brand"
-                onPress={handlePrimary}
-                className="mt-6 h-[52px] w-full rounded-full"
-                accessibilityLabel={primaryLabel}
+
+            {isWide ? (
+              <View
+                className="mt-8 flex-row items-center justify-between"
+                style={{ paddingHorizontal: layout.textInset }}
               >
-                <Text className="text-[17px] font-semibold text-black">{primaryLabel}</Text>
-              </Button>
-            </>
-          )}
+                {steps.length > 1 ? (
+                  <View className="flex-row items-center gap-3.5">
+                    <ArrowButton
+                      direction="previous"
+                      disabled={activeIndex === 0}
+                      onPress={() => goTo(activeIndex - 1)}
+                    />
+                    <Dots count={steps.length} activeIndex={activeIndex} />
+                    <ArrowButton
+                      direction="next"
+                      disabled={isLast}
+                      onPress={() => goTo(activeIndex + 1)}
+                    />
+                  </View>
+                ) : (
+                  <View />
+                )}
+                <Button
+                  variant="brand"
+                  onPress={handlePrimary}
+                  className="h-12 rounded-full px-7"
+                  accessibilityLabel={primaryLabel}
+                >
+                  <Text className="text-[17px] font-semibold text-black">{primaryLabel}</Text>
+                </Button>
+              </View>
+            ) : (
+              <>
+                <View className="mt-6 items-center">
+                  <Dots count={steps.length} activeIndex={activeIndex} />
+                </View>
+                <Button
+                  variant="brand"
+                  onPress={handlePrimary}
+                  className="mt-6 h-[52px] w-full rounded-full"
+                  accessibilityLabel={primaryLabel}
+                >
+                  <Text className="text-[17px] font-semibold text-black">{primaryLabel}</Text>
+                </Button>
+              </>
+            )}
+          </ScrollView>
         </Animated.View>
       </View>
     </Modal>
@@ -431,6 +509,8 @@ const styles = StyleSheet.create({
     borderRadius: MEDIA_RADIUS,
     overflow: 'hidden',
   },
+  // Shrinks to fit the card's height cap, and scrolls only when it has to.
+  cardBody: { flexGrow: 0, flexShrink: 1 },
   // Over the media's top-right corner, 16pt in.
   wideClose: { position: 'absolute', top: 16, right: 16 },
 });
