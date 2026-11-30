@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getAccountNonce } from 'permissionless/actions';
 import { Address, erc20Abi } from 'viem';
+import { entryPoint07Address } from 'viem/account-abstraction';
 import { base } from 'viem/chains';
 
 import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
@@ -28,8 +30,10 @@ import {
 import {
   buildStocksTurnOnTransactions,
   type EscrowedToken,
+  isInFlightSettled,
   isV3Live,
   pendingCardPayments,
+  settleStatusRead,
   type StocksBlocker,
   stocksBlocker,
   type StocksCoreSnapshot,
@@ -263,15 +267,14 @@ export const useStocksTurnOn = () => {
     queryFn: async () => {
       const seq = ++readSeqRef.current;
       const v2Address = await resolveV2Address(queryClient, user?.userId);
-      const snapshot = await readStocksCore(safeAddress as Address, v2Address);
-      // Superseded: keep what the newer read published rather than overwrite it.
-      if (seq !== readSeqRef.current) {
-        return (
-          queryClient.getQueryData<StocksCoreSnapshot>([STOCKS_CORE_QUERY_KEY, safeAddress]) ??
-          snapshot
-        );
-      }
-      return snapshot;
+      const snapshot: StocksCoreSnapshot = await readStocksCore(safeAddress as Address, v2Address);
+      // Superseded: keep what the newer read published, and publish nothing if it has not.
+      return settleStatusRead(
+        seq === readSeqRef.current,
+        snapshot,
+        queryClient.getQueryData<StocksCoreSnapshot | null>([STOCKS_CORE_QUERY_KEY, safeAddress]) ??
+          undefined,
+      );
     },
     enabled: isConfigured && !!safeAddress,
     staleTime: 60_000,
@@ -296,6 +299,29 @@ export const useStocksTurnOn = () => {
     return snapshot;
   }, [queryClient, safeAddress, user?.userId]);
 
+  const setInFlight = useStocksConsentStore(state => state.setInFlight);
+  const clearInFlight = useStocksConsentStore(state => state.clearInFlight);
+
+  /**
+   * True while an earlier batch the bundler accepted may still land: its nonce is unused. Nothing
+   * is sent then, whatever the sheet was reopened from. Once the nonce has moved on, the record
+   * is dropped and the chain read decides as usual.
+   */
+  const isEarlierBatchInFlight = useCallback(async (): Promise<boolean> => {
+    if (!safeAddress) return false;
+    const recorded = useStocksConsentStore.getState().inFlight[safeAddress.toLowerCase()];
+    if (recorded === undefined) return false;
+    const current = await getAccountNonce(publicClient(base.id), {
+      address: safeAddress,
+      entryPointAddress: entryPoint07Address,
+    });
+    if (isInFlightSettled(BigInt(recorded), current)) {
+      clearInFlight(safeAddress);
+      return false;
+    }
+    return true;
+  }, [safeAddress, clearInFlight]);
+
   /**
    * Continue on the first screen. Runs the pre-checks so a blocked user sees why before they
    * agree to anything. Resolves true when the risks screen may open.
@@ -306,6 +332,10 @@ export const useStocksTurnOn = () => {
     setBlocker(null);
     setPhase('checking');
     try {
+      if (await isEarlierBatchInFlight()) {
+        if (isCurrent(session)) setPhase('unconfirmed');
+        return false;
+      }
       const snapshot = await readFresh();
       // Only a card that has to move can be held up by a payment in flight.
       const needsMove = stocksStatus(snapshot, hasAcceptedTerms) === 'needs-move';
@@ -330,7 +360,7 @@ export const useStocksTurnOn = () => {
       });
       return false;
     }
-  }, [readFresh, hasAcceptedTerms]);
+  }, [readFresh, hasAcceptedTerms, isEarlierBatchInFlight]);
 
   const mutation = useMutation({
     mutationFn: async (session: number): Promise<TurnOnOutcome | null> => {
@@ -339,6 +369,8 @@ export const useStocksTurnOn = () => {
       }
 
       setPhase('signing');
+      // Checked again here: Continue's check can be minutes old.
+      if (await isEarlierBatchInFlight()) return { kind: 'unconfirmed', moved: false };
       track(TRACKING_EVENTS.STOCKS_TURN_ON_STARTED);
 
       // Read again at press time: the module list's pointers and the escrow can both have
@@ -367,11 +399,15 @@ export const useStocksTurnOn = () => {
           'Failed to turn on Stocks',
           STOCKS_CORE_CHAIN,
           // Accepted by the bundler: the passkey is done, and the rest is waiting for the block.
-          () => {
+          (_userOpHash, nonce) => {
             accepted = true;
+            setInFlight(safeAddress, nonce);
             if (isCurrent(session)) setPhase('submitting');
           },
         );
+
+        // Landed, so its outcome is known.
+        if (result !== USER_CANCELLED_TRANSACTION) clearInFlight(safeAddress);
 
         if (result === USER_CANCELLED_TRANSACTION) {
           if (isCurrent(session)) setPhase('idle');
@@ -383,13 +419,17 @@ export const useStocksTurnOn = () => {
       } catch (executeError) {
         // Before the bundler took it, nothing was sent: an ordinary failure. A confirmed revert
         // is final too: the batch is atomic, so nothing changed and it can be tried again.
+        if (executeError instanceof UserOperationRevertedError) clearInFlight(safeAddress);
         if (!accepted || executeError instanceof UserOperationRevertedError) throw executeError;
 
         // After, the batch may already be in a block, or still on its way. Only the chain can
         // say it landed; nothing short of that is a "nothing changed".
         if (needsMove) {
           try {
-            if (isV3Live(await readFresh())) return { kind: 'done', moved: true };
+            if (isV3Live(await readFresh())) {
+              clearInFlight(safeAddress);
+              return { kind: 'done', moved: true };
+            }
           } catch {
             // Unreadable is unknown, not failed.
           }

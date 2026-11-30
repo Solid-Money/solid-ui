@@ -225,3 +225,22 @@ export const pendingCardPayments = (
       amount: transaction.amount,
       currency: transaction.currency,
     }));
+
+/**
+ * What a status read publishes to the shared cache. Only the latest read started may publish its
+ * own snapshot. A superseded one keeps what is cached, and with nothing cached publishes nothing,
+ * so an old snapshot can never be left behind when the newer read fails.
+ */
+export const settleStatusRead = <T>(
+  isLatest: boolean,
+  snapshot: T,
+  cached: T | undefined,
+): T | null => (isLatest ? snapshot : (cached ?? null));
+
+/**
+ * Whether an accepted batch's outcome is settled: once the account's EntryPoint nonce has moved
+ * past the batch's, that operation (or another with its nonce) was included and can never land
+ * later. Until then it may still land, and sending another would race it.
+ */
+export const isInFlightSettled = (inFlightNonce: bigint, currentNonce: bigint): boolean =>
+  currentNonce > inFlightNonce;

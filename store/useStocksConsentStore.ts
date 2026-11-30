@@ -7,6 +7,14 @@ interface StocksConsentState {
   /** Safe address (lowercase) → the terms version it accepted. */
   accepted: Record<string, string>;
   markAccepted: (safeAddress: string, termsVersion: string) => void;
+  /**
+   * Safe address (lowercase) → the EntryPoint nonce of a turn-on batch the bundler accepted but
+   * whose outcome never came back. While its nonce is unused it can still land, so no second
+   * batch is sent.
+   */
+  inFlight: Record<string, string>;
+  setInFlight: (safeAddress: string, nonce: bigint) => void;
+  clearInFlight: (safeAddress: string) => void;
 }
 
 const STOCKS_CONSENT_STORAGE_KEY = 'stocks-consent-storage';
@@ -27,6 +35,17 @@ export const useStocksConsentStore = create<StocksConsentState>()(
         set(state => ({
           accepted: { ...state.accepted, [safeAddress.toLowerCase()]: termsVersion },
         })),
+      inFlight: {},
+      setInFlight: (safeAddress: string, nonce: bigint) =>
+        set(state => ({
+          inFlight: { ...state.inFlight, [safeAddress.toLowerCase()]: nonce.toString() },
+        })),
+      clearInFlight: (safeAddress: string) =>
+        set(state => {
+          const inFlight = { ...state.inFlight };
+          delete inFlight[safeAddress.toLowerCase()];
+          return { inFlight };
+        }),
     }),
     {
       name: STOCKS_CONSENT_STORAGE_KEY,

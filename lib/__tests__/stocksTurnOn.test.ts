@@ -4,7 +4,9 @@ import { Safe_ABI } from '@/lib/abis/Safe';
 import { SolidCashModuleV3_ABI } from '@/lib/abis/SolidCashModuleV3';
 import {
   buildStocksTurnOnTransactions,
+  isInFlightSettled,
   pendingCardPayments,
+  settleStatusRead,
   stocksBlocker,
   type StocksCoreSnapshot,
   stocksStatus,
@@ -222,5 +224,33 @@ describe('pendingCardPayments', () => {
       { merchant: 'Uber', amount: '23.40', currency: 'USD' },
       { merchant: 'Hotel hold', amount: '200', currency: 'EUR' },
     ]);
+  });
+});
+
+describe('settleStatusRead', () => {
+  const older = snapshot();
+  const newer = snapshot({ v3: { address: V3, registered: true, moduleEnabled: true } });
+
+  it('publishes the latest read', () => {
+    expect(settleStatusRead(true, newer, older)).toBe(newer);
+  });
+
+  it('keeps what a newer read cached when superseded', () => {
+    expect(settleStatusRead(false, older, newer)).toBe(newer);
+  });
+
+  it('publishes nothing when superseded and the cache is still empty', () => {
+    // The newer read is still pending, or failed: the older snapshot must not be left behind.
+    expect(settleStatusRead(false, older, undefined)).toBeNull();
+  });
+});
+
+describe('isInFlightSettled', () => {
+  it('keeps an accepted batch in flight while its nonce is unused', () => {
+    expect(isInFlightSettled(7n, 7n)).toBe(false);
+  });
+
+  it('settles once the nonce has moved past it', () => {
+    expect(isInFlightSettled(7n, 8n)).toBe(true);
   });
 });
