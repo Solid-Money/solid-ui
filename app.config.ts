@@ -51,7 +51,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Solid',
   slug: 'flash-frontend',
-  version: '2.0.2',
+  version: '2.2.0',
   orientation: 'portrait',
   icon: './assets/images/adaptive-icon.png',
   scheme: 'solid',
@@ -129,6 +129,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       // served at https://app.solid.xyz/.well-known/.
       'applinks:app.solid.xyz',
     ],
+    entitlements: {
+      // Firebase App Check's App Attest provider (falls back to DeviceCheck on
+      // devices without it): proves recovery and signup requests come from this
+      // app on a real device. See lib/botProtection.ts.
+      'com.apple.developer.devicecheck.appattest-environment': 'production',
+    },
     appleTeamId: '67UG7X46Z8',
     splash: {
       image: './assets/splash/splash-icon.png',
@@ -256,6 +262,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
     '@react-native-firebase/app',
     '@react-native-firebase/messaging',
+    // Activates App Check in AppDelegate before Firebase configures. See
+    // lib/botProtection.ts. EAS always prebuilds from scratch (ios/ is
+    // ignored), which is the order this plugin expects. A local ios/ generated
+    // before this plugin was added needs one `npx expo prebuild --clean`:
+    // incrementally, the plugin appends a second FirebaseApp.configure() after
+    // the existing one instead of going ahead of it.
+    '@react-native-firebase/app-check',
     // Adds the iOS Notification Service Extension so rich-push images render.
     './plugins/withIosNotificationServiceExtension',
     [
@@ -296,6 +309,25 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     ['@didit-protocol/sdk-react-native'],
+    // Wirex's Apple Pay / Google Pay checkout (wallet top-up). Adds the Android
+    // `<queries>` Google Pay needs on Android 11+, and raises the iOS deployment
+    // target and Android minSdk only where they are below the SDK's — ours (iOS
+    // 16, minSdk 26, from expo-build-properties above) are already higher. A
+    // native module: shipping it takes a store build, not an update.
+    //
+    // Pinned to 0.3.15 in package.json: the iOS binding needs the
+    // `WirexMobileSDK` pod at `~> <its own version>` from CocoaPods trunk, and
+    // Wirex published 0.3.16 to npm and Maven but not to trunk (which stops at
+    // 0.3.15), so `pod install` cannot resolve it. 0.3.16 changes only the
+    // Android card reveal/collect modules, which this app does not use. Bump
+    // only once `pod trunk info WirexMobileSDK` lists the new version.
+    //
+    // The iOS framework is built with Swift 6.3.2, and its module interface can
+    // be read only by that compiler or a later one, so Wirex requires Xcode
+    // 26.5+. Expo SDK 55's default EAS image is Xcode 26.2, so every build
+    // profile in eas.json pins `ios.image` to an Xcode 26.6 image. Keep that
+    // pin at or above the Xcode the SDK's release notes name when bumping it.
+    '@wirexapp/mobile-sdk',
     // MeaWallet MPP: bundle mea_config (add meawallet/mea_config from MeaWallet for MPP)
     ['./meawallet/configAndroid.js', { meaConfig: 'meawallet/mea_config' }],
     ['./meawallet/configIos.js', { meaConfig: 'meawallet/mea_config' }],
@@ -310,6 +342,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // vision DEPENDENCIES meta-data; merge them so the Android manifest merger
     // does not fail. See plugins/withMlkitVisionDependencies.js.
     './plugins/withMlkitVisionDependencies.js',
+    // Declares screen.portrait (inferred from `orientation: 'portrait'`) and
+    // wifi (inferred from netinfo's ACCESS_WIFI_STATE) as not required, so
+    // Google Play neither blocks review nor hides the app from devices without
+    // them. See plugins/withOptionalHardwareFeatures.js.
+    './plugins/withOptionalHardwareFeatures.js',
     // Sets SWIFT_ENABLE_EXPLICIT_MODULES=NO so the Swift pods (NitroModules,
     // RCTSwiftUI) don't fail the app target's "Emit Swift module" phase on
     // Xcode 16+. Vendored from @onramper/onramper-react-native's own plugin

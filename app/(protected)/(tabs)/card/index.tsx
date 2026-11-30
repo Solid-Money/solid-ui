@@ -16,7 +16,7 @@ import {
   hasPendingCard,
 } from '@/lib/utils';
 import { isKycAwaitingDecision } from '@/lib/utils/kyc/verificationProgress';
-import { routesToNewCard } from '@/lib/utils/rainSunset';
+import { routesToClosedCard, routesToNewCard } from '@/lib/utils/rainSunset';
 import { useUserStore } from '@/store/useUserStore';
 
 const getSetupAction = (cardStatus: CardStatusResponse | null | undefined) => {
@@ -61,6 +61,10 @@ export default function Card() {
     );
   }
 
+  if (routesToClosedCard(cardStatus)) {
+    return <Redirect href={path.CARD_CLOSED} />;
+  }
+
   const setupAction = getSetupAction(cardStatus);
   if (legacyEntry === '1') {
     const destination =
@@ -70,7 +74,7 @@ export default function Card() {
     return <Redirect href={destination} />;
   }
 
-  if (cardStatus && hasCard(cardStatus)) {
+  if (cardStatus && hasCard(cardStatus) && !routesToNewCard(cardStatus)) {
     return <CardTabScreen key={userId} cardStatus={cardStatus} />;
   }
 

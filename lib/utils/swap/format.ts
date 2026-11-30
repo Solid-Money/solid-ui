@@ -1,10 +1,14 @@
+import { formatUnits } from 'viem';
+
+import { formatTokenUnits, TokenUnits } from '@/lib/utils/tokenUnits';
+
 /**
  * How the swap screens write numbers: token amounts with thousands separators
  * and only the digits worth reading, dollars to the cent.
  *
  *   18.43 → "18.43"    0.00081234 → "0.0008123"    145000 → "145,000"
  */
-export function formatSwapAmount(value: number): string {
+export function formatSwapAmount(value: number, minimumFractionDigits = 0): string {
   if (!Number.isFinite(value) || value === 0) return '0';
   const abs = Math.abs(value);
   if (abs < 0.000001) return '<0.000001';
@@ -13,8 +17,18 @@ export function formatSwapAmount(value: number): string {
     abs >= 1 ? 2 : Math.min(6, Math.max(2, 3 - Math.floor(Math.log10(abs))));
   return new Intl.NumberFormat('en-US', {
     maximumFractionDigits,
-    minimumFractionDigits: 0,
+    minimumFractionDigits: Math.min(minimumFractionDigits, maximumFractionDigits),
   }).format(value);
+}
+
+/** Picker balances use the same display precision while keeping their exact token units. */
+export function formatSwapTokenAmount(value: TokenUnits, minimumFractionDigits = 0): string {
+  if (value.raw === 0n) return '0';
+  const [whole, fraction = ''] = formatUnits(value.raw, value.decimals).split('.');
+  const firstNonzero = fraction.search(/[1-9]/);
+  if (whole === '0' && firstNonzero >= 6) return '<0.000001';
+  const maximumFractionDigits = whole === '0' ? Math.min(6, firstNonzero + 4) : 2;
+  return formatTokenUnits(value, maximumFractionDigits, minimumFractionDigits);
 }
 
 /** "$19.94", "<$0.01", "$1,204.10". */
@@ -48,4 +62,40 @@ export function groupAmountInput(value: string): string {
   const [whole, fraction] = value.split('.');
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return fraction === undefined ? grouped : `${grouped}.${fraction}`;
+}
+
+/** "1,234" or "1,234,567.8": thousands commas, as `groupAmountInput` writes them. */
+const GROUPED_AMOUNT = /^\d{1,3}(,\d{3})+(\.\d*)?$/;
+
+/**
+ * A field showing `groupAmountInput`'s commas, read back for
+ * `sanitizeAmountInput`, which takes any comma for the point. `shown` is what
+ * the field held before this edit.
+ *
+ * Commas the edit kept from `shown` are thousands separators and go. In what
+ * the edit added (a typed key, or a paste over a selection) a comma is the
+ * point from a decimal-comma keyboard: the first becomes the point and any
+ * others go. Two cases read every comma as grouping instead: an amount that
+ * already has a point, and a whole field that is a grouped amount, such as a
+ * pasted "2,500".
+ */
+export function ungroupAmountInput(text: string, shown: string): string {
+  if (text.includes('.') || GROUPED_AMOUNT.test(text)) return text.replace(/,/g, '');
+  // The edit is what lies between the parts of `shown` it left at either end.
+  let start = 0;
+  while (start < text.length && start < shown.length && text[start] === shown[start]) start += 1;
+  let end = 0;
+  while (
+    end < text.length - start &&
+    end < shown.length - start &&
+    text[text.length - 1 - end] === shown[shown.length - 1 - end]
+  ) {
+    end += 1;
+  }
+  const kept = (part: string) => part.replace(/,/g, '');
+  const added = text
+    .slice(start, text.length - end)
+    .replace(',', '.')
+    .replace(/,/g, '');
+  return `${kept(text.slice(0, start))}${added}${kept(text.slice(text.length - end))}`;
 }

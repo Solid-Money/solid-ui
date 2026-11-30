@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Href, router } from 'expo-router';
 
+import EarnTierBalanceCard from '@/components/Earn/EarnTierBalanceCard';
 import EarnYieldBoostCard from '@/components/Earn/EarnYieldBoostCard';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
@@ -12,9 +13,9 @@ import { usePortfolio } from '@/hooks/usePortfolio';
 import { isVaultOffered, useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
 import { useVaultInterestEarned } from '@/hooks/useVaultInterestEarned';
+import { pastThirtyDaysApy } from '@/lib/displayApy';
 import { sumKnownValues } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
-import { findVault } from '@/lib/vaults';
 
 import {
   interestOverPastDays,
@@ -42,17 +43,19 @@ export default function EarnScreen() {
   // soEURC, in euros, apart from every dollar figure below (see lib/vaultCurrency).
   const { eurValue, eurShares, isEurLoading } = useTotalSavingsUSD();
   const eurRate = useMaxAPY(VaultType.EUR);
-
   const rates = useMaxAPYs();
   const { data: apysByAsset } = useAPYsByAsset();
   const coreInterest = {
     [VaultType.USDC]: useVaultInterestEarned(VaultType.USDC),
     [VaultType.ETH]: useVaultInterestEarned(VaultType.ETH),
     [VaultType.FUSE]: useVaultInterestEarned(VaultType.FUSE),
+    [VaultType.BTC]: useVaultInterestEarned(VaultType.BTC),
   };
   const interestOf = (type: YieldHolding['type']) =>
     isStockVaultType(type) ? NO_INTEREST : coreInterest[type];
-  const thirtyDayOf = (type: YieldHolding['type']) => apysByAsset?.[type]?.thirtyDay;
+  // The rate each product's last 30 days are read from: never a new vault's trailing day.
+  const pastApyOf = (type: YieldHolding['type']) =>
+    pastThirtyDaysApy(apysByAsset?.[type] ?? undefined);
   const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
 
   const isLoading = portfolio.isLoading;
@@ -133,7 +136,7 @@ export default function EarnScreen() {
             sum +
             interestOverPastDays(
               holding.valueUsd ?? 0,
-              thirtyDayOf(holding.type) || rates[holding.type].maxAPY,
+              pastApyOf(holding.type),
               30,
               holding.unreadUsd > 0 ? undefined : interestOf(holding.type).interestUsd,
             ),
@@ -141,7 +144,7 @@ export default function EarnScreen() {
         ) +
         interestOverPastDays(
           lockedFuse === undefined ? 0 : (portfolio.lockedTotal ?? 0),
-          thirtyDayOf(VaultType.FUSE) || rates[VaultType.FUSE].maxAPY,
+          pastApyOf(VaultType.FUSE),
         );
 
   return (
@@ -164,7 +167,13 @@ export default function EarnScreen() {
         past30={past30}
         products={products}
         onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
-        boost={<EarnYieldBoostCard />}
+        boost={
+          <>
+            {/* Draws nothing unless the "Hold in Earn" tier route is staged to this user. */}
+            <EarnTierBalanceCard />
+            <EarnYieldBoostCard />
+          </>
+        }
         depositsOnItsWay={depositsOnItsWay}
       />
     </PageLayout>

@@ -6,15 +6,16 @@ import { Image } from 'expo-image';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Address } from 'abitype';
 import { Wallet } from 'lucide-react-native';
-import { formatUnits, parseUnits, zeroAddress } from 'viem';
-import { base } from 'viem/chains';
-import { useBalance } from 'wagmi';
+import { erc20Abi, formatUnits, parseUnits, zeroAddress } from 'viem';
+import { base, fuse, mainnet } from 'viem/chains';
+import { useBalance, useReadContract } from 'wagmi';
 import { z } from 'zod';
 import { useShallow } from 'zustand/react/shallow';
 
 import Max from '@/components/Max';
 import NeedHelp from '@/components/NeedHelp';
 import RenderTokenIcon from '@/components/RenderTokenIcon';
+import TierBalanceOutflowNotice from '@/components/TierBalance/TierBalanceOutflowNotice';
 import TokenDetails from '@/components/TokenCard/TokenDetails';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
@@ -23,7 +24,10 @@ import { UNSTAKE_MODAL } from '@/constants/modals';
 import { getStockVaultByShareSymbol } from '@/constants/stockVaults';
 import { getVaultKey, isSolidTokenSymbol } from '@/constants/withdraw';
 import useBridgeForWithdraw from '@/hooks/useBridgeForWithdraw';
+import useBridgeSoEthBaseToMainnet from '@/hooks/useBridgeSoEthBaseToMainnet';
 import useBridgeToMainnetSoEth from '@/hooks/useBridgeToMainnetSoEth';
+import { useTierBalance, useTierBalanceOutflowWarning } from '@/hooks/useTierBalance';
+import { useTokenPriceUsd } from '@/hooks/useToken';
 import useUser from '@/hooks/useUser';
 import { useFuseVaultBalance, useSoEthVaultBalance, useSoFuseVaultBalance } from '@/hooks/useVault';
 import { useVaultExchangeRate } from '@/hooks/useVaultExchangeRate';
@@ -33,14 +37,19 @@ import useWithdrawSoEth from '@/hooks/useWithdrawSoEth';
 import useWithdrawSoEurc from '@/hooks/useWithdrawSoEurc';
 import useWithdrawSoFuse from '@/hooks/useWithdrawSoFuse';
 import useWithdrawStockVault from '@/hooks/useWithdrawStockVault';
+import { ADDRESSES } from '@/lib/config';
 import { showFailureSheet } from '@/lib/errors';
 import getTokenIcon from '@/lib/getTokenIcon';
+import { isSoEthBaseConfigured, SOETH_WITHDRAW_CHAINS } from '@/lib/soEthWithdraw';
 import {
   getSoUsdWithdrawChain,
+  resumeWithdrawAmount,
   SOUSD_WITHDRAW_CHAIN_ID,
   SOUSD_WITHDRAW_CHAINS,
   SoUsdWithdrawChainId,
 } from '@/lib/soUsdWithdraw';
+import { sponsoredMinimumCopy, useSponsoredMinimum } from '@/lib/sponsoredMinimum';
+import { fixedPointUsd, parseTokenUnits } from '@/lib/tierBalance';
 import { Status, TokenType, VaultType } from '@/lib/types';
 import { cn, eclipseAddress, formatNumber } from '@/lib/utils';
 import { withdrawRevertCopy } from '@/lib/utils/withdrawErrors';
@@ -141,6 +150,15 @@ const RegularWithdrawForm = () => {
   const isSoEurc = getVaultKey(selectedToken?.contractTickerSymbol) === 'EUR';
   // A stock vault's share (soAAPL…) withdraws in one step on Base too, to its stock token.
   const stockVault = getStockVaultByShareSymbol(selectedToken?.contractTickerSymbol);
+  // soETH is only withdrawn on Ethereum. Shares on Fuse or Base bridge there in
+  // step 1 (Fuse through the paymaster, Base paying the LayerZero fee in Base ETH),
+  // then step 2 requests them on the Ethereum queue for WETH.
+  const isSoEthOnBase = isSoEth && selectedToken?.chainId === base.id;
+  // soETH on Base in a build with no Base soETH teller: it cannot be bridged from here. The Fuse
+  // bridge moves the Safe's Fuse shares, not these, so it must not be offered for them.
+  const isSoEthOnBaseUnavailable =
+    isSoEthOnBase && !isSoEthBaseConfigured && session?.vault !== 'ETH';
+  const soEthWithdrawChain = SOETH_WITHDRAW_CHAINS[mainnet.id];
   const { data: exchangeRate } = useVaultExchangeRate(
     stockVault?.ticker ?? (isSoFuse ? 'FUSE' : isSoEth ? 'ETH' : isSoEurc ? 'EUR' : 'USDC'),
   );
@@ -177,8 +195,13 @@ const RegularWithdrawForm = () => {
     if (isSoFuse) {
       return { balanceWei: soFuseBalanceWei ?? 0n, balanceDecimals: 18 };
     }
-    if (isSoEth) {
+    // soETH on Fuse reads the Fuse vault; on Ethereum or Base, the selected token's own balance.
+    if (isSoEth && selectedToken?.chainId === fuse.id) {
       return { balanceWei: soEthBalanceWei ?? 0n, balanceDecimals: 18 };
+    }
+    // `??`, not `||`: a read that confirms 0 must not fall back to a stale stored balance.
+    if (isSoEth && selectedToken) {
+      return { balanceWei: balance ?? BigInt(selectedToken.balance || '0'), balanceDecimals: 18 };
     }
     if (!selectedToken) {
       // soUSD has 6 decimals, which a number holds exactly.
@@ -188,7 +211,7 @@ const RegularWithdrawForm = () => {
       };
     }
     return {
-      balanceWei: balance || BigInt(selectedToken.balance || '0'),
+      balanceWei: balance ?? BigInt(selectedToken.balance || '0'),
       balanceDecimals: selectedToken.contractDecimals,
     };
   }, [
@@ -233,6 +256,7 @@ const RegularWithdrawForm = () => {
     formState: { errors, isValid: isBridgeValid },
     watch,
     reset,
+    setError,
     setValue,
     trigger,
   } = useForm<WithdrawFormData>({
@@ -263,13 +287,15 @@ const RegularWithdrawForm = () => {
 
   const { bridge, bridgeStatus } = useBridgeForWithdraw(withdrawChainId);
   const { bridgeSoEth, bridgeSoEthStatus } = useBridgeToMainnetSoEth();
+  const { bridgeSoEthFromBase, bridgeSoEthFromBaseStatus } = useBridgeSoEthBaseToMainnet();
   const { withdraw, withdrawStatus, isAllowanceLoading } = useWithdraw(withdrawChainId);
-  const { withdrawSoEth, withdrawSoEthStatus } = useWithdrawSoEth();
+  const { withdrawSoEth, withdrawSoEthStatus } = useWithdrawSoEth(mainnet.id);
   const { withdrawSoFuse, withdrawSoFuseStatus } = useWithdrawSoFuse();
   const { withdrawSoEurc, withdrawSoEurcStatus } = useWithdrawSoEurc();
   const { withdrawStockVault, withdrawStockVaultStatus } = useWithdrawStockVault();
   const isBridgeLoading = bridgeStatus === Status.PENDING;
-  const isBridgeSoEthLoading = bridgeSoEthStatus === Status.PENDING;
+  const isBridgeSoEthLoading =
+    bridgeSoEthStatus === Status.PENDING || bridgeSoEthFromBaseStatus === Status.PENDING;
   const isWithdrawLoading = withdrawStatus === Status.PENDING;
   const isWithdrawSoEthLoading = withdrawSoEthStatus === Status.PENDING;
   const isWithdrawSoFuseLoading = withdrawSoFuseStatus === Status.PENDING;
@@ -280,9 +306,9 @@ const RegularWithdrawForm = () => {
   const [activeStep, setActiveStep] = useState<1 | 2>(1);
 
   // Bridging vaults (soUSD, soETH) always render both steps. A token held on
-  // Fuse starts on step 1 (bridge); a token already on the withdraw chain (Base
-  // or Ethereum for soUSD, Ethereum for soETH) — or an unfinished withdraw
-  // resumed from storage — jumps to step 2 (withdraw).
+  // Fuse (or soETH on Base) starts on step 1 (bridge); a token already on the
+  // withdraw chain (Base or Ethereum for soUSD, Ethereum for soETH) — or an
+  // unfinished withdraw resumed from storage — jumps to step 2 (withdraw).
   // soFUSE, soEURC and the stock vaults have no bridge and keep the single-step layout.
   const isUsdVault = !isSoFuse && !isSoEth && !isSoEurc && !stockVault;
   const isEthVault = isSoEth;
@@ -298,19 +324,58 @@ const RegularWithdrawForm = () => {
     setActiveStep(hasPendingSession || isOnWithdrawChain ? 2 : 1);
   }, [hasPendingSession, isOnWithdrawChain, isBridgeLoading, isBridgeSoEthLoading]);
 
-  // Prefill the amount from a resumed session once per vault so the user does
-  // not have to re-enter what they already bridged.
+  // Step 1 can only bridge from the paymaster's minimum (0.1 soUSD when this
+  // was written); below it every try reverted as "Couldn't withdraw".
+  const { data: bridgeMinimum } = useSponsoredMinimum(
+    isUsdVault ? ADDRESSES.fuse.teller : undefined,
+  );
+
+  // The soUSD shares on the withdraw chain. The bridge fee comes out of the
+  // shares step 1 sends, so fewer arrive than were sent: a resumed step 2
+  // prefilled with the sent amount asked for shares that weren't there and
+  // reverted on every retry, leaving the user's funds parked on that chain.
+  const { data: arrivedShares } = useReadContract({
+    abi: erc20Abi,
+    address: withdrawChain.vault,
+    functionName: 'balanceOf',
+    args: [user?.safeAddress as Address],
+    chainId: withdrawChain.chain.id,
+    query: {
+      enabled: !!user?.safeAddress && session?.vault === 'USD',
+      // The shares may still be on their way when step 2 opens: read again
+      // every 15 s while fewer than were sent are there (arrivals fall short
+      // of it by the bridge fee), for up to half an hour after step 1.
+      refetchInterval: query => {
+        if (!session || session.vault !== 'USD') return false;
+        const shares = query.state.data;
+        const waiting = shares === undefined || shares < parseUnits(session.amount, 6);
+        return waiting && Date.now() - session.createdAt < 30 * 60 * 1000 ? 15_000 : false;
+      },
+    },
+  });
+
+  // What a resumed withdraw can take: what step 1 sent, or what arrived if less.
+  const resumeAmount = useMemo(() => {
+    if (!session) return undefined;
+    return session.vault === 'USD'
+      ? resumeWithdrawAmount(session.amount, arrivedShares)
+      : session.amount;
+  }, [session, arrivedShares]);
+
+  // Prefill the amount from a resumed session so the user does not have to
+  // re-enter what they already bridged, again once the arrived shares load.
   const prefilledVaultRef = useRef<string | null>(null);
   useEffect(() => {
-    if (session && prefilledVaultRef.current !== session.vault) {
-      prefilledVaultRef.current = session.vault;
-      setValue('amount', session.amount);
+    const key = session && resumeAmount ? `${session.vault}:${resumeAmount}` : null;
+    if (session && resumeAmount && key && prefilledVaultRef.current !== key) {
+      prefilledVaultRef.current = key;
+      setValue('amount', resumeAmount);
       trigger('amount');
     }
-    if (!session && selectedVault && prefilledVaultRef.current === selectedVault) {
+    if (!session && selectedVault && prefilledVaultRef.current?.startsWith(`${selectedVault}:`)) {
       prefilledVaultRef.current = null;
     }
-  }, [session, selectedVault, setValue, trigger]);
+  }, [session, resumeAmount, selectedVault, setValue, trigger]);
 
   // Under the amount: dollars from the share's USD quote, or euros for soEURC,
   // which has no USD quote and is never shown in dollars.
@@ -321,6 +386,35 @@ const RegularWithdrawForm = () => {
     if (!selectedToken) return '$0.00';
     return `$${formatNumber(Number(watchedAmount || 0) * (selectedToken?.quoteRate || 0), 2)}`;
   }, [isSoEurc, exchangeRate, selectedToken, watchedAmount]);
+
+  // What this withdrawal takes out of Earn, in dollars, for the "Hold in Earn"
+  // warning: the share's USD quote, or for soEURC its euro value at the EURC
+  // price — fetched only for someone the route is staged to.
+  const { relevant: tierBalanceTrack } = useTierBalance();
+  const { data: eurcPriceUsd } = useTokenPriceUsd(isSoEurc && tierBalanceTrack ? 'EURC' : '');
+  // In fixed point: the share amount is parsed to base units, never to a float.
+  const outflowUsd = useMemo(() => {
+    const decimals = selectedToken?.contractDecimals;
+    if (decimals === undefined) return 0;
+    const units = parseTokenUnits(watchedAmount ? String(watchedAmount) : undefined, decimals);
+    if (isSoEurc) {
+      // No warning until the rate loads, rather than shares valued at par.
+      if (exchangeRate === undefined) return undefined;
+      return fixedPointUsd(units, decimals, exchangeRate, Number(eurcPriceUsd) || 0);
+    }
+    return fixedPointUsd(units, decimals, selectedToken?.quoteRate || 0);
+  }, [
+    watchedAmount,
+    isSoEurc,
+    exchangeRate,
+    eurcPriceUsd,
+    selectedToken?.contractDecimals,
+    selectedToken?.quoteRate,
+  ]);
+  const { warning: tierBalanceWarning, proceed: proceedPastWarning } = useTierBalanceOutflowWarning(
+    'withdraw',
+    outflowUsd,
+  );
 
   const handleTokenSelectorPress = () => {
     setModal(UNSTAKE_MODAL.OPEN_TOKEN_SELECTOR);
@@ -335,6 +429,13 @@ const RegularWithdrawForm = () => {
   };
 
   const onBridgeSubmit = async (data: WithdrawFormData) => {
+    proceedPastWarning();
+    if (bridgeMinimum !== undefined && parseUnits(String(data.amount), 6) < bridgeMinimum) {
+      setError('amount', {
+        message: sponsoredMinimumCopy('withdrawal', bridgeMinimum, 'soUSD'),
+      });
+      return;
+    }
     try {
       await bridge(data.amount.toString());
       setTransaction({
@@ -352,6 +453,7 @@ const RegularWithdrawForm = () => {
   };
 
   const onSwapSubmit = async (data: WithdrawFormData) => {
+    proceedPastWarning();
     if (isSessionChainUnavailable) return;
     try {
       const transaction = await withdraw(data.amount.toString());
@@ -385,6 +487,7 @@ const RegularWithdrawForm = () => {
   };
 
   const onSoFuseSubmit = async (data: WithdrawFormData) => {
+    proceedPastWarning();
     try {
       const transaction = await withdrawSoFuse(data.amount.toString());
       setTransaction({
@@ -414,6 +517,7 @@ const RegularWithdrawForm = () => {
   };
 
   const onSoEurcSubmit = async (data: WithdrawFormData) => {
+    proceedPastWarning();
     try {
       const transaction = await withdrawSoEurc(data.amount.toString());
       setTransaction({
@@ -473,8 +577,10 @@ const RegularWithdrawForm = () => {
   };
 
   const onBridgeSoEthSubmit = async (data: WithdrawFormData) => {
+    proceedPastWarning();
     try {
-      await bridgeSoEth(data.amount.toString());
+      // Base shares pay their own LayerZero fee in Base ETH; Fuse shares go through the paymaster.
+      await (isSoEthOnBase ? bridgeSoEthFromBase : bridgeSoEth)(data.amount.toString());
       setTransaction({
         amount: Number(data.amount),
         symbol: 'soETH',
@@ -490,6 +596,7 @@ const RegularWithdrawForm = () => {
   };
 
   const onWithdrawSoEthSubmit = async (data: WithdrawFormData) => {
+    proceedPastWarning();
     try {
       const transaction = await withdrawSoEth(data.amount.toString());
       setTransaction({
@@ -502,10 +609,10 @@ const RegularWithdrawForm = () => {
       Toast.show({
         type: 'success',
         text1: 'Withdraw submitted',
-        text2: `${data.amount} soETH → WETH on Ethereum`,
+        text2: `${data.amount} soETH → WETH on ${soEthWithdrawChain.name}`,
         props: {
           badgeText: 'Onchain',
-          link: `https://etherscan.io/tx/${transaction.transactionHash}`,
+          link: `${soEthWithdrawChain.chain.blockExplorers?.default.url}/tx/${transaction.transactionHash}`,
           linkText: eclipseAddress(transaction.transactionHash),
           image: getTokenIcon({ tokenSymbol: 'WETH' }),
         },
@@ -524,7 +631,9 @@ const RegularWithdrawForm = () => {
   const isVaultBalanceLoading = isSoFuse
     ? isLoadingSoFuseBalance
     : isSoEth
-      ? isLoadingSoEthBalance
+      ? selectedToken?.chainId === fuse.id
+        ? isLoadingSoEthBalance
+        : isLoading
       : isSoEurc || stockVault
         ? isLoading
         : isLoadingFuseBalance;
@@ -552,7 +661,7 @@ const RegularWithdrawForm = () => {
   const destinationLabel = isSoFuse
     ? 'WFUSE on Fuse'
     : isSoEth
-      ? 'WETH on Ethereum'
+      ? `WETH on ${soEthWithdrawChain.name}`
       : isSoEurc || stockVault
         ? `${destinationSymbol} on Base`
         : `USDC on ${withdrawChain.name}`;
@@ -660,6 +769,7 @@ const RegularWithdrawForm = () => {
             </View>
           </View>
         </TokenDetails>
+        <TierBalanceOutflowNotice warning={tierBalanceWarning} />
         <Text className="text-base font-medium opacity-70">Actions</Text>
         <TokenDetails>
           {isSoFuse ? (
@@ -711,8 +821,11 @@ const RegularWithdrawForm = () => {
                     Withdraw to {destinationSymbol}
                   </Text>
                 </View>
-                {/* Solved through the queue, which keeps a request open for at least three days. */}
-                <Text className="text-base font-medium text-muted-foreground">Up to 3 days</Text>
+                {/* An estimate: the queue keeps a request open for at least three days and a solver
+                    usually fills it well within them, but nothing guarantees a payout by then. */}
+                <Text className="text-base font-medium text-muted-foreground">
+                  Usually within 3 days
+                </Text>
               </View>
               <Button
                 variant="brand"
@@ -861,6 +974,12 @@ const RegularWithdrawForm = () => {
                 </Button>
               </View>
             </>
+          ) : isSoEthOnBaseUnavailable ? (
+            <View className="px-5 py-6 md:p-5">
+              <Text className="text-base text-muted-foreground">
+                Withdrawing soETH held on Base isn&apos;t available in this version of the app.
+              </Text>
+            </View>
           ) : isEthVault ? (
             <>
               {/* Step 1: Bridge soETH to Ethereum */}
@@ -883,6 +1002,11 @@ const RegularWithdrawForm = () => {
                     <Text className="text-base font-medium text-muted-foreground">~2 min</Text>
                   </View>
                 </View>
+                {isSoEthOnBase && activeStep === 1 && (
+                  <Text className="-mt-2 mb-4 text-sm text-muted-foreground">
+                    Bridge fee is paid in ETH on Base from your wallet
+                  </Text>
+                )}
                 <Button
                   variant="brand"
                   className={cn(

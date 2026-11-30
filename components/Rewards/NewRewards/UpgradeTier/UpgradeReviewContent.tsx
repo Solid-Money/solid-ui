@@ -28,13 +28,16 @@ import {
   canPayCashFor,
   findOffer,
   formatFuse,
+  formatInviteDiscount,
   formatLockDuration,
+  formatLockInviteDiscount,
   formatRenewalTerms,
   formatSaleEnds,
   formatUsd,
   isOfferOnSale,
   isTierOnTrial,
   offerFirstYearFeeUsd,
+  offerLockInviteDiscount,
   offerPaymentMode,
   remainingFuseForTier,
 } from '@/lib/tierUpgrade';
@@ -116,6 +119,7 @@ const UpgradeReviewContent = () => {
   }
 
   const remainingFuse = remainingFuseForTier(offer, membership.lock.lockedFuse);
+  const lockInviteDiscount = offerLockInviteDiscount(offer);
   const isPending = isLocking || isSubscribing;
   const message = failure ?? lockError ?? subscribeError;
 
@@ -310,11 +314,18 @@ const UpgradeReviewContent = () => {
             />
             {/* Priced in FUSE whichever token pays: the tier's threshold is a
                 FUSE figure, and soFUSE is quoted at the FUSE it is worth. */}
-            <TierDetailRow
-              label="Amount to lock"
-              value={`${formatFuse(remainingFuse)} FUSE`}
-              withDivider
-            />
+            <TierDetailRow label="Amount to lock" withDivider>
+              <TierPrice
+                priceUsd={remainingFuse}
+                listPriceUsd={
+                  lockInviteDiscount && remainingFuse === offer.lockFuse
+                    ? lockInviteDiscount.fullLockFuse
+                    : undefined
+                }
+                format={amount => `${formatFuse(amount)} FUSE`}
+                secondaryValue={formatLockInviteDiscount(offer) || undefined}
+              />
+            </TierDetailRow>
             <TierDetailRow
               label="Lock duration"
               value={formatLockDuration(membership.lock.durationDays)}
@@ -328,7 +339,7 @@ const UpgradeReviewContent = () => {
               <TierPrice
                 priceUsd={firstYearFeeUsd}
                 listPriceUsd={offer.annualFeeUsd}
-                secondaryValue={formatSaleEnds(offer) || undefined}
+                secondaryValue={formatSaleEnds(offer) || formatInviteDiscount(offer) || undefined}
               />
             </TierDetailRow>
             {/* A bridged payment that landed short: what the bridge took comes

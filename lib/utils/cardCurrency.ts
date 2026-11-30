@@ -131,6 +131,23 @@ export interface DeclinedPaymentFigures {
     /** USD per one unit of `currency`, to size a swap or a top-up in dollars. */
     rateToUsd: number;
   };
+  /** In Smart mode, the cash path may need a larger top-up than the credit shortfall. */
+  cashComparable?: DeclinedPaymentFigures['comparable'];
+}
+
+type DeclinedPayment = Pick<CardTransaction, 'amount' | 'currency' | 'usd_amount'> & {
+  spend_details?: Pick<CardSpendDetails, 'card_amount' | 'card_currency' | 'usd_amount'>;
+};
+
+interface DeclineCreditAvailability {
+  mode: 'credit' | 'smart';
+  availableUsd?: number;
+  displayUsdPerEur?: number;
+  /**
+   * `availableUsd` is the home Available to spend tile's own number — in Smart, already the larger
+   * of cash and credit — so it is quoted as it is rather than weighed against the cash path again.
+   */
+  isTileFigure?: boolean;
 }
 
 /**
@@ -150,10 +167,8 @@ export interface DeclinedPaymentFigures {
  * the design draws (€18.75 against €0.00). Dollars when the payment was in
  * dollars, or when only a dollar value of it is known.
  */
-export const declinedPaymentFigures = (
-  transaction: Pick<CardTransaction, 'amount' | 'currency' | 'usd_amount'> & {
-    spend_details?: Pick<CardSpendDetails, 'card_amount' | 'card_currency' | 'usd_amount'>;
-  },
+const cashPaymentFigures = (
+  transaction: DeclinedPayment,
   spendable?: CardSpendableResponse | null,
 ): DeclinedPaymentFigures => {
   const billed = Number(transaction.spend_details?.card_amount);
@@ -220,6 +235,98 @@ export const declinedPaymentFigures = (
   return { payment, available };
 };
 
+/**
+ * The backend's spendable figures with the home Available to spend tile's number in their place.
+ *
+ * The backend counts cash only. The tile follows the spend mode, so in Credit it counts the credit
+ * line too — and the declined-payment banner under it said "You have €10.02 available to spend"
+ * beside a tile reading €36.54. The banner and the receipt take this, so all three quote one
+ * number.
+ *
+ * For the cash path. In Credit and Smart the tile's number goes to `declinedPaymentFigures` as the
+ * credit figure instead (`isTileFigure`).
+ *
+ * `usd` is the tile's figure in dollars. `eur` is what the tile shows when it shows euros: used as
+ * it is for a euro card, so the two match to the cent; otherwise the dollars are converted at the
+ * card's own quote and rounded down, as the backend's figure is. The quote itself is kept.
+ */
+export const withTileAvailable = (
+  spendable: CardSpendableResponse,
+  tile: { usd: number; eur?: number },
+): CardSpendableResponse => {
+  const usd = Math.max(0, tile.usd);
+  const inCard = spendable.available_in_card_currency;
+  const rate = inCard?.rate;
+  const isEuroCard = inCard?.currency?.trim().toUpperCase() === 'EUR';
+  const inCardAmount =
+    isEuroCard && tile.eur !== undefined
+      ? Math.max(0, tile.eur)
+      : rate && rate > 0
+        ? usdToEur(usd, rate)
+        : undefined;
+
+  return {
+    ...spendable,
+    available: { amount: String(usd), currency: 'usd' },
+    // Without a usable quote there is no figure in the card's currency to give: dollars it is.
+    available_in_card_currency:
+      inCard && inCardAmount !== undefined
+        ? { ...inCard, amount: inCardAmount.toFixed(2) }
+        : undefined,
+  };
+};
+
+export const declinedPaymentFigures = (
+  transaction: DeclinedPayment,
+  spendable?: CardSpendableResponse | null,
+  credit?: DeclineCreditAvailability,
+): DeclinedPaymentFigures => {
+  const cash = cashPaymentFigures(transaction, spendable);
+  if (!credit) return cash;
+
+  const { payment } = cash;
+  const { availableUsd, displayUsdPerEur } = credit;
+  if (availableUsd === undefined) {
+    return credit.mode === 'smart' ? { ...cash, cashComparable: cash.comparable } : { payment };
+  }
+
+  const available: Money = displayUsdPerEur
+    ? { amount: usdToEur(availableUsd, displayUsdPerEur), currency: 'EUR' }
+    : { amount: availableUsd, currency: 'USD' };
+  const recordedUsd = Math.abs(
+    Number(transaction.spend_details?.usd_amount ?? transaction.usd_amount),
+  );
+  const paymentUsd =
+    payment.currency === 'USD'
+      ? payment.amount
+      : Number.isFinite(recordedUsd) && recordedUsd > 0
+        ? recordedUsd
+        : cash.comparable && cash.comparable.payment * cash.comparable.rateToUsd;
+  const comparable = paymentUsd
+    ? { payment: paymentUsd, available: availableUsd, currency: 'USD', rateToUsd: 1 }
+    : undefined;
+
+  if (credit.mode === 'credit') return { payment, available, comparable };
+  // The tile's Smart number: one figure for the banner, the receipt and the tile. A top-up still
+  // funds the cash path, so the cash comparison stays beside it.
+  if (credit.isTileFigure) {
+    return { payment, available, comparable, cashComparable: cash.comparable };
+  }
+
+  // Smart can use either path. Compare the gaps in USD, since the two paths can use different FX.
+  const cashUsd = Number(spendable?.available?.amount);
+  const cashMarginUsd = cash.comparable
+    ? (cash.comparable.available - cash.comparable.payment) * cash.comparable.rateToUsd
+    : undefined;
+  const preferCredit =
+    comparable && cashMarginUsd !== undefined
+      ? comparable.available - comparable.payment > cashMarginUsd
+      : !Number.isFinite(cashUsd) || availableUsd > cashUsd;
+  return preferCredit
+    ? { payment, available, comparable, cashComparable: cash.comparable }
+    : { ...cash, cashComparable: cash.comparable };
+};
+
 /** Up to the cent: the gap is never under-stated. */
 export const shortfallOf = (comparable: NonNullable<DeclinedPaymentFigures['comparable']>) =>
   Math.max(
@@ -227,8 +334,10 @@ export const shortfallOf = (comparable: NonNullable<DeclinedPaymentFigures['comp
     Math.ceil(Number(((comparable.payment - comparable.available) * 100).toFixed(6))) / 100,
   );
 
-/** The one fix a declined receipt leads with — the same vocabulary as the push's `data.fix`. */
-export type DeclineFix = 'turn_on_euro' | 'swap' | 'add_funds';
+/**
+ * The action a declined receipt leads with. Cash actions can also appear in a decline push.
+ */
+export type DeclineFix = 'turn_on_euro' | 'turn_on_base' | 'swap' | 'add_funds' | 'view_spend_mode';
 
 /** Below this a holding is dust, not a fix — the swap form's own floor. */
 const MIN_SWAP_VALUE_USD = 1;
@@ -238,14 +347,18 @@ const MIN_SWAP_VALUE_USD = 1;
  *
  *  1. **Turn on euro spending**: a euro payment their EURC on Base covers in full. One purchase
  *     draws from one balance, so EURC short of the payment would decline again once turned on.
- *  2. **Swap**: their richest "Swap first" holding, when it is worth the gap. The swap lands as
+ *  2. **Turn on Base**: any payment their other Base holdings — USDC, USDT, crypto — cover in
+ *     full, for the same reason. Ahead of a swap because it costs no swap fee and moves nothing.
+ *  3. **Swap**: their richest "Swap first" holding, when it is worth the gap. The swap lands as
  *     USDC on Fuse, which the card spends straight away.
- *  3. **Add funds**, which is never wrong.
+ *  4. **Add funds**, which is never wrong.
  */
 export const chooseDeclineFix = ({
   payment,
   merchantCurrency,
   unusableEurc,
+  unreachableBaseUsd = 0,
+  paymentUsd,
   swapValueUsd,
   shortfallUsd,
 }: {
@@ -254,6 +367,10 @@ export const chooseDeclineFix = ({
   merchantCurrency?: string;
   /** EURC on Base the card cannot reach yet; 0 once euro spending is on. */
   unusableEurc: number;
+  /** USD value of the non-euro holdings on Base the card cannot reach yet; 0 once Base is on. */
+  unreachableBaseUsd?: number;
+  /** The whole payment in dollars, when it is known. */
+  paymentUsd?: number;
   /** USD value of the richest swappable holding, if any. */
   swapValueUsd?: number;
   /** The gap in dollars, when it is known. */
@@ -262,6 +379,10 @@ export const chooseDeclineFix = ({
   const euroPayment =
     payment.currency === 'EUR' && merchantCurrency?.trim().toUpperCase() === 'EUR';
   if (euroPayment && unusableEurc > 0 && unusableEurc >= payment.amount) return 'turn_on_euro';
+
+  if (paymentUsd !== undefined && unreachableBaseUsd > 0 && unreachableBaseUsd >= paymentUsd) {
+    return 'turn_on_base';
+  }
 
   if (
     swapValueUsd !== undefined &&

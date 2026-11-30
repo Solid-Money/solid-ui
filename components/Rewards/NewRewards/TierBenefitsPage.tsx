@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -22,10 +22,13 @@ import { Text } from '@/components/ui/text';
 import { useReferralCountdown } from '@/hooks/useReferralCountdown';
 import { type AssetPath, getAsset } from '@/lib/assets';
 import { type BlackFridayOffer, formatBlackFridayFuse } from '@/lib/blackFriday';
+import { trackNeedsTopUp, trackProgress, trackStatusLine } from '@/lib/tierBalance';
 import { formatTierCashbackRate } from '@/lib/tierCashback';
-import { formatPriceUsd } from '@/lib/tierUpgrade';
+import { formatPriceUsd, offerLockInviteDiscount } from '@/lib/tierUpgrade';
 import {
   RewardsTier,
+  type TierBalanceRouteDto,
+  type TierBalanceTrackDto,
   type TierBenefits,
   type TierCardFx,
   type TierFees,
@@ -58,6 +61,7 @@ import {
 } from './tierBenefitsPresentation';
 import { CARD_FX_FOOTNOTE, cardFxPerk, withCardFxRow } from './tierCardFx';
 import TierStar from './TierHero/TierStar';
+import { PointsProgress } from './TierUpgradeCard';
 
 const ART = {
   [RewardsTier.CORE]: { source: 'images/rewards-tiers/v4/card-core.png', width: 350, height: 254 },
@@ -907,6 +911,58 @@ function CashbackPanel({
   );
 }
 
+/**
+ * Under the "Hold in Earn" row: how far the user is, where the track stands, and
+ * — when the next step is putting money in — the way to Earn's deposit. Every
+ * figure is the backend's; the progress bar is the one the points card uses.
+ */
+function BalanceRouteStatus({
+  track,
+  balance,
+  s,
+  onAddToEarn,
+}: {
+  track: TierBalanceTrackDto;
+  balance: TierBalanceRouteDto;
+  s: number;
+  onAddToEarn?: (track: TierBalanceTrackDto) => void;
+}) {
+  const progress = trackProgress(track, balance);
+  const name = TIER_LABELS[track.tier];
+  return (
+    <View style={{ paddingBottom: 12 * s, gap: 9 * s }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 * s }}>
+        <PointsProgress percent={progress.percent} />
+        <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+          {progress.value ? (
+            <Text style={[medium(s), { fontFamily: 'MonaSans_400Regular' }]}>{progress.value}</Text>
+          ) : null}
+          <Text style={[regular(s), { fontSize: 16 * s, lineHeight: 18 * s }]}>
+            {progress.target}
+          </Text>
+        </View>
+      </View>
+      <Text style={medium(s)}>{trackStatusLine(track, balance)}</Text>
+      <Text style={regular(s)}>{`Every ${name} benefit, except Yield boost.`}</Text>
+      {onAddToEarn && trackNeedsTopUp(track) ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Add to Earn to ${track.status === 'grace' ? 'keep' : 'unlock'} ${name}`}
+          onPress={() => onAddToEarn(track)}
+          className="mt-[9px] h-[35px] w-[129px] items-center justify-center self-start rounded-full bg-[#94F27F] transition-all active:scale-95 active:opacity-80"
+        >
+          <Text
+            className="font-semibold text-black"
+            style={{ fontFamily: 'MonaSans_600SemiBold', fontSize: 16, lineHeight: 20 }}
+          >
+            Add to Earn
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 export function TierBenefitsPage({
   tier,
   active,
@@ -924,6 +980,9 @@ export function TierBenefitsPage({
   blackFriday,
   showUpgradeSpace,
   showCardFx,
+  balance,
+  balanceTrack,
+  onAddToEarn,
 }: {
   tier: RewardsTier;
   active: boolean;
@@ -952,6 +1011,13 @@ export function TierBenefitsPage({
    * see `showsCardFxPricing`.
    */
   showCardFx: boolean;
+  /**
+   * The "Hold in Earn" route and this tier's track on it, for a user the route
+   * is staged to. Absent, the page shows nothing of it.
+   */
+  balance?: TierBalanceRouteDto | null;
+  balanceTrack?: TierBalanceTrackDto;
+  onAddToEarn?: (track: TierBalanceTrackDto) => void;
 }) {
   const s = scaleFor(width);
   const table = tierPresentationFees(tier, fees);
@@ -966,6 +1032,7 @@ export function TierBenefitsPage({
   const sale = time?.isElapsed ? undefined : blackFriday;
   const countdown = time ? `ENDS IN ${time.label.toUpperCase()}` : '';
   const discount = sale ? Math.round((1 - sale.saleUsd / sale.beforeUsd) * 100) : 0;
+  const standardOffers = tierOfferRows(offer, contracts, balance ? balanceTrack : undefined);
   const offers: (TierOfferRow & { earn?: boolean })[] = sale
     ? [
         {
@@ -973,15 +1040,22 @@ export function TierBenefitsPage({
           value: `${formatPriceUsd(sale.saleUsd)}/year`,
           listValue: formatPriceUsd(sale.beforeUsd),
         },
-        ...(sale.lockFuse
-          ? [
-              {
-                label: 'Or lock FUSE',
-                value: `${formatBlackFridayFuse(sale.lockFuse)} FUSE`,
-                listValue: sale.beforeFuse ? formatBlackFridayFuse(sale.beforeFuse) : undefined,
-              },
-            ]
-          : []),
+        // An invite discount on the lock keeps its own row, which strikes
+        // the full lock through and says whose invite it is; the campaign
+        // row knows only the sale's figures.
+        ...(sale.lockFuse && offerLockInviteDiscount(offer)
+          ? standardOffers
+              .filter(row => !row.balanceTrack && /lock FUSE$/i.test(row.label))
+              .map(row => ({ ...row, label: 'Or lock FUSE' }))
+          : sale.lockFuse
+            ? [
+                {
+                  label: 'Or lock FUSE',
+                  value: `${formatBlackFridayFuse(sale.lockFuse)} FUSE`,
+                  listValue: sale.beforeFuse ? formatBlackFridayFuse(sale.beforeFuse) : undefined,
+                },
+              ]
+            : []),
         ...(sale.earnHoldUsd
           ? [
               {
@@ -990,9 +1064,9 @@ export function TierBenefitsPage({
                 earn: true,
               },
             ]
-          : []),
+          : standardOffers.filter(row => row.balanceTrack)),
       ]
-    : tierOfferRows(offer, contracts);
+    : standardOffers;
   const showsOffers = tier !== RewardsTier.CORE && offers.length > 0;
   const cardFxFootnote = cardFx ? (
     <Text
@@ -1171,28 +1245,54 @@ export function TierBenefitsPage({
           >
             <View style={{ paddingHorizontal: 20 * s, paddingTop: 4 * s, paddingBottom: 8 * s }}>
               {offers.map((row, index) => (
-                <View
-                  key={row.label}
-                  style={[
-                    {
-                      minHeight: 52 * s,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10 * s,
-                    },
-                    sale && tier === RewardsTier.PRIME && index > 0 && styles.offerRowDivider,
-                  ]}
-                >
-                  <Text style={[medium(s), { fontFamily: 'MonaSans_400Regular' }]}>
-                    {row.label}
-                  </Text>
-                  <ValuePill
-                    value={row.value}
-                    struckValue={row.listValue}
-                    gold={!!sale && !row.earn}
-                    s={s}
-                  />
+                <View key={row.label}>
+                  <View
+                    style={[
+                      {
+                        minHeight: 52 * s,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10 * s,
+                      },
+                      sale && tier === RewardsTier.PRIME && index > 0 && styles.offerRowDivider,
+                    ]}
+                  >
+                    <Text style={[medium(s), { fontFamily: 'MonaSans_400Regular' }]}>
+                      {row.label}
+                    </Text>
+                    <ValuePill
+                      value={row.value}
+                      struckValue={row.listValue}
+                      gold={!!sale && !row.earn && !row.balanceTrack}
+                      s={s}
+                    />
+                  </View>
+                  {row.note ? (
+                    <Text
+                      style={[
+                        regular(s),
+                        {
+                          fontSize: 13 * s,
+                          lineHeight: 16 * s,
+                          color: 'rgba(255,255,255,0.5)',
+                          textAlign: 'right',
+                          marginTop: -6 * s,
+                          marginBottom: 10 * s,
+                        },
+                      ]}
+                    >
+                      {row.note}
+                    </Text>
+                  ) : null}
+                  {row.balanceTrack && balance ? (
+                    <BalanceRouteStatus
+                      track={row.balanceTrack}
+                      balance={balance}
+                      s={s}
+                      onAddToEarn={onAddToEarn}
+                    />
+                  ) : null}
                 </View>
               ))}
             </View>

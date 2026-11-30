@@ -13,6 +13,7 @@ const DISPLAY_NAMES: Record<VaultType, string> = {
   [VaultType.FUSE]: 'Fuse',
   [VaultType.ETH]: 'Ethereum',
   [VaultType.EUR]: 'Euro',
+  [VaultType.BTC]: 'Bitcoin',
   ...byStockVaultType(stock => stock.ticker),
 };
 

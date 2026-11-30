@@ -5,16 +5,23 @@ import { base } from 'viem/chains';
 import { CardSpendableAsset } from '@/constants/cardSpendableAssets';
 import { useBalances } from '@/hooks/useBalances';
 import { useCardCredit } from '@/hooks/useCardCredit';
-import { useCardSpendableAssets } from '@/hooks/useCardSpendableBalance';
+import { useAllCardSpendableAssets, useCardSpendableAssets } from '@/hooks/useCardSpendableBalance';
 import { useMainCurrency } from '@/hooks/useMainCurrency';
+import { useSpendOrder } from '@/hooks/useSpendOrder';
 import { useVaultExchangeRate } from '@/hooks/useVaultExchangeRate';
 import { showsCardCreditPill } from '@/lib/cardCredit';
 import { CardCreditSummary, TokenBalance } from '@/lib/types';
-import { matchesAsset } from '@/lib/utils/cardSpendable';
+import { matchesAsset, soEurUsdPerShare } from '@/lib/utils/cardSpendable';
+import {
+  DEFAULT_SPEND_ORDER,
+  type SpendAssetKey,
+  spendAssetKeyOf,
+  spendRank,
+} from '@/lib/utils/spendOrder';
 
 /**
- * Which logo a "Spendable assets" row draws: card credit, then the tokens. The last five are the
- * crypto Base can sell.
+ * Which logo a "Spendable assets" row draws: card credit, then the stables, the yield shares
+ * (soUSD, soEUR, soETH, soBTC) and, last, the crypto Base can sell (WBTC among them).
  */
 export type SpendableAssetIcon =
   | 'cardCredit'
@@ -23,7 +30,10 @@ export type SpendableAssetIcon =
   | 'sousd'
   | 'eurc'
   | 'soeur'
+  | 'soeth'
+  | 'sobtc'
   | 'cbbtc'
+  | 'wbtc'
   | 'weth'
   | 'sol'
   | 'aave'
@@ -32,10 +42,14 @@ export type SpendableAssetIcon =
 /** One "Spendable assets" row (Figma 29144:9473, 29144:9483, 29144:9495). */
 export interface SpendableAssetRow {
   key: string;
+  /** The asset's place in the spend order: soUSD on Fuse and on Base share `USD_YIELD`. */
+  spendKey?: SpendAssetKey;
   icon: SpendableAssetIcon;
+  /** In the asset's own units, for a row that sums several holdings of one asset. */
+  amount: number;
   /** "USDC", "soUSD", "EURC". */
   name: string;
-  /** "USD Yield", "Euro purchases"; absent on a plain stablecoin. */
+  /** "USD Yield", "ETH Yield", "Euro purchases"; absent on a plain stablecoin. */
   subtitle?: string;
   /** "$100.00", or "€74.20" for a euro asset. */
   value: string;
@@ -45,7 +59,7 @@ export interface SpendableAssetRow {
   usd: number;
   /**
    * Whether it is a dollar asset — USDC, USDT and soUSD on either chain — rather than a euro one
-   * or crypto, which a dollar purchase reaches only once the dollars are spent.
+   * or crypto (soETH included), which a dollar purchase reaches only once the dollars are spent.
    */
   isDollar: boolean;
 }
@@ -54,7 +68,7 @@ export interface SpendableAssetBreakdown {
   rows: SpendableAssetRow[];
   /** "Your balance": every row, euro assets included at their dollar value. */
   totalUsd: number;
-  /** What a dollar purchase can draw on: the Fuse set alone, which is what Cash spends. */
+  /** What a dollar purchase can draw on: the dollar rows (USDC, USDT, soUSD on Fuse and on Base). */
   dollarUsd: number;
 }
 
@@ -82,7 +96,12 @@ const ICON_BY_SYMBOL: Record<string, SpendableAssetIcon> = {
   soUSD: 'sousd',
   EURC: 'eurc',
   soEUR: 'soeur',
+  soETH: 'soeth',
+  // Without these two a Base soBTC or WBTC holding was dropped from the Cash panel without a word,
+  // while the backend still spent it.
+  soBTC: 'sobtc',
   cbBTC: 'cbbtc',
+  WBTC: 'wbtc',
   WETH: 'weth',
   SOL: 'sol',
   AAVE: 'aave',
@@ -92,6 +111,7 @@ const ICON_BY_SYMBOL: Record<string, SpendableAssetIcon> = {
 /** The crypto Base can sell, by name under its ticker. */
 const CRYPTO_NAME: Record<string, string> = {
   cbBTC: 'Bitcoin',
+  WBTC: 'Wrapped Bitcoin',
   WETH: 'Ethereum',
   SOL: 'Solana',
   AAVE: 'Aave',
@@ -121,15 +141,10 @@ export const buildSpendableAssetRows = (
   assets: CardSpendableAsset[],
   soEurRate: number | undefined,
   usdPerEur?: number,
+  order: readonly SpendAssetKey[] = DEFAULT_SPEND_ORDER,
 ): SpendableAssetBreakdown => {
   const held = tokens ?? [];
-  const eurcUsdQuote =
-    held.find(
-      token =>
-        token.chainId === base.id &&
-        token.contractTickerSymbol?.toUpperCase() === 'EURC' &&
-        (token.quoteRate ?? 0) > 0,
-    )?.quoteRate ?? (usdPerEur && usdPerEur > 0 ? usdPerEur : undefined);
+  const soEurUsd = soEurUsdPerShare(held, soEurRate, usdPerEur);
 
   const rows = assets.flatMap((asset, index): SpendableAssetRow[] => {
     const icon = asset.symbol ? ICON_BY_SYMBOL[asset.symbol] : undefined;
@@ -138,6 +153,7 @@ export const buildSpendableAssetRows = (
     if (!icon || amount <= 0) return [];
 
     const key = `${asset.symbol}:${index}`;
+    const spendKey = spendAssetKeyOf(asset.symbol);
     const usdOf = (token: TokenBalance) => units(token) * (token.quoteRate ?? 0);
 
     switch (icon) {
@@ -147,16 +163,30 @@ export const buildSpendableAssetRows = (
       case 'usdc':
       case 'usdt': {
         const usd = matching.reduce((sum, token) => sum + usdOf(token), 0);
-        return [{ key, icon, name: asset.symbol!, value: money(usd, 'USD'), usd, isDollar: true }];
+        return [
+          {
+            key,
+            spendKey,
+            icon,
+            amount,
+            name: asset.symbol!,
+            value: money(usd, 'USD'),
+            usd,
+            isDollar: true,
+          },
+        ];
       }
       case 'sousd': {
         const usd = matching.reduce((sum, token) => sum + usdOf(token), 0);
         return [
           {
             key,
+            spendKey,
             icon,
+            amount,
             name: 'soUSD',
-            subtitle: 'USD Yield',
+            // soUSD can be held on Fuse and on Base at once, as two rows: name the Base one.
+            subtitle: asset.chainIds?.includes(base.id) ? 'USD Yield on Base' : 'USD Yield',
             value: money(usd, 'USD'),
             detail: `${amount.toFixed(2)} soUSD`,
             usd,
@@ -169,7 +199,9 @@ export const buildSpendableAssetRows = (
         return [
           {
             key,
+            spendKey,
             icon,
+            amount,
             name: 'EURC',
             subtitle: 'Euro purchases',
             value: money(amount, 'EUR'),
@@ -180,6 +212,7 @@ export const buildSpendableAssetRows = (
         ];
       }
       case 'cbbtc':
+      case 'wbtc':
       case 'weth':
       case 'sol':
       case 'aave':
@@ -188,7 +221,9 @@ export const buildSpendableAssetRows = (
         return [
           {
             key,
+            spendKey,
             icon,
+            amount,
             name: asset.symbol!,
             subtitle: CRYPTO_NAME[asset.symbol!],
             value: money(usd, 'USD'),
@@ -198,13 +233,51 @@ export const buildSpendableAssetRows = (
           },
         ];
       }
-      case 'soeur': {
-        const eur = soEurRate ? amount * soEurRate : undefined;
-        const usd = eur !== undefined && eurcUsdQuote ? eur * eurcUsdQuote : 0;
+      case 'soeth': {
+        // Priced like any soETH: its accountant rate times ETH, in `quoteRate`.
+        const usd = matching.reduce((sum, token) => sum + usdOf(token), 0);
         return [
           {
             key,
+            spendKey,
             icon,
+            amount,
+            name: 'soETH',
+            subtitle: 'ETH Yield',
+            value: money(usd, 'USD'),
+            detail: `${coinAmount(amount)} soETH`,
+            usd,
+            isDollar: false,
+          },
+        ];
+      }
+      case 'sobtc': {
+        // Priced like soETH: its accountant rate times BTC, in `quoteRate`.
+        const usd = matching.reduce((sum, token) => sum + usdOf(token), 0);
+        return [
+          {
+            key,
+            spendKey,
+            icon,
+            amount,
+            name: 'soBTC',
+            subtitle: 'BTC Yield',
+            value: money(usd, 'USD'),
+            detail: `${coinAmount(amount)} soBTC`,
+            usd,
+            isDollar: false,
+          },
+        ];
+      }
+      case 'soeur': {
+        const eur = soEurRate ? amount * soEurRate : undefined;
+        const usd = soEurUsd ? amount * soEurUsd : 0;
+        return [
+          {
+            key,
+            spendKey,
+            icon,
+            amount,
             name: 'soEUR',
             subtitle: 'EUR Yield',
             value: eur !== undefined ? money(eur, 'EUR') : `${amount.toFixed(2)} soEUR`,
@@ -216,6 +289,10 @@ export const buildSpendableAssetRows = (
       }
     }
   });
+
+  // In the order the card draws from them, per the cardholder's spend order. Stable, so two rows
+  // of one asset (soUSD on Fuse and on Base) keep the allowlist's order between them.
+  rows.sort((a, b) => spendRank(order, a.spendKey) - spendRank(order, b.spendKey));
 
   return {
     rows,
@@ -239,10 +316,11 @@ export const cardCreditAssetRow = (
     ? {
         key: 'card-credit',
         icon: 'cardCredit',
-        name: 'Card credit',
+        name: 'Card bonus',
         subtitle: 'Used first',
         value: money(credit.availableUsd, 'USD'),
         usd: 0,
+        amount: 0,
         isDollar: false,
       }
     : null;
@@ -256,22 +334,36 @@ export const withCardCreditRow = (
   return row ? { ...breakdown, rows: [row, ...breakdown.rows] } : breakdown;
 };
 
-/** {@link buildSpendableAssetRows} for the signed-in cardholder, with their card credit on top. */
-export const useSpendableAssetRows = (): SpendableAssetBreakdown => {
+/** {@link buildSpendableAssetRows} for `assets`, in the cardholder's spend order. */
+const useRowsFor = (assets: CardSpendableAsset[]): SpendableAssetBreakdown => {
   const { tokens } = useBalances();
-  const assets = useCardSpendableAssets();
   const holdsSoEur = assets.some(asset => asset.symbol === 'soEUR');
   const { data: soEurRate } = useVaultExchangeRate('EUR', holdsSoEur);
   const { usdPerEur } = useMainCurrency();
+  const { order } = useSpendOrder();
+
+  return useMemo(
+    () => buildSpendableAssetRows(tokens, assets, soEurRate, usdPerEur, order),
+    [tokens, assets, soEurRate, usdPerEur, order],
+  );
+};
+
+/**
+ * {@link buildSpendableAssetRows} for the signed-in cardholder, in their spend order and without
+ * the assets they excluded — what the Cash panel lists and "Your balance" adds up — with their
+ * card credit on top, since every purchase draws on it before any asset below.
+ */
+export const useSpendableAssetRows = (): SpendableAssetBreakdown => {
+  const breakdown = useRowsFor(useCardSpendableAssets());
   // The query the Home pill already keeps warm, so the row is there when the sheet opens rather
   // than growing the panel under the cardholder's thumb.
   const { data: cardCredit } = useCardCredit();
 
-  return useMemo(
-    () =>
-      withCardCreditRow(buildSpendableAssetRows(tokens, assets, soEurRate, usdPerEur), cardCredit),
-    [tokens, assets, soEurRate, usdPerEur, cardCredit],
-  );
+  return useMemo(() => withCardCreditRow(breakdown, cardCredit), [breakdown, cardCredit]);
 };
+
+/** Every asset the card could spend, excluded ones included: the Spend order screen's rows. */
+export const useAllSpendableAssetRows = (): SpendableAssetBreakdown =>
+  useRowsFor(useAllCardSpendableAssets());
 
 export default useSpendableAssetRows;

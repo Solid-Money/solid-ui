@@ -1,9 +1,16 @@
 import { Fragment, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 
-import { BalanceHeadline } from '@/components/BalanceHeadline';
+import { BalanceAmount } from '@/components/BalanceHeadline';
 import StartEarningButton from '@/components/Savings/NewSavings/StartEarningButton';
+import {
+  TAB_SUMMARY_BADGE,
+  TAB_SUMMARY_BADGE_LABEL,
+  TAB_SUMMARY_LABEL,
+  TabSummary,
+  TabSummaryHeadline,
+} from '@/components/TabSummary';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { getStockVault } from '@/constants/stockVaults';
@@ -14,7 +21,7 @@ import { formatNumber } from '@/lib/utils';
 import { isEurVault } from '@/lib/vaultCurrency';
 
 import DepositOnItsWayRows from './DepositOnItsWayRows';
-import { ApyTag, CheckDot, EarnChip, LockIcon } from './EarnChips';
+import { ApyTag, CheckDot, LockIcon } from './EarnChips';
 import YieldIcon from './YieldIcon';
 import { formatYieldAmount, formatYieldUsd, yieldProductName, yieldVault } from './yieldProducts';
 
@@ -153,7 +160,10 @@ export interface EarnViewProps {
   past30: number | undefined;
   products: EarnProduct[];
   onOpenProduct: (type: VaultType) => void;
-  /** The yield boost card; it renders nothing for a user without one. */
+  /**
+   * The yield boost card and the "Hold in Earn" tier nudge; each renders nothing
+   * for a user without one.
+   */
   boost?: ReactNode;
   /** USD Yield deposits that haven't reached Earn yet, one row each under the balance. */
   depositsOnItsWay?: DepositOnItsWay[];
@@ -175,87 +185,108 @@ export default function EarnView({
   boost,
   depositsOnItsWay = [],
 }: EarnViewProps) {
+  const { fontScale } = useWindowDimensions();
   const isFunded = !isLoading && (total ?? 0) > 0;
   // A first deposit on its way takes Start earning's place: it has been started.
   const showStartEarning = !isLoading && !isFunded && !hasDepositMoving(depositsOnItsWay);
 
   return (
-    <View className="mx-auto w-full max-w-[419px] gap-6 px-4 pb-[140px] web:md:max-w-[40rem]">
-      <View className="items-center gap-[6px]">
-        {isLoading || total === undefined ? (
-          <View className="items-center gap-1 pt-2">
-            <Text className="text-base font-medium text-muted-foreground">Total in Earn</Text>
-            <Skeleton className="h-[54px] w-[215px] rounded-xl bg-white/10" />
+    <>
+      <TabSummary
+        headline={
+          <TabSummaryHeadline
+            label={
+              // Remount the iOS label when Dynamic Type changes so it is measured again.
+              <Text
+                key={Platform.OS === 'ios' ? fontScale : undefined}
+                className={`${TAB_SUMMARY_LABEL} w-full text-center`}
+              >
+                Total in Earn
+              </Text>
+            }
+            value={
+              isLoading || total === undefined ? (
+                <Skeleton className="h-[54px] w-[215px] rounded-xl bg-white/10" />
+              ) : (
+                <BalanceAmount balance={total} />
+              )
+            }
+            badge={
+              apyLabel === undefined ? (
+                <Skeleton className="h-8 w-[120px] rounded-full bg-white/10" />
+              ) : (
+                <View className={`${TAB_SUMMARY_BADGE} bg-brand/15`}>
+                  <CheckDot />
+                  <Text className={`${TAB_SUMMARY_BADGE_LABEL} text-brand`}>{apyLabel}</Text>
+                </View>
+              )
+            }
+          />
+        }
+        actions={null}
+      />
+
+      <View className="mx-auto mt-5 w-full max-w-[419px] gap-6 px-4 pb-[140px] web:md:max-w-[40rem]">
+        <DepositOnItsWayRows deposits={depositsOnItsWay} />
+
+        {showStartEarning && (
+          <StartEarningButton vaultType={VaultType.USDC} className="px-0" source="earn_start" />
+        )}
+
+        <View className="overflow-hidden rounded-twice bg-card">
+          <Text
+            className="px-4 py-[18px] text-[16px] font-medium leading-[23px] text-white"
+            style={styles.balancesTitle}
+          >
+            Balances
+          </Text>
+          <View className="h-px bg-white/[0.08]" />
+          <View className="flex-row">
+            <Stat
+              value={
+                !isFunded
+                  ? formatYieldUsd(0)
+                  : totalEarned === undefined
+                    ? undefined
+                    : formatYieldUsd(totalEarned)
+              }
+              label="Total earned"
+            />
+            <Stat
+              value={
+                !isFunded
+                  ? formatYieldUsd(0)
+                  : past30 === undefined
+                    ? undefined
+                    : `${past30 > 0 ? '+' : ''}${formatYieldUsd(past30)}`
+              }
+              label="Last 30 days"
+            />
           </View>
-        ) : (
-          <BalanceHeadline balance={total} label="Total in Earn" />
-        )}
-        {apyLabel === undefined ? (
-          <Skeleton className="h-7 w-[120px] rounded-full bg-white/10" />
-        ) : (
-          <EarnChip tone="positive" icon={<CheckDot />} label={apyLabel} />
-        )}
-      </View>
+        </View>
 
-      <DepositOnItsWayRows deposits={depositsOnItsWay} />
+        {boost}
 
-      {showStartEarning && (
-        <StartEarningButton vaultType={VaultType.USDC} className="px-0" source="earn_start" />
-      )}
+        <View className="gap-3">
+          <Text className="text-[16px] leading-5 text-white/50">Yields</Text>
+          <View className="overflow-hidden rounded-[20px] bg-[#1C1C1C]">
+            {products.map((product, index) => (
+              <Fragment key={product.type}>
+                {index > 0 && <View className="h-px bg-[#2A2A2A]" />}
+                <ProductRow
+                  product={product}
+                  isLoading={isLoading}
+                  onPress={() => onOpenProduct(product.type)}
+                />
+              </Fragment>
+            ))}
+          </View>
+        </View>
 
-      <View className="overflow-hidden rounded-twice bg-card">
-        <Text
-          className="px-4 py-[18px] text-[16px] font-medium leading-[23px] text-white"
-          style={styles.balancesTitle}
-        >
-          Balances
+        <Text className="px-4 text-center text-[13px] leading-[18px] text-white/40">
+          APY is after fees and changes with the market. It is not guaranteed.
         </Text>
-        <View className="h-px bg-white/[0.08]" />
-        <View className="flex-row">
-          <Stat
-            value={
-              !isFunded
-                ? formatYieldUsd(0)
-                : totalEarned === undefined
-                  ? undefined
-                  : formatYieldUsd(totalEarned)
-            }
-            label="Total earned"
-          />
-          <Stat
-            value={
-              !isFunded
-                ? formatYieldUsd(0)
-                : past30 === undefined
-                  ? undefined
-                  : `${past30 > 0 ? '+' : ''}${formatYieldUsd(past30)}`
-            }
-            label="Last 30 days"
-          />
-        </View>
       </View>
-
-      {boost}
-
-      <View className="gap-3">
-        <Text className="text-[16px] leading-5 text-white/50">Yields</Text>
-        <View className="overflow-hidden rounded-[20px] bg-[#1C1C1C]">
-          {products.map((product, index) => (
-            <Fragment key={product.type}>
-              {index > 0 && <View className="h-px bg-[#2A2A2A]" />}
-              <ProductRow
-                product={product}
-                isLoading={isLoading}
-                onPress={() => onOpenProduct(product.type)}
-              />
-            </Fragment>
-          ))}
-        </View>
-      </View>
-
-      <Text className="px-4 text-center text-[13px] leading-[18px] text-white/40">
-        APY is after fees and changes with the market. It is not guaranteed.
-      </Text>
-    </View>
+    </>
   );
 }

@@ -3,7 +3,16 @@ import { useMemo } from 'react';
 import { CardSpendableAsset } from '@/constants/cardSpendableAssets';
 import { useBalances } from '@/hooks/useBalances';
 import { useCardSpendDeployments } from '@/hooks/useEuroSpendEnablement';
-import { cardSpendableAssetsFor, sumCardSpendableUSD } from '@/lib/utils/cardSpendable';
+import { useMainCurrency } from '@/hooks/useMainCurrency';
+import { useSpendOrder } from '@/hooks/useSpendOrder';
+import { useVaultExchangeRate } from '@/hooks/useVaultExchangeRate';
+import {
+  baseEurcUsdQuote,
+  cardSpendableAssetsFor,
+  soEurUsdPerShare,
+  sumCardSpendableUSD,
+  withoutExcludedAssets,
+} from '@/lib/utils/cardSpendable';
 
 /**
  * The assets this cardholder's card can spend: the Fuse set, plus EURC on Base once they
@@ -12,10 +21,23 @@ import { cardSpendableAssetsFor, sumCardSpendableUSD } from '@/lib/utils/cardSpe
  * Until the deployment list answers this is the Fuse set alone, so the figure can rise
  * when it lands but never shows EURC to someone who has not enabled it.
  */
-export const useCardSpendableAssets = (): CardSpendableAsset[] => {
+export const useAllCardSpendableAssets = (): CardSpendableAsset[] => {
   const { data } = useCardSpendDeployments();
 
   return useMemo(() => cardSpendableAssetsFor(data?.deployments), [data?.deployments]);
+};
+
+/**
+ * {@link useAllCardSpendableAssets} less the ones the cardholder told the card never to use
+ * (the Spend order screen's "Your card won't use"). The card never draws on those, so they are
+ * left out of the Spendable figure, its tooltip and "Your balance" — counting them would quote
+ * spending power the card will not use. Credit collateral is read elsewhere and is not affected.
+ */
+export const useCardSpendableAssets = (): CardSpendableAsset[] => {
+  const all = useAllCardSpendableAssets();
+  const { excluded } = useSpendOrder();
+
+  return useMemo(() => withoutExcludedAssets(all, excluded), [all, excluded]);
 };
 
 /**
@@ -41,16 +63,41 @@ export const useCardSpendableAssets = (): CardSpendableAsset[] => {
  * and `isLoading` alone reads a paused query as settled. A failed list is an answer — the
  * query leaves pending — and the figure falls back to the Fuse set, which the card can always
  * reach. A disabled query (no user yet) is idle and does not hold the figure.
+ *
+ * soEUR counts at the price the spend-mode sheet's "Your balance" gives it, so the Cash figure
+ * above that panel matches it. It waits on that price the same way, rather than landing without
+ * the soEUR and then jumping: the soEUR rate, and the card's euro rate when no Base EURC quote
+ * stands in for it. `isSoEurPricePending` is that wait alone, for a screen that ignores the rest.
  */
-export const useCardSpendableBalanceUSD = () => {
+export const useCardSpendableBalanceUSD = (): {
+  data: number;
+  isLoading: boolean;
+  isSoEurPricePending: boolean;
+  isError: boolean;
+} => {
   const { tokens, isLoading, error } = useBalances();
   const { isPending, fetchStatus } = useCardSpendDeployments();
   const assets = useCardSpendableAssets();
+  const soEurSpendable = assets.some(asset => asset.symbol === 'soEUR');
+  const soEurRate = useVaultExchangeRate('EUR', soEurSpendable);
+  const { usdPerEur, isLoading: isCardDetailsLoading } = useMainCurrency();
 
-  const data = useMemo(() => sumCardSpendableUSD(tokens, assets), [tokens, assets]);
+  const data = useMemo(
+    () => sumCardSpendableUSD(tokens, assets, soEurUsdPerShare(tokens, soEurRate.data, usdPerEur)),
+    [tokens, assets, soEurRate.data, usdPerEur],
+  );
   const isDeploymentsUnanswered = isPending && fetchStatus !== 'idle';
+  const isSoEurPricePending =
+    soEurSpendable &&
+    ((soEurRate.isPending && soEurRate.fetchStatus !== 'idle') ||
+      (isCardDetailsLoading && baseEurcUsdQuote(tokens) === undefined));
 
-  return { data, isLoading: isLoading || isDeploymentsUnanswered, isError: !!error };
+  return {
+    data,
+    isLoading: isLoading || isDeploymentsUnanswered || isSoEurPricePending,
+    isSoEurPricePending,
+    isError: !!error,
+  };
 };
 
 export default useCardSpendableBalanceUSD;

@@ -68,7 +68,10 @@ import {
   handleQueryError,
   handleQuerySuccess,
 } from '@/lib/errors/queryErrors';
+import { installHomeLoadTiming } from '@/lib/homeLoadTiming';
+import { guardHomeSnapshotOwner } from '@/lib/homeSnapshot';
 import { configureObserve, markAppInteractive, withObserve } from '@/lib/observe';
+import { pushNotificationData } from '@/lib/pushNotificationData';
 import {
   clearPersistedQueryCacheOnFatalError,
   persistQueryCache,
@@ -189,7 +192,8 @@ if (Platform.OS !== 'web') {
     handleNotification: async notification => {
       // A support reply the user is already reading in the chat gets no banner.
       const quiet =
-        notification.request.content.data?.type === SUPPORT_PUSH_TYPE && isSupportChatFocused();
+        pushNotificationData(notification.request)?.type === SUPPORT_PUSH_TYPE &&
+        isSupportChatFocused();
       return {
         shouldShowAlert: !quiet,
         shouldPlaySound: !quiet,
@@ -217,7 +221,7 @@ SplashScreen.setOptions({
 function WhatsNewWrapper() {
   const pathname = usePathname();
   const isHomeReady = useWhatsNewStore(state => state.isHomeReady);
-  const { whatsNew, isVisible, closeWhatsNew, abandonWhatsNew } = useWhatsNew(
+  const { whatsNew, isVisible, initialStep, closeWhatsNew, abandonWhatsNew } = useWhatsNew(
     pathname === path.HOME && isHomeReady,
   );
 
@@ -228,6 +232,7 @@ function WhatsNewWrapper() {
       whatsNew={whatsNew}
       isOpen={isVisible}
       onClose={closeWhatsNew}
+      initialStep={initialStep}
       onFailed={abandonWhatsNew}
     />
   );
@@ -274,6 +279,11 @@ export const queryClient = new QueryClient({
 restoreQueryCache(queryClient);
 persistQueryCache(queryClient);
 clearPersistedQueryCacheOnFatalError();
+// The last balances home showed, drawn while live ones load; dropped when the account changes.
+guardHomeSnapshotOwner();
+// Times how long home waits for balances on launches and returns to the app, and what it
+// waits on (lib/homeLoadTiming).
+installHomeLoadTiming(queryClient);
 
 // Start renewing an expired session now, while the bundle finishes loading, so
 // the first requests go out with a valid token instead of failing with 401.

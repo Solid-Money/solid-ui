@@ -35,14 +35,13 @@ jest.mock('@/components/Swap/flow/SwapFlow', () => ({
     'open_pay_picker',
     'open_get_picker',
     'open_review',
+    'open_review',
     'open_swapped',
     'open_on_its_way',
   ],
 }));
-jest.mock('@/constants/swapChains', () => ({
-  get NEW_SWAP_FLOW() {
-    return mockNewFlow;
-  },
+jest.mock('@/hooks/swap/useNewSwapFlow', () => ({
+  useNewSwapFlow: () => mockNewFlow,
 }));
 jest.mock('@/hooks/useGeoCompliance', () => ({
   __esModule: true,
@@ -149,6 +148,27 @@ it('keeps the cross-chain status watcher mounted while the modal is closed', () 
   act(() => root.unmount());
 });
 
+it('keeps the form a swap opened with until the modal closes', () => {
+  mockCurrentModal = SWAP_MODAL.OPEN_FORM;
+  const root = render();
+  expect(root.root.findAllByType('SwapPair')).toHaveLength(1);
+
+  // The whitelist answers while the swap is open: the old form stays.
+  mockNewFlow = true;
+  act(() => root.update(<SwapModalProvider />));
+  expect(root.root.findAllByType('SwapPair')).toHaveLength(1);
+  expect(root.root.findAllByType('SwapFlow')).toHaveLength(0);
+
+  // Closed and opened again: the new flow.
+  mockCurrentModal = SWAP_MODAL.CLOSE;
+  act(() => root.update(<SwapModalProvider />));
+  mockCurrentModal = SWAP_MODAL.OPEN_FORM;
+  act(() => root.update(<SwapModalProvider />));
+  expect(root.root.findAllByType('SwapFlow')).toHaveLength(1);
+  expect(root.root.findAllByType('SwapPair')).toHaveLength(0);
+  act(() => root.unmount());
+});
+
 describe('with the new swap flow', () => {
   beforeEach(() => {
     mockNewFlow = true;
@@ -172,8 +192,57 @@ describe('with the new swap flow', () => {
     const modal = root.root.findByType('ResponsiveModal');
     expect(modal.props.title).toBe('You get');
     expect(modal.props.showBackButton).toBe(true);
+    expect(modal.props.showCloseButton).toBe(false);
     act(() => modal.props.onBackPress());
     expect(mockSetModal).toHaveBeenCalledWith(SWAP_MODAL.OPEN_FORM);
+    mockSetModal.mockClear();
+    act(() => modal.props.onOpenChange(false));
+    expect(mockSetModal).toHaveBeenCalledWith(SWAP_MODAL.OPEN_FORM);
+    act(() => root.unmount());
+  });
+
+  it('keeps the popup mounted across the form and both pickers', () => {
+    mockCurrentModal = SWAP_MODAL.OPEN_FORM;
+    const root = render();
+    const layout = () => {
+      const {
+        compactControls,
+        containerClassName,
+        fillViewportHeight,
+        shouldAnimate,
+        titleTextClassName,
+        wideScreenHeight,
+      } = root.root.findByType('ResponsiveModal').props;
+      return {
+        compactControls,
+        containerClassName,
+        fillViewportHeight,
+        shouldAnimate,
+        titleTextClassName,
+        wideScreenHeight,
+      };
+    };
+    const formLayout = layout();
+    const formKey = root.root.findByType('ResponsiveModal').props.contentKey;
+    expect(formLayout).toMatchObject({
+      compactControls: true,
+      fillViewportHeight: true,
+      shouldAnimate: false,
+    });
+    expect(formLayout.wideScreenHeight).toBeGreaterThan(0);
+
+    for (const step of [
+      SWAP_MODAL.OPEN_PAY_PICKER,
+      SWAP_MODAL.OPEN_GET_PICKER,
+      SWAP_MODAL.OPEN_REVIEW,
+    ]) {
+      mockCurrentModal = step;
+      act(() => root.update(<SwapModalProvider />));
+      expect(layout()).toEqual(formLayout);
+      expect(root.root.findByType('ResponsiveModal').props.contentKey).toBe(formKey);
+      expect(root.root.findByType('SwapFlow').props.name).toBe(step.name);
+    }
+
     act(() => root.unmount());
   });
 

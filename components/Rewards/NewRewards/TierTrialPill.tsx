@@ -57,7 +57,7 @@ const formatExpiry = (expiresAt: string | null): string | null => {
 };
 
 /**
- * The trial countdown under the tier name on the rewards screen, and the
+ * The trial countdown on the rewards screen, and the
  * explanation behind it (Figma 25481:2752).
  *
  * The pill answers "how long have I got"; tapping it answers "and then what",
@@ -77,6 +77,7 @@ const TierTrialPill = ({ trial }: { trial: TierTrial }) => {
         accessibilityRole="button"
         accessibilityLabel={`${tierName} trial, ${remaining}. Tap for details.`}
         onPress={() => setIsOpen(true)}
+        hitSlop={8}
         className="min-h-[35px] min-w-0 flex-initial items-center justify-center rounded-full bg-brand/15 px-2 py-[6px] transition-opacity active:opacity-70"
       >
         <Text className="text-center font-medium text-brand" style={PILL_STYLE}>

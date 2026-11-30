@@ -285,6 +285,31 @@ export const TRACKING_EVENTS = {
   ORCHESTRA_ERROR_VIEWED: 'orchestra_error_viewed',
   ORCHESTRA_ERROR_ACTION_PRESSED: 'orchestra_error_action_pressed',
 
+  // Deposit Method: Apple Pay / Google Pay top-up through Wirex's hosted checkout.
+  // `source` says which row it came from (`deposit` or `card_fund`); never the
+  // checkout token.
+  /** The row was offered: the backend and the device both said yes. */
+  WALLET_TOPUP_ROW_VIEWED: 'wallet_topup_row_viewed',
+  WALLET_TOPUP_AMOUNT_SUBMITTED: 'wallet_topup_amount_submitted',
+  /** `during`: `amount` (Continue) or `refresh` (re-arming an expired quote). */
+  WALLET_TOPUP_QUOTE_FAILED: 'wallet_topup_quote_failed',
+  /** A quote ran out on screen, or was refused at execute, and a fresh one armed the checkout. */
+  WALLET_TOPUP_QUOTE_REFRESHED: 'wallet_topup_quote_refreshed',
+  /** Wirex's checkout did not load; `kind` says how. */
+  WALLET_TOPUP_CHECKOUT_FAILED: 'wallet_topup_checkout_failed',
+  WALLET_TOPUP_SHEET_OPENED: 'wallet_topup_sheet_opened',
+  WALLET_TOPUP_CANCELLED: 'wallet_topup_cancelled',
+  /** The sheet opened but produced nothing; `reason` is Wirex's slug. */
+  WALLET_TOPUP_ATTEMPT_FAILED: 'wallet_topup_attempt_failed',
+  /** Desktop web: the QR handed the payment to a phone. */
+  WALLET_TOPUP_HANDOFF_STARTED: 'wallet_topup_handoff_started',
+  WALLET_TOPUP_EXECUTED: 'wallet_topup_executed',
+  /** `reason` is Wirex's slug; `action` is what the app did about it. */
+  WALLET_TOPUP_EXECUTE_FAILED: 'wallet_topup_execute_failed',
+  WALLET_TOPUP_COMPLETED: 'wallet_topup_completed',
+  /** Fired for failed, expired and held-for-review alike; `status` says which. */
+  WALLET_TOPUP_FAILED: 'wallet_topup_failed',
+
   // Deposit Bonus Banner Events
   DEPOSIT_BONUS_BANNER_VIEWED: 'deposit_bonus_banner_viewed',
   DEPOSIT_BONUS_BANNER_INFLUENCED: 'deposit_bonus_banner_influenced',
@@ -388,6 +413,15 @@ export const TRACKING_EVENTS = {
   CARD_ACTIVATION_SIGNATURES: 'card_activation_signatures',
   CARD_LIVE_POPUP_SHOWN: 'card_live_popup_shown',
   CARD_LIVE_POPUP_ACTION: 'card_live_popup_action',
+  // Fuse-to-Base migration: the one-time popup, the banner, the token sheet and the move itself.
+  // `usd` on each is the movable Fuse balance at that moment.
+  FUSE_MIGRATION_POPUP_SHOWN: 'fuse_migration_popup_shown',
+  FUSE_MIGRATION_POPUP_ACTION: 'fuse_migration_popup_action',
+  FUSE_MIGRATION_SHEET_OPENED: 'fuse_migration_sheet_opened',
+  FUSE_MIGRATION_STARTED: 'fuse_migration_started',
+  FUSE_MIGRATION_COMPLETED: 'fuse_migration_completed',
+  FUSE_MIGRATION_FAILED: 'fuse_migration_failed',
+  FUSE_MIGRATION_CANCELLED: 'fuse_migration_cancelled',
   // Pressed from the failure banner on /card/activate. Carries the failure
   // code, so a retry wave after an issuer outage is separable from a user
   // pressing again at a failure that will not clear.
@@ -463,8 +497,8 @@ export const TRACKING_EVENTS = {
   CARD_EURO_SPEND_ENABLE_FAILED: 'card_euro_spend_enable_failed',
   CARD_EURO_SPEND_ENABLE_CANCELLED: 'card_euro_spend_enable_cancelled',
   // The "Not enough to pay" card on a declined receipt. Viewed carries the fix it led with
-  // (turn_on_euro | swap | add_funds) and whether the balance already covers the payment;
-  // pressed carries which button was tapped. Together with the decline push's open they make
+  // (turn_on_euro | turn_on_base | swap | add_funds | view_spend_mode) and whether the balance already covers
+  // the payment; pressed carries which button was tapped. Together with the decline push's open they make
   // "declined → fixed" a funnel instead of a guess.
   CARD_DECLINE_FIX_VIEWED: 'card_decline_fix_viewed',
   CARD_DECLINE_FIX_PRESSED: 'card_decline_fix_pressed',
@@ -503,6 +537,18 @@ export const TRACKING_EVENTS = {
   CARD_CREDIT_REPAY_COMPLETED: 'card_credit_repay_completed',
   CARD_CREDIT_REPAY_FAILED: 'card_credit_repay_failed',
   CARD_CREDIT_REPAY_CANCELLED: 'card_credit_repay_cancelled',
+  // Unlocking part of a locked asset while the credit loan stays open: one signature for the
+  // repayment it needs plus the request, then a cancel or a finish once the wait is over.
+  // `repay_source` is none, wallet or collateral; `asset` is the token being unlocked.
+  CARD_CREDIT_UNLOCK_PRESSED: 'card_credit_unlock_pressed',
+  CARD_CREDIT_UNLOCK_REQUESTED: 'card_credit_unlock_requested',
+  CARD_CREDIT_UNLOCK_FAILED: 'card_credit_unlock_failed',
+  CARD_CREDIT_UNLOCK_CANCELLED: 'card_credit_unlock_cancelled',
+  CARD_CREDIT_UNLOCK_WITHDRAWN: 'card_credit_unlock_withdrawn',
+  CARD_CREDIT_UNLOCK_FINISHED: 'card_credit_unlock_finished',
+  // The Credit page and the steps it opens, so the funnel from a risk state to an action shows.
+  CARD_CREDIT_DETAILS_VIEWED: 'card_credit_details_viewed',
+  CARD_CREDIT_ASSET_OPENED: 'card_credit_asset_opened',
   // Changing the caps on an existing registration. Separate from the register funnel
   // because it is a returning user tuning a live card, not a new one being set up, and
   // the two directions are genuinely different products of the contract: a decrease
@@ -564,6 +610,13 @@ export const TRACKING_EVENTS = {
 
   // One per launch: how long until the home screen showed real balances, by phase
   APP_STARTUP_TIMING: 'app_startup_timing',
+  // One per return to the app after 30s+ away (fast ones sampled): how long until
+  // balances were on screen and refreshed, and what held them up (lib/homeLoadTiming)
+  APP_RESUME_TIMING: 'app_resume_timing',
+  // A balance query that took 5s+ to settle, by query family (lib/homeLoadTiming)
+  SLOW_QUERY: 'slow_query',
+  // A wallet balance read that took 8s+, with its chain/pricing breakdown (hooks/useBalances)
+  TOKEN_BALANCES_SLOW: 'token_balances_slow',
 
   // Trustpilot Review Collector (web/desktop; the native apps use the OS sheet)
   TRUSTPILOT_WIDGET_SHOWN: 'trustpilot_widget_shown',
@@ -602,6 +655,16 @@ export const TRACKING_EVENTS = {
   TIER_SUBSCRIPTION_CANCEL_COMPLETED: 'tier_subscription_cancel_completed',
   TIER_SUBSCRIPTION_RESUME_COMPLETED: 'tier_subscription_resume_completed',
   TIER_MEMBERSHIP_SHEET_OPENED: 'tier_membership_sheet_opened',
+  // The "Hold in Earn" route: a tier for keeping a balance in Earn, with no
+  // transaction of its own. Every event carries `route: 'balance'` and `tier`,
+  // like TIER_UPGRADE_ROUTE_SELECTED. `surface`/`source` say where it was seen
+  // (tier_benefits / earn); the outflow ones carry `flow` (withdraw / send /
+  // swap / card_topup) and `kind` (lose / grace / reset).
+  TIER_BALANCE_OPTION_VIEWED: 'tier_balance_option_viewed',
+  TIER_BALANCE_ADD_TO_EARN_PRESSED: 'tier_balance_add_to_earn_pressed',
+  TIER_BALANCE_OUTFLOW_WARNING_SHOWN: 'tier_balance_outflow_warning_shown',
+  TIER_BALANCE_OUTFLOW_WARNING_PROCEEDED: 'tier_balance_outflow_warning_proceeded',
+  TIER_BALANCE_OUTFLOW_WARNING_CANCELLED: 'tier_balance_outflow_warning_cancelled',
 
   // Cross-chain send ("Withdraw to another network"): USDC/USDT bridged from
   // Fuse to an exchange or the user's own wallet through the BridgePaymaster.
@@ -620,17 +683,17 @@ export const TRACKING_EVENTS = {
   // AI API: Solid keys for AI agents, paid from the Wallet with cashback. The
   // funnel splits at the mandate signature, like tier membership's, because a
   // dismissed passkey prompt is a decision rather than an error.
+  // `ai_api_key_created` and `ai_api_key_deleted` are sent by the backend, not
+  // from here, so each key counts once.
   AI_API_BENEFIT_PRESSED: 'ai_api_benefit_pressed',
   AI_API_GET_KEY_PRESSED: 'ai_api_get_key_pressed',
   AI_API_MANDATE_CANCELLED: 'ai_api_mandate_cancelled',
   AI_API_MANDATE_SIGNED: 'ai_api_mandate_signed',
-  AI_API_KEY_CREATED: 'ai_api_key_created',
   AI_API_KEY_CREATE_FAILED: 'ai_api_key_create_failed',
   AI_API_KEY_COPIED: 'ai_api_key_copied',
   AI_API_SETUP_SNIPPET_COPIED: 'ai_api_setup_snippet_copied',
   AI_API_KEY_LIMIT_CHANGED: 'ai_api_key_limit_changed',
   AI_API_KEY_RENAMED: 'ai_api_key_renamed',
-  AI_API_KEY_DELETED: 'ai_api_key_deleted',
   AI_API_ADD_FUNDS_PRESSED: 'ai_api_add_funds_pressed',
 
   // Referral program v4: invite bonuses paid as card credit, plus a share of what

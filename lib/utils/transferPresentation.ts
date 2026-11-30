@@ -50,6 +50,32 @@ type TransferActivity = Pick<
 /** Saved contacts by lowercased address. */
 export type ContactNames = ReadonlyMap<string, string>;
 
+/**
+ * The names a feed gives counterparties: the addresses the backend can name (`GET
+ * /address-book/known` — the user's own wallets, Solid's), then the user's contacts over them. A
+ * contact wins because the user chose that name. Anything malformed is skipped rather than trusted:
+ * these names end up as text children.
+ */
+export const buildContactNames = (
+  addressBook: readonly { name?: string; walletAddress?: string }[],
+  knownAddresses: readonly { address?: string; name?: string }[],
+): ContactNames => {
+  const names = new Map<string, string>();
+  for (const known of Array.isArray(knownAddresses) ? knownAddresses : []) {
+    const name = typeof known?.name === 'string' ? known.name.trim() : '';
+    if (name && typeof known.address === 'string' && known.address) {
+      names.set(known.address.toLowerCase(), name);
+    }
+  }
+  for (const entry of Array.isArray(addressBook) ? addressBook : []) {
+    const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+    if (name && typeof entry.walletAddress === 'string' && entry.walletAddress) {
+      names.set(entry.walletAddress.toLowerCase(), name);
+    }
+  }
+  return names;
+};
+
 const KNOWN_KINDS = new Set<string>(Object.values(TransferContextKind));
 
 const textOrUndefined = (value: unknown): string | undefined =>
@@ -94,6 +120,8 @@ export const getTransferCategory = (
   const context = getTransferContext(activity);
   return context ? CONTEXT_CATEGORY[context.kind] : undefined;
 };
+
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 const isTransfer = (type: TransactionType): boolean =>
   type === TransactionType.SEND || type === TransactionType.RECEIVE;
@@ -147,6 +175,12 @@ export const getTransferTitle = (activity: TransferActivity, contacts?: ContactN
 
   const counterparty = counterpartyOf(activity);
   if (!counterparty) return title;
+  // Minted rather than sent: a bridge's or a cross-chain swap's output (Stargate mints USDC.e on
+  // Fuse). "Received from 0x0000...0000" names nobody.
+  if (activity.type === TransactionType.RECEIVE && counterparty.toLowerCase() === ZERO_ADDRESS) {
+    const symbol = displaySymbol(activity.symbol);
+    return symbol ? `Received ${symbol}` : 'Received';
+  }
 
   const who = counterpartyLabel(counterparty, contacts);
   if (activity.type === TransactionType.RECEIVE) return `Received from ${who}`;

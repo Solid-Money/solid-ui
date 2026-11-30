@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Redirect, useRouter } from 'expo-router';
@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { useCardStatus } from '@/hooks/useCardStatus';
 import { useRainSunset } from '@/hooks/useRainSunset';
 import { track } from '@/lib/analytics';
 import { getAsset } from '@/lib/assets';
@@ -29,6 +30,9 @@ import { resolveWirexOnboardingStep } from '@/lib/utils/wirexOnboarding';
 import { useKycStore } from '@/store/useKycStore';
 
 import type { AssetPath } from '@/lib/assets';
+
+/** The activate screen's cadence: the move is waiting on Wirex, not on the user. */
+const WAITING_POLL_MS = 3000;
 
 const BENEFITS: { icon: AssetPath; title: string; description: string }[] = [
   {
@@ -56,6 +60,7 @@ const BENEFITS: { icon: AssetPath; title: string; description: string }[] = [
  */
 function NewCardIntro({
   hasCurrentCard,
+  cardClosed,
   closesAt,
   resuming,
   balanceUsd,
@@ -65,6 +70,8 @@ function NewCardIntro({
 }: {
   /** They still hold the closing card; a Rain applicant with no card does not. */
   hasCurrentCard: boolean;
+  /** The sunset already closed their card. */
+  cardClosed: boolean;
   closesAt: string | null;
   resuming: boolean;
   balanceUsd: number | null;
@@ -97,12 +104,14 @@ function NewCardIntro({
         <CardWaitingHero />
         <View className="w-full gap-2">
           <Text className="text-center text-[28px] font-semibold leading-[34px] text-white">
-            {hasCurrentCard ? 'Get your new Solid card' : 'Get your Solid card'}
+            {hasCurrentCard || cardClosed ? 'Get your new Solid card' : 'Get your Solid card'}
           </Text>
           <Text className="text-center text-[15px] leading-[21px] text-white/70">
-            {hasCurrentCard
-              ? `Your current card closes ${closesPhrase(closesAt, 'long')}. Your new card comes from our new card partner, Wirex, so you'll verify your identity once more.`
-              : "Solid cards now come from our new card partner, Wirex, so you'll verify your identity with them. It takes a few minutes."}
+            {cardClosed
+              ? "Your previous card was closed. Your new card comes from our new card partner, Wirex, so you'll verify your identity once more."
+              : hasCurrentCard
+                ? `Your current card closes ${closesPhrase(closesAt, 'long')}. Your new card comes from our new card partner, Wirex, so you'll verify your identity once more.`
+                : "Solid cards now come from our new card partner, Wirex, so you'll verify your identity with them. It takes a few minutes."}
           </Text>
         </View>
         <View style={styles.benefits}>
@@ -124,7 +133,9 @@ function NewCardIntro({
         </Text>
         {blocked && balanceUsd != null ? (
           <Text className="text-center text-[14px] leading-[20px] text-white/50">
-            {`Withdraw the ${formatClosingBalance(balanceUsd)} on your current card before your new card is issued.`}
+            {cardClosed
+              ? `Withdraw the ${formatClosingBalance(balanceUsd)} left on your previous card before your new card is issued.`
+              : `Withdraw the ${formatClosingBalance(balanceUsd)} on your current card before your new card is issued.`}
           </Text>
         ) : null}
       </View>
@@ -147,6 +158,17 @@ export function RainNewCardScreen() {
   const migration = sunset?.migration;
   const step = migration ? resolveWirexOnboardingStep(migration) : 'verify';
 
+  // While Wirex decides or opens the card nothing on this screen asks for
+  // anything, so it re-reads the status itself — as the activate screen does —
+  // instead of sitting on the waiting screen until something else refetches.
+  const waiting = step === 'checking' || step === 'creating';
+  useCardStatus({ refetchInterval: waiting ? WAITING_POLL_MS : undefined });
+
+  // "Try again" on a failed activation: back to the approval, which submits the
+  // consents and asks for the card again (the activate screen's retry opens the
+  // same screen). Re-reading the status alone would retry nothing.
+  const [retryingActivation, setRetryingActivation] = useState(false);
+
   const tracked = useRef(false);
   useEffect(() => {
     if (tracked.current || !sunset) return;
@@ -168,10 +190,11 @@ export function RainNewCardScreen() {
   // Nothing to move: already moved (the status no longer carries the block), or
   // no new card where they live. Their card screen says why.
   if (!sunset || (!sunset.newCardAvailable && !migration)) {
-    return <Redirect href={path.CARD_INFO} />;
+    return <Redirect href={sunset?.cardClosed ? path.CARD_CLOSED : path.CARD_INFO} />;
   }
 
-  const goToCard = () => router.replace(path.CARD_INFO);
+  // A card the sunset closed has no card screen; Home is where "not now" goes.
+  const goToCard = () => router.replace(sunset.cardClosed ? path.HOME : path.CARD_INFO);
   const startKyc = () => {
     track(TRACKING_EVENTS.CARD_ONBOARDING_CTA_PRESSED, { step: 'rain_sunset_verify' });
     setKycFlow('card_migration');
@@ -195,12 +218,20 @@ export function RainNewCardScreen() {
     case 'support':
       return <WirexNeedsSupport onBack={goToCard} />;
     case 'activation-failed':
+      if (retryingActivation) return <WirexCardApproval migrationStatus={migration} />;
       return (
         <WirexActivationFailed
           failure={migration?.activationFailure}
           isBlocked={Boolean(migration?.activationBlocked)}
           blockedReason={migration?.activationBlockedReason ?? ''}
-          onRetry={() => router.replace(path.CARD_NEW_CARD)}
+          onRetry={() => {
+            track(TRACKING_EVENTS.CARD_ACTIVATION_RETRIED, {
+              failure_code: migration?.activationFailure?.code,
+              failure_terminal: migration?.activationFailure?.terminal,
+              rain_sunset: true,
+            });
+            setRetryingActivation(true);
+          }}
           onBack={goToCard}
         />
       );
@@ -220,6 +251,7 @@ export function RainNewCardScreen() {
       return (
         <NewCardIntro
           hasCurrentCard={sunset.hasRainCard}
+          cardClosed={Boolean(sunset.cardClosed)}
           closesAt={sunset.closesAt}
           resuming={Boolean(migration?.kycReviewStatus)}
           balanceUsd={balanceUsd}

@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Href, router, useLocalSearchParams } from 'expo-router';
 
-import BorrowPositionSheet from '@/components/Card/NewCardDetails/SpendMode/BorrowPositionSheet';
 import { interestOverPastDays } from '@/components/Earn/earnPortfolio';
 import PageLayout from '@/components/PageLayout';
+import { path } from '@/constants/path';
 import { byStockVaultType, isStockVaultType } from '@/constants/stockVaults';
 import { VaultKey } from '@/constants/withdraw';
 import { useAPYs, useMaxAPY } from '@/hooks/useAnalytics';
@@ -16,6 +16,7 @@ import { useStockVaultHoldings } from '@/hooks/useStockVaultHoldings';
 import { isVaultOffered, useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
 import { useVaultInterestEarned } from '@/hooks/useVaultInterestEarned';
+import { pastThirtyDaysApy } from '@/lib/displayApy';
 import { coinAssetPath, sumKnownValues } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
 import { isEurVault } from '@/lib/vaultCurrency';
@@ -31,6 +32,7 @@ const VAULT_KEY_BY_TYPE: Record<VaultType, VaultKey> = {
   [VaultType.FUSE]: 'FUSE',
   [VaultType.ETH]: 'ETH',
   [VaultType.EUR]: 'EUR',
+  [VaultType.BTC]: 'BTC',
   ...byStockVaultType<VaultKey>(stock => stock.ticker),
 };
 
@@ -55,7 +57,6 @@ export default function SavingsScreenNew() {
       ? vaultParam
       : VaultType.USDC;
   const [isHelpOpen, setIsHelpOpen] = useState(false);
-  const [isCreditOpen, setIsCreditOpen] = useState(false);
 
   const portfolio = usePortfolio();
   const {
@@ -133,7 +134,7 @@ export default function SavingsScreenNew() {
       ? undefined
       : interestOverPastDays(
           balanceUsd,
-          apys?.thirtyDay || maxAPY,
+          pastThirtyDaysApy(apys),
           30,
           unreadUsd > 0 ? undefined : interest.interest,
         );
@@ -149,7 +150,6 @@ export default function SavingsScreenNew() {
             isOpen={isHelpOpen}
             onClose={() => setIsHelpOpen(false)}
           />
-          <BorrowPositionSheet isOpen={isCreditOpen} onOpenChange={setIsCreditOpen} />
         </>
       }
     >
@@ -160,6 +160,7 @@ export default function SavingsScreenNew() {
         isFunded={isFunded}
         balanceUsd={balanceUsd}
         apy={isAPYsLoading || !maxAPY ? undefined : maxAPY}
+        isApyLoading={isAPYsLoading}
         interestUsd={interest.interest}
         isInterestLoading={interest.isLoading}
         past30Usd={past30Usd}
@@ -180,10 +181,18 @@ export default function SavingsScreenNew() {
         onOpenWallet={
           walletToken ? () => router.push(coinAssetPath(walletToken) as Href) : undefined
         }
-        onOpenCredit={portfolio.creditDetailsAvailable ? () => setIsCreditOpen(true) : undefined}
+        onOpenCredit={
+          portfolio.creditDetailsAvailable ? () => router.push(path.CARD_CREDIT) : undefined
+        }
         depositsOnItsWay={depositsOnItsWay}
-        // Only soUSD withdraws through the Base queue these are read from.
-        pendingWithdrawals={vaultType === VaultType.USDC ? portfolio.pendingWithdrawals : undefined}
+        // Only soUSD and soETH (on their Base queues) and soBTC (on its Ethereum queue) are read.
+        pendingWithdrawals={
+          vaultType === VaultType.USDC || vaultType === VaultType.ETH || vaultType === VaultType.BTC
+            ? portfolio.pendingWithdrawals.filter(
+                item => item.vault === VAULT_KEY_BY_TYPE[vaultType],
+              )
+            : undefined
+        }
       />
     </PageLayout>
   );

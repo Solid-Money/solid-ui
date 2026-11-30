@@ -119,8 +119,20 @@ interface EuroSpendEnablement {
   ) => Promise<boolean>;
 }
 
-/** Where EURC was turned on for the card. Rides on the started event as `source`. */
-export type EuroSpendEnableSource = 'main_currency' | 'card_activation';
+/**
+ * Where Base was turned on for the card. Rides on the started event as `source`.
+ *
+ * `home_banner` and `declined_receipt` are the "Use your Base balance" entry points, for a
+ * cardholder holding dollars or crypto on Base rather than EURC — see `useUnreachableBaseBalance`.
+ */
+export type EuroSpendEnableSource =
+  | 'main_currency'
+  | 'card_activation'
+  | 'home_banner'
+  | 'credit_collateral'
+  | 'declined_receipt'
+  /** The card pane's "Move to Base", for a cardholder whose balance is still on Fuse. */
+  | 'fuse_migration';
 
 /**
  * The user's spend-module deployments as the backend records them.
@@ -181,9 +193,10 @@ export const useCardSpendDeployments = () => {
  *
  * ## Note on the name
  *
- * The Base instance is **dollar-denominated**; EURC is a spendable asset within it and is
- * not collateral, so nothing here lends against euros — and lending is not planned. The copy this
- * powers says "euro spending", which is exactly what the user gets: spending a euro balance.
+ * The Base instance is **dollar-denominated**: debt is in dollars. EURC (and soEUR) are spendable
+ * there and, in Credit mode, also collateral the card can borrow against — but enabling Base is
+ * what this flow does, and what the cardholder gets from it first is spending a euro balance. So
+ * the copy this powers says "euro spending" (or "Base spending"), never "lending".
  */
 export const useEuroSpendEnablement = (): EuroSpendEnablement => {
   const { user, safeAA } = useUser();

@@ -5,17 +5,25 @@ import { useShallow } from 'zustand/react/shallow';
 
 import SwapAmountCard from '@/components/Swap/flow/SwapAmountCard';
 import SwapDetailsCard from '@/components/Swap/flow/SwapDetailsCard';
+import TierBalanceOutflowNotice from '@/components/TierBalance/TierBalanceOutflowNotice';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { SWAP_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useSwapFlow } from '@/hooks/swap/useSwapFlow';
+import { useEarnOutflowUsd, useTierBalanceOutflowWarning } from '@/hooks/useTierBalance';
 import { track } from '@/lib/analytics';
 import { assetDisplayName } from '@/lib/swapAssets';
 import { swapErrorButtonLabel } from '@/lib/swapErrors';
 import { SwapAsset, SwapAssetWithBalance } from '@/lib/types/lifi-swap';
 import { SwapField } from '@/lib/types/swap-field';
-import { formatSwapAmount, sanitizeAmountInput } from '@/lib/utils/swap/format';
+import {
+  formatSwapAmount,
+  groupAmountInput,
+  sanitizeAmountInput,
+  ungroupAmountInput,
+} from '@/lib/utils/swap/format';
+import { isEarnShareToken } from '@/lib/vaults';
 import { useSwapActionHandlers, useSwapState } from '@/store/swapStore';
 
 /** Errors the button can fix by opening the "You get" picker. */
@@ -24,6 +32,9 @@ const PICK_ANOTHER = new Set(['NO_ROUTE', 'TOKEN_NOT_SWAPPABLE', 'SAME_TOKEN']);
 const balanceOf = (asset: SwapAsset | undefined): number | undefined =>
   asset && 'balance' in asset ? (asset as SwapAssetWithBalance).balance : undefined;
 
+const priceOf = (asset: SwapAsset | undefined): number | undefined =>
+  asset && 'priceUsd' in asset ? (asset as SwapAssetWithBalance).priceUsd : undefined;
+
 /**
  * Screen 1 of the swap: what you pay, what you get, and what it costs. One
  * form for every pair; Fuse pairs price on Algebra, the rest on LI.FI.
@@ -31,16 +42,45 @@ const balanceOf = (asset: SwapAsset | undefined): number | undefined =>
 const SwapFormScreen: React.FC = () => {
   const model = useSwapFlow();
   const { onSwitchTokens, onUserInput } = useSwapActionHandlers();
-  const { setModal } = useSwapState(useShallow(state => ({ setModal: state.actions.setModal })));
+  const { setModal, independentField } = useSwapState(
+    useShallow(state => ({
+      setModal: state.actions.setModal,
+      independentField: state.independentField,
+    })),
+  );
   const { fromAsset, toAsset, typedValue, error, isQuoting } = model;
 
   const fromName = fromAsset ? assetDisplayName(fromAsset) : '';
   const toName = toAsset ? assetDisplayName(toAsset) : '';
 
+  // The field shows the amount with thousands commas; read them back as such,
+  // unless the edit replaced the whole amount and none of them are left.
   const handleChangeText = useCallback(
-    (text: string) => onUserInput(SwapField.INPUT, sanitizeAmountInput(text, fromAsset?.decimals)),
-    [onUserInput, fromAsset?.decimals],
+    (text: string, replacedAll = false) =>
+      onUserInput(
+        SwapField.INPUT,
+        sanitizeAmountInput(
+          ungroupAmountInput(text, replacedAll ? '' : groupAmountInput(typedValue)),
+          fromAsset?.decimals,
+        ),
+      ),
+    [onUserInput, typedValue, fromAsset?.decimals],
   );
+  // This form takes what you pay. An amount typed into "You get" (the old form,
+  // still shown for wrap and migration pairs, allows that) becomes what you pay
+  // at its price once priced, or goes where nothing prices it.
+  const typedIntoGet = independentField === SwapField.OUTPUT;
+  useEffect(() => {
+    if (!typedIntoGet || isQuoting) return;
+    onUserInput(SwapField.INPUT, model.quotedFromAmount ?? '');
+  }, [typedIntoGet, isQuoting, model.quotedFromAmount, onUserInput]);
+  // A coin with fewer decimals can't carry what was typed for the last one: trim
+  // the amount as typing it now would, so what shows is what gets quoted.
+  useEffect(() => {
+    if (typedIntoGet || !typedValue || !fromAsset) return;
+    const fitted = sanitizeAmountInput(typedValue, fromAsset.decimals);
+    if (fitted !== typedValue) onUserInput(SwapField.INPUT, fitted);
+  }, [typedIntoGet, typedValue, fromAsset, onUserInput]);
   const handleMax = useCallback(() => {
     if (model.maxValue) onUserInput(SwapField.INPUT, model.maxValue);
   }, [model.maxValue, onUserInput]);
@@ -69,6 +109,20 @@ const SwapFormScreen: React.FC = () => {
     });
   }, [typedValue, fromAsset?.symbol]);
 
+  // Paying with an Earn share (on any chain) takes it out of Earn — unless what
+  // you get is an Earn share too, which keeps it there.
+  const paidOutOfEarn = useEarnOutflowUsd({
+    address: fromAsset?.address,
+    symbol: fromAsset?.symbol,
+    amount: typedIntoGet ? undefined : typedValue,
+    decimals: fromAsset?.decimals,
+    priceUsd: priceOf(fromAsset),
+  });
+  const { warning: tierBalanceWarning, proceed: proceedPastWarning } = useTierBalanceOutflowWarning(
+    'swap',
+    isEarnShareToken(toAsset?.address) ? 0 : paidOutOfEarn,
+  );
+
   const fromBalance = balanceOf(fromAsset);
   const toBalance = balanceOf(toAsset);
   const notEnough = error?.code === 'NOT_ENOUGH_BALANCE';
@@ -87,7 +141,7 @@ const SwapFormScreen: React.FC = () => {
 
   const button = (() => {
     if (!typedValue) return { label: 'Enter an amount', disabled: true };
-    if (isQuoting) return { label: 'Getting price…', disabled: true };
+    if (isQuoting || typedIntoGet) return { label: 'Getting price…', disabled: true };
     if (error && PICK_ANOTHER.has(error.code)) {
       return { label: 'Pick another coin', disabled: false, onPress: () => openPicker('get') };
     }
@@ -97,13 +151,16 @@ const SwapFormScreen: React.FC = () => {
     return {
       label: 'Review',
       disabled: !model.canReview,
-      onPress: () => setModal(SWAP_MODAL.OPEN_REVIEW),
+      onPress: () => {
+        proceedPastWarning();
+        setModal(SWAP_MODAL.OPEN_REVIEW);
+      },
     };
   })();
 
   return (
     <View className="flex-1 justify-between gap-8">
-      <View className="gap-2">
+      <View className="gap-2 pt-4">
         <SwapAmountCard
           label="You pay"
           asset={fromAsset}
@@ -111,9 +168,10 @@ const SwapFormScreen: React.FC = () => {
             fromBalance !== undefined ? `${formatSwapAmount(fromBalance)} ${fromName}` : undefined
           }
           onMax={model.maxValue && typedValue !== model.maxValue ? handleMax : undefined}
-          value={typedValue}
+          value={typedIntoGet ? '' : typedValue}
           onChangeText={handleChangeText}
-          usd={typedValue ? model.fromUsd : undefined}
+          pendingLabel={typedIntoGet && typedValue ? 'Getting price…' : undefined}
+          usd={typedValue && !typedIntoGet ? model.fromUsd : undefined}
           invalid={notEnough}
           onPickAsset={() => openPicker('pay')}
         />
@@ -146,6 +204,12 @@ const SwapFormScreen: React.FC = () => {
           usd={typedValue && !isQuoting && !noRoute ? model.toUsd : undefined}
           onPickAsset={() => openPicker('get')}
         />
+
+        {tierBalanceWarning ? (
+          <View className="mt-3">
+            <TierBalanceOutflowNotice warning={tierBalanceWarning} />
+          </View>
+        ) : null}
 
         {showBanner ? (
           <View className="mt-3 flex-row gap-2 rounded-[15px] bg-red-500/10 px-4 py-3">

@@ -1,15 +1,16 @@
 import { useCallback, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 
 import { BalanceHeadline } from '@/components/BalanceHeadline';
 import AddToWalletModal from '@/components/Card/AddToWalletModal';
 import CardDirectDepositModal from '@/components/Card/CardDirectDepositModal';
+import CardFuseMigration from '@/components/Card/FuseMigration/CardFuseMigration';
 import CardRevealSection from '@/components/Card/NewCardDetails/CardRevealSection';
 import ManageCardSheet from '@/components/Card/NewCardDetails/ManageCardSheet';
 import BorrowPositionCard from '@/components/Card/NewCardDetails/SpendMode/BorrowPositionCard';
-import BorrowPositionSheet from '@/components/Card/NewCardDetails/SpendMode/BorrowPositionSheet';
 import SpendModeModals from '@/components/Card/NewCardDetails/SpendMode/SpendModeModals';
 import { useCardBorrowPositionFigures } from '@/components/Card/NewCardDetails/SpendMode/useCreditModeFigures';
 import { useSpendModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
@@ -22,6 +23,7 @@ import PageLayout from '@/components/PageLayout';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { DigitalWalletType } from '@/constants/digital-wallet';
+import { path } from '@/constants/path';
 import { useActivityRefresh } from '@/hooks/useActivityRefresh';
 import { useCardDetails } from '@/hooks/useCardDetails';
 import { useCardFreeze } from '@/hooks/useCardFreeze';
@@ -63,7 +65,6 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
   const openDeposit = useOpenDepositFlow();
   const closeSpendMode = useCardPaneStore(state => state.closeSpendMode);
   const [isDepositOpen, setIsDepositOpen] = useState(false);
-  const [isBorrowPositionOpen, setIsBorrowPositionOpen] = useState(false);
   const [manageSource, setManageSource] = useState<CardSpendRegistrationSource | null>(null);
   const [walletGuide, setWalletGuide] = useState<DigitalWalletType | undefined>();
 
@@ -71,7 +72,6 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
     useCallback(
       () => () => {
         setIsDepositOpen(false);
-        setIsBorrowPositionOpen(false);
         setManageSource(null);
         setWalletGuide(undefined);
         closeSpendMode();
@@ -125,12 +125,6 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
         isFocused && (
           <>
             {isWirex && <SpendModeModals figures={figures} />}
-            {(borrowPosition || isBorrowPositionOpen) && (
-              <BorrowPositionSheet
-                isOpen={isBorrowPositionOpen}
-                onOpenChange={setIsBorrowPositionOpen}
-              />
-            )}
             <RainClosingSheet />
             {canDepositToCard(provider) && (
               <CardDirectDepositModal isOpen={isDepositOpen} onOpenChange={setIsDepositOpen} />
@@ -239,6 +233,7 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
             <RainClosingCardNotice />
           </View>
         )}
+        {isWirex && <CardFuseMigration active={isFocused} className="px-[18px]" />}
         <HomeSpendCashbackTiles
           figures={tileFigures}
           spendLabel={isWirex ? undefined : 'Card balance'}
@@ -246,7 +241,7 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
         />
         {borrowPosition && (
           <View className="px-[18px]">
-            <BorrowPositionCard {...borrowPosition} onPress={() => setIsBorrowPositionOpen(true)} />
+            <BorrowPositionCard {...borrowPosition} onPress={() => router.push(path.CARD_CREDIT)} />
           </View>
         )}
         <HomeRecentActivity variant="card" />

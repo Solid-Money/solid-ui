@@ -7,10 +7,10 @@ import Animated, {
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
+import Toast from 'react-native-toast-message';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { formatUnits } from 'viem';
 
 import PageLayout from '@/components/PageLayout';
 import RenderTokenIcon from '@/components/RenderTokenIcon';
@@ -27,9 +27,16 @@ import { getAsset } from '@/lib/assets';
 import { showFailureSheet } from '@/lib/errors';
 import getTokenIcon from '@/lib/getTokenIcon';
 import { isCancelledByUser } from '@/lib/utils/passkeyErrors';
-import { formatClosingBalance, formatClosingDate } from '@/lib/utils/rainSunset';
-
-import type { CardCollateralTokenBalanceDto } from '@/lib/types';
+import {
+  closingWithdrawalPlan,
+  floorCents,
+  formatClosingBalance,
+  formatClosingDate,
+  formatTokenUnits,
+  remainderCents,
+  tokenWithdrawal,
+  unitsToCents,
+} from '@/lib/utils/rainSunset';
 
 /** The token-logo pop from Figma's motion (cubic-bezier(0.22, 1, 0.36, 1), 18%→39% of 2s). */
 const POP_DELAY_MS = 360;
@@ -56,18 +63,11 @@ const TokenLogoPop = ({ symbol, index }: { symbol: string; index: number }) => {
   );
 };
 
-/** One token's withdrawable amount, as the decimal string the withdrawal takes. */
-function tokenAmount(token: CardCollateralTokenBalanceDto, capUsd: number | undefined): string {
-  const full = formatUnits(BigInt(token.rawBalance || '0'), token.decimals);
-  if (capUsd === undefined || capUsd >= token.balanceUsd) return full;
-  // Rain will not release collateral its credit line still needs: take what it allows.
-  return (Math.floor(capUsd * 100) / 100).toFixed(2);
-}
-
 type Phase =
   | { kind: 'review' }
   | { kind: 'withdrawing'; step: number }
-  | { kind: 'done'; usd: number };
+  /** `leftUsd`: what is still on the card — Rain's cap stopped short of it. */
+  | { kind: 'done'; usd: number; leftUsd: number };
 
 /**
  * Withdraw the whole balance on a closing card to the wallet (Figma "5 · Withdraw
@@ -77,13 +77,18 @@ type Phase =
  * reason to leave anything on it. Each token is its own collateral withdrawal —
  * today's `useWithdrawRainCollateral`, one `withdrawAsset` per token — so a card
  * holding two tokens asks for the passkey twice, and the screen says so.
+ *
+ * The amounts shown are what the withdrawal will move (`closingWithdrawalPlan`),
+ * never the card's whole collateral: the part of it set aside for card payments
+ * already made stays on the card, and the screen says how much that is. Showing
+ * the collateral put "Withdraw $11.14" on a card with $0.24 to withdraw.
  */
 export function RainClosingWithdraw() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useUser();
   const { sunset } = useRainSunset();
-  const { data: collateral, isLoading, refetch } = useCardCollateralAvailable();
+  const { data: collateral, isLoading, isError, refetch } = useCardCollateralAvailable();
   const { withdrawCollateral } = useWithdrawRainCollateral();
   const [phase, setPhase] = useState<Phase>({ kind: 'review' });
 
@@ -94,38 +99,112 @@ export function RainClosingWithdraw() {
       ),
     [collateral],
   );
-  const totalUsd = tokens.reduce((sum, token) => sum + token.balanceUsd, 0);
+  // What the withdrawal will move under the card's spending power, and what
+  // that leaves on the card; the rows, the total and the button all read this.
+  const plan = useMemo(
+    () => closingWithdrawalPlan(tokens, collateral?.spendingPowerUsd),
+    [tokens, collateral?.spendingPowerUsd],
+  );
+  const movable = plan.rows.filter(row => row.units > 0n);
+  const totalUsd = Number(plan.movableCents) / 100;
+  const heldUsd = Number(plan.heldCents) / 100;
   const closesOn = formatClosingDate(sunset?.closesAt);
+  // No answer at all is not an empty card: say so and offer to read it again.
+  const unreadable = !collateral && isError;
 
-  const goToCard = () => router.replace(path.CARD_INFO);
+  // A card the sunset closed has no card screen to go back to; its own does.
+  const goToCard = () => router.replace(sunset?.cardClosed ? path.CARD_CLOSED : path.CARD_INFO);
 
-  const withdrawAll = async () => {
+  /**
+   * Withdraw every token from `start` on. A retry after a failure resumes at
+   * the token that failed, with the cap and the total already moved carried
+   * over: the tokens before it are empty now, so starting again from the first
+   * would ask for money that is no longer there.
+   *
+   * The cap (Rain's spending power) and what has moved are kept in whole
+   * cents, in integers: what a token uses of the cap is rounded up, so the cap
+   * left is never overstated.
+   *
+   * What the cap leaves behind — the part of a token past it, and every token
+   * after it runs out — is counted too, so a partial withdrawal is reported as
+   * one rather than as the whole card balance.
+   */
+  const withdrawAll = async (
+    start: {
+      index: number;
+      capCents: bigint | undefined;
+      movedCents: bigint;
+      leftCents: bigint;
+    } = {
+      index: 0,
+      capCents:
+        collateral?.spendingPowerUsd === undefined
+          ? undefined
+          : floorCents(collateral.spendingPowerUsd),
+      movedCents: 0n,
+      leftCents: 0n,
+    },
+  ) => {
     if (!user?.safeAddress || tokens.length === 0) return;
-    let remainingCap = collateral?.spendingPowerUsd;
-    let moved = 0;
+    let capCents = start.capCents;
+    let movedCents = start.movedCents;
+    let leftCents = start.leftCents;
+    let index = start.index;
     try {
-      for (let index = 0; index < tokens.length; index++) {
+      for (; index < tokens.length; index++) {
         const token = tokens[index];
-        if (remainingCap !== undefined && remainingCap < 0.01) break;
+        if (capCents !== undefined && capCents < 1n) {
+          // The cap is spent: this token and the rest stay on the card.
+          for (const rest of tokens.slice(index)) leftCents += remainderCents(rest, 0n);
+          break;
+        }
+        const { units, amount } = tokenWithdrawal(token, capCents);
+        if (units === 0n) {
+          leftCents += remainderCents(token, 0n);
+          continue;
+        }
         setPhase({ kind: 'withdrawing', step: index });
         await withdrawCollateral({
-          amount: tokenAmount(token, remainingCap),
+          amount,
           recipientAddress: user.safeAddress,
           chainId: token.chainId,
           tokenAddress: token.tokenAddress,
         });
-        const usd = Math.min(token.balanceUsd, remainingCap ?? token.balanceUsd);
-        moved += usd;
-        if (remainingCap !== undefined) remainingCap -= usd;
+        movedCents += unitsToCents(units, token.decimals, 'down');
+        leftCents += remainderCents(token, units);
+        if (capCents !== undefined) {
+          const used = unitsToCents(units, token.decimals, 'up');
+          capCents = used >= capCents ? 0n : capCents - used;
+        }
       }
-      setPhase({ kind: 'done', usd: moved });
+      if (movedCents === 0n) {
+        // Nothing moved — Rain is holding the whole balance against its credit
+        // line (pending payments). "In your wallet" would be wrong: stay on the
+        // review, which re-reads the card, and say why.
+        setPhase({ kind: 'review' });
+        Toast.show({
+          type: 'info',
+          text1: 'Nothing could be withdrawn yet',
+          text2: 'Your card is holding its balance for pending payments. Try again shortly.',
+          props: { badgeText: '' },
+        });
+        return;
+      }
+      setPhase({
+        kind: 'done',
+        usd: Number(movedCents) / 100,
+        leftUsd: Number(leftCents) / 100,
+      });
     } catch (error) {
-      setPhase(moved > 0 ? { kind: 'done', usd: moved } : { kind: 'review' });
+      // Back to the review, which re-reads the card and shows what is still on
+      // it — never "done", which would say the whole balance is in the wallet.
+      setPhase({ kind: 'review' });
       if (!isCancelledByUser(error)) {
+        const resumeFrom = { index, capCents, movedCents, leftCents };
         void showFailureSheet(error, {
           action: 'card_withdraw',
           title: 'Couldn’t withdraw your card balance',
-          onRetry: () => void withdrawAll(),
+          onRetry: () => void withdrawAll(resumeFrom),
         });
       }
     } finally {
@@ -134,6 +213,45 @@ export function RainClosingWithdraw() {
       queryClient.invalidateQueries({ queryKey: [CARD_STATUS_QUERY_KEY] });
     }
   };
+
+  if (phase.kind === 'done' && phase.leftUsd > 0) {
+    // Rain capped the withdrawal below the card's collateral: the rest is set
+    // aside, nearly always for card payments already made. Say what moved and
+    // what did not, without promising the rest, and offer the review, which
+    // re-reads the card.
+    return (
+      <PageLayout desktopOnly scrollable={false}>
+        <View className="mx-auto w-full max-w-lg flex-1 px-6">
+          <View style={styles.doneContent}>
+            <Image
+              source={getAsset('images/card-withdraw-success.svg')}
+              style={styles.success}
+              contentFit="contain"
+            />
+            <Text className="text-center text-[26px] font-semibold leading-[32px] text-white">
+              {formatClosingBalance(phase.usd)} is in your wallet
+            </Text>
+            <Text className="text-center text-[16px] leading-[22px] text-white/70">
+              {formatClosingBalance(phase.leftUsd)} is still on your card. It is set aside, usually
+              for card payments you already made, and can’t be withdrawn.
+            </Text>
+          </View>
+          <View className="pb-6 pt-3">
+            <Button onPress={goToCard} className="mb-2 h-[54px] rounded-full bg-white">
+              <Text className="text-[17px] font-semibold text-black">Done</Text>
+            </Button>
+            <Button
+              variant="ghost"
+              onPress={() => setPhase({ kind: 'review' })}
+              className="h-[54px] rounded-full"
+            >
+              <Text className="text-[17px] font-semibold text-white">Check card balance</Text>
+            </Button>
+          </View>
+        </View>
+      </PageLayout>
+    );
+  }
 
   if (phase.kind === 'done') {
     return (
@@ -183,13 +301,23 @@ export function RainClosingWithdraw() {
   }
 
   const withdrawing = phase.kind === 'withdrawing';
+  // One passkey confirmation per token that actually moves.
   const confirmations =
-    tokens.length > 1
-      ? `You'll confirm with your passkey, once for each of the ${tokens.length} tokens.`
+    movable.length > 1
+      ? `You'll confirm with your passkey, once for each of the ${movable.length} tokens.`
       : "You'll confirm with your passkey.";
-  const stays = closesOn
-    ? ` Your card keeps working until ${closesOn.long}.`
-    : ' Your card keeps working until it closes.';
+  // The collateral past the cap: named, so the total above is not read as an error.
+  const held =
+    heldUsd > 0
+      ? movable.length > 0
+        ? `Another ${formatClosingBalance(heldUsd)} on your card is set aside, usually for card payments you already made, and can’t be withdrawn.`
+        : `The ${formatClosingBalance(heldUsd)} on your card is set aside, usually for card payments you already made, and can’t be withdrawn.`
+      : null;
+  const stays = sunset?.cardClosed
+    ? ' Your card is closed, but what was left on it is still yours.'
+    : closesOn
+      ? ` Your card keeps working until ${closesOn.long}.`
+      : ' Your card keeps working until it closes.';
 
   return (
     <PageLayout desktopOnly scrollable={false}>
@@ -208,34 +336,37 @@ export function RainClosingWithdraw() {
             <Text className="text-[15px] text-white/60">Your card balance</Text>
             {isLoading ? (
               <ActivityIndicator color="#FFFFFF" />
+            ) : unreadable ? (
+              <Text className="text-center text-[17px] font-medium text-white">
+                We couldn’t read your card balance
+              </Text>
             ) : (
               <Text className="text-[48px] font-semibold text-white">
                 {formatClosingBalance(totalUsd)}
               </Text>
             )}
-            <Text className="text-[14px] text-white/50">All of it moves to your wallet</Text>
+            {movable.length > 0 || !held ? (
+              <Text className="text-[14px] text-white/50">All of it moves to your wallet</Text>
+            ) : null}
           </View>
 
-          {tokens.length > 0 ? (
+          {movable.length > 0 ? (
             <View style={styles.section}>
               <Text className="text-[15px] font-medium text-white/60">From your card</Text>
               <View style={styles.list}>
-                {tokens.map((token, index) => (
+                {movable.map(({ token, index, units, cents }, position) => (
                   <View key={`${token.chainId}:${token.tokenAddress}`}>
-                    {index > 0 ? <View style={styles.divider} /> : null}
+                    {position > 0 ? <View style={styles.divider} /> : null}
                     <View style={styles.row}>
-                      <TokenLogoPop symbol={token.symbol} index={index} />
+                      <TokenLogoPop symbol={token.symbol} index={position} />
                       <View style={styles.rowText}>
                         <Text className="text-[16px] font-medium text-white">{token.symbol}</Text>
                         <Text className="text-[13px] text-white/50">
-                          {Number(
-                            formatUnits(BigInt(token.rawBalance || '0'), token.decimals),
-                          ).toFixed(2)}{' '}
-                          {token.symbol}
+                          {formatTokenUnits(units, token.decimals)} {token.symbol}
                         </Text>
                       </View>
                       <Text className="text-[16px] font-medium text-white">
-                        {formatClosingBalance(token.balanceUsd)}
+                        {formatClosingBalance(Number(cents) / 100)}
                       </Text>
                       {withdrawing && phase.step === index ? (
                         <ActivityIndicator color="#94F27F" style={styles.rowSpinner} />
@@ -262,6 +393,8 @@ export function RainClosingWithdraw() {
             </View>
           </View>
 
+          {held ? <Text className="text-[14px] leading-[20px] text-white/50">{held}</Text> : null}
+
           <Text className="text-[14px] leading-[20px] text-white/50">
             {confirmations}
             {stays}
@@ -272,16 +405,18 @@ export function RainClosingWithdraw() {
           <Button
             variant="brand"
             className="h-[54px] rounded-full"
-            disabled={withdrawing || isLoading || tokens.length === 0}
-            onPress={() => void withdrawAll()}
+            disabled={withdrawing || isLoading || (!unreadable && movable.length === 0)}
+            onPress={() => (unreadable ? void refetch() : void withdrawAll())}
           >
             {withdrawing ? (
               <ActivityIndicator color="#000000" />
             ) : (
               <Text className="text-[17px] font-semibold text-black">
-                {tokens.length === 0 && !isLoading
-                  ? 'Nothing to withdraw'
-                  : `Withdraw ${formatClosingBalance(totalUsd)}`}
+                {unreadable
+                  ? 'Try again'
+                  : movable.length === 0 && !isLoading
+                    ? 'Nothing to withdraw'
+                    : `Withdraw ${formatClosingBalance(totalUsd)}`}
               </Text>
             )}
           </Button>

@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, PressableProps, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/ui/text';
 import { formatBalanceUSD } from '@/lib/utils';
@@ -24,6 +24,8 @@ export default function AssetRow({
   trailing,
   summary = false,
   onPress,
+  accessibilityLabel = `View ${title}`,
+  accessibilityState,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -38,8 +40,11 @@ export default function AssetRow({
   /** The condensed row on the Home Assets card. */
   summary?: boolean;
   onPress?: () => void;
+  accessibilityLabel?: string;
+  accessibilityState?: PressableProps['accessibilityState'];
 }) {
   const titleClassName = `text-[16px] font-semibold text-white${summary ? ' web:[font-synthesis:none]' : ''}`;
+  const rowClassName = 'flex-row items-center gap-[12px] px-[16px] py-[14px]';
   const content = (
     <>
       {icon}
@@ -83,14 +88,15 @@ export default function AssetRow({
   return onPress ? (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`View ${title}`}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={accessibilityState}
       onPress={onPress}
-      className="flex-row items-center gap-[12px] px-[16px] py-[14px] active:bg-white/5"
+      className={`${rowClassName} active:bg-white/5`}
     >
       {content}
     </Pressable>
   ) : (
-    <View className="flex-row items-center gap-[12px] px-[16px] py-[14px]">{content}</View>
+    <View className={rowClassName}>{content}</View>
   );
 }
 
