@@ -62,6 +62,26 @@ export const gapId = (...parts: (string | number)[]): string =>
 /** Quiet refetches of the failed reads, measured from when the gap was first seen. */
 export const RECOVERY_DELAYS_MS: readonly number[] = [5_000, 15_000, 45_000, 120_000, 300_000];
 
+/**
+ * After the last quiet refetch settles, how long to wait before calling the gaps persistent.
+ * The portfolio reports its new gaps from an effect, after React commits what the refetch read;
+ * deciding at once would judge the state from before the last refetch, and report a gap the
+ * refetch had just closed.
+ */
+export const PERSISTING_SETTLE_MS = 2_000;
+
+/**
+ * A read worth refetching: one that failed, or the wallet read that succeeded with some chains
+ * failed (it answers with `failedChainIds`, leaving those chains to their last good read).
+ */
+export const needsRecovery = (query: Pick<Query, 'queryKey' | 'state'>): boolean => {
+  if (!isPortfolioQuery(query)) return false;
+  if (query.state.status === 'error') return true;
+  if (query.queryKey[0] !== 'tokenBalances') return false;
+  const failed = (query.state.data as { failedChainIds?: unknown } | undefined)?.failedChainIds;
+  return Array.isArray(failed) && failed.length > 0;
+};
+
 type Episode = {
   userId: string;
   /** The gaps when the episode began, for the recovery report. */
@@ -75,6 +95,8 @@ type Episode = {
 
 let episode: Episode | null = null;
 let currentGaps: string[] = [];
+/** Whose gaps `currentGaps` are: never another account's. */
+let currentGapsUserId: string | undefined;
 
 const gapProperties = (gaps: readonly string[]) => ({
   gaps: gaps.slice(0, MAX_REPORTED_GAPS).join(','),
@@ -115,7 +137,11 @@ const onPersisting = (current: Episode) => {
 const schedule = (queryClient: QueryClient, current: Episode) => {
   const delay = RECOVERY_DELAYS_MS[current.attempts];
   if (delay === undefined) {
-    onPersisting(current);
+    // Decided on the state the last refetch left: if it closed the gaps, the portfolio reports
+    // that within the settle time and the episode ends as recovered instead.
+    current.timer = setTimeout(() => {
+      if (episode === current) onPersisting(current);
+    }, PERSISTING_SETTLE_MS);
     return;
   }
   const elapsed = Date.now() - current.startedAt;
@@ -127,10 +153,7 @@ const schedule = (queryClient: QueryClient, current: Episode) => {
       try {
         // Only reads that failed: one still loading or already fine is left to its own polling.
         refetch = queryClient.refetchQueries(
-          {
-            type: 'active',
-            predicate: query => isPortfolioQuery(query) && query.state.status === 'error',
-          },
+          { type: 'active', predicate: needsRecovery },
           { cancelRefetch: false },
         );
       } catch {
@@ -149,20 +172,31 @@ const schedule = (queryClient: QueryClient, current: Episode) => {
 };
 
 /**
+ * Whose portfolio is on screen, before its gaps are known (while it loads). Another account's
+ * gaps stop being reported and its quiet retries stop at once, so a timing sample taken while
+ * the new account loads never carries them.
+ */
+export const notePortfolioAccount = (userId: string | undefined): void => {
+  if (episode && episode.userId !== userId) endEpisode();
+  if (currentGapsUserId !== userId) {
+    currentGaps = [];
+    currentGapsUserId = userId;
+  }
+};
+
+/**
  * What the portfolio is missing right now, for `userId`. Call whenever the gaps change, and only
- * once the portfolio has finished loading (gaps mean nothing while it loads). Idempotent: every
- * screen showing the portfolio may call it with the same gaps.
+ * once the portfolio has finished loading (gaps mean nothing while it loads; call
+ * {@link notePortfolioAccount} then). Idempotent: every screen showing the portfolio may call it
+ * with the same gaps.
  */
 export const notePortfolioHealth = (
   queryClient: QueryClient,
   userId: string | undefined,
   gaps: readonly string[],
 ): void => {
-  if (episode && episode.userId !== userId) endEpisode();
-  if (!userId) {
-    currentGaps = [];
-    return;
-  }
+  notePortfolioAccount(userId);
+  if (!userId) return;
   const sorted = [...new Set(gaps)].sort();
   currentGaps = sorted;
 
@@ -207,5 +241,6 @@ export const notePortfolioHealth = (
 /** Tests only. */
 export const resetPortfolioHealth = (): void => {
   endEpisode();
+  currentGapsUserId = undefined;
   currentGaps = [];
 };

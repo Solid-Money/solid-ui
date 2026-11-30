@@ -30,7 +30,7 @@ import {
   sumPortfolioValues,
   vaultShareHoldings,
 } from '@/lib/portfolio';
-import { gapId, notePortfolioHealth } from '@/lib/portfolioHealth';
+import { gapId, notePortfolioAccount, notePortfolioHealth } from '@/lib/portfolioHealth';
 import { refreshAccountQueries } from '@/lib/refreshAccountQueries';
 import { Vault, VaultType } from '@/lib/types';
 import { hasCard } from '@/lib/utils';
@@ -121,7 +121,18 @@ export function usePortfolio() {
     (exactSavings?.[VaultType.ETH] ?? 0) > 0,
   );
   const btcPrice = useBtcPriceQuery((exactSavings?.[VaultType.BTC] ?? 0) > 0);
-  const holdsEurYield = (savings.eurValue ?? 0) > 0;
+  // soEURC escrowed as Base credit collateral is still the user's EUR Yield.
+  const escrowedEurShares = useMemo(
+    () =>
+      (credit?.collateral ?? [])
+        .filter(token => portfolioShareVaultType(token.contractAddress) === VaultType.EUR)
+        .reduce(
+          (sum, token) => sum + Number(formatUnits(BigInt(token.balance), token.contractDecimals)),
+          0,
+        ),
+    [credit],
+  );
+  const holdsEurYield = (savings.eurValue ?? 0) > 0 || escrowedEurShares > 0;
   // Only for the "≈ $" line beside soEURC's euro value; it never enters a dollar total.
   const eurcPrice = useQuery({
     queryKey: ['eurcPriceUsd'],
@@ -274,12 +285,6 @@ export function usePortfolio() {
     // soEURC escrowed as Base credit collateral is still the user's: it counts here, at the same
     // rate as the wallet's shares (1:1 until the rate is read, as the wallet figure does).
     const usdPerEurc = Number(eurcPrice.data);
-    const escrowedEurShares = collateral
-      .filter(token => portfolioShareVaultType(token.contractAddress) === VaultType.EUR)
-      .reduce(
-        (sum, token) => sum + Number(formatUnits(BigInt(token.balance), token.contractDecimals)),
-        0,
-      );
     const eurValue =
       savings.eurValue === undefined
         ? undefined
@@ -335,6 +340,7 @@ export function usePortfolio() {
     savings.eurValue,
     savings.eurShares,
     savings.eurRate,
+    escrowedEurShares,
     eurcPrice.data,
     lockedFuse,
     fusePrice.data,
@@ -364,6 +370,9 @@ export function usePortfolio() {
   const gaps = useMemo(() => {
     if (isLoading) return [];
     const list = [...modelGaps];
+    // A refetch that failed keeps the last figures on screen, but they are no longer current.
+    if (custody.credit.isError) list.push('credit');
+    if (custody.locked.isError) list.push('lock');
     if (membership.isError) list.push('membership');
     if ((lockedFuse ?? 0) > 0 && fusePrice.isError && !list.includes('price.fuse'))
       list.push('price.fuse');
@@ -375,6 +384,8 @@ export function usePortfolio() {
   }, [
     isLoading,
     modelGaps,
+    custody.credit.isError,
+    custody.locked.isError,
     membership.isError,
     lockedFuse,
     fusePrice.isError,
@@ -385,8 +396,10 @@ export function usePortfolio() {
   const isError = !isLoading && gaps.length > 0;
   const gapsKey = gaps.join(',');
   useEffect(() => {
-    if (isLoading) return;
-    notePortfolioHealth(queryClient, user?.userId, gapsKey ? gapsKey.split(',') : []);
+    // While loading the gaps are unknown, but whose portfolio this is already is: another
+    // account's gaps and retries end now.
+    if (isLoading) notePortfolioAccount(user?.userId);
+    else notePortfolioHealth(queryClient, user?.userId, gapsKey ? gapsKey.split(',') : []);
   }, [isLoading, gapsKey, queryClient, user?.userId]);
   const refresh = useCallback(
     () =>

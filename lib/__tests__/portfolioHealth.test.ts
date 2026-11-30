@@ -2,7 +2,10 @@ import {
   gapId,
   getPortfolioGaps,
   isPortfolioQuery,
+  needsRecovery,
+  notePortfolioAccount,
   notePortfolioHealth,
+  PERSISTING_SETTLE_MS,
   RECOVERY_DELAYS_MS,
   resetPortfolioHealth,
 } from '@/lib/portfolioHealth';
@@ -66,20 +69,14 @@ it('reports gaps once, retries the failed reads quietly, then flags what persist
     await flush();
   }
   expect(refetchQueries).toHaveBeenCalledTimes(RECOVERY_DELAYS_MS.length);
-  // Only failed portfolio reads are refetched, never one still loading.
-  const [filters] = refetchQueries.mock.calls[0] as unknown as [
-    { predicate: (query: unknown) => boolean },
-  ];
-  expect(
-    filters.predicate({ queryKey: ['ethPriceUsd'], state: { status: 'error' } }),
-  ).toBe(true);
-  expect(
-    filters.predicate({ queryKey: ['ethPriceUsd'], state: { status: 'pending' } }),
-  ).toBe(false);
-  expect(
-    filters.predicate({ queryKey: ['cardTransactions'], state: { status: 'error' } }),
-  ).toBe(false);
+  expect(refetchQueries.mock.calls[0]).toEqual([
+    { type: 'active', predicate: needsRecovery },
+    { cancelRefetch: false },
+  ]);
 
+  // Decided on the state the last refetch left, not at once.
+  expect(issue).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(PERSISTING_SETTLE_MS);
   expect(issue).toHaveBeenCalledTimes(1);
   expect(issue).toHaveBeenCalledWith(
     'Portfolio incomplete after background retries',
@@ -99,6 +96,54 @@ it('reports gaps once, retries the failed reads quietly, then flags what persist
     'portfolio_recovered',
     expect.objectContaining({ gaps: 'credit,savings.eth.price', after_persisting: true }),
   );
+});
+
+it('refetches failed reads and a wallet read that left chains unread, nothing else', () => {
+  const query = (queryKey: unknown[], status: string, data?: unknown) =>
+    ({ queryKey, state: { status, data } }) as never;
+  expect(needsRecovery(query(['ethPriceUsd'], 'error'))).toBe(true);
+  expect(needsRecovery(query(['ethPriceUsd'], 'pending'))).toBe(false);
+  expect(needsRecovery(query(['ethPriceUsd'], 'success', '1600'))).toBe(false);
+  expect(needsRecovery(query(['cardTransactions'], 'error'))).toBe(false);
+  expect(
+    needsRecovery(query(['tokenBalances', '0xabc'], 'success', { failedChainIds: [8453] })),
+  ).toBe(true);
+  expect(needsRecovery(query(['tokenBalances', '0xabc'], 'success', { failedChainIds: [] }))).toBe(
+    false,
+  );
+});
+
+it('does not call gaps persistent when the last refetch closed them', async () => {
+  notePortfolioHealth(queryClient, 'u1', ['savings.eth.price']);
+  for (const delay of RECOVERY_DELAYS_MS) {
+    jest.advanceTimersByTime(delay);
+    await flush();
+  }
+  // The last refetch read the price; the portfolio reports that after React commits it.
+  notePortfolioHealth(queryClient, 'u1', []);
+  jest.advanceTimersByTime(PERSISTING_SETTLE_MS);
+
+  expect(issue).not.toHaveBeenCalled();
+  expect(event).toHaveBeenLastCalledWith(
+    'portfolio_recovered',
+    expect.objectContaining({ after_persisting: false }),
+  );
+});
+
+it('forgets the previous account as soon as another one starts loading', async () => {
+  notePortfolioHealth(queryClient, 'u1', ['credit']);
+  expect(getPortfolioGaps()).toEqual(['credit']);
+
+  notePortfolioAccount('u2');
+  expect(getPortfolioGaps()).toEqual([]);
+  jest.advanceTimersByTime(60 * 60 * 1000);
+  await flush();
+  expect(refetchQueries).not.toHaveBeenCalled();
+
+  // The same account loading again keeps its own gaps.
+  notePortfolioHealth(queryClient, 'u2', ['lock']);
+  notePortfolioAccount('u2');
+  expect(getPortfolioGaps()).toEqual(['lock']);
 });
 
 it('stops retrying as soon as the balance is complete again', async () => {

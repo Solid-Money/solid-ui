@@ -9,6 +9,7 @@ import { CardProvider, VaultType } from '@/lib/types';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 const mockCustodyHook = jest.fn();
+const mockQueryOptions = new Map<string, { enabled?: boolean }>();
 let mockUser: any;
 let mockWallet: any;
 let mockSavings: any;
@@ -23,7 +24,10 @@ let model: ReturnType<typeof usePortfolio>;
 let root: any;
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ refetchQueries: () => Promise.resolve() }),
-  useQuery: () => ({ data: undefined, isLoading: false, isError: false }),
+  useQuery: (options: { queryKey: unknown[]; enabled?: boolean }) => {
+    mockQueryOptions.set(String(options.queryKey[0]), options);
+    return { data: undefined, isLoading: false, isError: false };
+  },
 }));
 jest.mock('@/constants/spendModuleDeployments', () => ({
   BASE_SPEND_DEPLOYMENT: { moduleAddress: '0x4444444444444444444444444444444444444444' },
@@ -310,6 +314,42 @@ it('subtracts debt owed to the Base card module and counts its escrowed soEURC a
   });
   expect(model.eurYield!.valueEur).toBeCloseTo(100 + 1483 * 1.02);
   expect(model.isError).toBe(false);
+});
+it('reads the EURC price for EUR Yield held only as credit collateral', () => {
+  mockSavings = { ...mockSavings, eurValue: 0, eurShares: 0, eurRate: 1.02 };
+  act(() => root.update(<Probe />));
+  expect(mockQueryOptions.get('eurcPriceUsd')?.enabled).toBe(false);
+
+  mockCustody = {
+    ...mockCustody,
+    credit: {
+      ...mockCustody.credit,
+      data: {
+        ...mockCustody.credit.data,
+        collateral: [
+          {
+            ...cashToken('soEUR', '10', 1.0992, 8453),
+            commonId: undefined,
+            contractAddress: SOEURC,
+          },
+        ],
+      },
+    },
+  };
+  act(() => root.update(<Probe />));
+  expect(mockQueryOptions.get('eurcPriceUsd')?.enabled).toBe(true);
+  expect(model.eurYield).toMatchObject({ escrowedShareAmount: 10, backsCredit: true });
+});
+it('keeps the last custody figures but flags them when their refetch fails', () => {
+  mockCustody = {
+    locked: { ...mockCustody.locked, isError: true },
+    credit: { ...mockCustody.credit, isError: true },
+  };
+  act(() => root.update(<Probe />));
+  expect(model.debt).toBe(350);
+  expect(model.lockedTotal).toBe(120);
+  expect(model.isError).toBe(true);
+  expect(model.gaps).toEqual(['credit', 'lock']);
 });
 it('does not ask the Fuse registration to describe a debt owed only on Base', () => {
   mockRegistration = { position: null, registration: null, isLoading: false };

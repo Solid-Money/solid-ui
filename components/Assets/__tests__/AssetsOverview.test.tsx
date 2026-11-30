@@ -298,6 +298,49 @@ it('never tells the user that balances are unavailable or asks them to retry', (
   expect(textContent()).not.toContain('unavailable');
   expect(textContent()).not.toContain('retry');
 });
+it('keeps the saved rows on home while none of the balance can be read', () => {
+  const nothingRead = {
+    isError: true,
+    gaps: ['wallet'],
+    netBalance: undefined,
+    totalAssets: undefined,
+    earnAssets: [],
+    stableAssets: [],
+    cryptoAssets: [],
+    cashAssets: [],
+    lockedFuse: 0,
+    lockedTotal: 0,
+    pendingWithdrawals: [],
+  };
+  act(() => {
+    root = create(
+      <HomeAssetsCard
+        portfolio={{ ...portfolioFixture, ...nothingRead }}
+        lastKnown={[
+          {
+            key: 'earn:usdc',
+            title: 'USD Yield',
+            value: 2560,
+            icon: { type: 'yield', vaultType: 'usdc' as never },
+            href: '/savings',
+          },
+        ]}
+      />,
+    );
+  });
+  expect(textContent()).toContain('USD Yield');
+  expect(textContent()).not.toContain('unavailable');
+  // Once something is read again the live rows take over: here there are none, so it hides.
+  act(() => {
+    root.update(
+      <HomeAssetsCard
+        portfolio={{ ...portfolioFixture, ...nothingRead, netBalance: 0, totalAssets: 0 }}
+        lastKnown={null}
+      />,
+    );
+  });
+  expect(root.toJSON()).toBeNull();
+});
 it('stays out of the way when nothing could be listed yet', () => {
   renderHome({
     isError: true,
