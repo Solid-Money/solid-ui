@@ -424,6 +424,12 @@ export const useStocksTurnOn = () => {
           nonce,
         );
 
+        // A "cancelled" after the bundler took it is a receipt-wait error whose text matched the
+        // passkey-cancel check: the operation may still land, so the record stays.
+        if (result === USER_CANCELLED_TRANSACTION && accepted) {
+          return { kind: 'unconfirmed', moved: needsMove };
+        }
+
         // Landed, or never signed: either way its outcome is known.
         clearInFlight(safeAddress, nonceKey);
 
