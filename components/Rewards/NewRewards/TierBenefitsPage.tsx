@@ -22,10 +22,18 @@ import { Text } from '@/components/ui/text';
 import { useReferralCountdown } from '@/hooks/useReferralCountdown';
 import { type AssetPath, getAsset } from '@/lib/assets';
 import { type BlackFridayOffer, formatBlackFridayFuse } from '@/lib/blackFriday';
+import {
+  cashbackBandForTier,
+  cashbackBandsFootnote,
+  formatBandRate,
+  formatBandUsd,
+} from '@/lib/cashbackBands';
 import { trackNeedsTopUp, trackProgress, trackStatusLine } from '@/lib/tierBalance';
 import { formatTierCashbackRate } from '@/lib/tierCashback';
 import { formatPriceUsd, offerLockInviteDiscount } from '@/lib/tierUpgrade';
 import {
+  type CashbackBandsTier,
+  type RewardsCashbackBands,
   RewardsTier,
   type TierBalanceRouteDto,
   type TierBalanceTrackDto,
@@ -412,14 +420,17 @@ function StatsBand({
   tier,
   s,
   benefits,
+  band,
   campaignCashback,
 }: {
   tier: RewardsTier;
   s: number;
   benefits?: TierBenefits;
+  /** This tier's cashback band, for a user on bands: its rate is the cashback stat. */
+  band?: CashbackBandsTier;
   campaignCashback?: number;
 }) {
-  const content = tierPresentationContent(tier, benefits);
+  const content = tierPresentationContent(tier, benefits, band);
   const web = Platform.OS === 'web';
   return (
     <View
@@ -643,15 +654,18 @@ function PerksPanel({
   tier,
   s,
   benefits,
+  band,
   cardFx,
 }: {
   tier: RewardsTier;
   s: number;
   benefits?: TierBenefits;
+  /** This tier's cashback band, for a user on bands: Prime's cap perk becomes the band. */
+  band?: CashbackBandsTier;
   /** This tier's card FX price, when this user is shown it. Leads the card as its own perk. */
   cardFx?: TierCardFx;
 }) {
-  const content = tierPresentationContent(tier, benefits);
+  const content = tierPresentationContent(tier, benefits, band);
   const fxPerk = cardFxPerk(cardFx);
   const perks: TierPerk[] = fxPerk ? [fxPerk, ...content.perks] : content.perks;
 
@@ -761,12 +775,101 @@ const CATEGORY_ARTWORK: Record<CashbackCategoryKey, CategoryArtwork> = {
   },
 };
 
+/** "No monthly cap", beside the Cashback title for a user on bands (Figma 31651:18017). */
+function NoMonthlyCapChip({ s }: { s: number }) {
+  return (
+    <View
+      style={{
+        borderRadius: 100,
+        backgroundColor: 'rgba(148,242,127,0.12)',
+        paddingHorizontal: 10 * s,
+        paddingVertical: 4 * s,
+        // Drawn over the title row's padding, so the divider under it stays put.
+        marginVertical: -4 * s,
+      }}
+    >
+      <Text
+        style={{
+          fontFamily: 'MonaSans_500Medium',
+          fontSize: 13 * s,
+          lineHeight: 18 * s,
+          color: GREEN,
+        }}
+      >
+        No monthly cap
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * The tier's bands (Figma 31651:18065-18076): its full rate on the first part
+ * of a month's spend, the base rate on the rest. Every figure is the API's.
+ */
+function CashbackBandRows({
+  band,
+  baseRate,
+  s,
+}: {
+  band: CashbackBandsTier;
+  baseRate: number;
+  s: number;
+}) {
+  const limit = formatBandUsd(band.limitUsd);
+  const caption = [
+    regular(s),
+    { fontSize: 13 * s, lineHeight: 16 * s, color: 'rgba(255,255,255,0.5)' },
+  ];
+  const row = {
+    minHeight: 55 * s,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    gap: 10 * s,
+  };
+
+  return (
+    <>
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          marginTop: 12 * s,
+          marginBottom: 2 * s,
+        }}
+      >
+        <Text style={caption}>On your monthly spend</Text>
+        <Text style={caption}>Cashback rate</Text>
+      </View>
+      <View style={row}>
+        <Text style={[medium(s), { flexShrink: 1 }]}>{`First ${limit}`}</Text>
+        <ValuePill s={s} value={formatBandRate(band.fullRate)} />
+      </View>
+      <View style={row}>
+        <Text style={[medium(s), { flexShrink: 1 }]}>
+          On the rest
+          <Text style={{ color: 'rgba(255,255,255,0.5)' }}>{` (${limit}+)`}</Text>
+        </Text>
+        <ValuePill s={s} value={formatBandRate(baseRate)} />
+      </View>
+      <View
+        style={[
+          styles.divider,
+          { backgroundColor: 'rgba(255,255,255,0.08)', marginTop: 1 * s, marginBottom: 4 * s },
+        ]}
+      />
+    </>
+  );
+}
+
 function CashbackPanel({
   tier,
   s,
   benefits,
   allBenefits,
   campaign,
+  band,
+  baseRate,
 }: {
   tier: RewardsTier;
   s: number;
@@ -774,6 +877,13 @@ function CashbackPanel({
   benefits?: TierBenefits;
   /** Every tier's benefits, for the tier named on a locked category's pill. */
   allBenefits?: TierBenefits[];
+  /**
+   * This tier's cashback band, for a user the backend has put on bands: the
+   * bands table and "No monthly cap" replace the single "Every purchase" rate.
+   */
+  band?: CashbackBandsTier;
+  /** The rate after the band, shared by every tier. */
+  baseRate?: number;
 }) {
   // Resolved once, in `tierPresentationContent`, off the same function the
   // subscription sheet uses — so the two screens cannot quote different rates
@@ -781,34 +891,46 @@ function CashbackPanel({
   // no row; one this tier simply does not earn on arrives at 0 and keeps its
   // locked row, which is the upsell.
   const { subscriptionCategories: categories } = tierPresentationContent(tier, benefits);
+  const bands = band && baseRate !== undefined ? { band, baseRate } : undefined;
 
   return (
-    <Panel title="Cashback" s={s}>
+    <Panel title="Cashback" s={s} accessory={bands ? <NoMonthlyCapChip s={s} /> : undefined}>
       <View style={{ paddingHorizontal: 19 * s, paddingTop: 9 * s, paddingBottom: 9 * s }}>
-        <View
-          style={{
-            minHeight: 55 * s,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <View style={{ flex: 1 }}>
-            <Text style={medium(s)}>Every purchase</Text>
-            {!!campaign?.cashback && (
-              <Text style={[regular(s), { color: BLACK_FRIDAY_GOLD, fontSize: 12 * s }]}>
-                Black Friday week
-                {campaign.cashbackCap ? ` · up to ${campaign.cashbackCap} a month` : ''}
-              </Text>
-            )}
+        {/* On bands a campaign's flat rate still leads, as its own row: it is
+            what every purchase earns while the campaign runs. */}
+        {(!bands || !!campaign?.cashback) && (
+          <View
+            style={{
+              minHeight: 55 * s,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={medium(s)}>Every purchase</Text>
+              {!!campaign?.cashback && (
+                <Text style={[regular(s), { color: BLACK_FRIDAY_GOLD, fontSize: 12 * s }]}>
+                  Black Friday week
+                  {campaign.cashbackCap ? ` · up to ${campaign.cashbackCap} a month` : ''}
+                </Text>
+              )}
+            </View>
+            <ValuePill
+              s={s}
+              gold={!!campaign?.cashback}
+              struckValue={
+                campaign?.cashback
+                  ? bands
+                    ? formatBandRate(bands.band.fullRate)
+                    : '5%'
+                  : undefined
+              }
+              value={campaign?.cashback ? `${campaign.cashback}%` : formatTierCashbackRate(tier)}
+            />
           </View>
-          <ValuePill
-            s={s}
-            gold={!!campaign?.cashback}
-            struckValue={campaign?.cashback ? '5%' : undefined}
-            value={campaign?.cashback ? `${campaign.cashback}%` : formatTierCashbackRate(tier)}
-          />
-        </View>
+        )}
+        {bands ? <CashbackBandRows band={bands.band} baseRate={bands.baseRate} s={s} /> : null}
         {categories.map(category => {
           // Artwork is the one thing the API cannot supply, so an unknown
           // category draws its API label and no logos rather than being
@@ -983,6 +1105,7 @@ export function TierBenefitsPage({
   balance,
   balanceTrack,
   onAddToEarn,
+  cashbackBands,
 }: {
   tier: RewardsTier;
   active: boolean;
@@ -1018,9 +1141,16 @@ export function TierBenefitsPage({
   balance?: TierBalanceRouteDto | null;
   balanceTrack?: TierBalanceTrackDto;
   onAddToEarn?: (track: TierBalanceTrackDto) => void;
+  /**
+   * The signed-in user's cashback bands, when the backend has put them on
+   * bands. Every tier's page then shows that tier's band and "No cap"; absent,
+   * the page is today's, caps and all.
+   */
+  cashbackBands?: RewardsCashbackBands;
 }) {
   const s = scaleFor(width);
   const table = tierPresentationFees(tier, fees);
+  const cashbackBand = cashbackBandForTier(cashbackBands, tier);
   const cardFx = showCardFx ? fees?.cardFx : undefined;
   // `fx` is the on-top FX fee product, which is off; the card FX price that
   // replaces it on Wirex is its own row, from `fees.cardFx`.
@@ -1077,18 +1207,34 @@ export function TierBenefitsPage({
       ]
     : standardOffers;
   const showsOffers = tier !== RewardsTier.CORE && offers.length > 0;
-  const cardFxFootnote = cardFx ? (
-    <Text
-      style={[
-        footnote(s),
-        // Directly under Fees & Caps when an offer panel follows it; after the
-        // asterisk note at the foot of the page when nothing does.
-        showsOffers ? { marginTop: 16 * s, marginBottom: 5 * s } : { marginTop: 6 * s },
-      ]}
-    >
-      {CARD_FX_FOOTNOTE}
-    </Text>
-  ) : null;
+  // The card FX note, then — on bands — the cashback rule in full (Figma
+  // 31651:18531-18532), 7pt apart.
+  const footnoteLines = [
+    cardFx ? CARD_FX_FOOTNOTE : null,
+    cashbackBand && cashbackBands
+      ? cashbackBandsFootnote(cashbackBand, cashbackBands.baseRate)
+      : null,
+  ].filter((line): line is string => line !== null);
+  const pageFootnotes = footnoteLines.length
+    ? footnoteLines.map((line, index) => (
+        <Text
+          key={line}
+          style={[
+            footnote(s),
+            // Directly under Fees & Caps when an offer panel follows it; after the
+            // asterisk note at the foot of the page when nothing does.
+            index > 0
+              ? { marginTop: 7 * s }
+              : showsOffers
+                ? { marginTop: 16 * s }
+                : { marginTop: 6 * s },
+            showsOffers && index === footnoteLines.length - 1 && { marginBottom: 5 * s },
+          ]}
+        >
+          {line}
+        </Text>
+      ))
+    : null;
   const focused = useIsFocused();
   const reduceMotion = useReducedMotion();
   const entrance = useSharedValue(reduceMotion ? 1 : 0);
@@ -1180,22 +1326,31 @@ export function TierBenefitsPage({
         </View>
       </View>
       <Animated.View testID={`tier-benefits-content-${tier}`} style={contentMotion}>
-        <StatsBand tier={tier} s={s} benefits={benefits} campaignCashback={sale?.cashback} />
+        <StatsBand
+          tier={tier}
+          s={s}
+          benefits={benefits}
+          band={cashbackBand}
+          campaignCashback={sale?.cashback}
+        />
         {sale && (
           <BlackFridayTierPanel
             offer={sale}
             tierName={TIER_LABELS[tier]}
             countdown={countdown}
             scale={s}
+            standardCashbackRate={cashbackBand ? formatBandRate(cashbackBand.fullRate) : undefined}
           />
         )}
-        <PerksPanel tier={tier} s={s} benefits={benefits} cardFx={cardFx} />
+        <PerksPanel tier={tier} s={s} benefits={benefits} band={cashbackBand} cardFx={cardFx} />
         <CashbackPanel
           tier={tier}
           s={s}
           benefits={benefits}
           allBenefits={allBenefits}
           campaign={sale}
+          band={cashbackBand}
+          baseRate={cashbackBands?.baseRate}
         />
         <Panel title="Fees & Caps" s={s}>
           <View style={{ paddingHorizontal: 19 * s, paddingVertical: 8 * s }}>
@@ -1239,13 +1394,18 @@ export function TierBenefitsPage({
               }}
             >
               <Text style={[medium(s), { fontFamily: 'MonaSans_600SemiBold' }]}>Cashback cap</Text>
-              <Text style={[medium(s), { textAlign: 'right', flexShrink: 1 }]}>
-                {table.cashbackCap}
-              </Text>
+              {cashbackBand ? (
+                // Bands have no monthly cap (Figma 31651:17820).
+                <ValuePill value="No cap" s={s} highlight />
+              ) : (
+                <Text style={[medium(s), { textAlign: 'right', flexShrink: 1 }]}>
+                  {table.cashbackCap}
+                </Text>
+              )}
             </View>
           </View>
         </Panel>
-        {showsOffers && cardFxFootnote}
+        {showsOffers && pageFootnotes}
         {showsOffers && (
           <Panel
             title={`Get ${TIER_LABELS[tier]}`}
@@ -1310,7 +1470,7 @@ export function TierBenefitsPage({
         <Text style={[footnote(s), { marginTop: 23 * s }]}>
           * Some charges apply for select countries
         </Text>
-        {!showsOffers && cardFxFootnote}
+        {!showsOffers && pageFootnotes}
       </Animated.View>
     </View>
   );

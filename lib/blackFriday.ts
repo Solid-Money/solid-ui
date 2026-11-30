@@ -97,5 +97,16 @@ export function blackFridayOffer(
   };
 }
 
+/**
+ * The offer as a cardholder on cashback bands is shown it: without the monthly
+ * cap, which their tier no longer has. The campaign cap is read off the tier's
+ * capped-program copy, so it says nothing true about a banded month.
+ */
+export const withoutCashbackCap = (
+  offer: BlackFridayOffer | undefined,
+  onCashbackBands: boolean,
+): BlackFridayOffer | undefined =>
+  offer && onCashbackBands && offer.cashbackCap ? { ...offer, cashbackCap: undefined } : offer;
+
 export const formatBlackFridayFuse = (amount: number) =>
   `${(amount / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 })}K`;

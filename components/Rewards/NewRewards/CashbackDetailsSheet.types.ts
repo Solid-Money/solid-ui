@@ -1,3 +1,4 @@
+import type { CashbackBandsSummary } from '@/lib/cashbackBands';
 import type { CashbackCurrency } from '@/lib/types';
 import type { ReactElement } from 'react';
 
@@ -12,6 +13,12 @@ export interface CashbackDetailsData {
    */
   tierMonthlyCapLabel?: string;
   allTimeCashbackLabel: string;
+  /**
+   * The month's cashback bands, for a user the backend has put on them. Present,
+   * the sheet draws the bands in place of the rate, cap and totals, and the cap
+   * labels above are not shown; absent, the sheet is exactly today's.
+   */
+  bands?: CashbackBandsSummary;
 }
 
 export interface CashbackDetailsSheetProps extends CashbackDetailsData {

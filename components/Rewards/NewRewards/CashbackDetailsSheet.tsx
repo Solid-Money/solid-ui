@@ -44,6 +44,7 @@ const CashbackDetailsSheet = ({
       animationSession={animationSession}
       isSheet={!isScreenMedium}
       onGetMoreCashback={handleGetMoreCashback}
+      onClose={() => setOpen(false)}
     />
   );
 

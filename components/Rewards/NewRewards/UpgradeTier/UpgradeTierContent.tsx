@@ -11,10 +11,11 @@ import { CHAIN_NAMES } from '@/constants/chains';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useMaxAPY } from '@/hooks/useAnalytics';
 import { useNativePriceUsd } from '@/hooks/useNativePriceUsd';
-import { useTierBenefits } from '@/hooks/useRewards';
+import { useRewardsUserData, useTierBenefits } from '@/hooks/useRewards';
 import { useTierMembership, useTierUpgradeChainState } from '@/hooks/useTierMembership';
 import { useCashPayment } from '@/hooks/useTierUpgradeFunding';
 import { track } from '@/lib/analytics';
+import { cashbackBandForTier, resolveCashbackBands } from '@/lib/cashbackBands';
 import { openHelpLink } from '@/lib/help/links';
 import { lockTokenRow } from '@/lib/lockTokenRows';
 import {
@@ -89,6 +90,8 @@ export const MEMBERSHIP_HELP_URL =
 const UpgradeTierContent = ({ onRouteSelected, onTopUp }: UpgradeTierContentProps) => {
   const { data: membership, isLoading } = useTierMembership();
   const { data: tierBenefits } = useTierBenefits();
+  // Only whether this user is on cashback bands, so the cached copy is enough.
+  const { data: rewardsData } = useRewardsUserData({ enabled: false });
   const { data: chain } = useTierUpgradeChainState(membership?.contracts);
   const { maxAPY: fuseSavingsApy } = useMaxAPY(VaultType.FUSE);
   const requestedTier = useTierUpgradeStore(state => state.tier);
@@ -192,7 +195,10 @@ const UpgradeTierContent = ({ onRouteSelected, onTopUp }: UpgradeTierContentProp
 
   // A tier a trial is lending is being kept, not gained — see `isTierOnTrial`.
   const keeping = isTierOnTrial(membership, tier);
-  const benefits = resolveTierUpgradeBenefits(findTierBenefits(tierBenefits, tier));
+  const benefits = resolveTierUpgradeBenefits(
+    findTierBenefits(tierBenefits, tier),
+    cashbackBandForTier(resolveCashbackBands(rewardsData), tier),
+  );
   const dateLabel = membershipDateLabel(membership);
   const remainingFuse = remainingFuseForTier(offer, membership.lock.lockedFuse);
   const lockInviteDiscount = offerLockInviteDiscount(offer);

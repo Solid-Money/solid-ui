@@ -1,4 +1,4 @@
-import { blackFridayOffer } from '@/lib/blackFriday';
+import { blackFridayOffer, withoutCashbackCap } from '@/lib/blackFriday';
 import { RewardsTier } from '@/lib/types';
 
 import type { TierOffer } from '@/lib/types';
@@ -154,5 +154,23 @@ describe('Black Friday tier presentation', () => {
         now,
       ),
     ).toMatchObject({ earnHoldUsd: 7_500 });
+  });
+});
+
+describe('withoutCashbackCap', () => {
+  const preview = { enabled: true, preview: true };
+  const ultra = () => blackFridayOffer(RewardsTier.ULTRA, undefined, undefined, preview, now);
+
+  it('drops the monthly cap for a cardholder on cashback bands', () => {
+    expect(ultra()).toMatchObject({ cashback: 10, cashbackCap: '$200' });
+    const banded = withoutCashbackCap(ultra(), true);
+    expect(banded).toMatchObject({ cashback: 10 });
+    expect(banded?.cashbackCap).toBeUndefined();
+  });
+
+  it('leaves the offer exactly as it was for everyone else', () => {
+    const offer = ultra();
+    expect(withoutCashbackCap(offer, false)).toBe(offer);
+    expect(withoutCashbackCap(undefined, true)).toBeUndefined();
   });
 });

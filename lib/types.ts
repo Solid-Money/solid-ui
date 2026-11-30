@@ -2383,7 +2383,45 @@ export interface Cashback {
   billedAmount?: string;
   billedCurrency?: string;
   billedToEurRate?: number;
+  /**
+   * How this purchase counted toward its month's cashback band. Absent on rows
+   * from cardholders not on bands, and on rows written before bands existed.
+   *
+   * On a priced row `cashbackPercentage` is already the blended rate, so amounts
+   * need nothing from here; this is what lets the receipt say which rate each
+   * part of the purchase earned.
+   */
+  cashbackBand?: CashbackRowBand;
   createdAt: string;
+}
+
+/**
+ * One purchase's place in its month's cashback band. Rates here are FRACTIONS
+ * (0.03 is 3%), like the row's `cashbackPercentage`; amounts are USD, euro
+ * spend included.
+ */
+export interface CashbackRowBand {
+  /** 'YYYY-MM' (UTC) the purchase counted in. */
+  month: string;
+  /** Eligible spend this purchase counted, USD. */
+  spendUsd: number;
+  /** The month's counted spend before it, USD. */
+  spendBeforeUsd: number;
+  /**
+   * True when this row's rate comes from the band split. False on a category,
+   * campaign or custom-rate row, which only counts toward the band.
+   */
+  priced: boolean;
+  /** The tier could not be read yet; the split is filled in later. */
+  pending?: boolean;
+  tier?: RewardsTier;
+  limitUsd?: number;
+  fullRate?: number;
+  baseRate?: number;
+  /** The part of `spendUsd` that earned `fullRate`. */
+  fullRateSpendUsd?: number;
+  /** The part of `spendUsd` that earned `baseRate`. */
+  baseRateSpendUsd?: number;
 }
 
 export interface CashbackInfo {
@@ -2592,6 +2630,13 @@ export interface RewardsUserData {
   cashbackCurrency?: CashbackCurrency;
   /** Euro cashback and caps, including euro earnings before a switch to USD. */
   cashbackEur?: RewardsCashbackEur;
+  /**
+   * Cashback bands — the full rate on the first part of a month's spend, then a
+   * base rate on the rest, with no monthly cap. The backend decides who is on
+   * them: present means this user is, and the cap fields above must not be
+   * shown; absent means today's capped program, unchanged.
+   */
+  cashbackBands?: RewardsCashbackBands;
   /** Whether the user has joined the new rewards program. */
   hasOptedIn?: boolean;
   /** The user's old Solid Points total prior to conversion. */
@@ -2664,6 +2709,41 @@ export interface RewardsUserData {
    * apply here.
    */
   activeTierTrial?: TierTrial | null;
+}
+
+/** One tier's full-rate band, for the tier pages' bands table. */
+export interface CashbackBandsTier {
+  tier: RewardsTier;
+  /** Percentage points, e.g. 3. */
+  fullRate: number;
+  limitUsd: number;
+}
+
+/**
+ * This month's cashback band for the signed-in user. Rates are PERCENTAGE
+ * POINTS (3 is 3%), like `cashbackRate`; amounts are USD.
+ */
+export interface RewardsCashbackBands {
+  /** 'YYYY-MM' (UTC) the counter covers. */
+  month: string;
+  /** ISO; the first instant of next month, UTC. */
+  resetsAt: string;
+  /** The user's tier now. */
+  tier: RewardsTier;
+  /** Eligible card spend counted this month. */
+  spentUsd: number;
+  /** This tier's full-rate band. */
+  limitUsd: number;
+  /** max(0, limitUsd - spentUsd). */
+  remainingFullRateUsd: number;
+  fullRate: number;
+  /** The rate after the band, shared by every tier. */
+  baseRate: number;
+  /** What the next purchase earns: `fullRate` inside the band, `baseRate` after it. */
+  currentRate: number;
+  state: 'inside' | 'after';
+  /** Every tier's band. */
+  tiers: CashbackBandsTier[];
 }
 
 /** A euro cardholder's month of cashback: the USD fields of the same names, in EUR. */

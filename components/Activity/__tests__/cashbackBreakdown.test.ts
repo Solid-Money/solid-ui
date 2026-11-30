@@ -331,3 +331,174 @@ describe('buildCashbackBreakdown on a euro purchase', () => {
     expect(breakdown.footer?.kind).not.toBe('upsell');
   });
 });
+
+/**
+ * A Core member on cashback bands. The figures are deliberately not the launch
+ * ones (3.5% / 1.5% / $1,200; Prime 4.5% on $2,500) so nothing passes on
+ * hardcoded copy: every rate and limit here is the API's.
+ */
+describe('buildCashbackBreakdown on cashback bands', () => {
+  const NOW = new Date('2026-11-20T12:00:00.000Z');
+  const bandedRewards = (): RewardsUserData =>
+    ({
+      ...rewards(RewardsTier.CORE),
+      cashbackBands: {
+        month: '2026-11',
+        resetsAt: '2026-12-01T00:00:00.000Z',
+        tier: RewardsTier.CORE,
+        spentUsd: 1260,
+        limitUsd: 1200,
+        remainingFullRateUsd: 0,
+        fullRate: 3.5,
+        baseRate: 1.5,
+        currentRate: 1.5,
+        state: 'after',
+        tiers: [
+          { tier: RewardsTier.CORE, fullRate: 3.5, limitUsd: 1200 },
+          { tier: RewardsTier.PRIME, fullRate: 4.5, limitUsd: 2500 },
+          { tier: RewardsTier.ULTRA, fullRate: 6, limitUsd: 5000 },
+        ],
+      },
+    }) as RewardsUserData;
+  const band = (overrides: Partial<NonNullable<Cashback['cashbackBand']>> = {}) => ({
+    month: '2026-11',
+    spendUsd: 100,
+    spendBeforeUsd: 1160,
+    priced: true,
+    tier: RewardsTier.CORE,
+    limitUsd: 1200,
+    fullRate: 0.035,
+    baseRate: 0.015,
+    fullRateSpendUsd: 40,
+    baseRateSpendUsd: 60,
+    ...overrides,
+  });
+
+  it('shows both rates of a purchase that crossed the band, with the split (Figma 31621:17459)', () => {
+    // $40 at 3.5% + $60 at 1.5% = $2.30, a blended 2.3%.
+    const breakdown = buildCashbackBreakdown({
+      info: info({ amount: '+$2.30' }),
+      cashback: row({
+        cashbackPercentage: 0.023,
+        cashbackPercentageSource: 'Tier',
+        projectedUsdValue: 2.3,
+        cashbackBand: band(),
+      }),
+      purchaseUsd: 100,
+      rewardsData: bandedRewards(),
+      now: NOW,
+    });
+
+    expect(breakdown).toMatchObject({
+      typeLabel: 'Standard',
+      rateLabel: '3.5% + 1.5%',
+      tierLabel: 'Core',
+      band: {
+        spentRowLabel: 'Spent this month',
+        spentLabel: '$1,260',
+        note: 'This purchase crossed $1,200 for the month: $40.00 earns 3.5% and $60.00 earns 1.5%.',
+      },
+    });
+    // Prime's band still had room for the whole purchase: $100 at 4.5%.
+    expect(footerText(breakdown)).toBe(
+      'Prime would have paid you $4.50 on this purchase, plus 10% on subscriptions. ',
+    );
+  });
+
+  it('explains a purchase past the band at the base rate (Figma 31621:17343)', () => {
+    const breakdown = buildCashbackBreakdown({
+      info: info({ amount: '+$1.50' }),
+      cashback: row({
+        cashbackPercentage: 0.015,
+        cashbackPercentageSource: 'Tier',
+        projectedUsdValue: 1.5,
+        cashbackBand: band({ spendBeforeUsd: 1300, fullRateSpendUsd: 0, baseRateSpendUsd: 100 }),
+      }),
+      purchaseUsd: 100,
+      rewardsData: bandedRewards(),
+      now: NOW,
+    });
+
+    // The stored 1.5% matches no tier's launch rate; the band names the tier.
+    expect(breakdown).toMatchObject({
+      rateLabel: '1.5%',
+      tierLabel: 'Core',
+      band: {
+        spentLabel: '$1,400',
+        note: 'You passed $1,200 this month, so this purchase earns 1.5%. Back to 3.5% on the 1st.',
+      },
+    });
+  });
+
+  it('prices the upsell on the next tier’s band, not its flat rate', () => {
+    // $2,460 spent before: Prime's $2,500 band had $40 of room, so Prime would
+    // have paid $40 at 4.5% + $60 at 1.5% = $2.70, not 4.5% of $100.
+    const breakdown = buildCashbackBreakdown({
+      info: info({ amount: '+$1.50' }),
+      cashback: row({
+        cashbackPercentage: 0.015,
+        cashbackPercentageSource: 'Tier',
+        projectedUsdValue: 1.5,
+        cashbackBand: band({ spendBeforeUsd: 2460, fullRateSpendUsd: 0, baseRateSpendUsd: 100 }),
+      }),
+      purchaseUsd: 100,
+      rewardsData: bandedRewards(),
+      now: NOW,
+    });
+
+    expect(footerText(breakdown)).toBe(
+      'Prime would have paid you $2.70 on this purchase, plus 10% on subscriptions. ',
+    );
+  });
+
+  it('sells nothing when the next tier’s band would not have paid more', () => {
+    // Past Prime's band as well: Prime pays the same base rate.
+    const breakdown = buildCashbackBreakdown({
+      info: info({ amount: '+$1.50' }),
+      cashback: row({
+        cashbackPercentage: 0.015,
+        cashbackPercentageSource: 'Tier',
+        projectedUsdValue: 1.5,
+        cashbackBand: band({ spendBeforeUsd: 3000, fullRateSpendUsd: 0, baseRateSpendUsd: 100 }),
+      }),
+      purchaseUsd: 100,
+      rewardsData: bandedRewards(),
+      now: NOW,
+    });
+
+    expect(breakdown.footer?.kind).not.toBe('upsell');
+  });
+
+  it('reads a row the band did not price, or has not split yet, off its stored rate', () => {
+    for (const cashbackBand of [band({ priced: false }), band({ pending: true })]) {
+      const breakdown = buildCashbackBreakdown({
+        info: info({ amount: '+$5.00' }),
+        cashback: row({ cashbackPercentage: 0.05, projectedUsdValue: 5, cashbackBand }),
+        purchaseUsd: 100,
+        rewardsData: bandedRewards(),
+        now: NOW,
+      });
+
+      expect(breakdown.rateLabel).toBe('5%');
+      expect(breakdown.band).toBeUndefined();
+      expect(breakdown.footer?.kind).not.toBe('upsell');
+    }
+  });
+
+  it('leaves a row from before bands exactly as it was', () => {
+    const breakdown = buildCashbackBreakdown({
+      info: info(),
+      cashback: row({
+        cashbackPercentage: 0.03,
+        cashbackPercentageSource: 'Tier',
+        projectedUsdValue: 3,
+      }),
+      purchaseUsd: 100,
+      rewardsData: rewards(RewardsTier.CORE),
+      now: NOW,
+    });
+
+    expect(breakdown).toMatchObject({ rateLabel: '3%', tierLabel: 'Core' });
+    expect(breakdown.band).toBeUndefined();
+  });
+});

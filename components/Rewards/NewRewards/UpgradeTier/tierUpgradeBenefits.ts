@@ -1,5 +1,6 @@
 import { formatCashbackRate } from '@/components/Rewards/NewRewards/categoryCashback';
-import { RewardsTier, TierBenefits } from '@/lib/types';
+import { formatBandRate, formatBandUsd } from '@/lib/cashbackBands';
+import { CashbackBandsTier, RewardsTier, TierBenefits } from '@/lib/types';
 
 /** One line of the tier card's benefit list. */
 export interface TierUpgradeBenefit {
@@ -59,9 +60,14 @@ const subscriptionLabel = (benefits: TierBenefits): string | undefined => {
  * Read the same `tier-benefits` payload as the comparison screen. Category
  * cashback names the eligible categories and quotes rides separately; paused
  * or unavailable categories are omitted.
+ *
+ * @param band The offered tier's cashback band, for a user the backend has put
+ * on bands: its rate is the cashback line, and its limit replaces the monthly
+ * cap, which a banded tier does not have.
  */
 export const resolveTierUpgradeBenefits = (
   benefits: TierBenefits | undefined,
+  band?: CashbackBandsTier,
 ): TierUpgradeBenefit[] => {
   if (!benefits) return [];
 
@@ -69,9 +75,11 @@ export const resolveTierUpgradeBenefits = (
   const ridesRate = benefits.subscriptionCategoryRates?.find(entry => entry.key === 'rides')?.rate;
 
   const lines: (TierUpgradeBenefit | null)[] = [
-    benefits.cardCashback?.title
-      ? { key: 'cashback', label: `${benefits.cardCashback.title} cashback` }
-      : null,
+    band
+      ? { key: 'cashback', label: `${formatBandRate(band.fullRate)} cashback` }
+      : benefits.cardCashback?.title
+        ? { key: 'cashback', label: `${benefits.cardCashback.title} cashback` }
+        : null,
     benefits.depositBoost?.title
       ? { key: 'yield-boost', label: `${benefits.depositBoost.title} yield boost` }
       : null,
@@ -79,15 +87,20 @@ export const resolveTierUpgradeBenefits = (
     isPositiveRate(ridesRate)
       ? { key: 'rides', label: `${formatCashbackRate(ridesRate)} on rides` }
       : null,
-    benefits.cardCashbackCap?.title
+    band
       ? {
           key: 'cashback-cap',
-          label: benefits.cardCashbackCap.title
-            .replace(/\s*\n\s*/g, ' ')
-            .replace(/^Up to\s+/i, '')
-            .replace(/\bmonthly$/, 'monthly cashback cap'),
+          label: `Full rate on your first ${formatBandUsd(band.limitUsd)} a month`,
         }
-      : null,
+      : benefits.cardCashbackCap?.title
+        ? {
+            key: 'cashback-cap',
+            label: benefits.cardCashbackCap.title
+              .replace(/\s*\n\s*/g, ' ')
+              .replace(/^Up to\s+/i, '')
+              .replace(/\bmonthly$/, 'monthly cashback cap'),
+          }
+        : null,
   ];
 
   return lines.filter((line): line is TierUpgradeBenefit => line !== null);

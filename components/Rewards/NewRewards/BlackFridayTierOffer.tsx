@@ -115,11 +115,17 @@ export default function BlackFridayTierPanel({
   tierName,
   countdown,
   scale: s,
+  standardCashbackRate = '5%',
 }: {
   offer: BlackFridayOffer;
   tierName: string;
   countdown: string;
   scale: number;
+  /**
+   * The tier's own rate the campaign rate replaces. The API's band rate for a
+   * user on cashback bands; the launch rate otherwise.
+   */
+  standardCashbackRate?: string;
 }) {
   const discount = Math.round((1 - offer.saleUsd / offer.beforeUsd) * 100);
   const lock = offer.lockFuse ? `, or lock ${formatBlackFridayFuse(offer.lockFuse)} FUSE` : '';
@@ -167,8 +173,8 @@ export default function BlackFridayTierPanel({
             heading="Cashback this week"
             detail={
               offer.cashbackCap
-                ? `Instead of 5%, up to ${offer.cashbackCap} a month`
-                : 'Instead of 5%'
+                ? `Instead of ${standardCashbackRate}, up to ${offer.cashbackCap} a month`
+                : `Instead of ${standardCashbackRate}`
             }
             scale={s}
           />
