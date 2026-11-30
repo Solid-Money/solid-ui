@@ -19,17 +19,14 @@ const mockDeployment = {
 };
 let mockTokens: TokenBalance[];
 let mockCardDetailsError: boolean;
+let mockDeployments: any;
 
 jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/hooks/useBalances', () => ({
   useBalances: () => ({ tokens: mockTokens, isLoading: false }),
 }));
 jest.mock('@/hooks/useEuroSpendEnablement', () => ({
-  useCardSpendDeployments: () => ({
-    data: { deployments: [mockDeployment] },
-    isPending: false,
-    isError: false,
-  }),
+  useCardSpendDeployments: () => mockDeployments,
 }));
 jest.mock('@/hooks/useSpendOrder', () => ({ useSpendOrder: () => ({ excluded: [] }) }));
 jest.mock('@/hooks/useVaultExchangeRate', () => ({
@@ -70,6 +67,7 @@ const readBalance = () => {
 beforeEach(() => {
   mockTokens = [holding('soEUR', soEurAddress, 0)];
   mockCardDetailsError = true;
+  mockDeployments = { data: { deployments: [mockDeployment] }, isPending: false, isError: false };
 });
 
 it('reports unavailable when card details fail and leave held soEUR unpriced', () => {
@@ -84,4 +82,20 @@ it('uses a Base EURC quote even when card details fail', () => {
 it('keeps a successful card details read without a euro rate distinct from a failed read', () => {
   mockCardDetailsError = false;
   expect(readBalance()).toMatchObject({ isError: false });
+});
+
+describe('countsBase', () => {
+  it('is true when the card spends an asset held on Base', () => {
+    expect(readBalance()).toMatchObject({ countsBase: true });
+  });
+
+  it('is false when the card spends nothing on Base', () => {
+    mockDeployments = { data: { deployments: [] }, isPending: false, isError: false };
+    expect(readBalance()).toMatchObject({ baseUsd: 0, countsBase: false });
+  });
+
+  it('is true when the list that would say so failed', () => {
+    mockDeployments = { data: undefined, isPending: false, isError: true };
+    expect(readBalance()).toMatchObject({ countsBase: true, isError: true });
+  });
 });

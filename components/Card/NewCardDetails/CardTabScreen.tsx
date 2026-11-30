@@ -98,10 +98,10 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
     !isBalanceLoading && displayBalance !== undefined
       ? formatBalance(displayBalance, symbol)
       : null;
-  // The tile shows `availableToSpend`. A balance that failed to load leaves Cash and Smart
-  // unknown; Credit does not count on it.
+  // The tile shows `availableToSpend`. A balance that failed to load leaves it unknown wherever
+  // it counts cash: Cash and Smart, and Credit while Base is still on its own cash.
   const tileFigures = isWirex
-    ? isSpendableError && figures.mode !== 'credit'
+    ? isSpendableError && figures.availableCountsCash
       ? { ...figures, availableToSpend: '—' }
       : figures
     : {

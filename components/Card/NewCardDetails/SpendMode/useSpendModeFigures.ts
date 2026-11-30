@@ -69,6 +69,12 @@ export interface SpendModeFigures {
   availableUsd: number | null;
   /** {@link availableUsd} as the tile shows it: "$36.54", or "—" when it cannot be known. */
   availableToSpend: string;
+  /**
+   * Whether {@link availableUsd} counts any cash: Fuse or Base is, or could be, in Cash or Smart.
+   * Then a balance that failed to load leaves the figure unknown. False when both sides lend
+   * credit alone, or Base is the only side on cash and the card spends nothing held there.
+   */
+  availableCountsCash: boolean;
 
   /** Whether there is a loan at all. What gates the Repay button. */
   hasPosition: boolean;
@@ -141,6 +147,7 @@ export const useSpendModeFigures = (): SpendModeFigures => {
   const {
     data: cashBalanceUsd,
     baseUsd: baseCashUsd,
+    countsBase: countsBaseCash,
     isLoading: isBalanceLoading,
   } = useCardSpendableBalanceUSD();
   // Base's line, for a cardholder live there — soEUR and the crypto Base takes back it, and
@@ -262,6 +269,8 @@ export const useSpendModeFigures = (): SpendModeFigures => {
       },
       availableUsd: isAvailableKnown ? Number(availableMicro) / Number(ONE_USD) : null,
       availableToSpend: isAvailableKnown ? formatMicroUsd(availableMicro) : '—',
+      availableCountsCash:
+        mode !== 'credit' || (countsBaseCash && baseModes.some(baseMode => baseMode !== 'credit')),
 
       hasPosition: debt > 0n,
       canBorrow,
@@ -282,6 +291,7 @@ export const useSpendModeFigures = (): SpendModeFigures => {
     borrowApyPerSecond,
     cashBalanceUsd,
     baseCashUsd,
+    countsBaseCash,
     baseHeadroom,
     baseOwnMode,
     isBaseModeLoading,

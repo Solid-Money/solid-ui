@@ -71,11 +71,14 @@ export const useCardSpendableAssets = (): CardSpendableAsset[] => {
  * stands in for it. `isSoEurPricePending` is that wait alone, for a screen that ignores the rest.
  *
  * `baseUsd` is the part of `data` held on Base. One card payment is paid by one instance, so a
- * figure for what a single payment can use needs the two sides apart.
+ * figure for what a single payment can use needs the two sides apart. `countsBase` says whether
+ * anything on Base can be in it at all: an asset the card spends lives there, or the list that
+ * would say so failed. False means `baseUsd` is zero whatever the balances read.
  */
 export const useCardSpendableBalanceUSD = (): {
   data: number;
   baseUsd: number;
+  countsBase: boolean;
   isLoading: boolean;
   isSoEurPricePending: boolean;
   isError: boolean;
@@ -120,6 +123,10 @@ export const useCardSpendableBalanceUSD = (): {
     [tokens, assets, soEurUsd],
   );
   const isDeploymentsUnanswered = isPending && fetchStatus !== 'idle';
+  const isDeploymentsUnavailable = isDeploymentsError && deployments === undefined;
+  const countsBase =
+    isDeploymentsUnavailable ||
+    assets.some(asset => asset.chainIds?.includes(BASE_SPEND_DEPLOYMENT.chainId));
   const isSoEurPricePending =
     !!soEurAsset &&
     ((soEurRate.isPending && soEurRate.fetchStatus !== 'idle') ||
@@ -128,11 +135,12 @@ export const useCardSpendableBalanceUSD = (): {
   return {
     data,
     baseUsd,
+    countsBase,
     isLoading: isLoading || isDeploymentsUnanswered || isSoEurPricePending,
     isSoEurPricePending,
     isError:
       !!error ||
-      (isDeploymentsError && deployments === undefined) ||
+      isDeploymentsUnavailable ||
       (holdsSpendableSoEur && (soEurRate.isError || isCardRateUnavailable)),
   };
 };

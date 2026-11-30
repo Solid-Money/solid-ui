@@ -159,4 +159,28 @@ describe('useSpendModeFigures: what one payment can use', () => {
     expect(availableUsd).toBeNull();
     expect(availableToSpend).toBe('—');
   });
+
+  test('says whether the figure counts cash, so a failed balance can blank it', () => {
+    // Cash and Smart always do.
+    expect(read().availableCountsCash).toBe(true);
+
+    // Credit on both sides: credit alone, whatever the balances read.
+    mockRegistration = { ...mockRegistration, mode: 'credit', position: fuseCredit(100) };
+    mockCash = { data: 0, baseUsd: 0, countsBase: true, isLoading: false };
+    mockBaseMode = baseModeIs('credit');
+    expect(read().availableCountsCash).toBe(false);
+
+    // Fuse on Credit, Base left on Cash: Base's cash is in the figure.
+    mockBaseMode = baseModeIs('cash');
+    expect(read().availableCountsCash).toBe(true);
+
+    // Base's mode unreadable: it could be on cash.
+    mockBaseMode = { mode: null, isLoading: false, isError: true };
+    expect(read().availableCountsCash).toBe(true);
+
+    // The card spends nothing held on Base: there is no Base cash to miss.
+    mockCash = { data: 0, baseUsd: 0, countsBase: false, isLoading: false };
+    mockBaseMode = baseModeIs(null);
+    expect(read().availableCountsCash).toBe(false);
+  });
 });

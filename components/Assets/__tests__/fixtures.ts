@@ -103,6 +103,7 @@ export const spendFixture: SpendModeFigures = {
   segmentValue: { cash: '$228.40', credit: '$1,650.00', smart: '$1,650.00' },
   availableUsd: 1650,
   availableToSpend: '$1,650.00',
+  availableCountsCash: false,
   hasPosition: true,
   canBorrow: true,
   showsBorrowPosition: true,
