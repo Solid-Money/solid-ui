@@ -272,13 +272,16 @@ export const useCreateAiApiKey = () => {
         return withRefreshToken(create);
       }
     },
-    onSuccess: result => {
+    // The email of the account the key is made for, read as the request
+    // starts: by the time it resolves, another account may be selected.
+    onMutate: () => ({ email: selectedUser()?.email }),
+    onSuccess: (result, _input, started) => {
       if (!result) return;
       invalidate();
       // No `ai_api_key_created` from here: the backend sends it once the key
       // exists, with the key's id, limit and the user's key count. This is the
       // Google Ads conversion, which needs the browser's ad click.
-      pushApiKeyCreated(result.key.id, selectedUser()?.email);
+      pushApiKeyCreated(result.key.id, started?.email);
     },
     onError: error => {
       track(TRACKING_EVENTS.AI_API_KEY_CREATE_FAILED, {

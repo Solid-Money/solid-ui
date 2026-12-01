@@ -6,6 +6,7 @@ import { confirmAiApiBilling, createAiApiKey } from '@/lib/api/ai-api';
 import { executeTransactions } from '@/lib/execute';
 import { pushApiKeyCreated } from '@/lib/gtm';
 import { publicClient } from '@/lib/wagmi';
+import { useUserStore } from '@/store/useUserStore';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 
@@ -147,4 +148,29 @@ it('pushes no conversion when the key isn’t created', async () => {
   });
 
   expect(pushApiKeyCreated).not.toHaveBeenCalled();
+});
+
+it('sends the email of the account that asked, even if another is selected by the time the key exists', async () => {
+  let respond: (value: unknown) => void = () => {};
+  jest.mocked(createAiApiKey).mockReturnValue(new Promise(resolve => (respond = resolve)) as any);
+  const state = useUserStore.getState();
+  const before = state.users;
+
+  try {
+    await act(async () => {
+      const pending = creator.createKey({ name: 'Agent', monthlyLimitUsd: 20 });
+      // Let the request go out as Ada, then switch to Bob before it returns.
+      await Promise.resolve();
+      state.users = [
+        { ...before[0], selected: false },
+        { userId: 'user-2', email: 'bob@example.com', selected: true },
+      ];
+      respond({ key: { id: 'key-1' }, secret: 'sk' });
+      await pending;
+    });
+  } finally {
+    state.users = before;
+  }
+
+  expect(pushApiKeyCreated).toHaveBeenCalledWith('key-1', 'ada@example.com');
 });
