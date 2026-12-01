@@ -2637,6 +2637,12 @@ export interface RewardsUserData {
    * shown; absent means today's capped program, unchanged.
    */
   cashbackBands?: RewardsCashbackBands;
+  /**
+   * The user is on cashback bands even when {@link cashbackBands} is absent —
+   * their band could not be read just now, or a rate pinned to them is shown
+   * instead. Absent on older backends.
+   */
+  onCashbackBands?: boolean;
   /** Whether the user has joined the new rewards program. */
   hasOptedIn?: boolean;
   /** The user's old Solid Points total prior to conversion. */

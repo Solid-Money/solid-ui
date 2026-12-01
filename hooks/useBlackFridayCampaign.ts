@@ -3,8 +3,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { usePromotionsBanners } from '@/hooks/usePromotionsBanners';
 import { useRewardsUserData, useTierBenefits } from '@/hooks/useRewards';
 import { useTierMembership } from '@/hooks/useTierMembership';
-import { blackFridayOffer, blackFridayOfferForBands } from '@/lib/blackFriday';
-import { resolveCashbackBands } from '@/lib/cashbackBands';
+import { blackFridayOffer, blackFridayOfferForCardholder } from '@/lib/blackFriday';
 import { canPayCashFor, findOffer } from '@/lib/tierUpgrade';
 import { RewardsTier } from '@/lib/types';
 
@@ -41,12 +40,12 @@ export function useBlackFridayPromotion() {
   });
   const { data: benefits, isError: benefitsError } = useTierBenefits({ enabled: !!banner });
   // A cardholder on cashback bands earns their band's own rate, with no cap:
-  // the campaign's promotional cashback is not offered to them.
+  // the campaign's promotional cashback is not offered to them — nor shown to
+  // anyone until their rewards data says which program they are on.
   const { data: rewardsData } = useRewardsUserData({ enabled: !!banner });
-  const cashbackBands = resolveCashbackBands(rewardsData);
   const campaignOffer = (tier: RewardsTier) => {
     const offer = !membershipError && membership?.enabled ? findOffer(membership, tier) : undefined;
-    return blackFridayOfferForBands(
+    return blackFridayOfferForCardholder(
       blackFridayOffer(
         tier,
         offer && canPayCashFor(offer, membership?.contracts) ? offer : undefined,
@@ -54,7 +53,7 @@ export function useBlackFridayPromotion() {
         campaign,
       ),
       tier,
-      cashbackBands,
+      rewardsData,
     );
   };
   const prime = campaignOffer(RewardsTier.PRIME);

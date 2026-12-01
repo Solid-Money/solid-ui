@@ -1,8 +1,8 @@
-import { cashbackBandForTier } from '@/lib/cashbackBands';
+import { cashbackBandForTier, resolveCashbackBands } from '@/lib/cashbackBands';
 import { offerFirstYearFeeUsd } from '@/lib/tierUpgrade';
 import { RewardsTier } from '@/lib/types';
 
-import type { RewardsCashbackBands, TierBenefits, TierOffer } from '@/lib/types';
+import type { RewardsCashbackBands, RewardsUserData, TierBenefits, TierOffer } from '@/lib/types';
 
 export const BLACK_FRIDAY_PREVIEW_END = '2026-12-04T00:00:00Z';
 
@@ -139,6 +139,30 @@ export const blackFridayOfferForBands = (
         cashbackOnBands: true,
       }
     : offer;
+
+/**
+ * The offer as this cardholder is shown it, from their rewards data.
+ *
+ * - On cashback bands: {@link blackFridayOfferForBands}, with the tier's band rate.
+ * - Known to be on the capped program: the offer untouched.
+ * - Not known yet — the rewards data still loading, or failed with nothing
+ *   cached — or on bands whose band could not be read: the campaign's
+ *   promotional cashback is held back. The 10% must not be shown to someone it
+ *   may not apply to; the sale itself still stands.
+ */
+export const blackFridayOfferForCardholder = (
+  offer: BlackFridayOffer | undefined,
+  tier: RewardsTier,
+  rewards: Pick<RewardsUserData, 'cashbackBands' | 'onCashbackBands'> | undefined,
+): BlackFridayOffer | undefined => {
+  if (!offer) return offer;
+  const bands = rewards ? resolveCashbackBands(rewards) : undefined;
+  if (bands) return blackFridayOfferForBands(offer, tier, bands);
+  if (!rewards || rewards.onCashbackBands) {
+    return { ...offer, cashback: undefined, cashbackCap: undefined };
+  }
+  return offer;
+};
 
 export const formatBlackFridayFuse = (amount: number) =>
   `${(amount / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 })}K`;
