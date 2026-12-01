@@ -14,6 +14,7 @@ import {
 } from '@/constants/stocksCore';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { CARD_SPEND_DEPLOYMENTS_QUERY_KEY } from '@/hooks/useEuroSpendEnablement';
+import { useStocksAccess } from '@/hooks/useStocksAccess';
 import useUser from '@/hooks/useUser';
 import { Safe_ABI } from '@/lib/abis/Safe';
 import { SolidCashModuleV2_ABI } from '@/lib/abis/SolidCashModuleV2';
@@ -238,7 +239,9 @@ export const useStocksTurnOn = () => {
   const { user, safeAA } = useUser();
   const queryClient = useQueryClient();
   const safeAddress = user?.safeAddress as Address | undefined;
-  const isConfigured = isStocksCoreConfigured();
+  const { isEnabled: hasStocksAccess } = useStocksAccess();
+  // Off without a v3 core in this build, or for a user outside the server's Stocks cohort.
+  const isConfigured = isStocksCoreConfigured() && hasStocksAccess;
 
   const acceptedVersion = useStocksConsentStore(state =>
     safeAddress ? state.accepted[safeAddress.toLowerCase()] : undefined,

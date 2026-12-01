@@ -1495,6 +1495,13 @@ export interface DepositTokensAccessResponse {
   reason: 'cohort' | 'open' | 'not-in-cohort';
 }
 
+/** `GET /accounts/v1/wirex/stocks/access`. Whether to offer Turn on Stocks. See useStocksAccess. */
+export interface StocksAccessResponse {
+  enabled: boolean;
+  /** `cohort` — tagged "Stocks" on the internal team. `open` — rolled out to everyone. */
+  reason: 'cohort' | 'open' | 'not-in-cohort';
+}
+
 export interface CardSpendModeAccessResponse {
   /** Whether to render the spend-mode card and the borrow position at all. */
   enabled: boolean;

@@ -175,6 +175,7 @@ import {
   SourceDepositInstructions,
   StatementDownload,
   StatementFormat,
+  StocksAccessResponse,
   StoreReviewPromptedResponse,
   SubmitPersonaKycResponse,
   SumsubSessionFlow,
@@ -5065,6 +5066,26 @@ export const getDepositTokensAccess = async (): Promise<DepositTokensAccessRespo
 
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/deposit/tokens/access`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
+/** Whether Turn on Stocks may be offered to this user — see useStocksAccess. */
+export const getStocksAccess = async (): Promise<StocksAccessResponse> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/stocks/access`,
     {
       headers: {
         ...getPlatformHeaders(),
