@@ -18,6 +18,7 @@ import {
 } from '@/lib/api/ai-api';
 import { showErrorToast } from '@/lib/errors';
 import { executeTransactions, USER_CANCELLED_TRANSACTION } from '@/lib/execute';
+import { pushApiKeyCreated } from '@/lib/gtm';
 import { withRefreshToken } from '@/lib/utils';
 import { publicClient } from '@/lib/wagmi';
 import { useUserStore } from '@/store/useUserStore';
@@ -41,7 +42,8 @@ const BILLING_CHAINS: Record<number, Chain> = { [base.id]: base };
 export const aiApiQueryKey = (userId?: string) => ['ai-api', userId] as const;
 
 /** The account the app is signed in as right now. */
-const selectedUserId = () => useUserStore.getState().users.find(user => user.selected)?.userId;
+const selectedUser = () => useUserStore.getState().users.find(user => user.selected);
+const selectedUserId = () => selectedUser()?.userId;
 
 /**
  * `send`, for the account selected now and only while it stays selected:
@@ -274,7 +276,9 @@ export const useCreateAiApiKey = () => {
       if (!result) return;
       invalidate();
       // No `ai_api_key_created` from here: the backend sends it once the key
-      // exists, with the key's id, limit and the user's key count.
+      // exists, with the key's id, limit and the user's key count. This is the
+      // Google Ads conversion, which needs the browser's ad click.
+      pushApiKeyCreated(result.key.id, selectedUser()?.email);
     },
     onError: error => {
       track(TRACKING_EVENTS.AI_API_KEY_CREATE_FAILED, {
