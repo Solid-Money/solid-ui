@@ -163,7 +163,7 @@ it('sends the email of the account that asked, even if another is selected by th
       await Promise.resolve();
       state.users = [
         { ...before[0], selected: false },
-        { userId: 'user-2', email: 'bob@example.com', selected: true },
+        { userId: 'user-2', email: 'bob@example.com', selected: true } as any,
       ];
       respond({ key: { id: 'key-1' }, secret: 'sk' });
       await pending;
