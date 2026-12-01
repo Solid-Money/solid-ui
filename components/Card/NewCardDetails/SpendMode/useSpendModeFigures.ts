@@ -153,13 +153,19 @@ export const useSpendModeFigures = (): SpendModeFigures => {
   } = useCardSpendableBalanceUSD();
   // Base's line, for a cardholder live there — soEUR and the crypto Base takes back it, and
   // the registration above reads Fuse alone. The same query the card pane and the picker read.
-  const { isLive: borrowsOnBase, isLoading: isBaseAccessLoading } = useBaseCreditInstance();
+  const {
+    isLive: borrowsOnBase,
+    isLoading: isBaseAccessLoading,
+    isUnanswered: isBaseGateUnanswered,
+  } = useBaseCreditInstance();
   const { base: baseCredit } = useCardCreditPositions({ enabled: borrowsOnBase });
   const baseHeadroom = baseCredit.data?.creditHeadroomUsd ?? 0n;
   // Pending and not idle, not `isLoading`: a read paused offline has no answer either.
   const isBaseCreditLoading = baseCredit.isPending && baseCredit.fetchStatus !== 'idle';
-  // Failed with nothing cached: Base's half is unknown, not zero.
-  const isBaseCreditUnavailable = baseCredit.isError && baseCredit.data === undefined;
+  // Failed with nothing cached: Base's half is unknown, not zero. So is a gate that failed
+  // before it ever answered: the credit read never runs then, and reports no error of its own.
+  const isBaseCreditUnavailable =
+    (baseCredit.isError || isBaseGateUnanswered) && baseCredit.data === undefined;
   // The mode Base itself holds. A switch that reached Fuse and not Base leaves the two apart, and
   // Base then spends by its own mode whatever the card's mode reads.
   const {

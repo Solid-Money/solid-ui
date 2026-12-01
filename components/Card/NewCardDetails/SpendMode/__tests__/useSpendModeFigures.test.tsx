@@ -12,6 +12,7 @@ const usd = (dollars: number) => BigInt(Math.round(dollars * 1_000_000));
 let mockRegistration: any;
 let mockCash: any;
 let mockBaseLive: boolean;
+let mockBaseGateUnanswered: boolean;
 let mockBaseCredit: any;
 let mockBaseMode: any;
 jest.mock('@/hooks/useCardSpendRegistration', () => ({
@@ -22,7 +23,11 @@ jest.mock('@/hooks/useCardSpendableBalance', () => ({
   default: () => mockCash,
 }));
 jest.mock('@/hooks/useCardCreditPositions', () => ({
-  useBaseCreditInstance: () => ({ isLive: mockBaseLive, isLoading: false }),
+  useBaseCreditInstance: () => ({
+    isLive: mockBaseLive,
+    isLoading: false,
+    isUnanswered: mockBaseGateUnanswered,
+  }),
   useCardCreditPositions: () => ({ base: mockBaseCredit }),
   useBaseSpendMode: () => mockBaseMode,
 }));
@@ -76,6 +81,7 @@ beforeEach(() => {
   };
   mockCash = { data: 0, baseUsd: 0, isLoading: false };
   mockBaseLive = true;
+  mockBaseGateUnanswered = false;
   mockBaseCredit = baseCredit(0);
   mockBaseMode = baseModeIs('cash');
 });
@@ -158,6 +164,32 @@ describe('useSpendModeFigures: what one payment can use', () => {
     const { availableUsd, availableToSpend } = read();
     expect(availableUsd).toBeNull();
     expect(availableToSpend).toBe('—');
+  });
+
+  test('reads "—" when the Base gate failed before it answered, not the Fuse line alone', () => {
+    // The gate never said whether Base lends, so the Base credit read never ran: no data, no error.
+    mockRegistration = { ...mockRegistration, mode: 'credit', position: fuseCredit(100) };
+    mockCash = { data: 80, baseUsd: 80, countsBase: true, isLoading: false };
+    mockBaseLive = false;
+    mockBaseGateUnanswered = true;
+    mockBaseCredit = { data: undefined, isPending: true, fetchStatus: 'idle', isError: false };
+    mockBaseMode = { mode: null, isLoading: false, isError: true };
+
+    const { availableUsd, availableToSpend, segmentValue } = read();
+    expect(availableUsd).toBeNull();
+    expect(availableToSpend).toBe('—');
+    expect(segmentValue.credit).toBe('—');
+  });
+
+  test('a gate refetch that failed keeps the figure its last answer gave', () => {
+    // The last answer said no Base credit, so its zero is known.
+    mockRegistration = { ...mockRegistration, mode: 'credit', position: fuseCredit(100) };
+    mockCash = { data: 80, baseUsd: 80, countsBase: true, isLoading: false };
+    mockBaseLive = false;
+    mockBaseCredit = { data: undefined, isPending: true, fetchStatus: 'idle', isError: false };
+    mockBaseMode = { mode: null, isLoading: false, isError: true };
+
+    expect(read().availableToSpend).toBe('$100.00');
   });
 
   test('balances that failed with nothing cached leave a figure that counts cash unknown', () => {

@@ -515,6 +515,7 @@ export const useBaseCreditInstance = () => {
     isEnabled: isSpendModeCohort,
     isLoading: isAccessLoading,
     isError: isAccessError,
+    hasAnswer: hasAccessAnswer,
     refetch: refetchAccess,
   } = useCardSpendModeAccess();
   const {
@@ -555,11 +556,17 @@ export const useBaseCreditInstance = () => {
   // `isLive` reads false until both gates answer; this says whether that false is final yet.
   // A gate that failed leaves it false too, which is not a Safe with no Base loan.
   const isError = isAccessError || (isSpendModeCohort && isDeploymentsError);
+  // Failed with no earlier answer to fall back on. A refetch that failed keeps the last answer,
+  // and `isLive` with it, so that false is still a known one.
+  const isUnanswered =
+    (isAccessError && !hasAccessAnswer) ||
+    (isSpendModeCohort && isDeploymentsError && spendDeployments === undefined);
   return {
     isLive,
     collateralPreview,
     isLoading: isAccessLoading || isDeploymentsLoading,
     isError,
+    isUnanswered,
     /** Retries whichever gate failed. */
     refetchGate: () =>
       Promise.all([
