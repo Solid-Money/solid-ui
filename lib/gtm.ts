@@ -1,5 +1,7 @@
 import { Platform } from 'react-native';
 
+import { isProduction } from '@/lib/config';
+
 declare global {
   interface Window {
     dataLayer: any[];
@@ -226,3 +228,38 @@ export const trackGTMEvent = (event: string, params: Record<string, any>) => {
     console.error('Error pushing to GTM dataLayer:', error);
   }
 };
+
+/**
+ * Pushes `data` to the dataLayer exactly as given, for the Google Ads
+ * conversion and GA4 tags in GTM. Production web only: QA loads the same GTM
+ * container and shares the `.solid.xyz` gclid cookie, so a test there would
+ * count as an ad conversion.
+ *
+ * Not sent through `track()`: that also logs to Firebase, which reports to the
+ * same GA4 property GTM's tags do, and to Amplitude, where the backend already
+ * records these. Either would count them twice.
+ */
+const pushConversion = (data: { event: string } & Record<string, unknown>) => {
+  if (Platform.OS !== 'web' || !isProduction || typeof window === 'undefined') return;
+  try {
+    window.dataLayer = window.dataLayer || [];
+    window.dataLayer.push(data);
+  } catch (error) {
+    console.error('Error pushing to GTM dataLayer:', error);
+  }
+};
+
+/**
+ * A new AI API key exists. Call once per key, after the backend confirms it:
+ * Google Ads de-duplicates on `key_id`, and GTM hashes `user_email` before it
+ * sends it for enhanced conversions.
+ */
+export const pushApiKeyCreated = (keyId: string, userEmail?: string) =>
+  pushConversion({
+    event: 'api_key_created',
+    key_id: keyId,
+    ...(userEmail ? { user_email: userEmail } : {}),
+  });
+
+/** A new Solid account exists. */
+export const pushSignUp = () => pushConversion({ event: 'sign_up' });
