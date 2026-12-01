@@ -22,9 +22,23 @@ import { publicClient } from '@/lib/wagmi';
  * A stock vault's request is told apart on chain instead (`readOutcome`): the queue
  * emits `OnChainWithdrawSolved` or `OnChainWithdrawCancelled` with the request id,
  * once, so a finished request is looked up in those logs. Should the lookup fail
- * (an RPC that limits log ranges), it stays `finished`, read as soUSD's is.
+ * (an RPC that limits log ranges) or find neither event, it is `unresolved`: not yet
+ * known, so it is read again rather than shown as solved (see
+ * {@link isBaseWithdrawRequestSettled}).
  */
-export type BaseWithdrawRequestStatus = 'pending' | 'finished' | 'solved' | 'cancelled';
+export type BaseWithdrawRequestStatus =
+  | 'pending'
+  | 'finished'
+  | 'solved'
+  | 'cancelled'
+  | 'unresolved';
+
+/**
+ * Whether a request's status is final, so it need not be read again: anything but a
+ * request still in the queue, or a stock vault's whose ending could not be read yet.
+ */
+export const isBaseWithdrawRequestSettled = (status: BaseWithdrawRequestStatus): boolean =>
+  status !== 'pending' && status !== 'unresolved';
 
 export type BaseWithdrawRequest = {
   requestId: Hex;
@@ -48,8 +62,8 @@ const USDC_DECIMALS = 6;
 
 /**
  * How a request that left `queue` ended: solved or cancelled, read from the queue's
- * own events from the block it was made in. `finished` when neither is found or the
- * logs cannot be read.
+ * own events from the block it was made in. `unresolved` when neither is found or the
+ * logs cannot be read: a cancel must never read as a solve for want of a log.
  */
 async function readFinishedOutcome(
   queue: Address,
@@ -75,7 +89,7 @@ async function readFinishedOutcome(
   } catch (error) {
     console.warn('Could not read how a Base withdraw request ended:', error);
   }
-  return 'finished';
+  return 'unresolved';
 }
 
 /**

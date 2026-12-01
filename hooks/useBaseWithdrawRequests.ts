@@ -14,7 +14,11 @@ import { ADDRESSES } from '@/lib/config';
 import { isSoBtcConfigured, SOBTC_ADDRESSES, SOBTC_DECIMALS } from '@/lib/soBtc';
 import { isSoEthBaseConfigured } from '@/lib/soEthWithdraw';
 import { isSoUsdBaseConfigured } from '@/lib/soUsdWithdraw';
-import { BaseWithdrawRequest, readBaseWithdrawRequest } from '@/lib/soUsdWithdrawStatus';
+import {
+  BaseWithdrawRequest,
+  isBaseWithdrawRequestSettled,
+  readBaseWithdrawRequest,
+} from '@/lib/soUsdWithdrawStatus';
 import { ActivityEvent, TransactionStatus, TransactionType } from '@/lib/types';
 import { useActivityStore } from '@/store/useActivityStore';
 
@@ -134,10 +138,16 @@ export function useBaseWithdrawRequests(
             // read how it ended from its queue's events.
             { readOutcome: isStockVaultQueue(queue as Address) },
           ),
+        // Read again until final: a request still queued, or a stock vault's whose ending
+        // could not be read yet, is polled like a pending one.
         staleTime: (query: { state: { data?: BaseWithdrawRequest | null } }) =>
-          query.state.data && query.state.data.status !== 'pending' ? Infinity : PENDING_STALE_MS,
+          query.state.data && isBaseWithdrawRequestSettled(query.state.data.status)
+            ? Infinity
+            : PENDING_STALE_MS,
         refetchInterval: (query: { state: { data?: BaseWithdrawRequest | null } }) =>
-          query.state.data && query.state.data.status !== 'pending' ? false : PENDING_REFETCH_MS,
+          query.state.data && isBaseWithdrawRequestSettled(query.state.data.status)
+            ? false
+            : PENDING_REFETCH_MS,
         retry: 2,
       };
     }),

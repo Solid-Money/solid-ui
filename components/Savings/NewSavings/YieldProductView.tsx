@@ -142,8 +142,13 @@ export default function YieldProductView({
   const stock = getStockVault(vaultType);
   const formatAmount = (value: number | undefined) => formatYieldAmount(value, vaultType);
   // EUR Yield's rate is 0% for now, and so is a stock vault's until it has a rate history:
-  // shown as such rather than left blank.
-  const apyLabel = apy ? formatApyPercent(apy) : isEur || stock ? '0.0%' : undefined;
+  // shown as such rather than left blank. A stock vault's rate still loading is not that
+  // 0%: it keeps the loading state.
+  const apyLabel = apy
+    ? formatApyPercent(apy)
+    : isEur || (stock && !isApyLoading)
+      ? '0.0%'
+      : undefined;
   // Per day once that reaches a cent, else per month, as on Assets: a small balance would
   // otherwise read "+$0.00 today".
   const rate = Math.max(apy ?? 0, 0) / 100;

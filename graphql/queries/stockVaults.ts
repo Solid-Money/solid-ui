@@ -32,17 +32,28 @@ export type StockVaultTransactions = {
   withdraws: StockVaultWithdraw[];
 };
 
+/** Rows per page: The Graph's most per collection, which answers 100 when `first` is unset. */
+export const STOCK_VAULT_TRANSACTIONS_PAGE_SIZE = 1000;
+
+/** A page's rows carry their entity id, the cursor for the next page. */
+type Paged<T> = T & { id: string };
+
 /**
- * Every deposit and withdraw request of `address` across the eight stock vaults, in
- * one request: the activity list reads every vault's withdraws at once, and a vault's
- * own history picks its rows out by `vault { id }`.
+ * One page of `address`'s deposits across the eight stock vaults, in id order after
+ * `after` (`""` for the first page). Paged on `id_gt`, as `skip` stops at 5000.
  */
-export const GET_STOCK_VAULT_TRANSACTIONS_QUERY: TypedDocumentNode<
-  StockVaultTransactions,
-  { address: string }
+export const GET_STOCK_VAULT_DEPOSITS_QUERY: TypedDocumentNode<
+  { deposits: Paged<StockVaultDeposit>[] },
+  { address: string; first: number; after: string }
 > = gql`
-  query GetStockVaultTransactions($address: Bytes!) {
-    deposits(where: { receiver: $address }) {
+  query GetStockVaultDeposits($address: Bytes!, $first: Int!, $after: String!) {
+    deposits(
+      where: { receiver: $address, id_gt: $after }
+      orderBy: id
+      orderDirection: asc
+      first: $first
+    ) {
+      id
       vault {
         id
       }
@@ -54,7 +65,22 @@ export const GET_STOCK_VAULT_TRANSACTIONS_QUERY: TypedDocumentNode<
       shareAmount
       transactionHash
     }
-    withdraws(where: { user_: { id: $address } }) {
+  }
+`;
+
+/** One page of `address`'s withdraw requests across the eight stock vaults; as above. */
+export const GET_STOCK_VAULT_WITHDRAWS_QUERY: TypedDocumentNode<
+  { withdraws: Paged<StockVaultWithdraw>[] },
+  { address: string; first: number; after: string }
+> = gql`
+  query GetStockVaultWithdraws($address: Bytes!, $first: Int!, $after: String!) {
+    withdraws(
+      where: { user_: { id: $address }, id_gt: $after }
+      orderBy: id
+      orderDirection: asc
+      first: $first
+    ) {
+      id
       vault {
         id
       }

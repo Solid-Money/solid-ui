@@ -137,9 +137,14 @@ describe('on a stock vault queue', () => {
     await expect(read()).resolves.toMatchObject({ status: 'cancelled' });
   });
 
-  it('stays finished when the events cannot be read', async () => {
+  it('is unresolved, not finished, when the events cannot be read', async () => {
     mockClient.getContractEvents.mockRejectedValue(new Error('block range too wide'));
-    await expect(read()).resolves.toMatchObject({ status: 'finished' });
+    await expect(read()).resolves.toMatchObject({ status: 'unresolved' });
+  });
+
+  it('is unresolved when neither event is found yet', async () => {
+    eventsOf([], []);
+    await expect(read()).resolves.toMatchObject({ status: 'unresolved' });
   });
 
   it('ignores the soUSD queue for a request made on a stock queue', async () => {

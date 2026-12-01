@@ -50,7 +50,10 @@ jest.mock('@/hooks/useListedTokens', () => ({ useListedTokens: () => mockListedT
 // Base withdraw requests, keyed by request tx hash, as the queue read reports them.
 let mockBaseRequests: Record<
   string,
-  { requestId: string; status: 'pending' | 'finished' | 'solved' | 'cancelled' }
+  {
+    requestId: string;
+    status: 'pending' | 'finished' | 'solved' | 'cancelled' | 'unresolved';
+  }
 > = {};
 // Whether this build has the stocks subgraph, and what it holds.
 let mockHasStockSubgraph = false;
@@ -376,6 +379,17 @@ describe('Activity withdrawal status freshness', () => {
           renderer = create(<Probe />);
         });
         expect(stockOf()?.status).toBe(TransactionStatus.SUCCESS);
+      });
+
+      // A failed or empty event lookup is not a solve: a cancel must not read as SUCCESS.
+      it('stays processing while how it ended is not known yet', async () => {
+        useActivityStore.setState({ events: { account: [stockWithdrawal] } });
+        mockBaseRequests = { '0xaapl': { requestId: '0xreq', status: 'unresolved' } };
+        await act(async () => {
+          renderer = create(<Probe />);
+        });
+        expect(stockOf()?.status).toBe(TransactionStatus.PROCESSING);
+        expect(stockOf()?.requestId).toBeUndefined();
       });
 
       // Without a cancel activity of the user's own: the queue's event is enough.

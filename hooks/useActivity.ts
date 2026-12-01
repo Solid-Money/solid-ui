@@ -256,6 +256,11 @@ export function useActivity() {
       if (request.status === 'pending') {
         return { ...withRequestId, status: TransactionStatus.PROCESSING };
       }
+      // Left the queue, but how it ended is not known yet: neither a success nor a cancel
+      // until the queue's events say. No request id: it can no longer be cancelled.
+      if (request.status === 'unresolved') {
+        return { ...activity, status: TransactionStatus.PROCESSING };
+      }
       return request.status === 'cancelled' ||
         cancelledRequestIds.has(request.requestId.toLowerCase())
         ? { ...withRequestId, status: TransactionStatus.CANCELLED }

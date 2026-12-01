@@ -45,14 +45,20 @@ export default function SavingsScreenNew() {
   const insets = useSafeAreaInsets();
 
   const { vault: vaultParam } = useLocalSearchParams<{ vault?: string }>();
-  const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
-  const { data: stockHoldings } = useStockVaultHoldings();
+  const { isEnabled: isStockVaultsEnabled, isLoading: isAccessLoading } = useStockVaultsAccess();
+  const { data: stockHoldings, isLoading: isStockHoldingsLoading } = useStockVaultHoldings();
+  const isStockParam = isStockVaultType(vaultParam);
+  const holdsStockParam = isStockParam && (stockHoldings?.[vaultParam]?.shares ?? 0) > 0;
+  // A stock link waits for the answers that decide it, loading rather than showing USD Yield
+  // and then switching: access, and without access, whether the user holds that stock.
+  const isChoosingVault =
+    isStockParam &&
+    (isAccessLoading || (!isStockVaultsEnabled && !holdsStockParam && isStockHoldingsLoading));
   // A deep link to a vault this user is not offered opens USD Yield instead, unless they
   // hold it: a position already held always has its page.
   const vaultType =
     isVaultType(vaultParam) &&
-    (isVaultOffered(vaultParam, isStockVaultsEnabled) ||
-      (isStockVaultType(vaultParam) && (stockHoldings?.[vaultParam]?.shares ?? 0) > 0))
+    (isChoosingVault || isVaultOffered(vaultParam, isStockVaultsEnabled) || holdsStockParam)
       ? vaultParam
       : VaultType.USDC;
   const [isHelpOpen, setIsHelpOpen] = useState(false);
@@ -102,12 +108,14 @@ export default function SavingsScreenNew() {
         vaultReadUsd: balancesByVault?.[vaultType],
         walletUsd: walletVault?.balanceUSD,
       });
-  const isLoading = isEur
-    ? isEurLoading || isWalletVaultsLoading || eurValue === undefined
-    : isSavingsLoading ||
-      isWalletVaultsLoading ||
-      valuesByVault === undefined ||
-      portfolio.isLoading;
+  const isLoading =
+    isChoosingVault ||
+    (isEur
+      ? isEurLoading || isWalletVaultsLoading || eurValue === undefined
+      : isSavingsLoading ||
+        isWalletVaultsLoading ||
+        valuesByVault === undefined ||
+        portfolio.isLoading);
   const isFunded =
     balanceUsd > 0 ||
     hasSelectedVaultFunds(balancesByVault, vaultType, Boolean(walletVault?.tokens.length));

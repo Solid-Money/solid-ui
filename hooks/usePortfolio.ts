@@ -231,9 +231,8 @@ export function usePortfolio() {
       if (credit && escrowedValue === undefined) gaps.push(gapId('collateral', vaultKey));
       const apy = apys[vault.type];
       const stock = getStockVault(vault.type);
-      const price = stock
-        ? (stockHoldings?.[stock.type]?.priceUsd ?? 0)
-        : vault.type === VaultType.ETH
+      const price =
+        vault.type === VaultType.ETH
           ? Number(ethPrice.data)
           : vault.type === VaultType.FUSE
             ? Number(fusePrice.data)
@@ -241,12 +240,26 @@ export function usePortfolio() {
               ? Number(btcPrice.data)
               : 1;
       const valueUsd = parts.total;
+      const shares = vaultShareHoldings(wallet.tokens, collateral, vault.type);
+      // A stock position's amount in stock tokens is its shares (in the wallet and backing
+      // credit alike) at the accountant's rate, read whether or not the stock has a price.
+      // Unknown, never 0, when the rate could not be read.
+      const stockRate = stock ? stockHoldings?.[stock.type]?.rate : undefined;
+      const underlyingAmount = stock
+        ? shares.shareAmount === undefined
+          ? undefined
+          : stockRate
+            ? shares.shareAmount * stockRate
+            : undefined
+        : valueUsd !== undefined && price > 0
+          ? valueUsd / price
+          : undefined;
       return {
         vault,
         valueUsd,
-        ...vaultShareHoldings(wallet.tokens, collateral, vault.type),
+        ...shares,
         isComplete: parts.complete,
-        underlyingAmount: valueUsd !== undefined && price > 0 ? valueUsd / price : undefined,
+        underlyingAmount,
         backsCredit: heldCollateral.length > 0,
         apy: !apy.isAPYsLoading && apy.maxAPY > 0 ? apy.maxAPY : undefined,
       };
