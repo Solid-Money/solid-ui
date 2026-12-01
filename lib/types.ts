@@ -3971,6 +3971,15 @@ export interface TransfiStatusResponse {
    * (from the geo store) takes precedence when it has one.
    */
   kycProvider?: KycProvider;
+  /**
+   * On `needs_kyc` and `can_share`: the country (alpha-2) the user's TransFi
+   * profile would be opened under, when TransFi doesn't serve it. For a
+   * verified user that is where their verification says they live, not their
+   * ID document's country. When it is set, the flow shows "not available in
+   * your country" instead of starting a share or a verification that can only
+   * be refused. The status is left as it is for builds that don't read this.
+   */
+  unsupportedCountry?: string;
 }
 
 /**
