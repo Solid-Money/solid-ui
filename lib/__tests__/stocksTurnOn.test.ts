@@ -2,6 +2,7 @@ import { Address, decodeFunctionData, maxUint256 } from 'viem';
 
 import { Safe_ABI } from '@/lib/abis/Safe';
 import { SolidCashModuleV2_ABI } from '@/lib/abis/SolidCashModuleV2';
+import { SolidCashModuleV3_ABI } from '@/lib/abis/SolidCashModuleV3';
 import {
   buildStocksTurnOnTransactions,
   IN_FLIGHT_TTL_MS,
@@ -42,10 +43,15 @@ const snapshot = (overrides: Partial<StocksCoreSnapshot> = {}): StocksCoreSnapsh
   ...overrides,
 });
 
-/** Each call's function name, decoded against the ABI its target speaks (v3 keeps v2's). */
+/** Each call's function name, decoded against the ABI its target speaks. */
 const calls = (transactions: { to: Address; data: `0x${string}` }[]) =>
   transactions.map(transaction => {
-    const abi = transaction.to === SAFE ? Safe_ABI : SolidCashModuleV2_ABI;
+    const abi =
+      transaction.to === SAFE
+        ? Safe_ABI
+        : transaction.to === V3
+          ? SolidCashModuleV3_ABI
+          : SolidCashModuleV2_ABI;
     const decoded = decodeFunctionData({ abi, data: transaction.data });
     return { to: transaction.to, functionName: decoded.functionName, args: decoded.args };
   });

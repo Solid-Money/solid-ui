@@ -2,6 +2,7 @@ import { Address, encodeFunctionData, maxUint256 } from 'viem';
 
 import { Safe_ABI } from '@/lib/abis/Safe';
 import { SolidCashModuleV2_ABI } from '@/lib/abis/SolidCashModuleV2';
+import { SolidCashModuleV3_ABI } from '@/lib/abis/SolidCashModuleV3';
 import { buildModuleDisables, includesModule } from '@/lib/utils/safeModules';
 
 /**
@@ -13,9 +14,9 @@ import { buildModuleDisables, includesModule } from '@/lib/utils/safeModules';
  * spent-this-window carry over, because v3's `registerSafe` copies them from v2. A user with no
  * v2 card account only accepts the terms, which signs nothing.
  *
- * v3 is v2 with the 24-token cap removed, so every function called on it keeps its v2 signature
- * and is encoded with the v2 ABI. Switch to a generated v3 ABI once the contract is in
- * boring-vault (`src/spend-module/v3/`).
+ * v3 is v2 with the 24-token cap removed, so every function called on it keeps its v2 signature.
+ * Calls to v3 are encoded with its own ABI, generated from boring-vault's `ISolidCashModuleV3`
+ * (`lib/abis/SolidCashModuleV3.ts`); calls to v2 with v2's.
  */
 
 export type Transaction = { to: Address; data: `0x${string}` };
@@ -188,8 +189,7 @@ export const buildStocksTurnOnTransactions = (
       transactions.push({
         to: v3.address,
         data: encodeFunctionData({
-          // Same signature on v3: see the note at the top of this file.
-          abi: SolidCashModuleV2_ABI,
+          abi: SolidCashModuleV3_ABI,
           functionName: 'registerSafe',
           args: [v2.dailyLimitUsd, v2.monthlyLimitUsd, v2.timezoneOffset],
         }),

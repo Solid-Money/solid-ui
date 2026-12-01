@@ -18,6 +18,7 @@ import { useStocksAccess } from '@/hooks/useStocksAccess';
 import useUser from '@/hooks/useUser';
 import { Safe_ABI } from '@/lib/abis/Safe';
 import { SolidCashModuleV2_ABI } from '@/lib/abis/SolidCashModuleV2';
+import { SolidCashModuleV3_ABI } from '@/lib/abis/SolidCashModuleV3';
 import { track } from '@/lib/analytics';
 import { getCardSpendDeployments, getCardTransactions } from '@/lib/api';
 import { sanitizeTechnicalMessage } from '@/lib/errors';
@@ -182,14 +183,13 @@ export const readStocksCore = async (
       contracts: [
         {
           address: v3Address,
-          // v3 keeps v2's signatures, so v2's ABI reads it (see lib/stocksTurnOn.ts).
-          abi: SolidCashModuleV2_ABI,
+          abi: SolidCashModuleV3_ABI,
           functionName: 'isRegistered',
           args: [safeAddress],
         },
         {
           address: v3Address,
-          abi: SolidCashModuleV2_ABI,
+          abi: SolidCashModuleV3_ABI,
           functionName: 'isModuleEnabledOn',
           args: [safeAddress],
         },
