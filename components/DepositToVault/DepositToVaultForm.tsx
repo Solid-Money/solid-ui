@@ -600,6 +600,7 @@ function DepositToVaultForm() {
     formState: { errors, isValid },
     watch,
     reset,
+    resetField,
     setValue,
     trigger,
   } = useForm<DepositFormData>({
@@ -619,8 +620,9 @@ function DepositToVaultForm() {
   useEffect(() => {
     if (amountVaultRef.current === vault.type) return;
     amountVaultRef.current = vault.type;
-    setValue('amount', '', { shouldValidate: false });
-  }, [vault.type, setValue]);
+    // resetField, not setValue: the previous vault's error (its balance) goes too.
+    resetField('amount');
+  }, [vault.type, resetField]);
   const isSponsor = Number(watchedAmount) >= Number(vault.minimumAmount);
 
   const amountInputRef = useRef<TextInput>(null);
