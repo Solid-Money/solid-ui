@@ -4243,6 +4243,26 @@ export enum VaultType {
   BTC = 'btc',
 }
 
+/**
+ * The stock vaults on Base, one per Coinbase tokenized stock, valued in USD like the
+ * stock. Their values are the lowercase tickers the backend keys their APY by. See
+ * `constants/stockVaults`, which every per-vault detail of theirs comes from.
+ *
+ * Kept apart from {@link VaultType} on master until the stock vault screens (qa #2801)
+ * come over: joining it would make every `Record<VaultType, …>` list the stocks. On qa
+ * these are members of `VaultType` itself, with the same values.
+ */
+export enum StockVaultType {
+  AAPL = 'aapl',
+  NVDA = 'nvda',
+  AMZN = 'amzn',
+  MSFT = 'msft',
+  META = 'meta',
+  TSLA = 'tsla',
+  GOOGL = 'googl',
+  SPCX = 'spcx',
+}
+
 export interface SavingsDataQuality {
   balanceSource: 'on-chain' | 'cached' | 'fallback';
   rateSource: 'on-chain' | 'cached' | 'fallback';
