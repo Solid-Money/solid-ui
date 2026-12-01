@@ -5,7 +5,7 @@ import Toast from 'react-native-toast-message';
 import { Image } from 'expo-image';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ChevronDown, Fuel, Wallet } from 'lucide-react-native';
-import { Address, formatUnits } from 'viem';
+import { Address, formatUnits, parseUnits } from 'viem';
 import { base, fuse, mainnet } from 'viem/chains';
 import { z } from 'zod';
 import { useShallow } from 'zustand/react/shallow';
@@ -558,6 +558,18 @@ function DepositToVaultForm() {
               ? 'EURC'
               : 'USDC';
     const maxAmount = balanceAmount;
+    // The balance and minimum are compared in base units, never as floats, which can round
+    // two different amounts to the same number. An amount with more decimals than the
+    // token has cannot be sent at all.
+    const toUnits = (val: string): bigint | undefined => {
+      try {
+        return parseUnits(val.trim(), balanceDecimals);
+      } catch {
+        return undefined;
+      }
+    };
+    const balanceUnits = balanceForVault ?? 0n;
+    const minimumUnits = toUnits(String(vault.minimumAmount)) ?? 0n;
     // BTC balances need their decimals: formatNumber's default rounds 0.00049 BTC to 0.
     const formatLimit = (value: number) =>
       isBtcVault ? formatBtcAmount(value, '').trim() : formatNumber(value);
@@ -568,14 +580,17 @@ function DepositToVaultForm() {
         .refine(val => val !== '' && !isNaN(Number(val)), {
           error: 'Please enter a valid amount',
         })
-        .refine(val => Number(val) > 0, { error: 'Amount must be greater than 0' })
-        .refine(val => Number(val) >= Number(vault.minimumAmount), {
+        .refine(val => toUnits(val) !== undefined, {
+          error: `At most ${balanceDecimals} decimal places`,
+        })
+        .refine(val => (toUnits(val) ?? 0n) > 0n, { error: 'Amount must be greater than 0' })
+        .refine(val => (toUnits(val) ?? 0n) >= minimumUnits, {
           error: `Minimum ${vault.minimumAmount} ${tokenLabel}`,
         })
         .refine(val => !isNativeFuse || Number(val) >= Number(EXPO_PUBLIC_FUSE_GAS_RESERVE), {
           error: 'Amount too low',
         })
-        .refine(val => Number(val) <= maxAmount, {
+        .refine(val => (toUnits(val) ?? 0n) <= balanceUnits, {
           error: `Available balance is ${formatLimit(maxAmount)} ${tokenLabel}`,
         }),
     });
