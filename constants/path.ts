@@ -65,6 +65,7 @@ type Path = {
   CARD_INFO: Href;
   CARD_DEPOSIT: Route;
   CARD_TRANSACTIONS: Route;
+  CARD_PREVIOUS_TRANSACTIONS: Href;
   CARD_READY: Href;
   CARD_PENDING: Href;
   /**
@@ -163,6 +164,7 @@ export const path: Path = {
   CARD_INFO: { pathname: '/', params: { screen: CARD_INFO_SCREEN } } as Href,
   CARD_DEPOSIT: '/card/deposit',
   CARD_TRANSACTIONS: '/card/details/transactions',
+  CARD_PREVIOUS_TRANSACTIONS: '/card/details/previous-transactions' as Href,
   CARD_READY: '/card/ready' as Href,
   CARD_PENDING: '/card/pending' as Href,
   CARD_3DS: '/card/3ds' as Href,

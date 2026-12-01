@@ -3550,6 +3550,21 @@ export interface CardTransactionsResponse {
   data: CardTransaction[];
 }
 
+/**
+ * The history of a card the user replaced — a Rain card retired when they
+ * moved to Wirex — which the current card's feed no longer includes. `card`
+ * is null when they never replaced one.
+ */
+export interface PreviousCardTransactionsResponse extends CardTransactionsResponse {
+  card: {
+    provider: string;
+    /** When the card was replaced. */
+    retiredAt: string;
+    /** The currency the card was held in. */
+    currency: string;
+  } | null;
+}
+
 export enum PromiseStatus {
   PENDING = 'pending',
   FULFILLED = 'fulfilled',

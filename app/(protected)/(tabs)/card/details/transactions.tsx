@@ -3,7 +3,7 @@ import { ActivityIndicator, Platform, Pressable, RefreshControl, View } from 're
 import { useRouter } from 'expo-router';
 import { FlashList } from '@shopify/flash-list';
 import { useQueryClient } from '@tanstack/react-query';
-import { RotateCw } from 'lucide-react-native';
+import { ChevronRight, History, RotateCw } from 'lucide-react-native';
 
 import Loading from '@/components/Loading';
 import PageLayout from '@/components/PageLayout';
@@ -15,8 +15,9 @@ import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { useCardProvider } from '@/hooks/useCardProvider';
 import { cardTransactionsQueryKey, useCardTransactions } from '@/hooks/useCardTransactions';
+import { usePreviousCardTransactions } from '@/hooks/usePreviousCardTransactions';
 import getTokenIcon from '@/lib/getTokenIcon';
-import { CardTransaction, CardTransactionCategory } from '@/lib/types';
+import { CardProvider, CardTransaction, CardTransactionCategory } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import {
   formatCardAmountWithCurrency,
@@ -39,6 +40,13 @@ export default function CardTransactions() {
     isFetching,
   } = useCardTransactions();
   const { provider } = useCardProvider();
+  // Someone moved from a Rain card to Wirex: the feed above starts at the
+  // switch, so offer the replaced card's history alongside it.
+  const previousCard = usePreviousCardTransactions({
+    enabled: provider === CardProvider.WIREX,
+  });
+  const replacedCard = previousCard.data?.pages[0]?.card ?? null;
+  const replacedCount = previousCard.data?.pages[0]?.total_count ?? 0;
 
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
@@ -174,6 +182,24 @@ export default function CardTransactions() {
               )}
             </Pressable>
           </View>
+          {replacedCard && replacedCount > 0 && (
+            <Pressable
+              onPress={() => router.push(path.CARD_PREVIOUS_TRANSACTIONS)}
+              className="mb-4 flex-row items-center justify-between rounded-xl bg-card px-4 py-3 web:hover:opacity-80"
+            >
+              <View className="flex-1 flex-row items-center gap-3">
+                <History size={18} color="#A1A1AA" />
+                <View className="flex-1">
+                  <Text className="font-medium text-white">Previous card</Text>
+                  <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+                    {replacedCount} {replacedCard.currency} transaction
+                    {replacedCount === 1 ? '' : 's'} from before your new card
+                  </Text>
+                </View>
+              </View>
+              <ChevronRight size={18} color="#A1A1AA" />
+            </Pressable>
+          )}
         </View>
 
         {allTransactions.length ? (

@@ -140,6 +140,7 @@ import {
   OnrampAutomationRail,
   OnrampAutomationResponseDto,
   Points,
+  PreviousCardTransactionsResponse,
   ProductFeeQuote,
   ProductFeeRates,
   PromotionsBannerResponse,
@@ -3873,6 +3874,34 @@ export const getCardTransactions = async (
   } else if (page && page > 1) {
     url.searchParams.append('page', String(page));
   }
+
+  const response = await fetch(url.toString(), {
+    headers: {
+      ...getPlatformHeaders(),
+      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+    },
+    credentials: 'include',
+  });
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
+/**
+ * One page (100, newest first) of the transactions on the card the user
+ * replaced — the Rain card retired when they moved to Wirex.
+ */
+export const getPreviousCardTransactions = async (
+  page = 1,
+): Promise<PreviousCardTransactionsResponse> => {
+  const jwt = getJWTToken();
+
+  const url = new URL(
+    '/accounts/v1/cards/previous-card/transactions',
+    EXPO_PUBLIC_FLASH_API_BASE_URL,
+  );
+  if (page > 1) url.searchParams.append('page', String(page));
 
   const response = await fetch(url.toString(), {
     headers: {
