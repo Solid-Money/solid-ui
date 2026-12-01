@@ -46,14 +46,16 @@ export default function SavingsScreenNew() {
 
   const { vault: vaultParam } = useLocalSearchParams<{ vault?: string }>();
   const { isEnabled: isStockVaultsEnabled, isLoading: isAccessLoading } = useStockVaultsAccess();
-  const { data: stockHoldings, isLoading: isStockHoldingsLoading } = useStockVaultHoldings();
+  const { data: stockHoldings } = useStockVaultHoldings();
   const isStockParam = isStockVaultType(vaultParam);
   const holdsStockParam = isStockParam && (stockHoldings?.[vaultParam]?.shares ?? 0) > 0;
   // A stock link waits for the answers that decide it, loading rather than showing USD Yield
-  // and then switching: access, and without access, whether the user holds that stock.
+  // and then switching: access, and without access, whether the user holds that stock. The
+  // holdings are unknown until a read succeeds (still loading, or failed with nothing read
+  // yet): a held stock's link keeps loading through a failed read, and the 30 s poll retries.
   const isChoosingVault =
     isStockParam &&
-    (isAccessLoading || (!isStockVaultsEnabled && !holdsStockParam && isStockHoldingsLoading));
+    (isAccessLoading || (!isStockVaultsEnabled && !holdsStockParam && stockHoldings === undefined));
   // A deep link to a vault this user is not offered opens USD Yield instead, unless they
   // hold it: a position already held always has its page.
   const vaultType =

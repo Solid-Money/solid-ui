@@ -120,7 +120,7 @@ function DepositToVaultForm() {
   );
   const { user } = useUser();
   const { isScreenMedium } = useDimension();
-  const { vault, depositConfig } = useVaultDepositConfig();
+  const { vault, depositConfig, isVaultResolving } = useVaultDepositConfig();
   const { data: vaultExchangeRate } = useVaultExchangeRate(vault.name);
   const {
     ethereumTokens,
@@ -611,6 +611,16 @@ function DepositToVaultForm() {
   });
 
   const watchedAmount = watch('amount');
+
+  // An amount is entered for one product: when the vault changes under it (picked again,
+  // or a stored stock vault resolved by the access answer), it is cleared rather than
+  // carried over and deposited into a product the user did not enter it for.
+  const amountVaultRef = useRef(vault.type);
+  useEffect(() => {
+    if (amountVaultRef.current === vault.type) return;
+    amountVaultRef.current = vault.type;
+    setValue('amount', '', { shouldValidate: false });
+  }, [vault.type, setValue]);
   const isSponsor = Number(watchedAmount) >= Number(vault.minimumAmount);
 
   const amountInputRef = useRef<TextInput>(null);
@@ -809,7 +819,7 @@ function DepositToVaultForm() {
   };
 
   const isFormDisabled = () => {
-    return isBtcEoaOnBase || isLoading || !isValid || !watchedAmount;
+    return isBtcEoaOnBase || isVaultResolving || isLoading || !isValid || !watchedAmount;
   };
 
   return (
