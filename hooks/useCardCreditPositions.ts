@@ -613,6 +613,7 @@ export const useBaseSpendMode = ({
     moduleAddress,
     isLoading: isGateLoading,
     isError: isGateError,
+    isUnanswered: isGateUnanswered,
     refetchGate,
   } = useBaseCreditInstance();
   const canRead = isLive && !!safeAddress && !!moduleAddress;
@@ -632,7 +633,9 @@ export const useBaseSpendMode = ({
       enabled &&
       !hasAnswer &&
       (isGateLoading || (canRead && query.isPending && query.fetchStatus !== 'idle')),
-    isError: enabled && !hasAnswer && (isGateError || (canRead && query.isError)),
+    // A gate whose refetch failed keeps its last answer, so "no Base" is still a known one;
+    // only a gate that never answered leaves Base unreadable.
+    isError: enabled && !hasAnswer && (isGateUnanswered || (canRead && query.isError)),
     // Only what failed: a manual refetch ignores `enabled` and would read without an address.
     refetch: () =>
       isGateError ? refetchGate() : canRead ? query.refetch() : Promise.resolve(undefined),
