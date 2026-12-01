@@ -239,9 +239,10 @@ export const useStocksTurnOn = () => {
   const { user, safeAA } = useUser();
   const queryClient = useQueryClient();
   const safeAddress = user?.safeAddress as Address | undefined;
-  const { isEnabled: hasStocksAccess } = useStocksAccess();
+  const { isEnabled: hasStocksAccess, isLoading: isAccessLoading } = useStocksAccess();
+  const hasV3Core = isStocksCoreConfigured();
   // Off without a v3 core in this build, or for a user outside the server's Stocks cohort.
-  const isConfigured = isStocksCoreConfigured() && hasStocksAccess;
+  const isConfigured = hasV3Core && hasStocksAccess;
 
   const acceptedVersion = useStocksConsentStore(state =>
     safeAddress ? state.accepted[safeAddress.toLowerCase()] : undefined,
@@ -285,11 +286,17 @@ export const useStocksTurnOn = () => {
     retry: 1,
   });
 
-  const status: StocksStatus | undefined = !isConfigured
+  // Unknown while the cohort answer loads: reading it as "no access" would let a cohort user's
+  // tap skip the sheet. Once it answers, a user without access gets `'on'`.
+  const status: StocksStatus | undefined = !hasV3Core
     ? 'on'
-    : query.data
-      ? stocksStatus(query.data, hasAcceptedTerms)
-      : undefined;
+    : isAccessLoading
+      ? undefined
+      : !hasStocksAccess
+        ? 'on'
+        : query.data
+          ? stocksStatus(query.data, hasAcceptedTerms)
+          : undefined;
 
   const readFresh = useCallback(async () => {
     if (!safeAddress) throw new Error('Your wallet is still setting up. Please try again shortly.');
@@ -309,7 +316,7 @@ export const useStocksTurnOn = () => {
   /**
    * True while an earlier batch the bundler accepted may still land: its nonce is unused. Nothing
    * is sent then, whatever the sheet was reopened from. Once the nonce has moved on, the record
-   * is dropped and the chain read decides as usual.
+   * is dropped and the chain read decides as usual, unless a newer batch was recorded meanwhile.
    */
   const isEarlierBatchInFlight = useCallback(async (): Promise<boolean> => {
     if (!safeAddress) return false;
@@ -322,7 +329,7 @@ export const useStocksTurnOn = () => {
     if (isInFlightSettled(BigInt(recorded.nonce), current, Date.now() - recorded.recordedAt)) {
       // Only this record: a newer batch recorded meanwhile keeps its own.
       clearInFlight(safeAddress, recorded.nonce);
-      return false;
+      return useStocksConsentStore.getState().inFlight[safeAddress.toLowerCase()] !== undefined;
     }
     return true;
   }, [safeAddress, clearInFlight]);
