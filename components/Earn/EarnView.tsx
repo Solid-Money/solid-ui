@@ -15,6 +15,7 @@ import {
 } from '@/components/TabSummary';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
+import { getStockVault } from '@/constants/stockVaults';
 import { formatTokenAmount } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
 import { cn, formatNumber } from '@/lib/utils';
@@ -33,6 +34,8 @@ export type EarnProduct = {
   valueEur?: number;
   /** soUSD / soETH / soFUSE / soEURC held, for the line under the value. */
   shareAmount: number;
+  /** A stock vault only: the stock tokens its shares redeem for, shown instead of the shares. */
+  underlyingAmount?: number;
   /** FUSE locked for a tier: soFUSE in the lock, still earning FUSE Yield's rate. */
   lockedFuse?: number;
   apy: number | undefined;
@@ -123,6 +126,12 @@ const ProductRow = ({
   const value = isEur ? product.valueEur : product.valueUsd;
   const funded = !isLoading && (value ?? 0) > 0;
   const locked = (product.lockedFuse ?? 0) > 0;
+  // A stock position reads in the stock it is held in (AAPLc), not in its shares.
+  const stock = getStockVault(product.type);
+  const holding =
+    stock && product.underlyingAmount !== undefined
+      ? `${formatTokenAmount(product.underlyingAmount)} ${stock.stockToken.symbol}`
+      : `${formatTokenAmount(product.shareAmount)} ${token}`;
 
   return (
     <Pressable
@@ -139,7 +148,7 @@ const ProductRow = ({
         <ApyTag
           apy={product.apy}
           isLoading={product.isApyLoading}
-          emptyLabel={isEur ? '0.0% APY' : undefined}
+          emptyLabel={isEur || stock ? '0.0% APY' : undefined}
         />
       </View>
       {isLoading ? (
@@ -152,9 +161,7 @@ const ProductRow = ({
           <View className="flex-row items-center gap-1">
             {locked ? <LockIcon /> : null}
             <Text className="text-[13px] leading-[17px] text-white/50" numberOfLines={1}>
-              {locked
-                ? `${formatNumber(product.lockedFuse ?? 0, 0)} FUSE locked`
-                : `${formatTokenAmount(product.shareAmount)} ${token}`}
+              {locked ? `${formatNumber(product.lockedFuse ?? 0, 0)} FUSE locked` : holding}
             </Text>
           </View>
         </View>

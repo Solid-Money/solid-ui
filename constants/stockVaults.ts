@@ -1,6 +1,6 @@
 import { type Address } from 'viem';
 
-import { StockVaultType, type VaultType } from '@/lib/types';
+import { type StockVaultType, VaultType } from '@/lib/types';
 
 /**
  * The stock vaults: Veda BoringVaults on Base, each holding one Coinbase tokenized
@@ -65,7 +65,7 @@ const stockVault = (
 export const STOCK_VAULTS: readonly StockVault[] = [
   stockVault(
     'AAPL',
-    StockVaultType.AAPL,
+    VaultType.AAPL,
     { address: '0xb200000000000000000000C2e324d24d7eEcd1fb', name: 'Apple Inc.' },
     {
       vault: '0xBfe0BF0097D9AB28928ecaCdA3e33366B36517cd',
@@ -76,7 +76,7 @@ export const STOCK_VAULTS: readonly StockVault[] = [
   ),
   stockVault(
     'NVDA',
-    StockVaultType.NVDA,
+    VaultType.NVDA,
     { address: '0xb20000000000000000000078ee7ce2fE4908108C', name: 'NVIDIA Corporation' },
     {
       vault: '0x801FBB9b163271893a62dFB8568b94f4A067B9Cb',
@@ -87,7 +87,7 @@ export const STOCK_VAULTS: readonly StockVault[] = [
   ),
   stockVault(
     'AMZN',
-    StockVaultType.AMZN,
+    VaultType.AMZN,
     { address: '0xb200000000000000000000d9192b6B456483C2E8', name: 'Amazon.com Inc.' },
     {
       vault: '0xb18892DA9964D0AcB29BCfEFd4E79A63c71Ace3D',
@@ -98,7 +98,7 @@ export const STOCK_VAULTS: readonly StockVault[] = [
   ),
   stockVault(
     'MSFT',
-    StockVaultType.MSFT,
+    VaultType.MSFT,
     { address: '0xB200000000000000000000Ab99cFa739E253872B', name: 'Microsoft Corporation' },
     {
       vault: '0xf8aA640c64F9920A6609C680551670239233ba19',
@@ -109,7 +109,7 @@ export const STOCK_VAULTS: readonly StockVault[] = [
   ),
   stockVault(
     'META',
-    StockVaultType.META,
+    VaultType.META,
     { address: '0xb2000000000000000000008bC8786B856E61707C', name: 'Meta Platforms Inc.' },
     {
       vault: '0x79df65b0Db55F044C1AA6d223E9759EF87830e1F',
@@ -120,7 +120,7 @@ export const STOCK_VAULTS: readonly StockVault[] = [
   ),
   stockVault(
     'TSLA',
-    StockVaultType.TSLA,
+    VaultType.TSLA,
     { address: '0xb2000000000000000000001e800a7f5189430cD0', name: 'Tesla Inc.' },
     {
       vault: '0xA684417Baad4ba0EFE9657081F972f278e8fefB5',
@@ -131,7 +131,7 @@ export const STOCK_VAULTS: readonly StockVault[] = [
   ),
   stockVault(
     'GOOGL',
-    StockVaultType.GOOGL,
+    VaultType.GOOGL,
     { address: '0xb2000000000000000000002D0BA3164cc74f58B7', name: 'Alphabet Inc.' },
     {
       vault: '0x0311d575c843A64c8114a665e75BB9b6b830c1b4',
@@ -142,7 +142,7 @@ export const STOCK_VAULTS: readonly StockVault[] = [
   ),
   stockVault(
     'SPCX',
-    StockVaultType.SPCX,
+    VaultType.SPCX,
     {
       address: '0xb2000000000000000000007b9fcbd005511aCBd5',
       name: 'Space Exploration Technologies Corp.',
@@ -168,9 +168,8 @@ export const STOCK_VAULT_MINIMUM_DEPOSIT = '0.001';
 export const isStockVaultType = (type: VaultType | string | undefined): type is StockVaultType =>
   STOCK_VAULT_TYPES.includes(type as StockVaultType);
 
-export const getStockVault = (
-  type: StockVaultType | VaultType | undefined,
-): StockVault | undefined => STOCK_VAULTS.find(stock => stock.type === type);
+export const getStockVault = (type: VaultType | undefined): StockVault | undefined =>
+  STOCK_VAULTS.find(stock => stock.type === type);
 
 /** The stock vault of a ticker (`AAPL`), case-insensitive. */
 export const getStockVaultByTicker = (ticker: string | undefined): StockVault | undefined => {

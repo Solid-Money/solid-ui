@@ -5,6 +5,7 @@ import { ChevronDown } from 'lucide-react-native';
 
 import YieldIcon from '@/components/Earn/YieldIcon';
 import { Text } from '@/components/ui/text';
+import { isVaultOffered, useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 import { getAsset } from '@/lib/assets';
 import { VaultType } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -115,6 +116,9 @@ interface ApyDropdownProps {
  * by default on the redesigned savings screen.
  */
 const ApyDropdown = ({ vaultType, apyByType, onSelect, className }: ApyDropdownProps) => {
+  const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
+  const vaults = SAVINGS_VAULTS.filter(vault => isVaultOffered(vault.type, isStockVaultsEnabled));
+
   return (
     <View className={cn('items-center', className)}>
       <SelectSheet
@@ -122,7 +126,7 @@ const ApyDropdown = ({ vaultType, apyByType, onSelect, className }: ApyDropdownP
         title="Vault APY"
       >
         {dismiss =>
-          SAVINGS_VAULTS.map(vault => (
+          vaults.map(vault => (
             <VaultApyRow
               key={vault.type}
               vaultType={vault.type}

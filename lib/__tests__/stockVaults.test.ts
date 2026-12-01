@@ -3,18 +3,18 @@ import { base } from 'viem/chains';
 import { STOCK_VAULTS } from '@/constants/stockVaults';
 import { fetchTokenPricesByAddress } from '@/lib/api';
 import { fetchStockVaultHoldings, stockVaultHolding } from '@/lib/stockVaults';
-import { StockVaultType } from '@/lib/types';
+import { VaultType } from '@/lib/types';
 
 const mockMulticall = jest.fn();
 jest.mock('@/lib/wagmi', () => ({ publicClient: () => ({ multicall: mockMulticall }) }));
 jest.mock('@/lib/api', () => ({ fetchTokenPricesByAddress: jest.fn() }));
 
 const SAFE = '0x0000000000000000000000000000000000005afe';
-const priceKey = (type: StockVaultType) =>
+const priceKey = (type: VaultType) =>
   `${base.id}:${STOCK_VAULTS.find(stock => stock.type === type)!.stockToken.address.toLowerCase()}`;
 
 /** The multicall's answer: per vault its share balance, then its accountant rate. */
-const answer = (balances: Partial<Record<StockVaultType, bigint>>, rates = {} as typeof balances) =>
+const answer = (balances: Partial<Record<VaultType, bigint>>, rates = {} as typeof balances) =>
   STOCK_VAULTS.flatMap(stock => [
     { status: 'success', result: balances[stock.type] ?? 0n },
     { status: 'success', result: rates[stock.type] ?? 100_000_000n },
@@ -54,11 +54,9 @@ describe('fetchStockVaultHoldings', () => {
   it('reads every vault in one multicall and prices only the stocks held', async () => {
     // 1.5 soAAPL at 1.02 AAPLc each; nothing else.
     mockMulticall.mockResolvedValue(
-      answer({ [StockVaultType.AAPL]: 150_000_000n }, { [StockVaultType.AAPL]: 102_000_000n }),
+      answer({ [VaultType.AAPL]: 150_000_000n }, { [VaultType.AAPL]: 102_000_000n }),
     );
-    jest
-      .mocked(fetchTokenPricesByAddress)
-      .mockResolvedValue({ [priceKey(StockVaultType.AAPL)]: 230 });
+    jest.mocked(fetchTokenPricesByAddress).mockResolvedValue({ [priceKey(VaultType.AAPL)]: 230 });
 
     const holdings = await fetchStockVaultHoldings(SAFE);
 
@@ -67,9 +65,9 @@ describe('fetchStockVaultHoldings', () => {
     expect(fetchTokenPricesByAddress).toHaveBeenCalledWith([
       { chainId: base.id, address: STOCK_VAULTS[0].stockToken.address },
     ]);
-    expect(holdings[StockVaultType.AAPL].underlying).toBeCloseTo(1.53);
-    expect(holdings[StockVaultType.AAPL].valueUsd).toBeCloseTo(1.53 * 230);
-    expect(holdings[StockVaultType.NVDA]).toMatchObject({ shares: 0, valueUsd: 0 });
+    expect(holdings[VaultType.AAPL].underlying).toBeCloseTo(1.53);
+    expect(holdings[VaultType.AAPL].valueUsd).toBeCloseTo(1.53 * 230);
+    expect(holdings[VaultType.NVDA]).toMatchObject({ shares: 0, valueUsd: 0 });
   });
 
   it('asks for no prices when nothing is held', async () => {
@@ -82,20 +80,15 @@ describe('fetchStockVaultHoldings', () => {
   });
 
   it('leaves a vault whose read failed unknown, without touching the others', async () => {
-    const results = answer({
-      [StockVaultType.MSFT]: 100_000_000n,
-      [StockVaultType.META]: 100_000_000n,
-    });
-    const msft = STOCK_VAULTS.findIndex(stock => stock.type === StockVaultType.MSFT);
+    const results = answer({ [VaultType.MSFT]: 100_000_000n, [VaultType.META]: 100_000_000n });
+    const msft = STOCK_VAULTS.findIndex(stock => stock.type === VaultType.MSFT);
     results[msft * 2] = { status: 'failure', result: 0n };
     mockMulticall.mockResolvedValue(results);
-    jest
-      .mocked(fetchTokenPricesByAddress)
-      .mockResolvedValue({ [priceKey(StockVaultType.META)]: 600 });
+    jest.mocked(fetchTokenPricesByAddress).mockResolvedValue({ [priceKey(VaultType.META)]: 600 });
 
     const holdings = await fetchStockVaultHoldings(SAFE);
 
-    expect(holdings[StockVaultType.MSFT]).toMatchObject({ shares: undefined, valueUsd: undefined });
-    expect(holdings[StockVaultType.META].valueUsd).toBe(600);
+    expect(holdings[VaultType.MSFT]).toMatchObject({ shares: undefined, valueUsd: undefined });
+    expect(holdings[VaultType.META].valueUsd).toBe(600);
   });
 });

@@ -1,4 +1,5 @@
 import { getAddress } from 'viem';
+import { base } from 'viem/chains';
 
 import {
   getStockVault,
@@ -6,9 +7,15 @@ import {
   getStockVaultByShareSymbol,
   getStockVaultByStockSymbol,
   isStockVaultType,
+  STOCK_VAULT_MINIMUM_DEPOSIT,
+  STOCK_VAULT_TYPES,
   STOCK_VAULTS,
 } from '@/constants/stockVaults';
-import { StockVaultType, VaultType } from '@/lib/types';
+import { VAULTS } from '@/constants/vaults';
+import { getVaultKey, isSolidTokenSymbol, VAULT_META } from '@/constants/withdraw';
+import { isSoBtcConfigured } from '@/lib/soBtc';
+import { VaultType } from '@/lib/types';
+import { getAllowedTokensForChain, getDefaultDepositSelection } from '@/lib/vaults';
 
 // What was deployed on Base (chain 8453) and read back from the contracts on 2026-11-01:
 // every share and stock token has 8 decimals, and every accountant started at 1e8.
@@ -53,7 +60,7 @@ describe('the stock vault config', () => {
     for (const stock of STOCK_VAULTS) {
       // The backend keys each vault's APY by the same value.
       expect(stock.type).toBe(stock.ticker.toLowerCase());
-      expect(Object.values(StockVaultType)).toContain(stock.type);
+      expect(Object.values(VaultType)).toContain(stock.type);
       expect(stock.vault).toBe(DEPLOYED[stock.ticker].vault);
       expect(stock.stockToken.address).toBe(DEPLOYED[stock.ticker].stock);
       expect(stock.shareSymbol).toBe(`so${stock.ticker}`);
@@ -64,8 +71,8 @@ describe('the stock vault config', () => {
   });
 
   it('names the companies behind the stock tokens', () => {
-    expect(getStockVault(StockVaultType.AAPL)?.stockToken.name).toBe('Apple Inc.');
-    expect(getStockVault(StockVaultType.SPCX)?.stockToken.name).toBe(
+    expect(getStockVault(VaultType.AAPL)?.stockToken.name).toBe('Apple Inc.');
+    expect(getStockVault(VaultType.SPCX)?.stockToken.name).toBe(
       'Space Exploration Technologies Corp.',
     );
   });
@@ -85,14 +92,82 @@ describe('the stock vault config', () => {
   });
 
   it('finds a vault by its share, its stock token or its type, in any casing', () => {
-    const aapl = getStockVault(StockVaultType.AAPL);
+    const aapl = getStockVault(VaultType.AAPL);
     expect(getStockVaultByShareSymbol('SOAAPL')).toBe(aapl);
     expect(getStockVaultByStockSymbol('aaplc')).toBe(aapl);
     expect(getStockVaultByShareAddress(DEPLOYED.AAPL.vault.toLowerCase())).toBe(aapl);
     expect(getStockVaultByShareSymbol('soEURC')).toBeUndefined();
     expect(getStockVaultByShareSymbol(undefined)).toBeUndefined();
-    expect(isStockVaultType(StockVaultType.NVDA)).toBe(true);
+    expect(isStockVaultType(VaultType.NVDA)).toBe(true);
     expect(isStockVaultType(VaultType.EUR)).toBe(false);
     expect(isStockVaultType(undefined)).toBe(false);
+  });
+});
+
+describe('the stock vaults in VAULTS', () => {
+  // useSavingStore persists the selected vault as an index into VAULTS.
+  it('come after every earlier vault, so a persisted index keeps its vault', () => {
+    // BTC Yield is listed only in a build with both soBTC deployments.
+    const earlier = [
+      VaultType.USDC,
+      VaultType.FUSE,
+      VaultType.ETH,
+      VaultType.EUR,
+      ...(isSoBtcConfigured ? [VaultType.BTC] : []),
+    ];
+    expect(VAULTS.slice(0, earlier.length).map(vault => vault.type)).toEqual(earlier);
+    expect(VAULTS.slice(earlier.length).map(vault => vault.type)).toEqual(STOCK_VAULT_TYPES);
+  });
+
+  it('are named for the stock they hold and take only it, on Base, from the Solid wallet', () => {
+    const aapl = VAULTS.find(vault => vault.type === VaultType.AAPL)!;
+    expect(aapl).toMatchObject({
+      name: 'AAPL',
+      vaultName: 'AAPL Yield',
+      vaultToken: 'soAAPL',
+      decimals: 8,
+      minimumAmount: STOCK_VAULT_MINIMUM_DEPOSIT,
+      vaults: [{ address: DEPLOYED.AAPL.vault, chainId: base.id }],
+      depositConfig: {
+        methods: ['wallet'],
+        supportedChains: [base.id],
+        supportedTokens: ['AAPLc'],
+      },
+    });
+    expect(aapl.isComingSoon).toBeFalsy();
+    expect(getAllowedTokensForChain(base.id, aapl)).toEqual(['AAPLc']);
+    expect(getDefaultDepositSelection(aapl)).toEqual({ chainId: base.id, principalToken: 'AAPLc' });
+  });
+
+  // A stock token is offered to its own vault and nowhere else.
+  it('never offers a stock token to another vault', () => {
+    const usd = VAULTS.find(vault => vault.type === VaultType.USDC)!;
+    const nvda = VAULTS.find(vault => vault.type === VaultType.NVDA)!;
+    expect(getAllowedTokensForChain(base.id, usd)).not.toContain('AAPLc');
+    expect(getAllowedTokensForChain(base.id, nvda)).toEqual(['NVDAc']);
+    expect(getAllowedTokensForChain(base.id)).not.toContain('AAPLc');
+  });
+});
+
+describe('stock vault withdrawals', () => {
+  it('recognises each share as its own vault, keyed by its ticker', () => {
+    for (const stock of STOCK_VAULTS) {
+      expect(isSolidTokenSymbol(stock.shareSymbol)).toBe(true);
+      expect(getVaultKey(stock.shareSymbol.toUpperCase())).toBe(stock.ticker);
+    }
+    // The stock token is what the vault pays out, not a position to withdraw from.
+    expect(isSolidTokenSymbol('AAPLc')).toBe(false);
+    expect(getVaultKey('AAPLc')).toBeNull();
+  });
+
+  it('withdraws a share to its stock token on Base in one step', () => {
+    expect(VAULT_META.TSLA).toEqual({
+      key: 'TSLA',
+      displayName: 'soTSLA',
+      iconSymbol: 'soTSLA',
+      destinationSymbol: 'TSLAc',
+      destinationNetwork: 'Base',
+      requiresBridge: false,
+    });
   });
 });
