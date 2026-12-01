@@ -1333,14 +1333,22 @@ export default function ActivityDetail() {
         key: 'status',
         label: <Label>Status</Label>,
         // Held on our side until our payout wallet is topped up, then sent by
-        // itself: pending, as the list row says, not "Processing".
-        value: (
-          <Value>
-            {status === TransactionStatus.PROCESSING && isPayoutAwaitingFunds(metadata)
-              ? 'Pending'
-              : toTitleCase(status)}
-          </Value>
-        ),
+        // itself: pending, as the list row says, not "Processing". A bank
+        // deposit's payout sends a push and an email the moment it lands, so
+        // the row says so rather than leave the user checking back.
+        value:
+          status === TransactionStatus.PROCESSING && isPayoutAwaitingFunds(metadata) ? (
+            <View className="items-end">
+              <Value>Pending</Value>
+              {finalActivity.type === TransactionType.WIREX_BANK_DEPOSIT ? (
+                <Text className="text-xs text-white/50">
+                  {"We'll notify you when it's in your balance"}
+                </Text>
+              ) : null}
+            </View>
+          ) : (
+            <Value>{toTitleCase(status)}</Value>
+          ),
       },
       isCrossChainSend &&
         crossChainNetwork && {
