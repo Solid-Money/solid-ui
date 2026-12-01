@@ -559,9 +559,14 @@ function DepositToVaultForm() {
               : 'USDC';
     const maxAmount = balanceAmount;
     // The balance and minimum are compared in base units, never as floats, which can round
-    // two different amounts to the same number. An amount with more decimals than the
-    // token has cannot be sent at all.
+    // two different amounts to the same number. A plain decimal only (no sign, no exponent).
+    const isPlainDecimal = (val: string) => /^\d*\.?\d*$/.test(val.trim()) && /\d/.test(val);
+    // parseUnits rounds digits past the token's decimals instead of rejecting them, so the
+    // precision is checked first: trailing zeros don't count (1.000000 is fine for USDC).
+    const fitsDecimals = (val: string) =>
+      (val.trim().split('.')[1] ?? '').replace(/0+$/, '').length <= balanceDecimals;
     const toUnits = (val: string): bigint | undefined => {
+      if (!isPlainDecimal(val) || !fitsDecimals(val)) return undefined;
       try {
         return parseUnits(val.trim(), balanceDecimals);
       } catch {
@@ -577,10 +582,10 @@ function DepositToVaultForm() {
     return z.object({
       amount: z
         .string()
-        .refine(val => val !== '' && !isNaN(Number(val)), {
+        .refine(val => isPlainDecimal(val), {
           error: 'Please enter a valid amount',
         })
-        .refine(val => toUnits(val) !== undefined, {
+        .refine(val => fitsDecimals(val), {
           error: `At most ${balanceDecimals} decimal places`,
         })
         .refine(val => (toUnits(val) ?? 0n) > 0n, { error: 'Amount must be greater than 0' })
