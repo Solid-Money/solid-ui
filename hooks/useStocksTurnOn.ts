@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAccountNonce } from 'permissionless/actions';
 import { Address, erc20Abi } from 'viem';
@@ -244,6 +244,23 @@ export const useStocksTurnOn = () => {
   // Off without a v3 core in this build, or for a user outside the server's Stocks cohort.
   const isConfigured = hasV3Core && hasStocksAccess;
 
+  // The cohort answer as of the latest render, for the checks below that run after an await: a
+  // Continue or a press made while it loads must not go on to sign before it says yes.
+  const accessRef = useRef({ hasStocksAccess, isAccessLoading });
+  useEffect(() => {
+    accessRef.current = { hasStocksAccess, isAccessLoading };
+  }, [hasStocksAccess, isAccessLoading]);
+
+  /** Why Turn on Stocks cannot go on now, or null once the server has said this user may. */
+  const accessDenial = useCallback((): string | null => {
+    if (!hasV3Core) return 'Stocks are not available yet.';
+    const { hasStocksAccess: allowed, isAccessLoading: loading } = accessRef.current;
+    if (loading)
+      return 'Still checking whether Stocks is open to you. Please try again in a moment.';
+    if (!allowed) return 'Stocks are not available on your account yet.';
+    return null;
+  }, [hasV3Core]);
+
   const acceptedVersion = useStocksConsentStore(state =>
     safeAddress ? state.accepted[safeAddress.toLowerCase()] : undefined,
   );
@@ -340,8 +357,15 @@ export const useStocksTurnOn = () => {
    */
   const check = useCallback(async (): Promise<boolean> => {
     const session = beginSession();
-    setError(null);
     setBlocker(null);
+    // Nothing is read, and the risks screen stays shut, until the server has confirmed access.
+    const denied = accessDenial();
+    if (denied) {
+      setPhase('idle');
+      setError(denied);
+      return false;
+    }
+    setError(null);
     setPhase('checking');
     try {
       if (await isEarlierBatchInFlight()) {
@@ -372,13 +396,16 @@ export const useStocksTurnOn = () => {
       });
       return false;
     }
-  }, [readFresh, hasAcceptedTerms, isEarlierBatchInFlight]);
+  }, [readFresh, hasAcceptedTerms, isEarlierBatchInFlight, accessDenial]);
 
   const mutation = useMutation({
     mutationFn: async (session: number): Promise<TurnOnOutcome | null> => {
       if (!user?.suborgId || !user?.signWith || !safeAddress) {
         throw new Error('Your wallet is still setting up. Please try again shortly.');
       }
+      // Neither the terms nor a batch go through without confirmed access.
+      const denied = accessDenial();
+      if (denied) throw new Error(denied);
 
       setPhase('signing');
       // Checked again here: Continue's check can be minutes old.
@@ -403,6 +430,10 @@ export const useStocksTurnOn = () => {
       const transactions = buildStocksTurnOnTransactions(safeAddress, snapshot);
       // Nothing to move and no escrow: accepting the terms signs nothing.
       if (transactions.length === 0) return { kind: 'done', moved: false };
+
+      // Asked again just before signing: the answer may have changed during the reads above.
+      const deniedLate = accessDenial();
+      if (deniedLate) throw new Error(deniedLate);
 
       const client = await safeAA(STOCKS_CORE_CHAIN, user.suborgId, user.signWith);
 
