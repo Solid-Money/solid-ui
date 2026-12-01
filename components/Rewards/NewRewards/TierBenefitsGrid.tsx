@@ -111,7 +111,13 @@ const TierBenefitsGrid = ({
         trigger={
           <BenefitCard
             title={`${formatNumber(cashbackData.cashbackRate || 0, 2, 0)}% Cashback`}
-            description="On every purchase"
+            // On bands the rate holds for the first part of the month's spend
+            // only, so the card says how much (Figma 31658:17751).
+            description={
+              cashbackData.bands
+                ? `On your first ${cashbackData.bands.limitLabel}`
+                : 'On every purchase'
+            }
             icon={<CashbackIcon />}
           />
         }

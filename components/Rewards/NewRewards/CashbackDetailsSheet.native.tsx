@@ -66,6 +66,7 @@ const CashbackDetailsSheet = ({
             {...cashbackData}
             animationSession={animationSession}
             onGetMoreCashback={handleGetMoreCashback}
+            onClose={dismiss}
           />
         </BottomSheetScrollView>
       </BottomSheetModal>

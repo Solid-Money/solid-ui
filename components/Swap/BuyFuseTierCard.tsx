@@ -4,11 +4,12 @@ import { Image } from 'expo-image';
 
 import { Text } from '@/components/ui/text';
 import { getTierDisplayName, getTierIcon } from '@/constants/rewards';
+import { cashbackBandForTier, formatBandRate, formatBandUsd } from '@/lib/cashbackBands';
 import { formatTierCashbackRate } from '@/lib/tierCashback';
 import { RewardsTier } from '@/lib/types';
 import { cn, compactNumberFormat } from '@/lib/utils';
 
-import type { FuseSkipLineTier } from '@/lib/types';
+import type { FuseSkipLineTier, RewardsCashbackBands } from '@/lib/types';
 
 const TIER_SUMMARY: Record<RewardsTier.PRIME | RewardsTier.ULTRA, string> = {
   [RewardsTier.PRIME]: '25% back on AI, streaming & music',
@@ -26,6 +27,11 @@ interface BuyFuseTierCardProps {
   progressPct: number;
   reached: boolean;
   onPress: () => void;
+  /**
+   * The user's cashback bands, when the backend has put them on bands: the
+   * target tier is then sold on its band, since it has no monthly cap to raise.
+   */
+  cashbackBands?: RewardsCashbackBands;
 }
 
 const TierProgress = ({ percent }: { percent: number }) => {
@@ -52,6 +58,7 @@ export default function BuyFuseTierCard({
   progressPct,
   reached,
   onPress,
+  cashbackBands,
 }: BuyFuseTierCardProps) {
   const currentTierName = getTierDisplayName(currentTier);
   const targetTier = target?.tier;
@@ -87,7 +94,11 @@ export default function BuyFuseTierCard({
 
   const amountLabel = compactNumberFormat(target.remainingFuse).toUpperCase();
   const benefitSummary = TIER_SUMMARY[targetTier];
-  const monthlyCashbackCap = TIER_MONTHLY_CASHBACK_CAP[targetTier];
+  const band = cashbackBandForTier(cashbackBands, targetTier);
+  const cashbackHeadline = band
+    ? `${formatBandRate(band.fullRate)} on your first ${formatBandUsd(band.limitUsd)} a month`
+    : TIER_MONTHLY_CASHBACK_CAP[targetTier];
+  const cashbackRate = band ? formatBandRate(band.fullRate) : formatTierCashbackRate(targetTier);
 
   return (
     <Pressable
@@ -134,10 +145,10 @@ export default function BuyFuseTierCard({
       <View className="px-5 py-[18px]">
         <Text className="text-base font-medium text-white">
           Unlock {targetTierName} and earn{' '}
-          <Text className="text-base font-medium text-[#94F27F]">{monthlyCashbackCap}</Text>
+          <Text className="text-base font-medium text-[#94F27F]">{cashbackHeadline}</Text>
         </Text>
         <Text className="mt-1 text-sm font-medium text-white/70">
-          Cashback: {formatTierCashbackRate(targetTier)} {'  |  '} {benefitSummary}
+          Cashback: {cashbackRate} {'  |  '} {benefitSummary}
         </Text>
       </View>
     </Pressable>

@@ -47,6 +47,8 @@ import { useSpinWinModalStore } from '@/store/useSpinWinModalStore';
 import { useTierUpgradeStore } from '@/store/useTierUpgradeStore';
 import { useUserStore } from '@/store/useUserStore';
 
+import CashbackBandsCard from './CashbackBandsCard';
+import CashbackDetailsSheet from './CashbackDetailsSheet';
 import JoinTierClubCard from './JoinTierClubCard';
 import PointsHeadline from './PointsHeadline';
 import RewardsHelpModal from './RewardsHelpModal';
@@ -348,6 +350,19 @@ export default function RewardsScreenNew() {
           onGetMoreCashback={() => router.push(path.REWARDS_BENEFITS)}
           onReferralsPress={openReferral}
         />
+
+        {/* Only for a user the backend has put on cashback bands: how far this
+            month's spend is through the full-rate band. Everyone else's tab is
+            unchanged. */}
+        {cashbackDetails.bands ? (
+          <CashbackDetailsSheet
+            triggerContainerClassName="mx-4 mt-5"
+            trigger={<CashbackBandsCard bands={cashbackDetails.bands} />}
+            cashbackRate={cashbackRate}
+            {...cashbackDetails}
+            onGetMoreCashback={() => router.push(path.REWARDS_BENEFITS)}
+          />
+        ) : null}
 
         <View className="mt-8">
           <TierBenefitsGrid

@@ -1,7 +1,12 @@
-import { blackFridayOffer } from '@/lib/blackFriday';
+import {
+  blackFridayOffer,
+  blackFridayOfferForBands,
+  blackFridayOfferForCardholder,
+  promotionalCashback,
+} from '@/lib/blackFriday';
 import { RewardsTier } from '@/lib/types';
 
-import type { TierOffer } from '@/lib/types';
+import type { RewardsCashbackBands, TierOffer } from '@/lib/types';
 
 const endsAt = '2026-12-04T00:00:00Z';
 const now = Date.parse('2026-11-28T00:00:00Z');
@@ -154,5 +159,83 @@ describe('Black Friday tier presentation', () => {
         now,
       ),
     ).toMatchObject({ earnHoldUsd: 7_500 });
+  });
+});
+
+describe('Black Friday cashback on cashback bands', () => {
+  const preview = { enabled: true, preview: true };
+  const ultra = () => blackFridayOffer(RewardsTier.ULTRA, undefined, undefined, preview, now);
+  const primeSale = () => blackFridayOffer(RewardsTier.PRIME, undefined, undefined, preview, now);
+  // Band rates are their own, and deliberately not the launch 3/4/5 here.
+  const bands = {
+    tier: RewardsTier.PRIME,
+    fullRate: 4.5,
+    baseRate: 1,
+    limitUsd: 2500,
+    tiers: [
+      { tier: RewardsTier.CORE, fullRate: 3.5, limitUsd: 1200 },
+      { tier: RewardsTier.PRIME, fullRate: 4.5, limitUsd: 2500 },
+      { tier: RewardsTier.ULTRA, fullRate: 6, limitUsd: 5000 },
+    ],
+  } as RewardsCashbackBands;
+
+  it('quotes the tier’s band rate instead of the campaign’s 10%, with no cap', () => {
+    expect(ultra()).toMatchObject({ cashback: 10, cashbackCap: '$200' });
+    const banded = blackFridayOfferForBands(ultra(), RewardsTier.ULTRA, bands);
+
+    expect(banded).toMatchObject({ cashback: 6, cashbackOnBands: true, saleUsd: 699 });
+    expect(banded?.cashbackCap).toBeUndefined();
+  });
+
+  it('holds the promotional rate back until the rewards data says which program applies', () => {
+    // Still loading, or failed with nothing cached: no 10%, the sale stands.
+    const unknown = blackFridayOfferForCardholder(ultra(), RewardsTier.ULTRA, undefined);
+    expect(promotionalCashback(unknown)).toBeUndefined();
+    expect(unknown).toMatchObject({ saleUsd: 699 });
+    expect(unknown?.cashbackCap).toBeUndefined();
+
+    // On bands whose band could not be read: held back too.
+    expect(
+      promotionalCashback(
+        blackFridayOfferForCardholder(ultra(), RewardsTier.ULTRA, { onCashbackBands: true }),
+      ),
+    ).toBeUndefined();
+
+    // On bands: the band rate, not a promotion.
+    expect(
+      blackFridayOfferForCardholder(ultra(), RewardsTier.ULTRA, { cashbackBands: bands }),
+    ).toMatchObject({ cashback: 6, cashbackOnBands: true });
+
+    // Known to be on the capped program: the campaign's 10%, as before.
+    expect(promotionalCashback(blackFridayOfferForCardholder(ultra(), RewardsTier.ULTRA, {}))).toBe(
+      10,
+    );
+  });
+
+  it('draws no promotional rate — no 10%, no strike-through — for a banded cardholder', () => {
+    expect(promotionalCashback(blackFridayOfferForBands(ultra(), RewardsTier.ULTRA, bands))).toBe(
+      undefined,
+    );
+    expect(
+      promotionalCashback(blackFridayOfferForBands(primeSale(), RewardsTier.PRIME, bands)),
+    ).toBe(undefined);
+  });
+
+  it('falls back to the top-level band for the user’s own tier', () => {
+    const ownTierOnly = { ...bands, tiers: [] } as RewardsCashbackBands;
+    expect(blackFridayOfferForBands(primeSale(), RewardsTier.PRIME, ownTierOnly)?.cashback).toBe(
+      4.5,
+    );
+    expect(
+      blackFridayOfferForBands(ultra(), RewardsTier.ULTRA, ownTierOnly)?.cashback,
+    ).toBeUndefined();
+  });
+
+  it('leaves the offer exactly as it was for a cardholder on caps', () => {
+    const offer = ultra();
+    expect(blackFridayOfferForBands(offer, RewardsTier.ULTRA, undefined)).toBe(offer);
+    expect(promotionalCashback(offer)).toBe(10);
+    expect(promotionalCashback(primeSale())).toBeUndefined();
+    expect(blackFridayOfferForBands(undefined, RewardsTier.ULTRA, bands)).toBeUndefined();
   });
 });

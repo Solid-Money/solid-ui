@@ -1,5 +1,6 @@
 import { formatUnits } from 'viem';
 
+import { formatBandRate, formatBandUsd } from '@/lib/cashbackBands';
 import { formatThresholdUsd } from '@/lib/tierBalance';
 import { formatTierCashbackRate } from '@/lib/tierCashback';
 import {
@@ -13,6 +14,7 @@ import {
 } from '@/lib/tierUpgrade';
 import { TIER_YIELD_BOOST_RATES } from '@/lib/tierYieldBoost';
 import {
+  type CashbackBandsTier,
   RewardsTier,
   type TierBalanceTrackDto,
   type TierBenefits,
@@ -145,10 +147,17 @@ const balanceCapLabel = (amount: number) =>
 const isBenefitNumber = (value: number | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
-/** Live numerical benefits win, including zero; older APIs keep the design fallback. */
+/**
+ * Live numerical benefits win, including zero; older APIs keep the design fallback.
+ *
+ * @param band This tier's cashback band, for a user the backend has put on
+ * bands. It sets the cashback stat, and turns Prime's "higher caps" perk into
+ * the band it is now (Figma 31651:18274): there is no cap left to raise.
+ */
 export function tierPresentationContent(
   tier: RewardsTier,
   live?: TierBenefits,
+  band?: CashbackBandsTier,
 ): TierPresentationContent {
   const fallback = TIER_PRESENTATION[tier];
   const hasSubscriptionRate = isBenefitNumber(live?.subscriptionDiscountRate);
@@ -202,7 +211,9 @@ export function tierPresentationContent(
           ? `${subscriptionPercentage}%`
           : stat.label === 'Yield boost'
             ? yieldRate
-            : stat.value,
+            : stat.label === 'Cashback' && band
+              ? formatBandRate(band.fullRate)
+              : stat.value,
     })),
     perks: fallback.perks
       // An airline perk with nothing behind it is an advert for a category the
@@ -216,19 +227,25 @@ export function tierPresentationContent(
         // "& ride rewards" is an advert for them, which is the one thing
         // pausing a category has to stop.
         title:
-          perk.icon === 'subscription' && ridePercentage <= 0 ? 'Subscription rewards' : perk.title,
+          perk.icon === 'subscription' && ridePercentage <= 0
+            ? 'Subscription rewards'
+            : perk.icon === 'cap' && band
+              ? `${formatBandRate(band.fullRate)} cashback on more spend`
+              : perk.title,
         description:
-          perk.icon === 'yield'
-            ? `${yieldRate} APY on up to ${balanceCapLabel(balanceCap)} in savings`
-            : perk.icon === 'subscription'
-              ? ridePercentage > 0
-                ? `${subscriptionPercentage}% on subscriptions, ${formatCashbackRate(
-                    ridePercentage,
-                  )} on rides`
-                : `${subscriptionPercentage}% on subscriptions`
-              : perk.icon === 'airline'
-                ? `${formatCashbackRate(airlinePercentage)} back on 12 global airlines`
-                : perk.description,
+          perk.icon === 'cap' && band
+            ? `Full rate on your first ${formatBandUsd(band.limitUsd)} a month`
+            : perk.icon === 'yield'
+              ? `${yieldRate} APY on up to ${balanceCapLabel(balanceCap)} in savings`
+              : perk.icon === 'subscription'
+                ? ridePercentage > 0
+                  ? `${subscriptionPercentage}% on subscriptions, ${formatCashbackRate(
+                      ridePercentage,
+                    )} on rides`
+                  : `${subscriptionPercentage}% on subscriptions`
+                : perk.icon === 'airline'
+                  ? `${formatCashbackRate(airlinePercentage)} back on 12 global airlines`
+                  : perk.description,
       })),
   };
 }

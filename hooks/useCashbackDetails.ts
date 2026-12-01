@@ -1,4 +1,5 @@
 import { useTokenPriceUsd } from '@/hooks/useToken';
+import { resolveCashbackBands, summarizeCashbackBands } from '@/lib/cashbackBands';
 import {
   monthlyCashbackCap,
   resolveAllTimeCashback,
@@ -24,7 +25,9 @@ export const useCashbackDetails = (
   const month = resolveCashbackMonth(rewards, currency);
   const monthly = resolveMonthlyCashback(rewards);
   const lifetime = resolveAllTimeCashback(rewards, cardDetails?.cashback);
-  const cap = monthlyCashbackCap(month);
+  // On bands there is no cap to show, so none is converted for one either.
+  const bands = summarizeCashbackBands(resolveCashbackBands(rewards));
+  const cap = bands ? 0 : monthlyCashbackCap(month);
   const tierCap = month?.maxCashbackMonthly;
   const capCurrency = month?.currency ?? currency;
 
@@ -51,7 +54,9 @@ export const useCashbackDetails = (
     monthlyCashbackLabel:
       monthlyTotal === undefined ? undefined : formatBalance(monthlyTotal, symbol),
     monthlyCapLabel: formatCap(cap) ?? '—',
-    tierMonthlyCapLabel: tierCap !== undefined && cap > tierCap ? formatCap(tierCap) : undefined,
+    tierMonthlyCapLabel:
+      !bands && tierCap !== undefined && cap > tierCap ? formatCap(tierCap) : undefined,
     allTimeCashbackLabel: lifetimeTotal === undefined ? '—' : formatBalance(lifetimeTotal, symbol),
+    bands,
   };
 };
