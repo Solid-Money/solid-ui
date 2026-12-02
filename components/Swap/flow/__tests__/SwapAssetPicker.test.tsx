@@ -290,3 +290,15 @@ it('offers no stocks to someone they are not offered to', () => {
   expect(button('Stocks')).toBeUndefined();
   expect(text()).not.toContain('Apple');
 });
+
+it('falls back to All when the Stocks chip goes', () => {
+  mockAssets.push(aaplBase);
+  mount('get');
+  press('Stocks');
+  expect(text()).not.toContain('USD Coin');
+  mockStocksOffered = false;
+  act(() => root.update(getPicker()));
+  expect(button('Stocks')).toBeUndefined();
+  expect(button('All').props.accessibilityState).toEqual({ selected: true });
+  expect(text()).toContain('USD Coin');
+});
