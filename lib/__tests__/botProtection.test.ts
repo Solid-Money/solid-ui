@@ -9,7 +9,6 @@ import {
   getBotProtectionHeaders,
   resetBotProtectionForTests,
 } from '@/lib/botProtection';
-
 import { reportError } from '@/lib/telemetry/reportError';
 
 const mockInitializeAppCheck = jest.fn();

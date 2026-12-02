@@ -23,10 +23,6 @@
  * Check → Manage debug tokens). The token is a credential, so it is never
  * read from an EXPO_PUBLIC_ variable, which would ship it in the bundle.
  */
-import { getApp } from '@react-native-firebase/app';
-
-import { reportError } from '@/lib/telemetry/reportError';
-
 export const APP_CHECK_HEADER = 'X-Firebase-AppCheck';
 
 /** The first App Attest / Play Integrity round trip can take a few seconds. */
@@ -34,6 +30,11 @@ const TOKEN_TIMEOUT_MS = 5000;
 
 type AppCheckModule = typeof import('@react-native-firebase/app-check');
 type AppCheckInstance = Awaited<ReturnType<AppCheckModule['initializeAppCheck']>>;
+// Both are loaded only when a failure is reported. lib/api.ts imports this
+// file, and either one at the top would load native modules (Firebase,
+// AsyncStorage) with it, and close an import cycle through the error queue.
+type FirebaseAppModule = typeof import('@react-native-firebase/app');
+type ReportErrorModule = typeof import('@/lib/telemetry/reportError');
 
 /**
  * Where App Check stopped short of a token. Each is its own group on the
@@ -59,7 +60,9 @@ const reportedFailures = new Set<string>();
  */
 const firebaseAppId = (): string => {
   try {
-    return getApp().options.appId || 'none';
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const firebaseApp: FirebaseAppModule = require('@react-native-firebase/app');
+    return firebaseApp.getApp().options.appId || 'none';
   } catch {
     return 'unavailable';
   }
@@ -96,7 +99,9 @@ const reportNoToken = (stage: AppCheckFailureStage, error?: unknown) => {
     reportedFailures.add(key);
 
     const detail = describeError(error);
-    reportError({
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const telemetry: ReportErrorModule = require('@/lib/telemetry/reportError');
+    telemetry.reportError({
       kind: 'flow',
       flow: 'app',
       step: `app_check_${stage}`,
