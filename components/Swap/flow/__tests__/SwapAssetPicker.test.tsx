@@ -302,3 +302,11 @@ it('falls back to All when the Stocks chip goes', () => {
   expect(button('All').props.accessibilityState).toEqual({ selected: true });
   expect(text()).toContain('USD Coin');
 });
+
+it('draws the selected filter label dark on its white chip', () => {
+  mount('get');
+  const label = (name: string) =>
+    root.root.findAll((node: any) => node.type === 'Text' && node.props.children === name)[0];
+  expect(label('All').props.style).toEqual({ color: '#111111' });
+  expect(label('Crypto').props.style).toBeUndefined();
+});
