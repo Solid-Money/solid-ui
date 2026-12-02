@@ -52,10 +52,15 @@ const DEPLOYED = {
     stock: '0xb2000000000000000000007b9fcbd005511aCBd5',
     vault: '0x48B6ce342AA649f0fA5C15ee21b01B0dAd114d59',
   },
+  // Deployed 2026-12-02
+  ANT: {
+    stock: '0xb20000000000000000000016e38FD364d271Ba28',
+    vault: '0xD1DA346d1037B64BF05345A17bFb60C2E8e04F8d',
+  },
 };
 
 describe('the stock vault config', () => {
-  it('lists the eight deployed vaults, keyed by their lowercase tickers', () => {
+  it('lists the nine deployed vaults, keyed by their lowercase tickers', () => {
     expect(STOCK_VAULTS.map(stock => stock.ticker)).toEqual(Object.keys(DEPLOYED));
     for (const stock of STOCK_VAULTS) {
       // The backend keys each vault's APY by the same value.
