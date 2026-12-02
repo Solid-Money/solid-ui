@@ -31,6 +31,8 @@ export type StockToken = {
 
 export type StockVault = {
   ticker: StockTicker;
+  /** The company as a list row names it: `Apple`, not `Apple Inc.` (Figma 30349:14461). */
+  displayName: string;
   type: StockVaultType;
   shareSymbol: string;
   shareName: string;
@@ -46,6 +48,17 @@ export type StockVault = {
 /** Every stock token and share has 8 decimals. */
 const STOCK_DECIMALS = 8;
 
+const DISPLAY_NAMES: Record<StockTicker, string> = {
+  AAPL: 'Apple',
+  NVDA: 'NVIDIA',
+  AMZN: 'Amazon',
+  MSFT: 'Microsoft',
+  META: 'Meta',
+  TSLA: 'Tesla',
+  GOOGL: 'Alphabet',
+  SPCX: 'SpaceX',
+};
+
 const stockVault = (
   ticker: StockTicker,
   type: StockVaultType,
@@ -53,6 +66,7 @@ const stockVault = (
   contracts: Pick<StockVault, 'vault' | 'teller' | 'accountant' | 'boringQueue'>,
 ): StockVault => ({
   ticker,
+  displayName: DISPLAY_NAMES[ticker],
   type,
   shareSymbol: `so${ticker}`,
   shareName: `Solid ${ticker}`,

@@ -15,7 +15,7 @@ import {
 } from '@/components/TabSummary';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
-import { getStockVault } from '@/constants/stockVaults';
+import { getStockVault, isStockVaultType } from '@/constants/stockVaults';
 import { formatTokenAmount } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
 import { cn, formatNumber } from '@/lib/utils';
@@ -193,6 +193,11 @@ export interface EarnViewProps {
    * for a user without one.
    */
   boost?: ReactNode;
+  /**
+   * The Stocks section under Yields (Figma 30349:14358). Stock products passed in
+   * `products` are left out of Yields either way: they are listed there.
+   */
+  stocks?: ReactNode;
   uiRefresh?: boolean;
 }
 
@@ -210,8 +215,10 @@ export default function EarnView({
   products,
   onOpenProduct,
   boost,
+  stocks,
   uiRefresh = false,
 }: EarnViewProps) {
+  const yields = products.filter(product => !isStockVaultType(product.type));
   const { fontScale } = useWindowDimensions();
   const isFunded = !isLoading && (total ?? 0) > 0;
   const totalEarnedLabel = !isFunded
@@ -314,7 +321,7 @@ export default function EarnView({
         <View className="gap-3">
           <Text className="text-[16px] leading-5 text-white/50">Yields</Text>
           <View className="overflow-hidden rounded-[20px] bg-[#1C1C1C]">
-            {products.map((product, index) => (
+            {yields.map((product, index) => (
               <Fragment key={product.type}>
                 {index > 0 && <View className="h-px bg-[#2A2A2A]" />}
                 <ProductRow
@@ -327,10 +334,13 @@ export default function EarnView({
           </View>
         </View>
 
+        {stocks}
+
         {!uiRefresh && boost}
 
         <Text className="px-4 text-center text-[13px] leading-[18px] text-white/40">
           APY is after fees and changes with the market. It is not guaranteed.
+          {stocks ? ' Stock prices can go up or down.' : ''}
         </Text>
       </View>
     </>

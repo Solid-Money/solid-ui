@@ -86,6 +86,17 @@ it('only uses the refreshed balances layout for the pilot', () => {
   expect(root.root.findAllByType('FundedActions')).toHaveLength(0);
 });
 
+it('lists stock products in the Stocks section, not under Yields (Figma 30349:14250)', () => {
+  render({
+    products: [...funded, product(VaultType.AAPL)],
+    stocks: React.createElement('Text', null, 'Stocks section'),
+  });
+  const text = textContent();
+  expect(text).not.toContain('AAPL Yield');
+  expect(text).toContain('Stocks section');
+  expect(text).toContain('Stock prices can go up or down.');
+});
+
 it('shows what is in Earn, what it earned and each product (5d)', () => {
   render();
   const text = textContent();

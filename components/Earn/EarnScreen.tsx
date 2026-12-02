@@ -7,10 +7,12 @@ import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
 import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
 import { StocksTurnOnProvider } from '@/components/Stocks/TurnOn/StocksTurnOnProvider';
+import { path } from '@/constants/path';
 import { isStockVaultType } from '@/constants/stockVaults';
 import { useAPYsByAsset, useMaxAPY, useMaxAPYs } from '@/hooks/useAnalytics';
 import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import { usePortfolio } from '@/hooks/usePortfolio';
+import { useStockPrices } from '@/hooks/useStockPrices';
 import { isVaultOffered, useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
 import { useVaultInterestEarned } from '@/hooks/useVaultInterestEarned';
@@ -25,6 +27,7 @@ import {
   type YieldHolding,
   yieldHoldings,
 } from './earnPortfolio';
+import EarnStocksSection from './EarnStocksSection';
 import EarnView, { type EarnProduct } from './EarnView';
 import { useVaultDetailPrefetch } from './useVaultDetailPrefetch';
 import { openYieldProduct } from './yieldProducts';
@@ -58,6 +61,7 @@ export default function EarnScreen() {
   const pastApyOf = (type: YieldHolding['type']) =>
     pastThirtyDaysApy(apysByAsset?.[type] ?? undefined);
   const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
+  const { data: stockQuotes } = useStockPrices();
 
   const isLoading = portfolio.isLoading;
   const areRatesLoading = rates[VaultType.USDC].isAPYsLoading;
@@ -103,8 +107,9 @@ export default function EarnScreen() {
       ? `${weightedApy(usdProducts.map(item => ({ valueUsd: item.valueUsd, apy: item.apy ?? 0 }))).toFixed(1)}% avg APY`
       : `Up to ${Math.max(...usdProducts.map(item => item.apy ?? 0)).toFixed(1)}% APY`;
 
-  // EUR Yield: its own row, valued in euros, then each stock vault's — in dollars, so
-  // in the figures above too, but listed after the established products.
+  // EUR Yield: its own row, valued in euros, after the dollar products. The stock vaults
+  // count in the figures above but are listed in their own Stocks section.
+  const stockProducts = usdProducts.filter(product => isStockVaultType(product.type));
   const products: EarnProduct[] = [
     ...usdProducts.filter(product => !isStockVaultType(product.type)),
     {
@@ -115,7 +120,6 @@ export default function EarnScreen() {
       apy: resolveVaultApy(VaultType.EUR, eurRate.maxAPY),
       isApyLoading: eurRate.isAPYsLoading,
     },
-    ...usdProducts.filter(product => isStockVaultType(product.type)),
   ];
 
   // Interest is read per product; a product with nothing in it has nothing to wait for.
@@ -170,6 +174,17 @@ export default function EarnScreen() {
           past30={past30}
           products={products}
           onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
+          stocks={
+            stockProducts.length > 0 ? (
+              <EarnStocksSection
+                products={stockProducts}
+                quotes={stockQuotes}
+                isLoading={isLoading}
+                onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
+                onSeeAll={() => router.push(path.EARN_STOCKS)}
+              />
+            ) : undefined
+          }
           boost={
             <>
               {/* Draws nothing unless the "Hold in Earn" tier route is staged to this user. */}
