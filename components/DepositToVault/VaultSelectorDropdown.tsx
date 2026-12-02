@@ -7,7 +7,9 @@ import { useShallow } from 'zustand/react/shallow';
 
 import YieldIcon from '@/components/Earn/YieldIcon';
 import { Text } from '@/components/ui/text';
+import { byStockVaultType, isStockVaultType } from '@/constants/stockVaults';
 import { VAULTS } from '@/constants/vaults';
+import { isVaultOffered, useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 import useVaultDepositConfig from '@/hooks/useVaultDepositConfig';
 import { AssetPath, getAsset } from '@/lib/assets';
 import { Vault, VaultType } from '@/lib/types';
@@ -22,6 +24,7 @@ const PRODUCT_ICONS: Partial<Record<VaultType, AssetPath>> = {
   [VaultType.ETH]: 'images/eth-yield-4x.png',
   [VaultType.FUSE]: 'images/fuse-yield-4x.png',
   [VaultType.EUR]: 'images/eur-yield-4x.png',
+  ...byStockVaultType<AssetPath>(() => 'images/stock-yield.svg'),
 };
 
 // BTC Yield has no PNG mark: it draws the same icon as on Earn.
@@ -38,6 +41,8 @@ const VaultIcon = ({ vault, size }: { vault: Vault; size: number }) =>
 
 const VaultSelectorDropdown = () => {
   const { vault: selectedVault } = useVaultDepositConfig();
+  const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
+  const depositFromSolid = useDepositStore(state => state.depositFromSolid);
   const { selectVaultForDeposit } = useSavingStore(
     useShallow(state => ({
       selectVaultForDeposit: state.selectVaultForDeposit,
@@ -156,6 +161,12 @@ const VaultSelectorDropdown = () => {
           >
             <View className="overflow-hidden rounded-2xl bg-card">
               {VAULTS.map((vault, index) => {
+                // Mapped over VAULTS rather than a filtered copy: the index is what
+                // selectVaultForDeposit stores, so it must stay the VAULTS index. A stock
+                // vault takes its stock token from the Solid wallet only, so it is not
+                // offered while depositing from a connected wallet.
+                if (!isVaultOffered(vault.type, isStockVaultsEnabled)) return null;
+                if (isStockVaultType(vault.type) && !depositFromSolid) return null;
                 const isSelected = vault.name === selectedVault.name;
                 const isComingSoon = !!vault.isComingSoon;
                 return (

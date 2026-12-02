@@ -4,7 +4,8 @@ import { Address, formatUnits, parseUnits, zeroAddress } from 'viem';
 import { base, fuse, mainnet } from 'viem/chains';
 
 import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
-import { useMaxAPY } from '@/hooks/useAnalytics';
+import { getStockVault } from '@/constants/stockVaults';
+import { useMaxAPY, useMaxAPYs } from '@/hooks/useAnalytics';
 import { usePendingBaseWithdrawals } from '@/hooks/useBaseWithdrawRequests';
 import { useBtcPriceQuery } from '@/hooks/useBtcPriceUsd';
 import { useCardDetails } from '@/hooks/useCardDetails';
@@ -13,6 +14,7 @@ import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
 import { useCardStatus } from '@/hooks/useCardStatus';
 import { PriceUnavailableError, useNativePriceQuery } from '@/hooks/useNativePriceUsd';
 import { CreditModuleRef, usePortfolioCustody } from '@/hooks/usePortfolioCustody';
+import { useStockVaultHoldings } from '@/hooks/useStockVaultHoldings';
 import { useTierMembership } from '@/hooks/useTierMembership';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
 import useUser from '@/hooks/useUser';
@@ -45,11 +47,11 @@ import { isEurVault, type UsdVaultType } from '@/lib/vaultCurrency';
 import { LIVE_VAULTS } from '@/lib/vaults';
 
 /**
- * The vaults this model values: every live vault valued in USD. soEURC is held in
- * EUR and is never converted into the USD totals built here (Earn, total assets,
- * net balance), so it is left out rather than entered as an unknown — an unknown
- * part would mark every portfolio that holds soEURC as incomplete. It has its own
- * `eurYield` entry instead, in euros.
+ * The vaults this model values: every live vault valued in USD, the stock vaults
+ * included. soEURC is held in EUR and is never converted into the USD totals built
+ * here (Earn, total assets, net balance), so it is left out rather than entered as an
+ * unknown — an unknown part would mark every portfolio that holds soEURC as
+ * incomplete. It has its own `eurYield` entry instead, in euros.
  */
 const PORTFOLIO_VAULTS = LIVE_VAULTS.filter(
   (vault): vault is Vault & { type: UsdVaultType } => !isEurVault(vault.type),
@@ -113,6 +115,9 @@ export function usePortfolio() {
   const fuseApy = useMaxAPY(VaultType.FUSE);
   const ethApy = useMaxAPY(VaultType.ETH);
   const eurApy = useMaxAPY(VaultType.EUR);
+  const maxApys = useMaxAPYs();
+  // Each stock's USD price, for its holding's amount in stock tokens.
+  const { data: stockHoldings } = useStockVaultHoldings();
   const btcApy = useMaxAPY(VaultType.BTC);
   const custody = usePortfolioCustody({
     userId: user?.userId,
@@ -191,6 +196,7 @@ export function usePortfolio() {
     });
     const bridged = bridgedShareValues(wallet.tokens);
     const apys: Record<UsdVaultType, typeof usdApy> = {
+      ...maxApys,
       [VaultType.USDC]: usdApy,
       [VaultType.FUSE]: fuseApy,
       [VaultType.ETH]: ethApy,
@@ -224,6 +230,7 @@ export function usePortfolio() {
       // No custody read at all is the `credit` gap below; this is collateral it could not price.
       if (credit && escrowedValue === undefined) gaps.push(gapId('collateral', vaultKey));
       const apy = apys[vault.type];
+      const stock = getStockVault(vault.type);
       const price =
         vault.type === VaultType.ETH
           ? Number(ethPrice.data)
@@ -233,12 +240,26 @@ export function usePortfolio() {
               ? Number(btcPrice.data)
               : 1;
       const valueUsd = parts.total;
+      const shares = vaultShareHoldings(wallet.tokens, collateral, vault.type);
+      // A stock position's amount in stock tokens is its shares (in the wallet and backing
+      // credit alike) at the accountant's rate, read whether or not the stock has a price.
+      // Unknown, never 0, when the rate could not be read.
+      const stockRate = stock ? stockHoldings?.[stock.type]?.rate : undefined;
+      const underlyingAmount = stock
+        ? shares.shareAmount === undefined
+          ? undefined
+          : stockRate
+            ? shares.shareAmount * stockRate
+            : undefined
+        : valueUsd !== undefined && price > 0
+          ? valueUsd / price
+          : undefined;
       return {
         vault,
         valueUsd,
-        ...vaultShareHoldings(wallet.tokens, collateral, vault.type),
+        ...shares,
         isComplete: parts.complete,
-        underlyingAmount: valueUsd !== undefined && price > 0 ? valueUsd / price : undefined,
+        underlyingAmount,
         backsCredit: heldCollateral.length > 0,
         apy: !apy.isAPYsLoading && apy.maxAPY > 0 ? apy.maxAPY : undefined,
       };
@@ -362,6 +383,8 @@ export function usePortfolio() {
     fuseApy,
     ethApy,
     eurApy,
+    maxApys,
+    stockHoldings,
     btcApy,
     savings.eurValue,
     savings.eurShares,

@@ -2,6 +2,8 @@ import { View } from 'react-native';
 import { Image, type ImageProps } from 'expo-image';
 
 import { PORTFOLIO_ICONS } from '@/components/Assets/PortfolioIcon';
+import StockTickerIcon from '@/components/StockTickerIcon';
+import { getStockVault } from '@/constants/stockVaults';
 import { getAsset } from '@/lib/assets';
 import { VaultType } from '@/lib/types';
 
@@ -36,7 +38,7 @@ interface YieldIconProps {
   ringColor?: string;
 }
 
-/** Yield product icons, and with `live` their share tokens. */
+/** Yield product icons (a stock vault's is its ticker), and with `live` their share tokens. */
 export default function YieldIcon({
   vaultType,
   size = 40,
@@ -47,10 +49,13 @@ export default function YieldIcon({
   const dot = Math.max(Math.round(size * 0.24), 8);
   const ring = Math.max(Math.round(size * 0.05), 2);
   const glyph = GLYPHS[vaultType];
+  const stock = getStockVault(vaultType);
 
   return (
     <View style={{ width: size * CANVAS_RATIO, height: size }}>
-      {glyph ? (
+      {stock ? (
+        <StockTickerIcon ticker={stock.ticker} size={size} width={size * CANVAS_RATIO} />
+      ) : glyph ? (
         <View
           className="items-center justify-center rounded-full"
           style={{
