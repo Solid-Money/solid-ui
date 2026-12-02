@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { InfiniteData, useInfiniteQuery } from '@tanstack/react-query';
 
 import { getCardTransactions } from '@/lib/api';
@@ -17,7 +17,7 @@ export type CardTransactionsPage = {
  * a card, and the request errors rather than coming back empty.
  */
 export const useCardTransactions = (options?: { enabled?: boolean }) => {
-  return useInfiniteQuery<
+  const query = useInfiniteQuery<
     CardTransactionsPage,
     Error,
     InfiniteData<CardTransactionsPage>,
@@ -38,6 +38,25 @@ export const useCardTransactions = (options?: { enabled?: boolean }) => {
     getNextPageParam: lastPage => lastPage.nextPage,
     maxPages: 10, // Limit pages in memory to prevent memory issues with large transaction history
   });
+
+  // An empty page can still have more behind it: the backend hands back the
+  // current card's page with the previous card's history behind a token when it
+  // could not read that history alongside it. Nothing on an empty page can be
+  // scrolled to its end, so a list showing it would sit on "No transactions yet"
+  // and never ask for the rest. Ask once on the list's behalf; a failed ask is
+  // left to the screen's own error and retry rather than repeated here.
+  const { data, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query;
+  const lastPage = data?.pages[data.pages.length - 1];
+  const lastPageEmpty = !!lastPage && lastPage.data.length === 0;
+  useEffect(() => {
+    if (lastPageEmpty && hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
+      // Several screens read this query at once; without `cancelRefetch: false`
+      // each one's ask would cancel and restart the one already in flight.
+      void fetchNextPage({ cancelRefetch: false });
+    }
+  }, [lastPageEmpty, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
+
+  return query;
 };
 
 export const cardTransactionsQueryKey = ['cardTransactions'];
