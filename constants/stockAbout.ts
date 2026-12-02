@@ -14,4 +14,5 @@ export const STOCK_ABOUT: Record<StockTicker, string> = {
   GOOGL:
     'Alphabet is Google’s parent company: Search, YouTube, Android, Chrome and Google Cloud, plus bets like Waymo’s self-driving cars.',
   SPCX: 'SpaceX builds and launches rockets and spacecraft, flies cargo and crew to orbit, and runs Starlink, its satellite internet service.',
+  ANT: 'Anthropic is an AI safety and research company that builds Claude, a family of AI models used by people and businesses through its apps and API.',
 };

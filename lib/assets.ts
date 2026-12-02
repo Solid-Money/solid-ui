@@ -2205,6 +2205,10 @@ export const ASSETS = {
     module: require('@/assets/images/stocks/amznc.png'),
     hash: '83fe7d01',
   },
+  'images/stocks/antc.png': {
+    module: require('@/assets/images/stocks/antc.png'),
+    hash: '05fdd185',
+  },
   'images/stocks/googlc.png': {
     module: require('@/assets/images/stocks/googlc.png'),
     hash: '20c31f0b',
