@@ -145,7 +145,8 @@ export const isWebAuthnUserCancelledError = (error: any): boolean => {
   );
 };
 
-const isUserOperationError = (error: any): boolean => {
+/** A bundler or simulation refusal: the operation was turned away, so it can never land. */
+export const isUserOperationError = (error: any): boolean => {
   const message = error?.message?.toLowerCase() || '';
   return (
     message.includes('useroperation reverted') ||

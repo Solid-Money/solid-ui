@@ -5,11 +5,14 @@ import { Href, router, useLocalSearchParams } from 'expo-router';
 import { interestOverPastDays } from '@/components/Earn/earnPortfolio';
 import PageLayout from '@/components/PageLayout';
 import { path } from '@/constants/path';
+import { byStockVaultType, isStockVaultType } from '@/constants/stockVaults';
 import { VaultKey } from '@/constants/withdraw';
 import { useAPYs, useMaxAPY } from '@/hooks/useAnalytics';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { MONITORED_COMPONENTS, useRenderMonitor } from '@/hooks/useRenderMonitor';
 import { useSavingsVaults } from '@/hooks/useSavingsVaults';
+import { useStockVaultHoldings } from '@/hooks/useStockVaultHoldings';
+import { isVaultOffered, useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
 import { useVaultInterestEarned } from '@/hooks/useVaultInterestEarned';
 import { pastThirtyDaysApy } from '@/lib/displayApy';
@@ -29,6 +32,7 @@ const VAULT_KEY_BY_TYPE: Record<VaultType, VaultKey> = {
   [VaultType.ETH]: 'ETH',
   [VaultType.EUR]: 'EUR',
   [VaultType.BTC]: 'BTC',
+  ...byStockVaultType<VaultKey>(stock => stock.ticker),
 };
 
 /**
@@ -41,7 +45,25 @@ export default function SavingsScreenNew() {
   const insets = useSafeAreaInsets();
 
   const { vault: vaultParam } = useLocalSearchParams<{ vault?: string }>();
-  const vaultType = isVaultType(vaultParam) ? vaultParam : VaultType.USDC;
+  const { isEnabled: isStockVaultsEnabled, isLoading: isAccessLoading } = useStockVaultsAccess();
+  const { data: stockHoldings } = useStockVaultHoldings();
+  const isStockParam = isStockVaultType(vaultParam);
+  // This stock's own share balance: undefined until a read of it succeeds (still loading,
+  // the whole read failed, or just this vault's balance did).
+  const stockShares = isStockParam ? stockHoldings?.[vaultParam]?.shares : undefined;
+  const holdsStockParam = (stockShares ?? 0) > 0;
+  // A stock link waits for the answers that decide it, loading rather than showing USD Yield
+  // and then switching: access, and without access, this stock's balance. Only a confirmed
+  // zero falls back; an unknown balance keeps loading, and the 30 s poll retries.
+  const isChoosingVault =
+    isStockParam && (isAccessLoading || (!isStockVaultsEnabled && stockShares === undefined));
+  // A deep link to a vault this user is not offered opens USD Yield instead, unless they
+  // hold it: a position already held always has its page.
+  const vaultType =
+    isVaultType(vaultParam) &&
+    (isChoosingVault || isVaultOffered(vaultParam, isStockVaultsEnabled) || holdsStockParam)
+      ? vaultParam
+      : VaultType.USDC;
   const [isHelpOpen, setIsHelpOpen] = useState(false);
 
   const portfolio = usePortfolio();
@@ -89,12 +111,14 @@ export default function SavingsScreenNew() {
         vaultReadUsd: balancesByVault?.[vaultType],
         walletUsd: walletVault?.balanceUSD,
       });
-  const isLoading = isEur
-    ? isEurLoading || isWalletVaultsLoading || eurValue === undefined
-    : isSavingsLoading ||
-      isWalletVaultsLoading ||
-      valuesByVault === undefined ||
-      portfolio.isLoading;
+  const isLoading =
+    isChoosingVault ||
+    (isEur
+      ? isEurLoading || isWalletVaultsLoading || eurValue === undefined
+      : isSavingsLoading ||
+        isWalletVaultsLoading ||
+        valuesByVault === undefined ||
+        portfolio.isLoading);
   const isFunded =
     balanceUsd > 0 ||
     hasSelectedVaultFunds(balancesByVault, vaultType, Boolean(walletVault?.tokens.length));
@@ -159,6 +183,7 @@ export default function SavingsScreenNew() {
         escrowedUsd={usdPerShare === undefined ? undefined : escrowedShares * usdPerShare}
         debtUsd={portfolio.debt}
         exchangeRate={interest.exchangeRate}
+        underlyingAmount={asset?.underlyingAmount}
         onOpenHelp={() => setIsHelpOpen(true)}
         onOpenWallet={
           walletToken ? () => router.push(coinAssetPath(walletToken) as Href) : undefined

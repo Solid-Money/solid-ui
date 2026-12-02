@@ -7,6 +7,8 @@
  * the headline, and which button the screen offers next.
  */
 
+import { COUNTRIES } from '@/constants/countries';
+
 import type { TransfiKycLevel } from '@/lib/types';
 
 /** Mirrors TransfiErrorAction on the backend. */
@@ -31,6 +33,8 @@ export const TRANSFI_ERROR_CODE = {
   CASHOUT_INVALID_DETAILS: 'TRANSFI_CASHOUT_INVALID_DETAILS',
   /** A cash-out amount outside the USDC limits; carries them in `details`. */
   CASHOUT_AMOUNT_OUT_OF_LIMITS: 'TRANSFI_CASHOUT_AMOUNT_OUT_OF_LIMITS',
+  /** TransFi doesn't serve the country the user's profile is opened under. */
+  COUNTRY_NOT_ALLOWED: 'COUNTRY_NOT_ALLOWED',
   UNKNOWN: 'TRANSFI_UNKNOWN_ERROR',
 } as const;
 
@@ -73,7 +77,7 @@ const GENERIC_MESSAGE =
  */
 const TITLE_BY_CODE: Record<string, string> = {
   COUNTRY_NOT_SUPPORTED: 'Not available in your country',
-  COUNTRY_NOT_ALLOWED: 'Not available in your country',
+  [TRANSFI_ERROR_CODE.COUNTRY_NOT_ALLOWED]: 'Not available in your country',
   NATIONALITY_NOT_SUPPORTED: 'Not available for your nationality',
   [TRANSFI_ERROR_CODE.PROFILE_DATA_INCOMPLETE]: 'A few details missing',
   MAXIMUM_LIMIT_BREACHED: 'Purchase limit reached',
@@ -173,6 +177,25 @@ const readFieldErrors = (value: unknown): Record<string, string> | undefined => 
 export const asTransfiError = (error: unknown): TransfiError => {
   if (error instanceof TransfiError) return error;
   return new TransfiError(TRANSFI_ERROR_CODE.UNKNOWN, 'retry', GENERIC_MESSAGE, 0);
+};
+
+/**
+ * The screen for a user TransFi won't serve, shown before they start: the
+ * status names the country their profile would be opened under
+ * (`unsupportedCountry`). It has the same code, headline and lone "Go to home"
+ * as the refusal the share would have ended in, but there is no "Nothing was
+ * charged", since nothing was tried.
+ */
+export const unsupportedCountryError = (countryCode: string, isCashout: boolean): TransfiError => {
+  const code = countryCode.toUpperCase();
+  const country = COUNTRIES.find(entry => entry.code === code)?.name ?? 'your country';
+  const product = isCashout ? 'Cashing out to local currency' : 'Buying crypto with local currency';
+  return new TransfiError(
+    TRANSFI_ERROR_CODE.COUNTRY_NOT_ALLOWED,
+    'none',
+    `${product} isn’t available in ${country} yet.`,
+    0,
+  );
 };
 
 /** Profile fields a user can supply themselves; see TransfiProfileForm. */

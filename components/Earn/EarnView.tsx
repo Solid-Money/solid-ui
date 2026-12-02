@@ -15,6 +15,7 @@ import {
 } from '@/components/TabSummary';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
+import { getStockVault, isStockVaultType } from '@/constants/stockVaults';
 import { formatTokenAmount } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
 import { cn, formatNumber } from '@/lib/utils';
@@ -33,6 +34,8 @@ export type EarnProduct = {
   valueEur?: number;
   /** soUSD / soETH / soFUSE / soEURC held, for the line under the value. */
   shareAmount: number;
+  /** A stock vault only: the stock tokens its shares redeem for, shown instead of the shares. */
+  underlyingAmount?: number;
   /** FUSE locked for a tier: soFUSE in the lock, still earning FUSE Yield's rate. */
   lockedFuse?: number;
   apy: number | undefined;
@@ -121,8 +124,17 @@ const ProductRow = ({
   // Each product in its own currency: euros for EUR Yield, dollars for the rest.
   const isEur = isEurVault(product.type);
   const value = isEur ? product.valueEur : product.valueUsd;
-  const funded = !isLoading && (value ?? 0) > 0;
   const locked = (product.lockedFuse ?? 0) > 0;
+  // A stock position reads in the stock it is held in (AAPLc), not in its shares.
+  const stock = getStockVault(product.type);
+  // Stock shares are a position even when the stock has no price to value them at: the
+  // row then shows an unknown value over the amount held, never the empty-row chevron.
+  const hasStockShares = stock !== undefined && product.shareAmount > 0;
+  const funded = !isLoading && ((value ?? 0) > 0 || hasStockShares);
+  const holding =
+    stock && product.underlyingAmount !== undefined
+      ? `${formatTokenAmount(product.underlyingAmount)} ${stock.stockToken.symbol}`
+      : `${formatTokenAmount(product.shareAmount)} ${token}`;
 
   return (
     <Pressable
@@ -139,7 +151,7 @@ const ProductRow = ({
         <ApyTag
           apy={product.apy}
           isLoading={product.isApyLoading}
-          emptyLabel={isEur ? '0.0% APY' : undefined}
+          emptyLabel={isEur || stock ? '0.0% APY' : undefined}
         />
       </View>
       {isLoading ? (
@@ -147,14 +159,12 @@ const ProductRow = ({
       ) : funded ? (
         <View className="shrink-0 items-end gap-[5px]">
           <Text className="text-[16px] font-semibold leading-5 text-white">
-            {formatYieldAmount(value, product.type)}
+            {formatYieldAmount((value ?? 0) > 0 ? value : undefined, product.type)}
           </Text>
           <View className="flex-row items-center gap-1">
             {locked ? <LockIcon /> : null}
             <Text className="text-[13px] leading-[17px] text-white/50" numberOfLines={1}>
-              {locked
-                ? `${formatNumber(product.lockedFuse ?? 0, 0)} FUSE locked`
-                : `${formatTokenAmount(product.shareAmount)} ${token}`}
+              {locked ? `${formatNumber(product.lockedFuse ?? 0, 0)} FUSE locked` : holding}
             </Text>
           </View>
         </View>
@@ -183,6 +193,11 @@ export interface EarnViewProps {
    * for a user without one.
    */
   boost?: ReactNode;
+  /**
+   * The Stocks section under Yields (Figma 30349:14358). Stock products passed in
+   * `products` are left out of Yields either way: they are listed there.
+   */
+  stocks?: ReactNode;
   uiRefresh?: boolean;
 }
 
@@ -200,8 +215,10 @@ export default function EarnView({
   products,
   onOpenProduct,
   boost,
+  stocks,
   uiRefresh = false,
 }: EarnViewProps) {
+  const yields = products.filter(product => !isStockVaultType(product.type));
   const { fontScale } = useWindowDimensions();
   const isFunded = !isLoading && (total ?? 0) > 0;
   const totalEarnedLabel = !isFunded
@@ -304,7 +321,7 @@ export default function EarnView({
         <View className="gap-3">
           <Text className="text-[16px] leading-5 text-white/50">Yields</Text>
           <View className="overflow-hidden rounded-[20px] bg-[#1C1C1C]">
-            {products.map((product, index) => (
+            {yields.map((product, index) => (
               <Fragment key={product.type}>
                 {index > 0 && <View className="h-px bg-[#2A2A2A]" />}
                 <ProductRow
@@ -317,10 +334,13 @@ export default function EarnView({
           </View>
         </View>
 
+        {stocks}
+
         {!uiRefresh && boost}
 
         <Text className="px-4 text-center text-[13px] leading-[18px] text-white/40">
           APY is after fees and changes with the market. It is not guaranteed.
+          {stocks ? ' Stock prices can go up or down.' : ''}
         </Text>
       </View>
     </>
