@@ -1,0 +1,132 @@
+import {
+  activityTimeMs,
+  stockActivityRows,
+  stockCostBasis,
+  stockYieldEarned,
+} from '@/components/Stocks/StockPage/stockPosition';
+import { getStockVault } from '@/constants/stockVaults';
+import { type ActivityEvent, TransactionStatus, TransactionType, VaultType } from '@/lib/types';
+
+const AAPL = getStockVault(VaultType.AAPL)!;
+const NVDA = getStockVault(VaultType.NVDA)!;
+
+const event = (overrides: Partial<ActivityEvent>): ActivityEvent => ({
+  clientTxId: Math.random().toString(36),
+  title: '',
+  timestamp: '1764633600',
+  type: TransactionType.SWAP,
+  status: TransactionStatus.SUCCESS,
+  amount: '0',
+  symbol: 'USDC',
+  ...overrides,
+});
+
+const buy = (input: string, inputAmount: string, outputAmount: string, timestamp = '1764633600') =>
+  event({
+    timestamp,
+    metadata: { inputToken: input, outputToken: 'AAPLc', inputAmount, outputAmount },
+  });
+
+describe('stockCostBasis', () => {
+  it('averages the buys paid in dollars', () => {
+    const basis = stockCostBasis(AAPL, [
+      buy('USDC', '650', '3'),
+      buy('USDT', '300', '1'),
+      // Paid in ETH: no dollar price, left out.
+      buy('ETH', '0.2', '2'),
+    ]);
+    expect(basis).toEqual({ averagePrice: 237.5, units: 4, buys: 2 });
+  });
+
+  it('has none without a buy in dollars', () => {
+    expect(stockCostBasis(AAPL, [buy('ETH', '0.2', '2')])).toBeUndefined();
+    expect(stockCostBasis(AAPL, [])).toBeUndefined();
+  });
+
+  it('ignores failed swaps and other stocks', () => {
+    expect(
+      stockCostBasis(AAPL, [
+        { ...buy('USDC', '650', '3'), status: TransactionStatus.FAILED },
+        event({
+          metadata: {
+            inputToken: 'USDC',
+            outputToken: 'NVDAc',
+            inputAmount: '100',
+            outputAmount: '1',
+          },
+        }),
+      ]),
+    ).toBeUndefined();
+  });
+});
+
+describe('stockYieldEarned', () => {
+  const deposit = (vault: string, depositAmount: string) =>
+    ({ vault: { id: vault.toLowerCase() }, depositAmount }) as never;
+  const withdraw = (vault: string, amountOfAssets: string, requestStatus = 'SOLVED') =>
+    ({ vault: { id: vault.toLowerCase() }, amountOfAssets, requestStatus }) as never;
+
+  it('is what the position redeems for and was withdrawn, less what went in', () => {
+    // 3 AAPLc in (8 decimals), 1 out, 2.0412 earning now: 0.0412 earned.
+    const earned = stockYieldEarned(AAPL, 2.0412, {
+      deposits: [deposit(AAPL.vault, '300000000'), deposit(NVDA.vault, '900000000')],
+      withdraws: [withdraw(AAPL.vault, '100000000'), withdraw(AAPL.vault, '50000000', 'CANCELLED')],
+    });
+    expect(earned).toBeCloseTo(0.0412, 8);
+  });
+
+  it('is unknown without history or a deposit, and never negative', () => {
+    expect(stockYieldEarned(AAPL, 1, undefined)).toBeUndefined();
+    expect(stockYieldEarned(AAPL, 1, { deposits: [], withdraws: [] })).toBeUndefined();
+    expect(
+      stockYieldEarned(AAPL, 0.99, { deposits: [deposit(AAPL.vault, '100000000')], withdraws: [] }),
+    ).toBe(0);
+  });
+});
+
+describe('stockActivityRows', () => {
+  it('reads buys, sells, transfers and the yield, newest first', () => {
+    const rows = stockActivityRows(AAPL, [
+      buy('USDC', '650', '3', '100'),
+      event({
+        timestamp: '300',
+        metadata: {
+          inputToken: 'AAPLc',
+          outputToken: 'USDC',
+          inputAmount: '1',
+          outputAmount: '352',
+        },
+      }),
+      event({ timestamp: '200', type: TransactionType.RECEIVE, symbol: 'AAPLc', amount: '2' }),
+      event({ timestamp: '400', type: TransactionType.DEPOSIT, symbol: 'AAPLc', amount: '2' }),
+      event({ timestamp: '500', type: TransactionType.WITHDRAW, symbol: 'soAAPL', amount: '1' }),
+      // Someone else's stock and a failed row: not here.
+      event({ timestamp: '600', type: TransactionType.RECEIVE, symbol: 'NVDAc', amount: '5' }),
+      event({
+        timestamp: '700',
+        type: TransactionType.RECEIVE,
+        symbol: 'AAPLc',
+        amount: '1',
+        status: TransactionStatus.FAILED,
+      }),
+    ]);
+    expect(rows.map(row => [row.kind, row.units])).toEqual([
+      ['withdrew', 1],
+      ['earning', 2],
+      ['sold', -1],
+      ['received', 2],
+      ['bought', 3],
+    ]);
+    expect(rows[4].paidUsd).toBe(650);
+  });
+});
+
+describe('activityTimeMs', () => {
+  it('reads seconds, and a date string on older rows', () => {
+    expect(activityTimeMs(event({ timestamp: '1764633600' }))).toBe(1764633600000);
+    expect(activityTimeMs(event({ timestamp: '2026-12-02T00:00:00Z' }))).toBe(
+      Date.parse('2026-12-02T00:00:00Z'),
+    );
+    expect(activityTimeMs(event({ timestamp: 'nonsense' }))).toBe(0);
+  });
+});

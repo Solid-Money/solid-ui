@@ -42,6 +42,8 @@ describe('yield products', () => {
       pathname: '/savings',
       params: { vault: 'eth' },
     });
+    // A stock vault opens the stock's own page, its token and yield together.
+    expect(openYieldProduct(VaultType.AAPL)).toBe('/earn/stocks/AAPL');
   });
 
   it('writes dollars to the cent, even under a dollar', () => {
