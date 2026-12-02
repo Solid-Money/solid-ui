@@ -7,7 +7,7 @@ import {
 } from '@/lib/wirexMobileWallet';
 
 import type { WalletTopUpAvailability } from '@/lib/types/wallet-topup';
-import type { WalletDeviceAvailability } from '@/lib/walletTopUp';
+import type { WalletDeviceAvailability, WalletDeviceCheck } from '@/lib/walletTopUp';
 import type { WirexWalletConfig } from '@wirexapp/mobile-sdk';
 
 /** Only read while the hook is disabled, which never touches it. */
@@ -35,7 +35,11 @@ const useWalletAvailability =
  */
 export const useWalletDeviceAvailability = (
   availability: WalletTopUpAvailability | undefined,
-): { device: WalletDeviceAvailability | null; recheck: () => Promise<void> } => {
+): {
+  device: WalletDeviceAvailability | null;
+  deviceCheck: WalletDeviceCheck;
+  recheck: () => Promise<void>;
+} => {
   const environment = availability?.sdk?.mobileEnvironment;
   const clientId = availability?.sdk?.clientId ?? null;
   const walletConfig = availability?.walletConfig ?? undefined;
@@ -64,5 +68,13 @@ export const useWalletDeviceAvailability = (
     [answer],
   );
 
-  return { device, recheck };
+  // The SDK answers or stays silent; it has no failure to report.
+  const isAsking = isLoadable && !!walletConfig;
+  const deviceCheck: WalletDeviceCheck = device
+    ? 'answered'
+    : isAsking
+      ? 'checking'
+      : 'not_started';
+
+  return { device, deviceCheck, recheck };
 };

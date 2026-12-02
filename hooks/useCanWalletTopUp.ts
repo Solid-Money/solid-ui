@@ -7,12 +7,31 @@ import { useWalletDeviceAvailability } from '@/hooks/useWalletDeviceAvailability
 import { useWalletTopUpAvailability } from '@/hooks/useWalletTopUpAvailability';
 import { track } from '@/lib/analytics';
 import {
+  getWalletDeviceCheckProperties,
   getWalletTopUpPlatform,
   resolveWalletTopUpEntry,
+  WALLET_DEVICE_CHECK_NO_ANSWER_MS,
   WALLET_TOPUP_WALLET_APP,
+  WalletDeviceAvailability,
+  WalletDeviceCheck,
   WalletTopUpEntry,
 } from '@/lib/walletTopUp';
 import { useWalletTopUpStore, WalletTopUpSource } from '@/store/useWalletTopUpStore';
+
+import type { WalletTopUpPlatform } from '@/lib/types/wallet-topup';
+
+/**
+ * What this app session has reported about the device's wallet check, so the
+ * screens that offer the row — several can be mounted at once — report each
+ * distinct answer, and each kind of silence, once.
+ */
+const reported = { answer: null as string | null, noAnswer: new Set<WalletDeviceCheck>() };
+
+/** Forget what was reported: a test's fresh "app session". */
+export const resetWalletDeviceCheckReports = () => {
+  reported.answer = null;
+  reported.noAnswer.clear();
+};
 
 /**
  * Whether to offer the Apple Pay / Google Pay top-up row, and with which wallet.
@@ -25,17 +44,71 @@ import { useWalletTopUpStore, WalletTopUpSource } from '@/store/useWalletTopUpSt
  * `recheck` asks the device again, past the SDK's caches — for an Android
  * browser that was told to add a card to Google Wallet first.
  */
-export const useCanWalletTopUp = (): WalletTopUpEntry & { recheck: () => Promise<void> } => {
+export const useCanWalletTopUp = (): WalletTopUpEntry & {
+  recheck: () => Promise<void>;
+  /** The backend offers it to this user; the row still waits for the device. */
+  isOffered: boolean;
+  device: WalletDeviceAvailability | null;
+  deviceCheck: WalletDeviceCheck;
+  platform: WalletTopUpPlatform;
+} => {
   const { availability, isAvailable } = useWalletTopUpAvailability();
-  const { device, recheck } = useWalletDeviceAvailability(availability);
+  const { device, deviceCheck, recheck } = useWalletDeviceAvailability(availability);
+  const platform = getWalletTopUpPlatform(Platform.OS);
 
   return useMemo(
     () => ({
-      ...resolveWalletTopUpEntry(getWalletTopUpPlatform(Platform.OS), isAvailable, device),
+      ...resolveWalletTopUpEntry(platform, isAvailable, device),
       recheck,
+      isOffered: isAvailable,
+      device,
+      deviceCheck,
+      platform,
     }),
-    [device, isAvailable, recheck],
+    [device, deviceCheck, isAvailable, platform, recheck],
   );
+};
+
+/**
+ * Reports what the device's wallet check said on a screen that is showing, for
+ * a user the backend offers the row to — the only record of why a row is
+ * hidden on a phone that cannot pay (no card in Google Wallet, Google Pay
+ * unavailable there, an old WebView), which nothing else on screen shows. And
+ * if the check never answers, that it did not, and how far it got.
+ */
+const useReportWalletDeviceCheck = (
+  entry: ReturnType<typeof useCanWalletTopUp>,
+  isShown: boolean,
+) => {
+  const { isOffered, device, deviceCheck, platform, visible, method, needsCard } = entry;
+  const isWatching = isShown && isOffered;
+
+  useEffect(() => {
+    if (!isWatching || !device) return;
+    const properties = getWalletDeviceCheckProperties(platform, device, {
+      visible,
+      method,
+      needsCard,
+    });
+    const key = JSON.stringify(properties);
+    if (reported.answer === key) return;
+    reported.answer = key;
+    track(TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECKED, properties);
+  }, [device, isWatching, method, needsCard, platform, visible]);
+
+  useEffect(() => {
+    if (!isWatching || device) return;
+    const timer = setTimeout(() => {
+      if (reported.noAnswer.has(deviceCheck)) return;
+      reported.noAnswer.add(deviceCheck);
+      track(TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECK_NO_ANSWER, {
+        platform,
+        check: deviceCheck,
+        waited_ms: WALLET_DEVICE_CHECK_NO_ANSWER_MS,
+      });
+    }, WALLET_DEVICE_CHECK_NO_ANSWER_MS);
+    return () => clearTimeout(timer);
+  }, [device, deviceCheck, isWatching, platform]);
 };
 
 /**
@@ -53,6 +126,7 @@ export const useWalletTopUpEntry = (
 ) => {
   const entry = useCanWalletTopUp();
   const { visible, method, needsCard, recheck } = entry;
+  useReportWalletDeviceCheck(entry, isShown);
 
   useEffect(() => {
     if (!visible || !isShown) return;

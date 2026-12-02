@@ -66,6 +66,36 @@ export const HIDDEN_WALLET_TOPUP_ENTRY: WalletTopUpEntry = {
 };
 
 /**
+ * Where the device's wallet check is: never started (no SDK, no provider block,
+ * or nothing to ask with), still waiting, failed (web only), or answered.
+ */
+export type WalletDeviceCheck = 'not_started' | 'checking' | 'failed' | 'answered';
+
+/** How long a screen offering the row waits for the device before reporting no answer. */
+export const WALLET_DEVICE_CHECK_NO_ANSWER_MS = 15_000;
+
+/**
+ * What a device answer is reported with. The apps' SDK answers two yes/no
+ * questions only, so the web's extra two are reported on the web alone, where
+ * they mean something — on a phone they would always read false.
+ */
+export const getWalletDeviceCheckProperties = (
+  platform: WalletTopUpPlatform,
+  device: WalletDeviceAvailability,
+  entry: WalletTopUpEntry,
+): Record<string, string | boolean> => ({
+  platform,
+  apple_pay: device.applePay,
+  google_pay: device.googlePay,
+  ...(platform === 'web' && {
+    google_pay_handoff: device.googlePayHandoff,
+    google_pay_needs_card: device.googlePayNeedsCard,
+  }),
+  row_shown: entry.visible,
+  ...(entry.visible && { payment_method: entry.method }),
+});
+
+/**
  * Whether to offer the top-up row, and with which wallet.
  *
  * Fails closed: hidden unless the backend said available AND the device answered.

@@ -3,11 +3,11 @@ import { Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
 
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
-import { useWalletTopUpEntry } from '@/hooks/useCanWalletTopUp';
+import { resetWalletDeviceCheckReports, useWalletTopUpEntry } from '@/hooks/useCanWalletTopUp';
 import { track } from '@/lib/analytics';
 import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
 
-import type { WalletDeviceAvailability } from '@/lib/walletTopUp';
+import type { WalletDeviceAvailability, WalletDeviceCheck } from '@/lib/walletTopUp';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');
@@ -27,11 +27,18 @@ jest.mock('@/hooks/useWalletTopUpAvailability', () => ({
   }),
 }));
 jest.mock('@/hooks/useWalletDeviceAvailability', () => ({
-  useWalletDeviceAvailability: () => ({ device: mockDevice.current, recheck: mockRecheck }),
+  useWalletDeviceAvailability: () => ({
+    device: mockDevice.current,
+    deviceCheck: mockDevice.current ? 'answered' : mockDevice.check,
+    recheck: mockRecheck,
+  }),
 }));
 
 const mockBackend = { isAvailable: true };
-const mockDevice: { current: WalletDeviceAvailability | null } = { current: null };
+const mockDevice: { current: WalletDeviceAvailability | null; check: WalletDeviceCheck } = {
+  current: null,
+  check: 'checking',
+};
 const mockRecheck = jest.fn(async () => {});
 const mockTrack = track as jest.MockedFunction<typeof track>;
 const originalPlatform = Platform.OS;
@@ -66,6 +73,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockBackend.isAvailable = true;
   mockDevice.current = null;
+  mockDevice.check = 'checking';
+  resetWalletDeviceCheckReports();
   useWalletTopUpStore.getState().reset();
   Platform.OS = 'ios';
 });
@@ -143,4 +152,143 @@ it('asks for a card in Google Wallet first, instead of opening a checkout it can
   );
   expect(mockRecheck).toHaveBeenCalled();
   unmount();
+});
+
+describe('the device check', () => {
+  const checked = () =>
+    mockTrack.mock.calls.filter(([event]) => event === TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECKED);
+  const noAnswer = () =>
+    mockTrack.mock.calls.filter(
+      ([event]) => event === TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECK_NO_ANSWER,
+    );
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("reports an iPhone's Apple Pay answer with the row it showed", () => {
+    mockDevice.current = device({ applePay: true });
+    const { unmount } = renderEntry(jest.fn());
+    expect(checked()).toEqual([
+      [
+        TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECKED,
+        {
+          platform: 'ios',
+          apple_pay: true,
+          google_pay: false,
+          row_shown: true,
+          payment_method: 'apple_pay',
+        },
+      ],
+    ]);
+    unmount();
+  });
+
+  it('reports an Android phone Google Pay said no to, though no row shows', () => {
+    // The one record of why the row is missing: nothing on screen says.
+    Platform.OS = 'android';
+    mockDevice.current = device({ googlePay: false });
+    const { entry, unmount } = renderEntry(jest.fn());
+    expect(entry().visible).toBe(false);
+    expect(checked()).toEqual([
+      [
+        TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECKED,
+        { platform: 'android', apple_pay: false, google_pay: false, row_shown: false },
+      ],
+    ]);
+    expect(mockTrack).not.toHaveBeenCalledWith(
+      TRACKING_EVENTS.WALLET_TOPUP_ROW_VIEWED,
+      expect.anything(),
+    );
+    unmount();
+  });
+
+  it("reports the web's Google Pay detail, which only the web has", () => {
+    Platform.OS = 'web';
+    mockDevice.current = device({ googlePayNeedsCard: true });
+    const { unmount } = renderEntry(jest.fn());
+    expect(checked()[0][1]).toEqual({
+      platform: 'web',
+      apple_pay: false,
+      google_pay: false,
+      google_pay_handoff: false,
+      google_pay_needs_card: true,
+      row_shown: true,
+      payment_method: 'google_pay',
+    });
+    unmount();
+  });
+
+  it('reports each answer once an app session, however many screens show the row', () => {
+    mockDevice.current = device({ applePay: true });
+    const first = renderEntry(jest.fn());
+    const second = renderEntry(jest.fn());
+    expect(checked()).toHaveLength(1);
+    first.unmount();
+    second.unmount();
+
+    // A different answer is news.
+    mockDevice.current = device({ applePay: false });
+    const third = renderEntry(jest.fn());
+    expect(checked()).toHaveLength(2);
+    expect(checked()[1][1]).toMatchObject({ apple_pay: false, row_shown: false });
+    third.unmount();
+  });
+
+  it('reports nothing for a screen that is not showing, or a user not offered the row', () => {
+    mockDevice.current = device({ applePay: true });
+    const hidden = renderEntry(jest.fn(), false);
+    hidden.unmount();
+    mockBackend.isAvailable = false;
+    const notOffered = renderEntry(jest.fn());
+    notOffered.unmount();
+    expect(checked()).toHaveLength(0);
+  });
+
+  it('reports a check that never answered, once, with how far it got', () => {
+    jest.useFakeTimers();
+    Platform.OS = 'android';
+    mockDevice.check = 'not_started';
+    const { unmount } = renderEntry(jest.fn());
+
+    act(() => {
+      jest.advanceTimersByTime(14_999);
+    });
+    expect(noAnswer()).toHaveLength(0);
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(noAnswer()).toEqual([
+      [
+        TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECK_NO_ANSWER,
+        { platform: 'android', check: 'not_started', waited_ms: 15_000 },
+      ],
+    ]);
+    unmount();
+
+    // The same silence on the next visit is not news.
+    const again = renderEntry(jest.fn());
+    act(() => {
+      jest.advanceTimersByTime(15_000);
+    });
+    expect(noAnswer()).toHaveLength(1);
+    again.unmount();
+  });
+
+  it('reports no silence for a check that answered in time, or a screen closed first', () => {
+    jest.useFakeTimers();
+    const closed = renderEntry(jest.fn());
+    closed.unmount();
+    act(() => {
+      jest.advanceTimersByTime(15_000);
+    });
+
+    mockDevice.current = device({ applePay: true });
+    const answered = renderEntry(jest.fn());
+    act(() => {
+      jest.advanceTimersByTime(15_000);
+    });
+    expect(noAnswer()).toHaveLength(0);
+    answered.unmount();
+  });
 });

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { checkWalletAvailability } from '@wirexapp/card-wallet-topup-web';
 
 import type { WalletTopUpAvailability } from '@/lib/types/wallet-topup';
-import type { WalletDeviceAvailability } from '@/lib/walletTopUp';
+import type { WalletDeviceAvailability, WalletDeviceCheck } from '@/lib/walletTopUp';
 import type { CheckWalletAvailabilityOptions } from '@wirexapp/card-wallet-topup-web';
 
 const WALLET_DEVICE_QUERY_KEY = 'walletTopUpDevice';
@@ -66,7 +66,11 @@ const remembered = {
  */
 export const useWalletDeviceAvailability = (
   availability: WalletTopUpAvailability | undefined,
-): { device: WalletDeviceAvailability | null; recheck: () => Promise<void> } => {
+): {
+  device: WalletDeviceAvailability | null;
+  deviceCheck: WalletDeviceCheck;
+  recheck: () => Promise<void>;
+} => {
   const queryClient = useQueryClient();
   const environment = availability?.sdk?.webEnvironment;
   const clientId = availability?.sdk?.clientId;
@@ -126,5 +130,14 @@ export const useWalletDeviceAvailability = (
     }
   }, [canProbe, probe, queryClient, queryKey]);
 
-  return { device: canProbe && !isError ? (data ?? null) : null, recheck };
+  const device = canProbe && !isError ? (data ?? null) : null;
+  const deviceCheck: WalletDeviceCheck = !canProbe
+    ? 'not_started'
+    : isError
+      ? 'failed'
+      : device
+        ? 'answered'
+        : 'checking';
+
+  return { device, deviceCheck, recheck };
 };

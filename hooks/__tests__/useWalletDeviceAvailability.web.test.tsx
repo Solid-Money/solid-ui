@@ -324,3 +324,45 @@ it('is immune to the SDK’s background revalidation refilling its slot for anot
   // The SDK never served from its cache, so never started a revalidation.
   expect(revalidations).toHaveLength(0);
 });
+
+describe('deviceCheck', () => {
+  /** Every check state the hook reports, in order. */
+  const mountChecks = async (config: Record<string, unknown>, clientId?: string) => {
+    const checks: string[] = [];
+    const Probe = ({ value }: { value: WalletTopUpAvailability }) => {
+      checks.push(useWalletDeviceAvailability(value).deviceCheck);
+      return null;
+    };
+    await act(async () => {
+      root = create(
+        <QueryClientProvider client={client}>
+          <Probe value={availability(config, clientId)} />
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+    return checks;
+  };
+
+  it('says the check never started without what the frame needs to load', async () => {
+    const checks = await mountChecks(M1, '');
+    expect(new Set(checks)).toEqual(new Set(['not_started']));
+    expect(mockCheck).not.toHaveBeenCalled();
+  });
+
+  it('says checking until the frame answers, then answered', async () => {
+    const pending = deferredSdk();
+    const checks = await mountChecks(M1);
+    expect(checks[checks.length - 1]).toBe('checking');
+
+    await pending[0].answer({ applePay: false, googlePay: true });
+    await settle();
+    expect(checks[checks.length - 1]).toBe('answered');
+  });
+
+  it('says failed when the frame could not be asked', async () => {
+    mockCheck.mockRejectedValue(new Error('frame did not load'));
+    const checks = await mountChecks(M1);
+    expect(checks[checks.length - 1]).toBe('failed');
+  });
+});

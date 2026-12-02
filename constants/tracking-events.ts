@@ -290,6 +290,18 @@ export const TRACKING_EVENTS = {
   // checkout token.
   /** The row was offered: the backend and the device both said yes. */
   WALLET_TOPUP_ROW_VIEWED: 'wallet_topup_row_viewed',
+  /**
+   * What the device's wallet check answered on a screen that offers the row, for a
+   * user the backend offers it to: `apple_pay`, `google_pay` (and on the web
+   * `google_pay_handoff`, `google_pay_needs_card`), and `row_shown`. Once per
+   * distinct answer per app session — the one place a hidden row says why.
+   */
+  WALLET_TOPUP_DEVICE_CHECKED: 'wallet_topup_device_checked',
+  /**
+   * The device's wallet check had not answered 15 s after the screen opened;
+   * `check` is `not_started` (never ran), `checking` (no answer) or `failed`.
+   */
+  WALLET_TOPUP_DEVICE_CHECK_NO_ANSWER: 'wallet_topup_device_check_no_answer',
   WALLET_TOPUP_AMOUNT_SUBMITTED: 'wallet_topup_amount_submitted',
   /** `during`: `amount` (Continue) or `refresh` (re-arming an expired quote). */
   WALLET_TOPUP_QUOTE_FAILED: 'wallet_topup_quote_failed',
