@@ -12,6 +12,7 @@ const { act, create } = jest.requireActual('react-test-renderer');
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/components/ui/skeleton', () => 'Skeleton');
 jest.mock('@/components/Earn/YieldIcon', () => 'YieldIcon');
+jest.mock('@/components/StockTickerIcon', () => 'StockTickerIcon');
 jest.mock('lucide-react-native', () => ({ ChevronRight: 'ChevronRight' }));
 jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/components/Earn/EarnChips', () => {
@@ -130,4 +131,10 @@ it('matches a stock by ticker, company or token, ignoring case', () => {
   // A held row can show its share symbol before the underlying amount is read.
   expect(matchesStock(apple, 'soAAPL')).toBe(true);
   expect(matchesStock(apple, 'tesla')).toBe(false);
+});
+
+it('draws a stock yield with its ticker badge, not the company logo', () => {
+  render({ products: [product(VaultType.AAPL)] });
+  expect(root.root.findAllByType('YieldIcon')).toHaveLength(1);
+  expect(root.root.findAllByType('StockTickerIcon')).toHaveLength(0);
 });

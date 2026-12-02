@@ -72,6 +72,7 @@ export default function StocksScreen() {
         <EarnStockRow
           key={stock.type}
           stock={stock}
+          kind="token"
           isLoading={isLoading}
           onPress={() => (canBuyStock ? openBuyStock(stock) : open(stock.type))}
           sub={

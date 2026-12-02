@@ -69,6 +69,7 @@ export const StockProductRow = ({
   return (
     <EarnStockRow
       stock={stock}
+      kind="yield"
       title={yieldProductName(product.type)}
       isLoading={isLoading}
       onPress={onPress}
