@@ -39,15 +39,24 @@ type Frame = { heights: number[]; referenceY: number };
 /**
  * Morphs the drawn line toward `target` whenever it changes: every series is sampled at
  * the same points, so each one moves to its new height. The first line rises from its
- * reference line.
+ * reference line. With no target while `isPending` (points loading, no width yet) the
+ * last line is kept to morph from; with none otherwise (a range with fewer than two
+ * points) it is cleared, so the empty state shows rather than another range's line.
  */
-const useMorph = (target: Frame | undefined) => {
+const useMorph = (target: Frame | undefined, isPending: boolean) => {
   const [frame, setFrame] = useState<Frame | undefined>(undefined);
   const shown = useRef<Frame | undefined>(undefined);
   const [isMorphing, setIsMorphing] = useState(false);
 
   useEffect(() => {
-    if (!target) return;
+    if (!target) {
+      if (!isPending) {
+        shown.current = undefined;
+        setFrame(undefined);
+        setIsMorphing(false);
+      }
+      return;
+    }
     const from: Frame = shown.current ?? {
       heights: target.heights.map(() => target.referenceY),
       referenceY: target.referenceY,
@@ -68,7 +77,7 @@ const useMorph = (target: Frame | undefined) => {
     };
     handle = requestAnimationFrame(step);
     return () => cancelAnimationFrame(handle);
-  }, [target]);
+  }, [target, isPending]);
 
   return { frame, isMorphing };
 };
@@ -102,7 +111,7 @@ export default function StockPriceChart({ ticker }: { ticker: string }) {
         : undefined,
     [points, scale],
   );
-  const { frame, isMorphing } = useMorph(target);
+  const { frame, isMorphing } = useMorph(target, isLoading || isPlaceholderData || width <= 0);
 
   const color = scale?.isUp === false ? DOWN : UP;
   const since = STOCK_CHART_RANGES.find(option => option.key === shownRange)?.since ?? '';
@@ -122,7 +131,9 @@ export default function StockPriceChart({ ticker }: { ticker: string }) {
   const responder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
+        // Claimed only once a drag goes sideways, so a vertical swipe that starts on the
+        // chart still scrolls the page.
+        onStartShouldSetPanResponder: () => false,
         onMoveShouldSetPanResponder: (_event, gesture) =>
           Math.abs(gesture.dx) > Math.abs(gesture.dy),
         onPanResponderTerminationRequest: () => false,
