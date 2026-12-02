@@ -135,6 +135,7 @@ import {
   LifiQuoteResponse,
   LifiStatusResponse,
   MainCurrency,
+  MarketingConsent,
   MppCredentialsResponse,
   OnboardingFeeProduct,
   OnboardingFeeQuote,
@@ -6124,6 +6125,48 @@ export const removePushToken = async (token: string) => {
     credentials: 'include',
     body: JSON.stringify({ token }),
   });
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+/** The signed-in user's marketing email choice. */
+export const getMarketingConsent = async (): Promise<MarketingConsent> => {
+  const jwt = getJWTToken();
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/users/me/marketing-consent`,
+    {
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+    },
+  );
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+/**
+ * Turn marketing emails on or off. Off also takes the address off marketing
+ * lists straight away; on adds it at the next nightly sync.
+ */
+export const updateMarketingConsent = async (
+  marketingConsent: boolean,
+): Promise<MarketingConsent> => {
+  const jwt = getJWTToken();
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/users/me/marketing-consent`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      body: JSON.stringify({ marketingConsent }),
+    },
+  );
   if (!response.ok) throw response;
   return response.json();
 };

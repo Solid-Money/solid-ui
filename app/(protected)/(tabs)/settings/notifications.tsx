@@ -1,13 +1,16 @@
-import { Linking, Platform, Pressable, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, View } from 'react-native';
 import * as Application from 'expo-application';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { Bell, ChevronRight } from 'lucide-react-native';
+import { Href, useRouter } from 'expo-router';
+import { Bell, ChevronRight, Mail } from 'lucide-react-native';
 
 import Navbar from '@/components/Navbar';
 import PageLayout from '@/components/PageLayout';
 import { BackButton } from '@/components/ui/back-button';
+import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { useDimension } from '@/hooks/useDimension';
+import { useMarketingConsent } from '@/hooks/useMarketingConsent';
 import useNotificationPermissionStatus from '@/hooks/useNotificationPermissionStatus';
 import { cn } from '@/lib/utils';
 
@@ -80,7 +83,104 @@ const PushPermissionCard = () => {
   );
 };
 
-/** Settings → Notifications: view and manage this device's push permission. */
+/**
+ * The user's own say over marketing emails. Until this switch existed the only
+ * chance to agree was the checkbox at email signup, and there was no way to
+ * change the answer afterwards from the app. Turning it off also takes the
+ * address off our marketing lists straight away.
+ */
+const MarketingEmailsCard = () => {
+  const router = useRouter();
+  const { consent, isLoading, isError, refetch, setConsent, isSaving, saveFailed } =
+    useMarketingConsent();
+
+  if (isLoading) {
+    return (
+      <View className="flex-row items-center justify-center rounded-2xl bg-[#1C1C1C] p-4">
+        <ActivityIndicator color="#8E8E8E" />
+      </View>
+    );
+  }
+
+  if (isError || !consent) {
+    return (
+      <Pressable
+        onPress={() => void refetch()}
+        accessibilityRole="button"
+        accessibilityLabel="Try loading your marketing email choice again"
+        className="flex-row items-center gap-3 rounded-2xl bg-[#1C1C1C] p-4 active:opacity-70"
+      >
+        <View className="h-11 w-11 items-center justify-center rounded-full bg-[#F2B84B]/15">
+          <Mail size={20} color="#F2B84B" />
+        </View>
+        <View className="flex-1">
+          <Text className="text-base font-semibold text-white">Marketing emails</Text>
+          <Text className="text-sm text-[#8E8E8E]">
+            Couldn’t load your choice. Tap to try again
+          </Text>
+        </View>
+      </Pressable>
+    );
+  }
+
+  const isOn = consent.marketingConsent;
+
+  // Without an address there is nothing to send, so agreeing would mean nothing.
+  // Turning it off still works, in case an old choice is on record.
+  if (!consent.hasEmail && !isOn) {
+    return (
+      <Pressable
+        onPress={() => router.push('/settings/email' as Href)}
+        accessibilityRole="button"
+        accessibilityLabel="Add an email address to get marketing emails"
+        className="flex-row items-center gap-3 rounded-2xl bg-[#1C1C1C] p-4 active:opacity-70"
+      >
+        <View className="h-11 w-11 items-center justify-center rounded-full bg-white/10">
+          <Mail size={20} color="#8E8E8E" />
+        </View>
+        <View className="flex-1">
+          <Text className="text-base font-semibold text-white">Marketing emails</Text>
+          <Text className="text-sm text-[#8E8E8E]">
+            Add an email address to get news and offers
+          </Text>
+        </View>
+        <ChevronRight size={18} color="#8E8E8E" />
+      </Pressable>
+    );
+  }
+
+  return (
+    <View className="gap-2">
+      <View className="flex-row items-center gap-3 rounded-2xl bg-[#1C1C1C] p-4">
+        <View
+          className={cn(
+            'h-11 w-11 items-center justify-center rounded-full',
+            isOn ? 'bg-[#94F27F]/15' : 'bg-white/10',
+          )}
+        >
+          <Mail size={20} color={isOn ? '#94F27F' : '#8E8E8E'} />
+        </View>
+        <View className="flex-1">
+          <Text className="text-base font-semibold text-white">Marketing emails</Text>
+          <Text className="text-sm text-[#8E8E8E]">News, offers and product updates</Text>
+        </View>
+        <Switch
+          checked={isOn}
+          onCheckedChange={setConsent}
+          disabled={isSaving}
+          accessibilityLabel="Marketing emails"
+        />
+      </View>
+      {saveFailed && (
+        <Text className="px-1 text-sm text-[#FF6B6B]">
+          Couldn’t save your choice. Please try again.
+        </Text>
+      )}
+    </View>
+  );
+};
+
+/** Settings → Notifications: push permission on this device, and marketing emails. */
 export default function Notifications() {
   const { isDesktop } = useDimension();
 
@@ -119,6 +219,9 @@ export default function Notifications() {
         })}
       >
         <PushPermissionCard />
+        <View className="mt-3">
+          <MarketingEmailsCard />
+        </View>
         <Text className="mt-3 px-1 text-sm leading-5 text-[#8E8E8E]">
           Security alerts and important account notices are always sent by email.
         </Text>

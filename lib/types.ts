@@ -5255,3 +5255,18 @@ export interface TierBalanceRouteDto {
   prime: TierBalanceTrackDto;
   ultra: TierBalanceTrackDto;
 }
+
+/**
+ * The signed-in user's choice about marketing emails
+ * (`GET/PUT /accounts/v1/users/me/marketing-consent`). Account and security
+ * emails are sent whatever this says.
+ */
+export interface MarketingConsent {
+  marketingConsent: boolean;
+  /** When they last agreed, while they still do. ISO string. */
+  consentedAt: string | null;
+  /** When they last turned it off, while it is off. ISO string. */
+  withdrawnAt: string | null;
+  /** Without an email address there is nothing to send to. */
+  hasEmail: boolean;
+}
