@@ -1890,6 +1890,7 @@ export default function ActivityDetail() {
               key={row.key}
               label={row.label}
               value={row.value}
+              caption={row.caption}
               isLast={index === rows.length - 1}
             />
           ))}
