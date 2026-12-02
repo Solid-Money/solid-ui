@@ -45,16 +45,27 @@ export const useCardTransactions = (options?: { enabled?: boolean }) => {
   // scrolled to its end, so a list showing it would sit on "No transactions yet"
   // and never ask for the rest. Ask once on the list's behalf; a failed ask is
   // left to the screen's own error and retry rather than repeated here.
+  // Only for a reader that has the query switched on: one that turned it off
+  // (the detail screen reading a row from the cache) only looks at what is
+  // there, and `fetchNextPage` would fetch regardless of `enabled`.
+  const enabled = options?.enabled ?? true;
   const { data, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query;
   const lastPage = data?.pages[data.pages.length - 1];
   const lastPageEmpty = !!lastPage && lastPage.data.length === 0;
   useEffect(() => {
-    if (lastPageEmpty && hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
+    if (enabled && lastPageEmpty && hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
       // Several screens read this query at once; without `cancelRefetch: false`
       // each one's ask would cancel and restart the one already in flight.
       void fetchNextPage({ cancelRefetch: false });
     }
-  }, [lastPageEmpty, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
+  }, [
+    enabled,
+    lastPageEmpty,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+  ]);
 
   return query;
 };

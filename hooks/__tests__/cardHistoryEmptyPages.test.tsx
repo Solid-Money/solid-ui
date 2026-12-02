@@ -1,7 +1,7 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { useCardTransactions } from '@/hooks/useCardTransactions';
+import { cardTransactionsQueryKey, useCardTransactions } from '@/hooks/useCardTransactions';
 import { fetchSpendingHistory } from '@/hooks/useSpendingInsights';
 import { getCardTransactions } from '@/lib/api';
 import { CardTransaction, CardTransactionCategory, CardTransactionsResponse } from '@/lib/types';
@@ -161,5 +161,34 @@ describe('card history list — an empty page with more behind it', () => {
 
     expect(getCardTransactions).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());
+  });
+
+  it('leaves the cache alone for a reader that has the query switched off', async () => {
+    // What the detail screen's cache read sees: an empty page with more behind it.
+    client.setQueryData(cardTransactionsQueryKey, {
+      pages: [{ data: [], nextPage: 'previous-card:1', hasNextPage: true }],
+      pageParams: [undefined],
+    });
+    const DisabledProbe = () => {
+      useCardTransactions({ enabled: false });
+      return null;
+    };
+
+    let renderer: ReturnType<typeof create>;
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={client}>
+          <DisabledProbe />
+        </QueryClientProvider>,
+      );
+    });
+    for (let turn = 0; turn < 3; turn++) {
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+    }
+
+    expect(getCardTransactions).not.toHaveBeenCalled();
+    act(() => renderer!.unmount());
   });
 });
