@@ -75,8 +75,10 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
   const total = notEarning + earning;
   // A stock has a yield to offer when its vault is offered and pays something. One with
   // shares already in its yield keeps the earning row, so they can be withdrawn.
-  const apy = product && (product.apy ?? 0) > 0 ? product.apy : undefined;
-  const hasYield = apy !== undefined;
+  const hasYield = product !== undefined;
+  // Its rate once known: 0 for a yield too new to have a rate history, which still reads
+  // "0.0% APY" rather than "No yield".
+  const apy = product && !product.isApyLoading ? (product.apy ?? 0) : undefined;
 
   const events = useMemo(() => activities ?? [], [activities]);
   const costBasis = useMemo(() => stockCostBasis(stock, events), [stock, events]);
@@ -126,7 +128,7 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
       additionalContent={
         <>
           <SavingsHelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
-          {apy !== undefined && isOffered ? (
+          {hasYield && apy !== undefined && isOffered ? (
             <StartEarningSheet
               stock={stock}
               isOpen={isStartOpen}
@@ -144,6 +146,7 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
           priceUsd={quote?.priceUsd}
           changeUsd={quote?.changeUsd}
           changePercent={quote?.changePercent}
+          hasYield={hasYield}
           apy={apy}
           isApyLoading={!!product?.isApyLoading}
         />

@@ -44,7 +44,7 @@ export const SectionTitle = ({ children }: { children: string }) => (
 /* ------------------------------------------------------------------ Hero */
 
 /**
- * Figma 32604:1135: the stock's logo and name (with its APY when it has a yield), its
+ * Figma 32604:1135: the stock's ticker badge and name (with its APY when it has a yield), its
  * price large with the cents dimmed, and the last 24 hours' change.
  */
 export const StockHero = ({
@@ -52,6 +52,7 @@ export const StockHero = ({
   priceUsd,
   changeUsd,
   changePercent,
+  hasYield,
   apy,
   isApyLoading,
 }: {
@@ -59,7 +60,9 @@ export const StockHero = ({
   priceUsd: number | undefined;
   changeUsd: number | undefined;
   changePercent: number | undefined;
-  /** Undefined for a stock with no yield: no tag. */
+  /** Whether the stock has a yield version: the APY tag. */
+  hasYield: boolean;
+  /** Its rate; 0 shows as "0.0% APY". */
   apy: number | undefined;
   isApyLoading: boolean;
 }) => {
@@ -68,9 +71,9 @@ export const StockHero = ({
   return (
     <View className="items-center gap-2 py-1">
       <View className="flex-row items-center gap-2">
-        <StockTickerIcon ticker={stock.ticker} size={32} logo />
+        <StockTickerIcon ticker={stock.ticker} size={32} />
         <Text className="text-[16px] font-medium leading-5 text-white/70">{stock.displayName}</Text>
-        {apy !== undefined || isApyLoading ? <ApyTag apy={apy} isLoading={isApyLoading} /> : null}
+        {hasYield ? <ApyTag apy={apy} isLoading={isApyLoading} emptyLabel="0.0% APY" /> : null}
       </View>
       {priceUsd === undefined ? (
         <Skeleton className="h-[54px] w-[180px] rounded-xl bg-white/10" />
