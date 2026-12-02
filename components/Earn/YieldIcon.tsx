@@ -8,8 +8,7 @@ import { getAsset } from '@/lib/assets';
 import { VaultType } from '@/lib/types';
 
 // ETH and FUSE include their circles; the other glyphs get the same circle here.
-export const YIELD_ICON_CANVAS_RATIO = 40.7692 / 40;
-const CANVAS_RATIO = YIELD_ICON_CANVAS_RATIO;
+const CANVAS_RATIO = 40.7692 / 40;
 const GLYPHS: Partial<
   Record<VaultType, { source: ImageProps['source']; width: number; height: number }>
 > = {
