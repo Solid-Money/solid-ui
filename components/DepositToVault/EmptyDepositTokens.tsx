@@ -6,11 +6,16 @@ import { useShallow } from 'zustand/react/shallow';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { DEPOSIT_MODAL } from '@/constants/modals';
-import { isStockVaultType } from '@/constants/stockVaults';
+import { getStockVault } from '@/constants/stockVaults';
+import { useNewSwapFlow } from '@/hooks/swap/useNewSwapFlow';
 import { getAsset } from '@/lib/assets';
+import { openBuyStock } from '@/lib/buyStock';
 import { Vault } from '@/lib/types';
 import { getVaultDepositToken } from '@/lib/vaults';
 import { useDepositStore } from '@/store/useDepositStore';
+
+/** Lets the deposit sheet close before the swap sheet opens over where it was. */
+const SWAP_HANDOFF_DELAY_MS = 260;
 
 type SupportedToken = {
   symbol: string;
@@ -62,6 +67,10 @@ const EmptyDepositTokens = ({ vault }: EmptyDepositTokensProps) => {
   const tokenPair = supportedTokens.map(t => t.symbol).join('/');
   const tokenList = supportedTokens.map(t => t.symbol).join(' or ');
 
+  const stock = getStockVault(vault.type);
+  // A stock token is bought with a swap, on the flow whose picker offers stocks.
+  const canBuyStock = useNewSwapFlow();
+
   const { setModal, setDepositFromSolid } = useDepositStore(
     useShallow(state => ({
       setModal: state.setModal,
@@ -77,6 +86,13 @@ const EmptyDepositTokens = ({ vault }: EmptyDepositTokensProps) => {
     // provider an external deposit needs.
     setDepositFromSolid(false);
     setModal(DEPOSIT_MODAL.OPEN_DEPOSIT_TYPE);
+  };
+
+  const handleBuyStockPress = () => {
+    if (!stock) return;
+    setDepositFromSolid(false);
+    setModal(DEPOSIT_MODAL.CLOSE);
+    setTimeout(() => openBuyStock(stock), SWAP_HANDOFF_DELAY_MS);
   };
 
   return (
@@ -106,15 +122,31 @@ const EmptyDepositTokens = ({ vault }: EmptyDepositTokensProps) => {
         <Text className="text-center text-lg font-semibold text-white">
           You don’t have {tokenPair} balance
         </Text>
-        {tokenList && (
+        {stock ? (
           <Text className="text-center text-sm text-muted-foreground">
-            You need to deposit {tokenList} to your wallet in order to continue to deposit to
-            savings.
+            Buy {stock.stockToken.symbol} with a swap, then deposit it here to earn on it.
           </Text>
+        ) : (
+          tokenList && (
+            <Text className="text-center text-sm text-muted-foreground">
+              You need to deposit {tokenList} to your wallet in order to continue to deposit to
+              savings.
+            </Text>
+          )
         )}
       </View>
-      {/* A stock token cannot be added through the app yet: nothing to offer here. */}
-      {isStockVaultType(vault.type) ? null : (
+      {stock ? (
+        canBuyStock ? (
+          <Button
+            variant="brand"
+            className="mt-8 h-12 w-full rounded-xl"
+            onPress={handleBuyStockPress}
+            accessibilityLabel={`Buy ${stock.stockToken.symbol}`}
+          >
+            <Text className="text-base font-bold">Buy stocks</Text>
+          </Button>
+        ) : null
+      ) : (
         <Button
           variant="brand"
           className="mt-8 h-12 w-full rounded-xl"

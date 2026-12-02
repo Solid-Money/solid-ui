@@ -1,6 +1,7 @@
 import { WNATIVE } from '@cryptoalgebra/fuse-sdk';
 import { zeroAddress } from 'viem';
 
+import { STOCK_VAULTS } from '@/constants/stockVaults';
 import { isSwapPairOpen, SWAP_LIST } from '@/constants/swapChains';
 import { PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
 import {
@@ -13,6 +14,8 @@ import {
 } from '@/lib/swapAssets';
 import { SwapAssetWithBalance } from '@/lib/types/lifi-swap';
 
+/** The stock tokens on Base, last in "You get" (AAPLc…). */
+const STOCKS = STOCK_VAULTS.map(stock => stock.stockToken.symbol);
 const FUSE = 122;
 const BASE = 8453;
 const ETHEREUM = 1;
@@ -209,12 +212,23 @@ describe('You get', () => {
       'ENA',
       'SOL',
       'UNI',
+      ...STOCKS,
     ]);
     expect(rows.find(row => row.key === 'EURC')).toMatchObject({
       name: 'Euro Coin',
       symbol: 'EURC',
     });
     expect(rows.find(row => row.key === 'ETH')).toMatchObject({ name: 'Ethereum', symbol: 'ETH' });
+  });
+
+  it('lists each stock token by its company, under Stocks', () => {
+    const rows = offered(all, { from: find('USDC', BASE), reachable: null });
+    expect(rows.find(row => row.key === 'AAPLc')).toMatchObject({
+      name: 'Apple',
+      symbol: 'AAPLc',
+      category: 'stocks',
+      asset: find('AAPLc', BASE),
+    });
   });
 
   it('leaves out the coin being paid with when it is on no other network', () => {
@@ -242,6 +256,7 @@ describe('You get', () => {
       'ENA',
       'SOL',
       'UNI',
+      ...STOCKS,
     ]);
     const [usdc, , eurc] = rows;
     expect(usdc.members).toEqual([
@@ -298,6 +313,7 @@ describe('You get', () => {
       'ENA',
       'SOL',
       'UNI',
+      ...STOCKS,
     ]);
     const [usdc, usdt, eurc] = rows;
     expect(usdc.members).toEqual([find('USDC', FUSE), find('USDC', ETHEREUM), find('USDC', BSC)]);

@@ -303,3 +303,6 @@ export const cardThreeDsRequestPath = (
     // Expo Router's generated route types are rebuilt when the dev server
     // starts, so a route added in the same change is not in them yet.
   }) as unknown as Href;
+
+/** A stock's page (`/earn/stocks/AAPL`): its token and its yield, together. */
+export const stockPagePath = (ticker: string): Href => `/earn/stocks/${ticker}` as Href;

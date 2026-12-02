@@ -110,6 +110,13 @@ const CardActivityRow = ({
               Paid with card bonus
             </Text>
           )}
+          {/* Made on the card the user moved off, so it is not mistaken for a
+              charge on the card they hold now. */}
+          {transaction.previous_card && (
+            <Text className="text-sm font-medium text-white/70" numberOfLines={1}>
+              Previous card
+            </Text>
+          )}
           {statusLabel && (
             <Text
               className={cn(

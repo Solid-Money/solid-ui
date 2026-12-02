@@ -2,6 +2,7 @@ import { Address, zeroAddress } from 'viem';
 import { arbitrum, base, bsc, fuse, mainnet, polygon } from 'viem/chains';
 
 import { USDC_STARGATE, USDT_STARGATE, WRAPPED_FUSE } from '@/constants/addresses';
+import { STOCK_VAULTS } from '@/constants/stockVaults';
 import { ADDRESSES, PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
 import { SwapAsset } from '@/lib/types/lifi-swap';
 
@@ -68,7 +69,7 @@ export const swapAssetKey = (asset: Pick<SwapAsset, 'chainId' | 'address'>) =>
   `${asset.chainId}:${asset.address.toLowerCase()}`;
 
 /** The pickers' sections. Euro coins are stablecoins too. */
-export type SwapAssetCategory = 'stablecoins' | 'earn' | 'crypto';
+export type SwapAssetCategory = 'stablecoins' | 'earn' | 'crypto' | 'stocks';
 
 export interface SwapListing {
   chainId: number;
@@ -120,6 +121,11 @@ export const SWAP_LIST: readonly SwapListing[] = [
   // The swap catalogue and Home preset use the deployed Fuse USD share in every build.
   listed(fuse.id, PRODUCTION_VAULT_ADDRESSES.fuse.vault, 'USD Yield', 'earn'),
   listed(fuse.id, ADDRESSES.fuse.fuseVault, 'FUSE Yield', 'earn'),
+  // Coinbase's tokenized stocks on Base (AAPLc…): what the stock vaults take, bought here
+  // before a deposit. One row each, named by its symbol.
+  ...STOCK_VAULTS.map(stock =>
+    listed(base.id, stock.stockToken.address, stock.stockToken.symbol, 'stocks'),
+  ),
 ];
 
 const SWAP_LISTINGS = new Map(SWAP_LIST.map(listing => [swapAssetKey(listing), listing]));

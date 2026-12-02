@@ -116,6 +116,8 @@ export default function CardTransactions() {
               {formatDate(item.posted_at)}
               {', '}
               {formatTime(item.posted_at)}
+              {/* Made on the card the user moved off; it follows the current card's history. */}
+              {item.previous_card ? ' · Previous card' : null}
             </Text>
           </View>
         </View>

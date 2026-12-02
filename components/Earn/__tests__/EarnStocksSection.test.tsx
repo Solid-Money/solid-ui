@@ -12,6 +12,7 @@ const { act, create } = jest.requireActual('react-test-renderer');
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/components/ui/skeleton', () => 'Skeleton');
 jest.mock('@/components/Earn/YieldIcon', () => 'YieldIcon');
+jest.mock('@/components/StockTickerIcon', () => 'StockTickerIcon');
 jest.mock('lucide-react-native', () => ({ ChevronRight: 'ChevronRight' }));
 jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/components/Earn/EarnChips', () => {
@@ -78,19 +79,19 @@ afterEach(() => {
 it('lists four stocks, positions first, then See all (Figma 30349:14358)', () => {
   render();
   const text = textContent();
-  expect(text.startsWith('Stocks | Meta')).toBe(true);
-  expect(text).toContain('Meta | 1.9% APY | $1,283.00 | 2.0001 METAc');
-  expect(text).toContain('Apple | 1.9% APY | $271.40 | +1.24% today');
-  expect(text).toContain('NVIDIA | 1.9% APY | $188.15 | −0.86% today');
+  expect(text.startsWith('Stocks | META Yield')).toBe(true);
+  expect(text).toContain('META Yield | 1.9% APY | $1,283.00 | 2.0001 METAc');
+  expect(text).toContain('AAPL Yield | 1.9% APY | $271.40 | +1.24% today');
+  expect(text).toContain('NVDA Yield | 1.9% APY | $188.15 | −0.86% today');
   // No change known: the price alone.
-  expect(text).toContain('Amazon | 1.9% APY | $226.70 | See all');
-  expect(text).not.toContain('Microsoft');
-  expect(text).not.toContain('Tesla');
+  expect(text).toContain('AMZN Yield | 1.9% APY | $226.70 | See all');
+  expect(text).not.toContain('MSFT Yield');
+  expect(text).not.toContain('TSLA Yield');
 });
 
 it('opens a stock and the Stocks page', () => {
   render();
-  act(() => root.root.findByProps({ accessibilityLabel: 'Open Apple' }).props.onPress());
+  act(() => root.root.findByProps({ accessibilityLabel: 'Open AAPL Yield' }).props.onPress());
   expect(onOpenProduct).toHaveBeenCalledWith(VaultType.AAPL);
   act(() => root.root.findByProps({ accessibilityLabel: 'See all stocks' }).props.onPress());
   expect(onSeeAll).toHaveBeenCalled();
@@ -98,7 +99,7 @@ it('opens a stock and the Stocks page', () => {
 
 it('shows a dash for a stock with no price, never $0', () => {
   render({ quotes: undefined, products: [product(VaultType.TSLA)] });
-  expect(textContent()).toContain('Tesla | 1.9% APY | —');
+  expect(textContent()).toContain('TSLA Yield | 1.9% APY | —');
 });
 
 it('draws nothing with no stocks to offer', () => {
@@ -130,4 +131,10 @@ it('matches a stock by ticker, company or token, ignoring case', () => {
   // A held row can show its share symbol before the underlying amount is read.
   expect(matchesStock(apple, 'soAAPL')).toBe(true);
   expect(matchesStock(apple, 'tesla')).toBe(false);
+});
+
+it('draws a stock yield with its ticker badge, not the company logo', () => {
+  render({ products: [product(VaultType.AAPL)] });
+  expect(root.root.findAllByType('YieldIcon')).toHaveLength(1);
+  expect(root.root.findAllByType('StockTickerIcon')).toHaveLength(0);
 });
