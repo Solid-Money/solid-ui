@@ -3534,6 +3534,14 @@ export interface CardTransaction {
    * and on backends that predate card credit.
    */
   card_credit?: CardTransactionCardCredit;
+  /**
+   * Made on a card the user has since moved off — their USD Rain card, retired
+   * when they moved to the Wirex card. The backend lists these after the current
+   * card's history so a card switch no longer hides them. The row is in the old
+   * card's own currency and was issued by Rain, so Wirex-only handling (the
+   * "Not enough to pay" decline card) does not apply to it.
+   */
+  previous_card?: boolean;
 }
 
 /** What the activity surfaces need to render a fee, derived from `fees`. */

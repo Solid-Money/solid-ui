@@ -319,6 +319,10 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
   const { data: cashbacks } = useCashbacks();
   const { data: cardDetails } = useCardDetails();
   const last4 = cardDetails?.card_details?.last_4;
+  // Made on the card the user moved off (their old USD card). The current card's
+  // last four digits would name the wrong card, so it is named for what it is.
+  const isPreviousCard = !!transaction.previous_card;
+  const cardLabel = isPreviousCard ? 'Previous card' : last4 ? `****${last4}` : 'Card';
 
   const txHash = transaction.crypto_transaction_details?.tx_hash;
   const explorerUrl = cardTransactionExplorerUrl(transaction.crypto_transaction_details);
@@ -374,9 +378,15 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
   // here. Our own code when the ledger answered; Wirex's reason otherwise, which is
   // the same "insufficient" for a limit decline — the card's live comparison then
   // says the balance already covers it rather than offering money they have.
+  // Never on a previous card's row: that card was Rain's, and topping up the
+  // current one would not have paid it.
   const isNotEnoughToPay = useMemo(
-    () => isDeclined && cardProvider === CardProvider.WIREX && isInsufficientDecline(transaction),
-    [isDeclined, cardProvider, transaction],
+    () =>
+      isDeclined &&
+      !isPreviousCard &&
+      cardProvider === CardProvider.WIREX &&
+      isInsufficientDecline(transaction),
+    [isDeclined, isPreviousCard, cardProvider, transaction],
   );
 
   // Support needs the ledger side to trace a purchase whose sweep is stuck or
@@ -536,7 +546,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
           value: (
             <View className="flex-row items-center gap-2">
               <CreditCard size={20} color="#FFFFFF" />
-              <Value>{last4 ? `****${last4}` : 'Card'}</Value>
+              <Value>{cardLabel}</Value>
             </View>
           ),
         },
@@ -593,7 +603,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
       ].filter(Boolean) as { key: string; label: React.ReactNode; value: React.ReactNode }[],
     [
       isRefund,
-      last4,
+      cardLabel,
       localDetails,
       merchantPlace,
       handleLocationPress,
