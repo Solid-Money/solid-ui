@@ -75,9 +75,10 @@ export const useCardSpendableAssets = (): CardSpendableAsset[] => {
  * anything on Base can be in it at all: an asset the card spends lives there, or the list that
  * would say so failed. False means `baseUsd` is zero whatever the balances read.
  *
- * `isBalanceUnavailable` is the balance read failing with nothing cached: `data` and `baseUsd`
- * are then unknown, not the zero they read. A failed refresh keeps the cached figures, and is
- * `isError` alone.
+ * `isBalanceUnavailable` is `data` and `baseUsd` being unknown rather than the figure they read:
+ * the balance read failed with nothing cached, a chain the card spends from failed with no recent
+ * read carried over, the list of what the card spends failed with nothing cached, or a soEUR
+ * holding has no usable price. A failed refresh keeps the cached figures, and is `isError` alone.
  */
 export const useCardSpendableBalanceUSD = (): {
   data: number;
@@ -88,7 +89,7 @@ export const useCardSpendableBalanceUSD = (): {
   isError: boolean;
   isBalanceUnavailable: boolean;
 } => {
-  const { tokens, isLoading, error, isUnavailable } = useBalances();
+  const { tokens, isLoading, error, isUnavailable, unreadChainIds } = useBalances();
   const {
     data: deployments,
     isPending,
@@ -137,6 +138,18 @@ export const useCardSpendableBalanceUSD = (): {
     ((soEurRate.isPending && soEurRate.fetchStatus !== 'idle') ||
       (isCardDetailsLoading && baseEurcPrice === undefined));
 
+  // A chain the card spends from whose read failed with nothing carried over: what it holds there
+  // is unknown. An asset not tied to one chain could be on any of them.
+  const spendChainIds = new Set(assets.flatMap(asset => asset.chainIds ?? []));
+  if (countsBase) spendChainIds.add(BASE_SPEND_DEPLOYMENT.chainId);
+  const anyChainSpends = assets.some(asset => !asset.chainIds?.length);
+  const isSpendChainUnread = (unreadChainIds ?? []).some(
+    chainId => anyChainSpends || spendChainIds.has(chainId),
+  );
+  // A soEUR holding with no usable price counts as zero, which is not a known figure.
+  const isSoEurPriceUnavailable =
+    holdsSpendableSoEur && soEurUsd === undefined && !isSoEurPricePending;
+
   return {
     data,
     baseUsd,
@@ -147,7 +160,8 @@ export const useCardSpendableBalanceUSD = (): {
       !!error ||
       isDeploymentsUnavailable ||
       (holdsSpendableSoEur && (soEurRate.isError || isCardRateUnavailable)),
-    isBalanceUnavailable: !!isUnavailable,
+    isBalanceUnavailable:
+      !!isUnavailable || isSpendChainUnread || isDeploymentsUnavailable || isSoEurPriceUnavailable,
   };
 };
 

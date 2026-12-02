@@ -20,7 +20,7 @@ const mockDeployment = {
 let mockTokens: TokenBalance[];
 let mockCardDetailsError: boolean;
 let mockDeployments: any;
-let mockBalanceRead: { error: string | null; isUnavailable: boolean };
+let mockBalanceRead: { error: string | null; isUnavailable: boolean; unreadChainIds?: number[] };
 
 jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/hooks/useBalances', () => ({
@@ -113,5 +113,26 @@ describe('isBalanceUnavailable', () => {
     mockTokens.push(holding('EURC', eurcAddress, 1));
     mockBalanceRead = { error: 'Network request failed', isUnavailable: false };
     expect(readBalance()).toMatchObject({ data: 2.2, isError: true, isBalanceUnavailable: false });
+  });
+
+  it('is true when a chain the card spends from failed with nothing carried over', () => {
+    mockTokens = [];
+    mockBalanceRead = { error: null, isUnavailable: false, unreadChainIds: [chainId] };
+    expect(readBalance()).toMatchObject({ data: 0, isBalanceUnavailable: true });
+  });
+
+  it('is false when only a chain the card does not spend from failed', () => {
+    mockTokens.push(holding('EURC', eurcAddress, 1));
+    mockBalanceRead = { error: null, isUnavailable: false, unreadChainIds: [137] };
+    expect(readBalance()).toMatchObject({ data: 2.2, isBalanceUnavailable: false });
+  });
+
+  it('is true when held soEUR has no usable price', () => {
+    expect(readBalance()).toMatchObject({ isLoading: false, isBalanceUnavailable: true });
+  });
+
+  it('is false when held soEUR is priced', () => {
+    mockTokens.push(holding('EURC', eurcAddress, 1));
+    expect(readBalance()).toMatchObject({ isBalanceUnavailable: false });
   });
 });
