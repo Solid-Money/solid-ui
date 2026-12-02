@@ -340,6 +340,7 @@ describe('getNotificationRoute', () => {
       ['tier_balance_grace_started', path.REWARDS_BENEFITS],
       ['tier_balance_grace_cleared', path.REWARDS_BENEFITS],
       ['tier_balance_ended', path.REWARDS_BENEFITS],
+      ['tier_refund', path.ACTIVITY],
     ])('still routes %s on its type', (type, expected) => {
       expect(getNotificationRoute({ type })).toEqual(expected);
     });
@@ -355,6 +356,15 @@ describe('getNotificationRoute', () => {
       expect(
         getNotificationRoute({ type: 'tier_balance_grace_started', link: '/rewards/benefits' }),
       ).toEqual(path.REWARDS_BENEFITS);
+    });
+
+    it('opens Activity for a membership refund, whatever form its link takes', () => {
+      expect(getNotificationRoute({ type: 'tier_refund', link: link('/activity') })).toEqual(
+        path.ACTIVITY,
+      );
+      expect(getNotificationRoute({ type: 'tier_refund', link: '/activity' })).toEqual(
+        path.ACTIVITY,
+      );
     });
 
     it('opens the support chat for a support reply, whatever its link', () => {

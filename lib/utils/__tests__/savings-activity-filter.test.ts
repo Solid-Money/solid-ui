@@ -147,6 +147,8 @@ describe('isSavingsVaultActivity — other surfaces stay out', () => {
     // what changed.
     [TransactionType.TIER_LOCK, 'Locked 50000 FUSE for a membership'],
     [TransactionType.TIER_SUBSCRIPTION, 'Prime membership'],
+    // A refund lands as USDC in the Wallet, not in Savings.
+    [TransactionType.TIER_REFUND, 'Prime membership refund'],
   ])('excludes %s activity', (type, title) => {
     expect(isSavingsVaultActivity(makeActivity({ type, title }))).toBe(false);
   });
