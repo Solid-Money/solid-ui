@@ -318,6 +318,7 @@ export const StockYieldCard = ({
   stock,
   apy,
   notEarning,
+  canStart,
   showEarning,
   onStart,
   onOpenEarning,
@@ -327,15 +328,18 @@ export const StockYieldCard = ({
   /** Undefined for a stock with no yield. */
   apy: number | undefined;
   notEarning: number;
+  /** Whether the yield is offered to this user, so more can go into it. */
+  canStart: boolean;
   /** The earning row: for a stock with a yield, or shares still in one. */
   showEarning: boolean;
   onStart: () => void;
   onOpenEarning: () => void;
   onHowItWorks: () => void;
 }) => {
-  const rate = `${(apy ?? 0).toFixed(1)}% APY`;
+  // No rate to quote (none yet, or the yield pays nothing): no number at all, never 0.0%.
+  const rate = apy !== undefined ? `${apy.toFixed(1)}% APY` : undefined;
   const rows: ReactNode[] = [];
-  if (apy !== undefined && notEarning > 0) {
+  if (rate && notEarning > 0 && canStart) {
     rows.push(
       <CardRow
         key="start"
@@ -368,7 +372,7 @@ export const StockYieldCard = ({
             <TrendingUp size={20} strokeWidth={1.8} color={GREEN} />
           </RowIcon>
         }
-        title={`Earning ${rate}`}
+        title={rate ? `Earning ${rate}` : 'Earning'}
         subtitle={`Paid in ${stock.ticker} and added to your shares`}
         onPress={onOpenEarning}
       />,

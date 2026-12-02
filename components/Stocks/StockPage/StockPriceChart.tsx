@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
 
@@ -72,10 +72,17 @@ export const chartGeometry = (points: StockPricePoint[], width: number) => {
 export default function StockPriceChart({ ticker }: { ticker: string }) {
   const [range, setRange] = useState<StockChartRange>('1D');
   const [width, setWidth] = useState(0);
-  const { data: points, isLoading, isError } = useStockChart(ticker, range);
+  const { data: points, isLoading, isError, isPlaceholderData } = useStockChart(ticker, range);
+  // The range the drawn points belong to. While a new range loads, the last one's line
+  // stays up (dimmed) with its own caption, never under the new range's label.
+  const [shownRange, setShownRange] = useState<StockChartRange>(range);
+  useEffect(() => {
+    if (points && !isPlaceholderData) setShownRange(range);
+  }, [points, isPlaceholderData, range]);
+  const isSwitching = isPlaceholderData || shownRange !== range;
   const geometry = useMemo(() => chartGeometry(points ?? [], width), [points, width]);
   const color = geometry?.isUp === false ? DOWN : UP;
-  const since = STOCK_CHART_RANGES.find(option => option.key === range)?.since ?? '';
+  const since = STOCK_CHART_RANGES.find(option => option.key === shownRange)?.since ?? '';
   const first = points?.[0]?.[1];
 
   return (
@@ -86,7 +93,7 @@ export default function StockPriceChart({ ticker }: { ticker: string }) {
         accessibilityLabel={`${ticker} price chart, ${since}`}
       >
         {geometry ? (
-          <Svg width={width} height={CHART_HEIGHT}>
+          <Svg width={width} height={CHART_HEIGHT} opacity={isSwitching ? 0.4 : 1}>
             <Defs>
               <LinearGradient
                 id="stockChartFill"

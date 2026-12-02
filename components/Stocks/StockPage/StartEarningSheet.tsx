@@ -8,6 +8,7 @@ import { sheetBodyInset } from '@/components/Card/NewCardDetails/SpendMode/CardB
 import { Text } from '@/components/ui/text';
 import { type StockVault } from '@/constants/stockVaults';
 import useDepositFromSolidStock from '@/hooks/useDepositFromSolidStock';
+import { isVaultOffered, useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 
 import { formatShares, formatStockUsd } from './format';
 
@@ -54,6 +55,9 @@ export default function StartEarningSheet({
   priceUsd: number | undefined;
 }) {
   const { balance, deposit, error } = useDepositFromSolidStock(isOpen ? stock : undefined);
+  const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
+  // Deposits go only into a yield offered to this user, as the deposit picker's do.
+  const isOffered = isVaultOffered(stock.type, isStockVaultsEnabled);
   const [isDepositing, setIsDepositing] = useState(false);
   const decimals = stock.stockToken.decimals;
   const amount = balance !== undefined ? Number(formatUnits(balance, decimals)) : undefined;
@@ -61,7 +65,7 @@ export default function StartEarningSheet({
   const rate = `${apy.toFixed(1)}% APY`;
 
   const handleStart = async () => {
-    if (!balance || balance <= 0n || isDepositing) return;
+    if (!isOffered || !balance || balance <= 0n || isDepositing) return;
     setIsDepositing(true);
     try {
       const hash = await deposit(formatUnits(balance, decimals));
@@ -116,7 +120,7 @@ export default function StartEarningSheet({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Start earning"
-            disabled={!balance || balance <= 0n || isDepositing}
+            disabled={!isOffered || !balance || balance <= 0n || isDepositing}
             onPress={handleStart}
             className="mt-[22px] h-[50px] w-full items-center justify-center rounded-full bg-[#94F27F] active:opacity-80 disabled:opacity-50"
           >

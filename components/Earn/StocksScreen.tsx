@@ -57,10 +57,14 @@ export default function StocksScreen() {
     ...stockTokens.map(token => token.stock.type),
   ]);
   const stocks = STOCK_VAULTS.filter(stock => listed.has(stock.type) && matchesStock(stock, query));
+  const productOf = (stock: StockVault) => products.find(product => product.type === stock.type);
   const apyOf = (stock: StockVault) => {
-    const apy = products.find(product => product.type === stock.type)?.apy;
+    const apy = productOf(stock)?.apy;
     return apy !== undefined && apy > 0 ? apy : undefined;
   };
+  // A rate still loading is not "No yield": until every rate is in, the stocks are listed
+  // together with a loading tag rather than filed under a heading they may not belong to.
+  const ratesPending = products.some(product => product.isApyLoading);
 
   const row = (stock: StockVault) => {
     const quote = quotes?.[stock.type];
@@ -72,7 +76,15 @@ export default function StocksScreen() {
         kind="token"
         isLoading={isLoading && !quote}
         onPress={() => router.push(stockPagePath(stock.ticker))}
-        sub={apy !== undefined ? <ApyTag apy={apy} /> : <NoYieldTag />}
+        sub={
+          productOf(stock)?.isApyLoading ? (
+            <ApyTag apy={undefined} isLoading />
+          ) : apy !== undefined ? (
+            <ApyTag apy={apy} />
+          ) : (
+            <NoYieldTag />
+          )
+        }
         value={formatStockPrice(quote?.priceUsd)}
         valueSub={
           quote?.changePercent !== undefined ? (
@@ -83,8 +95,9 @@ export default function StocksScreen() {
     );
   };
 
-  const earning = stocks.filter(stock => apyOf(stock) !== undefined).map(row);
-  const noYield = stocks.filter(stock => apyOf(stock) === undefined).map(row);
+  const pending = ratesPending ? stocks.map(row) : [];
+  const earning = ratesPending ? [] : stocks.filter(stock => apyOf(stock) !== undefined).map(row);
+  const noYield = ratesPending ? [] : stocks.filter(stock => apyOf(stock) === undefined).map(row);
 
   return (
     <PageLayout
@@ -124,8 +137,9 @@ export default function StocksScreen() {
           />
         </View>
 
-        {earning.length > 0 || noYield.length > 0 ? (
+        {pending.length > 0 || earning.length > 0 || noYield.length > 0 ? (
           <View className="gap-6">
+            <Section title="Stocks">{pending}</Section>
             <Section title="Earning yield">{earning}</Section>
             <Section title="No yield">{noYield}</Section>
           </View>

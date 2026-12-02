@@ -13,6 +13,7 @@ import { type StockVault } from '@/constants/stockVaults';
 import { useActivity } from '@/hooks/useActivity';
 import { useStockChart, useStockMarkets } from '@/hooks/useStockMarket';
 import { useStockPrices } from '@/hooks/useStockPrices';
+import { isVaultOffered, useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 import { useStockVaultTransactions } from '@/hooks/useStockVaultTransactions';
 import useUser from '@/hooks/useUser';
 import { openBuyStock, openSellStock } from '@/lib/buyStock';
@@ -60,6 +61,9 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
     user?.safeAddress as Address | undefined,
   );
   const { activities } = useActivity();
+  const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
+  // More goes into the yield only where it is offered; shares already in it stay reachable.
+  const isOffered = isVaultOffered(stock.type, isStockVaultsEnabled);
 
   const product = products.find(candidate => candidate.type === stock.type);
   const token = stockTokens.find(candidate => candidate.stock.type === stock.type);
@@ -122,7 +126,7 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
       additionalContent={
         <>
           <SavingsHelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
-          {apy !== undefined ? (
+          {apy !== undefined && isOffered ? (
             <StartEarningSheet
               stock={stock}
               isOpen={isStartOpen}
@@ -189,6 +193,7 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
           stock={stock}
           apy={apy}
           notEarning={notEarning}
+          canStart={isOffered}
           showEarning={hasYield || earning > 0}
           onStart={() => setIsStartOpen(true)}
           onOpenEarning={openEarning}
