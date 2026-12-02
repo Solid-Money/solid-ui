@@ -127,5 +127,7 @@ it('matches a stock by ticker, company or token, ignoring case', () => {
   expect(matchesStock(apple, 'aapl')).toBe(true);
   expect(matchesStock(apple, 'Apple')).toBe(true);
   expect(matchesStock(apple, 'aaplc')).toBe(true);
+  // A held row can show its share symbol before the underlying amount is read.
+  expect(matchesStock(apple, 'soAAPL')).toBe(true);
   expect(matchesStock(apple, 'tesla')).toBe(false);
 });

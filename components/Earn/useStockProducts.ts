@@ -1,4 +1,4 @@
-import { formatUnits } from 'viem';
+import { formatUnits, parseUnits } from 'viem';
 import { base } from 'viem/chains';
 
 import {
@@ -15,7 +15,32 @@ import { resolveVaultApy, yieldHoldings } from './earnPortfolio';
 import { type EarnProduct } from './EarnView';
 
 /** Stock tokens (AAPLc) sitting in the wallet, outside any vault. */
-export type HeldStockToken = { stock: StockVault; amount: number };
+export type HeldStockToken = {
+  stock: StockVault;
+  /** Raw balance, in the token's own decimals. */
+  balance: bigint;
+  decimals: number;
+};
+
+/** Decimals a USD price is carried at for {@link stockTokenValueUsd}. */
+const PRICE_DECIMALS = 8;
+
+/** A held stock token's balance for display: `0.5`. */
+export const stockTokenAmount = ({ balance, decimals }: HeldStockToken) =>
+  Number(formatUnits(balance, decimals));
+
+/**
+ * A held stock token's USD value, worked out in fixed point (balance × price at 8
+ * decimals) and only then turned into a number for display. Undefined with no price.
+ */
+export const stockTokenValueUsd = (
+  { balance, decimals }: HeldStockToken,
+  priceUsd: number | undefined,
+) => {
+  if (priceUsd === undefined || !Number.isFinite(priceUsd) || priceUsd <= 0) return undefined;
+  const price = parseUnits(priceUsd.toFixed(PRICE_DECIMALS), PRICE_DECIMALS);
+  return Number(formatUnits(balance * price, decimals + PRICE_DECIMALS));
+};
 
 /**
  * What the Stocks page lists: each stock yield (soAAPL…) as an Earn product — offered
@@ -49,8 +74,8 @@ export const useStockProducts = () => {
     if (token.chainId !== base.id) continue;
     const stock = getStockVaultByStockAddress(token.contractAddress);
     if (!stock) continue;
-    const amount = Number(formatUnits(BigInt(token.balance), token.contractDecimals));
-    if (amount > 0) stockTokens.push({ stock, amount });
+    const balance = BigInt(token.balance);
+    if (balance > 0n) stockTokens.push({ stock, balance, decimals: token.contractDecimals });
   }
 
   return { products, stockTokens, isLoading: portfolio.isLoading };

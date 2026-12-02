@@ -32,13 +32,17 @@ export const sortStockProducts = (products: EarnProduct[]) =>
     return heldA ? (b.valueUsd ?? 0) - (a.valueUsd ?? 0) : 0;
   });
 
-/** Ticker or company, case-insensitive: "aapl", "apple". */
+/** Ticker, company, stock token or share, case-insensitive: "aapl", "apple", "soaapl". */
 export const matchesStock = (stock: StockVault, query: string) => {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  return [stock.ticker, stock.displayName, stock.stockToken.name, stock.stockToken.symbol].some(
-    field => field.toLowerCase().includes(needle),
-  );
+  return [
+    stock.ticker,
+    stock.displayName,
+    stock.stockToken.name,
+    stock.stockToken.symbol,
+    stock.shareSymbol,
+  ].some(field => field.toLowerCase().includes(needle));
 };
 
 /**

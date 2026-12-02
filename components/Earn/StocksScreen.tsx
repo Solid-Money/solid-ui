@@ -14,7 +14,7 @@ import { VaultType } from '@/lib/types';
 
 import EarnStockRow, { StockChange, StockRowNote } from './EarnStockRow';
 import { isStockHeld, matchesStock, sortStockProducts, StockProductRow } from './EarnStocksSection';
-import { useStockProducts } from './useStockProducts';
+import { stockTokenAmount, stockTokenValueUsd, useStockProducts } from './useStockProducts';
 import { formatYieldUsd, openYieldProduct } from './yieldProducts';
 
 const Divider = () => <View className="h-px bg-[#2A2A2A]" />;
@@ -53,8 +53,10 @@ export default function StocksScreen() {
 
   const tokenRows = stockTokens
     .filter(({ stock }) => matchesStock(stock, query))
-    .map(({ stock, amount }) => {
+    .map(held => {
+      const { stock } = held;
       const quote = quotes?.[stock.type];
+      const valueUsd = stockTokenValueUsd(held, quote?.priceUsd);
       return (
         <EarnStockRow
           key={stock.type}
@@ -62,9 +64,9 @@ export default function StocksScreen() {
           // A bare stock token earns nothing until it goes into its yield.
           onPress={() => open(stock.type)}
           sub={
-            <StockRowNote>{`${formatTokenAmount(amount)} ${stock.stockToken.symbol}`}</StockRowNote>
+            <StockRowNote>{`${formatTokenAmount(stockTokenAmount(held))} ${stock.stockToken.symbol}`}</StockRowNote>
           }
-          value={quote ? formatYieldUsd(amount * quote.priceUsd) : '—'}
+          value={valueUsd === undefined ? '—' : formatYieldUsd(valueUsd)}
           valueSub={
             quote?.changePercent !== undefined ? (
               <StockChange percent={quote.changePercent} />
@@ -133,7 +135,10 @@ export default function StocksScreen() {
         {marketRows.length > 0 ? (
           <Section title="Most popular">{marketRows}</Section>
         ) : (
-          !isLoading && (
+          // Only when nothing at all is listed: a held token can match with no stock offered.
+          !isLoading &&
+          tokenRows.length === 0 &&
+          yieldRows.length === 0 && (
             <Text className="text-center text-[15px] text-white/50">
               {query.trim() ? `No stocks match “${query.trim()}”.` : 'No stocks to show yet.'}
             </Text>
