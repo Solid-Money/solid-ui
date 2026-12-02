@@ -12,6 +12,7 @@ import { SWAP_MODAL } from '@/constants/modals';
 import { isSwapPairOpen, swapAssetKey } from '@/constants/swapChains';
 import { useSwapAssets } from '@/hooks/swap/useSwapAssets';
 import { useMaxAPY } from '@/hooks/useAnalytics';
+import { useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 import {
   getAssetRows,
   matchesSwapAsset,
@@ -33,7 +34,14 @@ const FILTERS: { key: CategoryFilter; label: string }[] = [
   { key: 'stablecoins', label: 'Stablecoins' },
   { key: 'earn', label: 'Earn' },
   { key: 'crypto', label: 'Crypto' },
+  { key: 'stocks', label: 'Stocks' },
 ];
+
+/** Decimals a row's balance is shown to: cents for stablecoins, fractions of a share for stocks. */
+const BALANCE_DECIMALS: Partial<Record<SwapAssetCategory, number>> = {
+  stablecoins: 2,
+  stocks: 4,
+};
 
 const chainName = (chainId: number) => CHAIN_NAMES[chainId] ?? `Chain ${chainId}`;
 
@@ -53,7 +61,7 @@ const PickerRow = ({
   onSelect: (asset: SwapAsset) => void;
 }) => {
   const hasNetworks = row.members.length > 1;
-  const decimals = row.category === 'stablecoins' ? 2 : 0;
+  const decimals = BALANCE_DECIMALS[row.category] ?? 0;
   const ticker = isPay
     ? `${formatSwapTokenAmount(row.balance, decimals)} ${row.symbol}`
     : row.symbol;
@@ -151,6 +159,8 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
     ['USD Yield', usdRate],
     ['FUSE Yield', fuseRate],
   ]);
+  // Stocks are offered to those the stock vaults are; a stock already held can always be swapped.
+  const { isEnabled: isStocksOffered } = useStockVaultsAccess();
   const { onAssetSelection } = useSwapActionHandlers();
   const { setModal, selectCurrency } = useSwapState(
     useShallow(state => ({
@@ -166,8 +176,11 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
     if (isListLoading) return [];
     return isPay
       ? payAssetRows(assets)
-      : getAssetRows(assets, { from: fromAsset, reachable: reachable ?? null });
-  }, [assets, fromAsset, isListLoading, isPay, reachable]);
+      : getAssetRows(assets, { from: fromAsset, reachable: reachable ?? null }).filter(
+          row => isStocksOffered || row.category !== 'stocks',
+        );
+  }, [assets, fromAsset, isListLoading, isPay, isStocksOffered, reachable]);
+  const filters = FILTERS.filter(({ key }) => key !== 'stocks' || isStocksOffered);
   const rows = allRows.filter(
     row => (category === 'all' || row.category === category) && matchesSwapAsset(row, query),
   );
@@ -209,7 +222,7 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
 
       {!isPay && (
         <View className="flex-row flex-wrap items-center gap-2">
-          {FILTERS.map(({ key, label }) => {
+          {filters.map(({ key, label }) => {
             const selected = category === key;
             return (
               <Pressable

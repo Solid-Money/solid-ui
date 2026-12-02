@@ -8,6 +8,7 @@ import {
   SOBTC_DEPOSIT_TOKENS,
   SOETH_BASE_DEPOSIT_TOKENS,
 } from '@/constants/bridge';
+import { stockLogo } from '@/constants/stockLogos';
 import { getStockVault, getStockVaultByStockSymbol } from '@/constants/stockVaults';
 import { VAULTS } from '@/constants/vaults';
 import { PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
@@ -183,7 +184,7 @@ const getStockDepositToken = (chainId: number, symbol: string): BridgeToken | un
       fullName: stock.stockToken.name,
       address: stock.stockToken.address,
       decimals: stock.stockToken.decimals,
-      icon: require('@/assets/images/stock-yield.svg'),
+      icon: stockLogo(stock.ticker) ?? require('@/assets/images/stock-yield.svg'),
       isPermit: false,
     }
   );

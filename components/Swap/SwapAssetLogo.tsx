@@ -5,6 +5,8 @@ import { arbitrum, base, bsc, fuse, mainnet, polygon } from 'viem/chains';
 
 import RenderTokenIcon from '@/components/RenderTokenIcon';
 import { CHAIN_ICONS } from '@/constants/chains';
+import { STOCK_LOGOS } from '@/constants/stockLogos';
+import { STOCK_VAULTS } from '@/constants/stockVaults';
 import { AssetPath, getAsset } from '@/lib/assets';
 import getTokenIcon from '@/lib/getTokenIcon';
 import { SwapAsset } from '@/lib/types/lifi-swap';
@@ -37,7 +39,14 @@ const PICKER_LOGOS: Record<string, AssetPath> = {
   UNI: 'images/uni.png',
   'USD Yield': 'images/sousd-4x.png',
   'FUSE Yield': 'images/sofuse-4x.png',
+  // Stock tokens, keyed by their row (AAPLc).
+  ...Object.fromEntries(
+    STOCK_VAULTS.map(stock => [stock.stockToken.symbol, STOCK_LOGOS[stock.ticker]] as const),
+  ),
 };
+
+/** The stock logos are square tiles: drawn in a circle like every other coin. */
+const SQUARE_LOGOS = new Set(STOCK_VAULTS.map(stock => stock.stockToken.symbol));
 
 /** Warm the same sources the picker draws before its first render. */
 export function preloadSwapPickerLogos() {
@@ -79,7 +88,11 @@ const SwapAssetLogo = ({ asset, size, showChain = true, pickerKey }: SwapAssetLo
       {localLogo ? (
         <Image
           source={localLogo}
-          style={{ width: size, height: size, borderRadius: pickerLogo ? 0 : size / 2 }}
+          style={{
+            width: size,
+            height: size,
+            borderRadius: pickerLogo && !SQUARE_LOGOS.has(pickerKey) ? 0 : size / 2,
+          }}
           contentFit="contain"
           alt={`${asset.symbol} icon`}
           cachePolicy="memory-disk"

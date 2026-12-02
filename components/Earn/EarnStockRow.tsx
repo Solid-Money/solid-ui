@@ -31,6 +31,7 @@ export const StockChange = ({ percent }: { percent: number }) => (
  */
 export default function EarnStockRow({
   stock,
+  title = stock.displayName,
   sub,
   value,
   valueSub,
@@ -38,6 +39,8 @@ export default function EarnStockRow({
   onPress,
 }: {
   stock: StockVault;
+  /** The row's name: the company for its stock token (`Apple`), `AAPL Yield` for its yield. */
+  title?: string;
   /** Under the name: the APY tag, or an amount held. */
   sub: ReactNode;
   /** The price or the position's value. */
@@ -50,14 +53,14 @@ export default function EarnStockRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open ${stock.displayName}`}
+      accessibilityLabel={`Open ${title}`}
       onPress={onPress}
       className="flex-row items-center gap-3 px-4 py-[14px] active:bg-white/5"
     >
       <YieldIcon vaultType={stock.type} />
       <View className="min-w-0 flex-1 items-start gap-[5px]">
         <Text className="text-[16px] font-semibold leading-5 text-white" numberOfLines={1}>
-          {stock.displayName}
+          {title}
         </Text>
         {sub}
       </View>

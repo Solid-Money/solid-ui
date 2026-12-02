@@ -4,6 +4,7 @@ import { base } from 'viem/chains';
 import {
   getStockVaultByStockAddress,
   isStockVaultType,
+  STOCK_VAULTS,
   type StockVault,
 } from '@/constants/stockVaults';
 import { useMaxAPYs } from '@/hooks/useAnalytics';
@@ -14,7 +15,7 @@ import { useWalletTokens } from '@/hooks/useWalletTokens';
 import { resolveVaultApy, yieldHoldings } from './earnPortfolio';
 import { type EarnProduct } from './EarnView';
 
-/** Stock tokens (AAPLc) sitting in the wallet, outside any vault. */
+/** A stock token (AAPLc) and how much of it sits in the wallet, outside any vault: 0n for none. */
 export type HeldStockToken = {
   stock: StockVault;
   /** Raw balance, in the token's own decimals. */
@@ -43,8 +44,9 @@ export const stockTokenValueUsd = (
 };
 
 /**
- * What the Stocks page lists: each stock yield (soAAPL…) as an Earn product — offered
- * ones, and any the user holds — and the bare stock tokens in the wallet, apart.
+ * What the Stocks page lists, apart: each stock token (AAPLc) with what the wallet holds
+ * of it, and each stock yield (soAAPL…) as an Earn product. Both cover the stocks offered
+ * to the user and any they hold.
  */
 export const useStockProducts = () => {
   const portfolio = usePortfolio();
@@ -69,14 +71,24 @@ export const useStockProducts = () => {
       isApyLoading: rates[holding.type].isAPYsLoading,
     }));
 
-  const stockTokens: HeldStockToken[] = [];
+  const held = new Map<StockVault['type'], HeldStockToken>();
   for (const token of tokens ?? []) {
     if (token.chainId !== base.id) continue;
     const stock = getStockVaultByStockAddress(token.contractAddress);
     if (!stock) continue;
-    const balance = BigInt(token.balance);
-    if (balance > 0n) stockTokens.push({ stock, balance, decimals: token.contractDecimals });
+    let balance = 0n;
+    try {
+      balance = BigInt(token.balance || '0');
+    } catch {
+      // A malformed balance reads as none.
+    }
+    if (balance > 0n) held.set(stock.type, { stock, balance, decimals: token.contractDecimals });
   }
+  const stockTokens: HeldStockToken[] = STOCK_VAULTS.filter(
+    stock => isVaultOffered(stock.type, isEnabled) || held.has(stock.type),
+  ).map(
+    stock => held.get(stock.type) ?? { stock, balance: 0n, decimals: stock.stockToken.decimals },
+  );
 
   return { products, stockTokens, isLoading: portfolio.isLoading };
 };
