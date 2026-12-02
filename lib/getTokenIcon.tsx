@@ -119,13 +119,15 @@ const getTokenIcon = ({ logoUrl, tokenSymbol, size = 24 }: GetTokenIconProps): T
       );
       if (depositToken) return { type: 'image', source: getAsset(depositToken.icon) };
 
-      // A stock vault's share (soAAPL) or stock token (AAPLc) without a logo of its own.
-      const stock =
-        getStockVaultByShareSymbol(tokenSymbol) ?? getStockVaultByStockSymbol(tokenSymbol);
+      // A stock vault's share (soAAPL) is its ticker, as its yield is; the stock token
+      // (AAPLc) without a logo of its own is the company's, so the two never look alike.
+      const share = getStockVaultByShareSymbol(tokenSymbol);
+      const stockToken = share ? undefined : getStockVaultByStockSymbol(tokenSymbol);
+      const stock = share ?? stockToken;
       if (stock) {
         return {
           type: 'component',
-          component: <StockTickerIcon size={size} ticker={stock.ticker} />,
+          component: <StockTickerIcon size={size} ticker={stock.ticker} logo={!!stockToken} />,
         };
       }
 

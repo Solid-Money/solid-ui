@@ -47,6 +47,8 @@ const BALANCE_DIGITS: Partial<Record<SwapAssetCategory, { min: number; max: numb
 };
 const DEFAULT_BALANCE_DIGITS = { min: 0, max: 2 };
 
+const SELECTED_CHIP_TEXT = { color: '#111111' };
+
 const chainName = (chainId: number) => CHAIN_NAMES[chainId] ?? `Chain ${chainId}`;
 
 const PickerRow = ({
@@ -249,8 +251,11 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
                 <Text
                   className={cn(
                     'text-[14px] leading-5',
-                    selected ? 'font-semibold text-[#111]' : 'font-medium text-white/70',
+                    selected ? 'font-semibold' : 'font-medium text-white/70',
                   )}
+                  // Inline, so no inherited white can win: the label was drawn white on
+                  // the white chip and the selected filter read as a blank pill.
+                  style={selected ? SELECTED_CHIP_TEXT : undefined}
                 >
                   {label}
                 </Text>
