@@ -1,3 +1,6 @@
+import { Href } from 'expo-router';
+
+import { stockPagePath } from '@/constants/path';
 import { byStockVaultType, getStockVault, STOCK_VAULT_TYPES } from '@/constants/stockVaults';
 import { VAULTS } from '@/constants/vaults';
 import { isSoBtcConfigured } from '@/lib/soBtc';
@@ -44,8 +47,16 @@ export const YIELD_ASSET_NOUN: Record<VaultType, string> = {
   ...byStockVaultType(stock => `${stock.ticker} shares`),
 };
 
-export const openYieldProduct = (type: VaultType) =>
-  ({ pathname: '/savings', params: { vault: type } }) as const;
+/**
+ * Where a product opens: its savings page, or for a stock vault the stock's own page,
+ * which holds the stock token and its yield together (Figma 32604:1123).
+ */
+export const openYieldProduct = (type: VaultType): Href => {
+  const stock = getStockVault(type);
+  return stock
+    ? stockPagePath(stock.ticker)
+    : ({ pathname: '/savings', params: { vault: type } } as Href);
+};
 
 /** The share token's exchange rate, in what the product is worth in. */
 export const formatShareRate = (type: VaultType, rate: number | undefined) => {

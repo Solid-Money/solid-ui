@@ -15,3 +15,15 @@ export const openBuyStock = (stock: StockVault) =>
     input: { address: ADDRESSES.base.usdc, chainId: base.id },
     output: { address: stock.stockToken.address, chainId: base.id },
   });
+
+/**
+ * Opens the swap form to sell a stock token: `stock`'s token (AAPLc) into USDC on Base.
+ * Only the stock tokens in the wallet can be swapped; shares earning in the stock's
+ * yield are withdrawn first.
+ */
+export const openSellStock = (stock: StockVault) =>
+  useSwapState.getState().actions.openSwap({
+    entryPoint: 'stocks',
+    input: { address: stock.stockToken.address, chainId: base.id },
+    output: { address: ADDRESSES.base.usdc, chainId: base.id },
+  });
