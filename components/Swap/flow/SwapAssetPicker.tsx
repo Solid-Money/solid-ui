@@ -12,6 +12,7 @@ import { SWAP_MODAL } from '@/constants/modals';
 import { isSwapPairOpen, swapAssetKey } from '@/constants/swapChains';
 import { useSwapAssets } from '@/hooks/swap/useSwapAssets';
 import { useMaxAPY } from '@/hooks/useAnalytics';
+import { useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 import {
   getAssetRows,
   matchesSwapAsset,
@@ -33,7 +34,18 @@ const FILTERS: { key: CategoryFilter; label: string }[] = [
   { key: 'stablecoins', label: 'Stablecoins' },
   { key: 'earn', label: 'Earn' },
   { key: 'crypto', label: 'Crypto' },
+  { key: 'stocks', label: 'Stocks' },
 ];
+
+/**
+ * How a row's balance is written: stablecoins always to the cent, stocks to a ten-thousandth
+ * of a share (a hundredth can be dollars), the rest to two decimals at most.
+ */
+const BALANCE_DIGITS: Partial<Record<SwapAssetCategory, { min: number; max: number }>> = {
+  stablecoins: { min: 2, max: 2 },
+  stocks: { min: 0, max: 4 },
+};
+const DEFAULT_BALANCE_DIGITS = { min: 0, max: 2 };
 
 const chainName = (chainId: number) => CHAIN_NAMES[chainId] ?? `Chain ${chainId}`;
 
@@ -53,9 +65,9 @@ const PickerRow = ({
   onSelect: (asset: SwapAsset) => void;
 }) => {
   const hasNetworks = row.members.length > 1;
-  const decimals = row.category === 'stablecoins' ? 2 : 0;
+  const digits = BALANCE_DIGITS[row.category] ?? DEFAULT_BALANCE_DIGITS;
   const ticker = isPay
-    ? `${formatSwapTokenAmount(row.balance, decimals)} ${row.symbol}`
+    ? `${formatSwapTokenAmount(row.balance, digits.min, digits.max)} ${row.symbol}`
     : row.symbol;
   const subtitle = hasNetworks ? `${ticker} · ${row.members.length} networks` : ticker;
   const value = isPay && row.balanceUsd > 0 ? formatSwapUsd(row.balanceUsd) : undefined;
@@ -108,7 +120,7 @@ const PickerRow = ({
             const balance = isPay
               ? member.balanceUsd > 0
                 ? formatSwapUsd(member.balanceUsd)
-                : `${formatSwapTokenAmount({ raw: member.balanceRaw, decimals: member.decimals }, decimals)} ${row.symbol}`
+                : `${formatSwapTokenAmount({ raw: member.balanceRaw, decimals: member.decimals }, digits.min, digits.max)} ${row.symbol}`
               : undefined;
             return (
               <Pressable
@@ -151,6 +163,8 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
     ['USD Yield', usdRate],
     ['FUSE Yield', fuseRate],
   ]);
+  // Stocks are offered to those the stock vaults are; a stock already held can always be swapped.
+  const { isEnabled: isStocksOffered } = useStockVaultsAccess();
   const { onAssetSelection } = useSwapActionHandlers();
   const { setModal, selectCurrency } = useSwapState(
     useShallow(state => ({
@@ -166,10 +180,16 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
     if (isListLoading) return [];
     return isPay
       ? payAssetRows(assets)
-      : getAssetRows(assets, { from: fromAsset, reachable: reachable ?? null });
-  }, [assets, fromAsset, isListLoading, isPay, reachable]);
+      : getAssetRows(assets, { from: fromAsset, reachable: reachable ?? null }).filter(
+          row => isStocksOffered || row.category !== 'stocks',
+        );
+  }, [assets, fromAsset, isListLoading, isPay, isStocksOffered, reachable]);
+  const filters = FILTERS.filter(({ key }) => key !== 'stocks' || isStocksOffered);
+  // A chip that has gone (stock access ended with Stocks picked) falls back to All.
+  const activeCategory = filters.some(({ key }) => key === category) ? category : 'all';
   const rows = allRows.filter(
-    row => (category === 'all' || row.category === category) && matchesSwapAsset(row, query),
+    row =>
+      (activeCategory === 'all' || row.category === activeCategory) && matchesSwapAsset(row, query),
   );
 
   const selectAsset = useCallback(
@@ -209,8 +229,8 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
 
       {!isPay && (
         <View className="flex-row flex-wrap items-center gap-2">
-          {FILTERS.map(({ key, label }) => {
-            const selected = category === key;
+          {filters.map(({ key, label }) => {
+            const selected = activeCategory === key;
             return (
               <Pressable
                 key={key}
@@ -250,7 +270,7 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
             ? `No coins match “${query.trim()}”`
             : isPay
               ? 'You don’t hold anything to swap yet'
-              : category === 'all'
+              : activeCategory === 'all'
                 ? 'Nothing to swap this into yet'
                 : 'No coins in this category'}
         </Text>

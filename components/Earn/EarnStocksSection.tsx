@@ -11,7 +11,7 @@ import { type StockVaultType, VaultType } from '@/lib/types';
 import { ApyTag } from './EarnChips';
 import EarnStockRow, { formatStockPrice, StockChange, StockRowNote } from './EarnStockRow';
 import { type EarnProduct } from './EarnView';
-import { formatYieldAmount } from './yieldProducts';
+import { formatYieldAmount, yieldProductName } from './yieldProducts';
 
 /** Stocks shown on the Earn tab before "See all" (Figma 30349:14358). */
 export const EARN_STOCKS_PREVIEW_COUNT = 4;
@@ -46,8 +46,9 @@ export const matchesStock = (stock: StockVault, query: string) => {
 };
 
 /**
- * One stock yield as a Stock row: what is held in it once funded (its value over the
- * stock tokens it redeems for), otherwise the stock's price and its day.
+ * One stock yield as a Stock row, named as the yield it is (`AAPL Yield`): what is held
+ * in it once funded (its value over the stock tokens it redeems for), otherwise the
+ * stock's price and its day.
  */
 export const StockProductRow = ({
   product,
@@ -55,22 +56,20 @@ export const StockProductRow = ({
   quote,
   isLoading,
   onPress,
-  asQuote = false,
 }: {
   product: EarnProduct;
   stock: StockVault;
   quote: StockQuote | undefined;
   isLoading: boolean;
   onPress: () => void;
-  /** Always the price and its day, held or not: the Stocks page's market list. */
-  asQuote?: boolean;
 }) => {
-  const held = !asQuote && !isLoading && isStockHeld(product);
+  const held = !isLoading && isStockHeld(product);
   const amount = product.underlyingAmount ?? product.shareAmount;
   const unit = product.underlyingAmount !== undefined ? stock.stockToken.symbol : stock.shareSymbol;
   return (
     <EarnStockRow
       stock={stock}
+      title={yieldProductName(product.type)}
       isLoading={isLoading}
       onPress={onPress}
       sub={<ApyTag apy={product.apy} isLoading={product.isApyLoading} emptyLabel="0.0% APY" />}

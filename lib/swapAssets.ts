@@ -1,6 +1,7 @@
 import { fuse } from 'viem/chains';
 
 import { fallbackTierFees, formatFeeValue } from '@/components/Rewards/NewRewards/tierFees';
+import { STOCK_VAULTS } from '@/constants/stockVaults';
 import {
   isSwapPairOpen,
   SWAP_CHAIN_IDS,
@@ -62,6 +63,10 @@ const PICKER_NAMES: Record<string, string> = {
   ENA: 'Ethena',
   SOL: 'Solana',
   UNI: 'Uniswap',
+  // Stock tokens by their company: AAPLc is "Apple".
+  ...Object.fromEntries(
+    STOCK_VAULTS.map(stock => [stock.stockToken.symbol, stock.displayName] as const),
+  ),
 };
 
 /** Where each row sits within its category: the swap list's order. */
@@ -158,7 +163,7 @@ export const matchesSwapAsset = (row: SwapAssetRow, query: string) => {
 };
 
 const listOrder = (row: SwapAssetRow) => LIST_ORDER.get(row.key) ?? SWAP_LIST.length;
-const CATEGORY_ORDER = { stablecoins: 0, earn: 1, crypto: 2 } satisfies Record<
+const CATEGORY_ORDER = { stablecoins: 0, earn: 1, crypto: 2, stocks: 3 } satisfies Record<
   SwapAssetCategory,
   number
 >;

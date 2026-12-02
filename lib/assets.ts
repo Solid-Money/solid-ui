@@ -2197,6 +2197,38 @@ export const ASSETS = {
     },
     hash: '5f0a954e',
   },
+  'images/stocks/aaplc.png': {
+    module: require('@/assets/images/stocks/aaplc.png'),
+    hash: 'd1c7fe08',
+  },
+  'images/stocks/amznc.png': {
+    module: require('@/assets/images/stocks/amznc.png'),
+    hash: '83fe7d01',
+  },
+  'images/stocks/googlc.png': {
+    module: require('@/assets/images/stocks/googlc.png'),
+    hash: '20c31f0b',
+  },
+  'images/stocks/metac.png': {
+    module: require('@/assets/images/stocks/metac.png'),
+    hash: '25df61dd',
+  },
+  'images/stocks/msftc.png': {
+    module: require('@/assets/images/stocks/msftc.png'),
+    hash: '3f8ef56e',
+  },
+  'images/stocks/nvdac.png': {
+    module: require('@/assets/images/stocks/nvdac.png'),
+    hash: '42684c20',
+  },
+  'images/stocks/spcxc.png': {
+    module: require('@/assets/images/stocks/spcxc.png'),
+    hash: 'e70cfd83',
+  },
+  'images/stocks/tslac.png': {
+    module: require('@/assets/images/stocks/tslac.png'),
+    hash: 'fa321214',
+  },
   // @assets-registry-end
 } as const;
 

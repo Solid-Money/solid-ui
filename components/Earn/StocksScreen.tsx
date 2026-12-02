@@ -8,12 +8,14 @@ import PageLayout from '@/components/PageLayout';
 import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
 import { Text } from '@/components/ui/text';
 import { getStockVault } from '@/constants/stockVaults';
+import { useNewSwapFlow } from '@/hooks/swap/useNewSwapFlow';
 import { useStockPrices } from '@/hooks/useStockPrices';
+import { openBuyStock } from '@/lib/buyStock';
 import { formatTokenAmount } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
 
-import EarnStockRow, { StockChange, StockRowNote } from './EarnStockRow';
-import { isStockHeld, matchesStock, sortStockProducts, StockProductRow } from './EarnStocksSection';
+import EarnStockRow, { formatStockPrice, StockChange, StockRowNote } from './EarnStockRow';
+import { matchesStock, sortStockProducts, StockProductRow } from './EarnStocksSection';
 import { stockTokenAmount, stockTokenValueUsd, useStockProducts } from './useStockProducts';
 import { formatYieldUsd, openYieldProduct } from './yieldProducts';
 
@@ -35,38 +37,57 @@ const Section = ({ title, children }: { title: string; children: ReactNode[] }) 
   );
 
 /**
- * The Stocks page, from "See all" under Earn's Stocks (Figma 30362:14316). The stock
- * tokens held in the wallet (AAPLc) and the stock yields held (soAAPL) are listed apart,
- * then every stock with its rate and price.
+ * The Stocks page, from "See all" under Earn's Stocks (Figma 30362:14316). Two lists,
+ * apart: the stock tokens themselves (Apple, AAPLc), bought with a swap, and the stock
+ * yields that earn on them (AAPL Yield, soAAPL). What the user holds comes first in each.
  */
 export default function StocksScreen() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [query, setQuery] = useState('');
   const { products, stockTokens, isLoading } = useStockProducts();
   const { data: quotes } = useStockPrices();
+  // A stock token is bought on the swap flow whose picker offers stocks; without it, the
+  // row opens the stock's yield, where its deposit is.
+  const canBuyStock = useNewSwapFlow();
   const open = (type: VaultType) => router.push(openYieldProduct(type) as Href);
-
-  const visible = products.filter(product => {
-    const stock = getStockVault(product.type);
-    return stock !== undefined && matchesStock(stock, query);
-  });
 
   const tokenRows = stockTokens
     .filter(({ stock }) => matchesStock(stock, query))
-    .map(held => {
-      const { stock } = held;
+    .map(token => ({
+      token,
+      valueUsd: stockTokenValueUsd(token, quotes?.[token.stock.type]?.priceUsd),
+    }))
+    // Held first, largest first; the stable sort keeps the catalog order otherwise.
+    .sort((a, b) => {
+      const heldA = a.token.balance > 0n;
+      const heldB = b.token.balance > 0n;
+      if (heldA !== heldB) return heldA ? -1 : 1;
+      return heldA ? (b.valueUsd ?? 0) - (a.valueUsd ?? 0) : 0;
+    })
+    .map(({ token, valueUsd }) => {
+      const { stock } = token;
       const quote = quotes?.[stock.type];
-      const valueUsd = stockTokenValueUsd(held, quote?.priceUsd);
+      const held = token.balance > 0n;
       return (
         <EarnStockRow
           key={stock.type}
           stock={stock}
-          // A bare stock token earns nothing until it goes into its yield.
-          onPress={() => open(stock.type)}
+          isLoading={isLoading}
+          onPress={() => (canBuyStock ? openBuyStock(stock) : open(stock.type))}
           sub={
-            <StockRowNote>{`${formatTokenAmount(stockTokenAmount(held))} ${stock.stockToken.symbol}`}</StockRowNote>
+            <StockRowNote>
+              {held
+                ? `${formatTokenAmount(stockTokenAmount(token))} ${stock.stockToken.symbol}`
+                : stock.stockToken.symbol}
+            </StockRowNote>
           }
-          value={valueUsd === undefined ? '—' : formatYieldUsd(valueUsd)}
+          value={
+            held
+              ? valueUsd === undefined
+                ? '—'
+                : formatYieldUsd(valueUsd)
+              : formatStockPrice(quote?.priceUsd)
+          }
           valueSub={
             quote?.changePercent !== undefined ? (
               <StockChange percent={quote.changePercent} />
@@ -76,7 +97,12 @@ export default function StocksScreen() {
       );
     });
 
-  const renderProduct = (product: (typeof products)[number], asQuote: boolean) => {
+  const yieldRows = sortStockProducts(
+    products.filter(product => {
+      const stock = getStockVault(product.type);
+      return stock !== undefined && matchesStock(stock, query);
+    }),
+  ).map(product => {
     const stock = getStockVault(product.type)!;
     return (
       <StockProductRow
@@ -84,16 +110,11 @@ export default function StocksScreen() {
         product={product}
         stock={stock}
         quote={quotes?.[stock.type]}
-        isLoading={!asQuote && isLoading}
-        asQuote={asQuote}
+        isLoading={isLoading}
         onPress={() => open(product.type)}
       />
     );
-  };
-  const yieldRows = isLoading
-    ? []
-    : sortStockProducts(visible.filter(isStockHeld)).map(product => renderProduct(product, false));
-  const marketRows = visible.map(product => renderProduct(product, true));
+  });
 
   return (
     <PageLayout
@@ -130,19 +151,12 @@ export default function StocksScreen() {
           />
         </View>
 
-        <Section title="Your stocks">{tokenRows}</Section>
-        <Section title="Your stock yields">{yieldRows}</Section>
-        {marketRows.length > 0 ? (
-          <Section title="Most popular">{marketRows}</Section>
-        ) : (
-          // Only when nothing at all is listed: a held token can match with no stock offered.
-          !isLoading &&
-          tokenRows.length === 0 &&
-          yieldRows.length === 0 && (
-            <Text className="text-center text-[15px] text-white/50">
-              {query.trim() ? `No stocks match “${query.trim()}”.` : 'No stocks to show yet.'}
-            </Text>
-          )
+        <Section title="Stocks">{tokenRows}</Section>
+        <Section title="Stock yields">{yieldRows}</Section>
+        {tokenRows.length === 0 && yieldRows.length === 0 && !isLoading && (
+          <Text className="text-center text-[15px] text-white/50">
+            {query.trim() ? `No stocks match “${query.trim()}”.` : 'No stocks to show yet.'}
+          </Text>
         )}
 
         <Text className="px-4 text-center text-[13px] leading-[18px] text-white/40">
