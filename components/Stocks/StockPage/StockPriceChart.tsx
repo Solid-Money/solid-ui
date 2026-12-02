@@ -1,21 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, PanResponder, Platform, Pressable, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
 
 import { Text } from '@/components/ui/text';
 import { useStockChart } from '@/hooks/useStockMarket';
-import { type StockChartRange, type StockPricePoint } from '@/lib/api';
+import { type StockChartRange } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
+import {
+  areaPath,
+  blendHeights,
+  CHART_HEIGHT,
+  chartScale,
+  easeOutCubic,
+  formatPointTime,
+  linePath,
+  nearestPointIndex,
+  sampleHeights,
+} from './chartMath';
 import { formatStockUsd } from './format';
 
-/** Figma 32604:1146: a 170px plot over a 14px gap. */
-const CHART_HEIGHT = 170;
-/** Room above and below the line, so its end dot and the reference line are never clipped. */
-const PAD_TOP = 10;
-const PAD_BOTTOM = 14;
 const UP = '#94F27F';
 const DOWN = '#FF7B72';
+/** How long one range takes to morph into the next. */
+const MORPH_MS = 450;
 
 export const STOCK_CHART_RANGES: { key: StockChartRange; label: string; since: string }[] = [
   { key: '1D', label: '1D', since: '24h ago' },
@@ -26,64 +34,127 @@ export const STOCK_CHART_RANGES: { key: StockChartRange; label: string; since: s
   { key: 'ALL', label: 'All', since: 'Since listing' },
 ];
 
-/**
- * The plot's paths for `points` in a `width` × {@link CHART_HEIGHT} box: the line, the
- * area under it, the first price's height (the reference line) and the last point (the
- * dot). Undefined for fewer than two points.
- */
-export const chartGeometry = (points: StockPricePoint[], width: number) => {
-  if (points.length < 2 || width <= 0) return undefined;
-  const times = points.map(([time]) => time);
-  const prices = points.map(([, price]) => price);
-  const minTime = Math.min(...times);
-  const maxTime = Math.max(...times);
-  const low = Math.min(...prices);
-  const high = Math.max(...prices);
-  const spanTime = maxTime - minTime || 1;
-  // A flat line sits in the middle rather than on the floor.
-  const spanPrice = high - low || Math.max(high * 0.01, 1);
-  const base = high - low === 0 ? low - spanPrice / 2 : low;
-  const plotHeight = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM;
-  const x = (time: number) => ((time - minTime) / spanTime) * width;
-  const y = (price: number) => PAD_TOP + plotHeight - ((price - base) / spanPrice) * plotHeight;
+type Frame = { heights: number[]; referenceY: number };
 
-  const line = points
-    .map(
-      ([time, price], index) =>
-        `${index === 0 ? 'M' : 'L'}${x(time).toFixed(1)} ${y(price).toFixed(1)}`,
-    )
-    .join(' ');
-  const area = `${line} L${width.toFixed(1)} ${CHART_HEIGHT} L0 ${CHART_HEIGHT} Z`;
-  const [lastTime, lastPrice] = points[points.length - 1];
-  return {
-    line,
-    area,
-    referenceY: y(points[0][1]),
-    end: { x: x(lastTime), y: y(lastPrice) },
-    isUp: lastPrice >= points[0][1],
-  };
+/**
+ * Morphs the drawn line toward `target` whenever it changes: every series is sampled at
+ * the same points, so each one moves to its new height. The first line rises from its
+ * reference line.
+ */
+const useMorph = (target: Frame | undefined) => {
+  const [frame, setFrame] = useState<Frame | undefined>(undefined);
+  const shown = useRef<Frame | undefined>(undefined);
+  const [isMorphing, setIsMorphing] = useState(false);
+
+  useEffect(() => {
+    if (!target) return;
+    const from: Frame = shown.current ?? {
+      heights: target.heights.map(() => target.referenceY),
+      referenceY: target.referenceY,
+    };
+    const start = Date.now();
+    let handle = 0;
+    setIsMorphing(true);
+    const step = () => {
+      const t = easeOutCubic(Math.min((Date.now() - start) / MORPH_MS, 1));
+      const next: Frame = {
+        heights: blendHeights(from.heights, target.heights, t),
+        referenceY: from.referenceY + (target.referenceY - from.referenceY) * t,
+      };
+      shown.current = next;
+      setFrame(next);
+      if (t < 1) handle = requestAnimationFrame(step);
+      else setIsMorphing(false);
+    };
+    handle = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(handle);
+  }, [target]);
+
+  return { frame, isMorphing };
 };
 
 /**
  * The stock page's price chart (Figma 32604:1145): the token's price over a range, a
- * caption with the range's first price, and the range picker. Green when the range
- * ended up, red when down.
+ * caption with the range's first price, and the range picker. Green when the range ended
+ * up, red when down. Hovering (web) or dragging across it shows the price and time at that
+ * point; switching ranges morphs the line from one into the next.
  */
 export default function StockPriceChart({ ticker }: { ticker: string }) {
   const [range, setRange] = useState<StockChartRange>('1D');
   const [width, setWidth] = useState(0);
+  const [scrubX, setScrubX] = useState<number | null>(null);
+  const [labelWidth, setLabelWidth] = useState(0);
   const { data: points, isLoading, isError, isPlaceholderData } = useStockChart(ticker, range);
-  // The range the drawn points belong to. While a new range loads, the last one's line
-  // stays up (dimmed) with its own caption, never under the new range's label.
+
+  // The range the drawn points belong to: while a new one loads, the last range's line
+  // and caption stay up together.
   const [shownRange, setShownRange] = useState<StockChartRange>(range);
   useEffect(() => {
     if (points && !isPlaceholderData) setShownRange(range);
   }, [points, isPlaceholderData, range]);
   const isSwitching = isPlaceholderData || shownRange !== range;
-  const geometry = useMemo(() => chartGeometry(points ?? [], width), [points, width]);
-  const color = geometry?.isUp === false ? DOWN : UP;
+
+  const scale = useMemo(() => chartScale(points ?? [], width), [points, width]);
+  const target = useMemo<Frame | undefined>(
+    () =>
+      scale && points
+        ? { heights: sampleHeights(points, scale), referenceY: scale.referenceY }
+        : undefined,
+    [points, scale],
+  );
+  const { frame, isMorphing } = useMorph(target);
+
+  const color = scale?.isUp === false ? DOWN : UP;
   const since = STOCK_CHART_RANGES.find(option => option.key === shownRange)?.since ?? '';
   const first = points?.[0]?.[1];
+
+  // The scrubbed point, once the line has settled on the points it shows.
+  const scrubbed =
+    scrubX !== null && scale && points && !isMorphing && !isSwitching
+      ? points[nearestPointIndex(points, scale, scrubX)]
+      : undefined;
+  const scrubPoint =
+    scrubbed && scale ? { x: scale.x(scrubbed[0]), y: scale.y(scrubbed[1]) } : undefined;
+
+  // The latest handler in a ref, so the once-made responder always sees the current width.
+  const moveTo = useRef<(x: number) => void>(() => {});
+  moveTo.current = x => setScrubX(Math.min(Math.max(x, 0), width));
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dx) > Math.abs(gesture.dy),
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: event => moveTo.current(event.nativeEvent.locationX),
+        onPanResponderMove: event => moveTo.current(event.nativeEvent.locationX),
+        onPanResponderRelease: () => setScrubX(null),
+        onPanResponderTerminate: () => setScrubX(null),
+      }),
+    [],
+  );
+  // A mouse scrubs on hover, without a press. Measured from the chart's own box, so the
+  // element under the pointer (the line, the label) doesn't shift it.
+  const hoverProps =
+    Platform.OS === 'web'
+      ? {
+          onPointerMove: (event: { nativeEvent: { clientX: number }; currentTarget: unknown }) => {
+            const box = (event.currentTarget as HTMLElement).getBoundingClientRect?.();
+            if (box) moveTo.current(event.nativeEvent.clientX - box.left);
+          },
+          onPointerLeave: () => setScrubX(null),
+        }
+      : {};
+
+  const label =
+    scrubbed !== undefined
+      ? `${formatStockUsd(scrubbed[1])} · ${formatPointTime(scrubbed[0], shownRange)}`
+      : undefined;
+  const labelLeft =
+    scrubPoint !== undefined
+      ? Math.min(Math.max(scrubPoint.x - labelWidth / 2, 0), Math.max(width - labelWidth, 0))
+      : 0;
+  const endY = frame ? frame.heights[frame.heights.length - 1] : 0;
 
   return (
     <View className="gap-[14px]">
@@ -91,9 +162,16 @@ export default function StockPriceChart({ ticker }: { ticker: string }) {
         style={{ height: CHART_HEIGHT }}
         onLayout={event => setWidth(event.nativeEvent.layout.width)}
         accessibilityLabel={`${ticker} price chart, ${since}`}
+        {...responder.panHandlers}
+        {...hoverProps}
       >
-        {geometry ? (
-          <Svg width={width} height={CHART_HEIGHT} opacity={isSwitching ? 0.4 : 1}>
+        {frame && width > 0 ? (
+          <Svg
+            width={width}
+            height={CHART_HEIGHT}
+            opacity={isSwitching ? 0.4 : 1}
+            pointerEvents="none"
+          >
             <Defs>
               <LinearGradient
                 id="stockChartFill"
@@ -110,23 +188,41 @@ export default function StockPriceChart({ ticker }: { ticker: string }) {
             <Line
               x1={0}
               x2={width}
-              y1={geometry.referenceY}
-              y2={geometry.referenceY}
+              y1={frame.referenceY}
+              y2={frame.referenceY}
               stroke="white"
               strokeOpacity={0.25}
               strokeDasharray="2 5"
             />
-            <Path d={geometry.area} fill="url(#stockChartFill)" />
+            <Path d={areaPath(frame.heights, width)} fill="url(#stockChartFill)" />
             <Path
-              d={geometry.line}
+              d={linePath(frame.heights, width)}
               stroke={color}
               strokeWidth={2}
               strokeLinecap="round"
               strokeLinejoin="round"
               fill="none"
             />
-            <Circle cx={geometry.end.x} cy={geometry.end.y} r={8} fill={color} fillOpacity={0.22} />
-            <Circle cx={geometry.end.x} cy={geometry.end.y} r={4} fill={color} />
+            {scrubPoint ? (
+              <>
+                <Line
+                  x1={scrubPoint.x}
+                  x2={scrubPoint.x}
+                  y1={0}
+                  y2={CHART_HEIGHT}
+                  stroke="white"
+                  strokeOpacity={0.35}
+                  strokeWidth={1}
+                />
+                <Circle cx={scrubPoint.x} cy={scrubPoint.y} r={8} fill={color} fillOpacity={0.22} />
+                <Circle cx={scrubPoint.x} cy={scrubPoint.y} r={4} fill={color} />
+              </>
+            ) : (
+              <>
+                <Circle cx={width} cy={endY} r={8} fill={color} fillOpacity={0.22} />
+                <Circle cx={width} cy={endY} r={4} fill={color} />
+              </>
+            )}
           </Svg>
         ) : (
           <View className="flex-1 items-center justify-center">
@@ -139,6 +235,18 @@ export default function StockPriceChart({ ticker }: { ticker: string }) {
             )}
           </View>
         )}
+        {label ? (
+          <View
+            pointerEvents="none"
+            onLayout={event => setLabelWidth(event.nativeEvent.layout.width)}
+            className="absolute top-0 rounded-full bg-[#2A2A2A] px-[10px] py-1"
+            style={{ left: labelLeft }}
+          >
+            <Text className="text-[12px] font-medium leading-4 text-white" numberOfLines={1}>
+              {label}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       <View className="flex-row justify-between">
@@ -157,7 +265,10 @@ export default function StockPriceChart({ ticker }: { ticker: string }) {
               accessibilityRole="button"
               accessibilityLabel={`Show ${option.since === 'Since listing' ? 'all time' : option.since.replace(' ago', '')}`}
               accessibilityState={{ selected }}
-              onPress={() => setRange(option.key)}
+              onPress={() => {
+                setScrubX(null);
+                setRange(option.key);
+              }}
               className={cn(
                 'h-8 flex-1 items-center justify-center rounded-full',
                 selected ? 'bg-white/[0.12]' : 'active:bg-white/5',
