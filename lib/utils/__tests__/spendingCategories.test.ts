@@ -1,4 +1,9 @@
-import { getMccCategory, getSpendingCategory } from '@/lib/utils/spendingCategories';
+import { SUBSCRIPTION_CATEGORIES } from '@/components/Rewards/NewRewards/subscriptionBrands';
+import {
+  getMccCategory,
+  getSpendingCategory,
+  matchSubscriptionBrand,
+} from '@/lib/utils/spendingCategories';
 
 import type { CardTransaction } from '@/lib/types';
 
@@ -184,5 +189,29 @@ describe('getSpendingCategory', () => {
   it('leaves a purchase nothing recognises in Other', () => {
     expect(purchase({ merchant_name: 'XYZ 4417' })).toBe('other');
     expect(purchase({ merchant_name: 'Red Cross', merchant_category_code: '8398' })).toBe('other');
+  });
+});
+
+describe('matchSubscriptionBrand', () => {
+  // Filed the way the backend bills them, and named like the logos in
+  // `subscriptionBrands.ts`, which the insights screen looks them up by.
+  it.each([
+    ['GOOGLE *YouTubePremium', 'YouTube Premium', 'streaming'],
+    ['YouTube Premium', 'YouTube Premium', 'streaming'],
+    ['Google YouTube Music', 'YouTube Music', 'music'],
+    ['Amazon Prime', 'Amazon Prime', 'streaming'],
+    ['AMZN Prime*AB12', 'Amazon Prime', 'streaming'],
+    ['Prime Video', 'Amazon Prime', 'streaming'],
+  ])('%s → %s (%s)', (merchant, name, category) => {
+    expect(matchSubscriptionBrand(merchant)).toEqual({ name, category });
+  });
+
+  it('every recognised brand has a logo to show', () => {
+    const logos = new Set(
+      SUBSCRIPTION_CATEGORIES.flatMap(entry => entry.brands).map(brand => brand.name),
+    );
+    for (const merchant of ['YouTube Premium', 'YouTube Music', 'Amazon Prime']) {
+      expect(logos.has(matchSubscriptionBrand(merchant)?.name ?? '')).toBe(true);
+    }
   });
 });

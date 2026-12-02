@@ -109,7 +109,7 @@ export const SUBSCRIPTION_CATEGORIES: SubscriptionCategory[] = [
         height: REFERENCE_BADGE_SIZE,
       },
       {
-        name: 'Prime Video',
+        name: 'Amazon Prime',
         asset: 'images/rewards-tiers/logo-generic-1.svg',
         width: 14,
         height: 14,
@@ -121,6 +121,7 @@ export const SUBSCRIPTION_CATEGORIES: SubscriptionCategory[] = [
         width: REFERENCE_BADGE_SIZE,
         height: REFERENCE_BADGE_SIZE,
       },
+      logoBrand('YouTube Premium', 'images/subscription-cashback/youtube.svg'),
     ],
   },
   {
@@ -148,7 +149,6 @@ export const SUBSCRIPTION_CATEGORIES: SubscriptionCategory[] = [
         height: 11.2,
         background: '#FFFFFF',
       },
-      logoBrand('YouTube Premium', 'images/subscription-cashback/youtube.svg'),
       logoBrand('Deezer', 'images/subscription-cashback/deezer.svg'),
     ],
   },
