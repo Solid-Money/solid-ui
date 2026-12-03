@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 
-import { BalanceHeadline } from '@/components/BalanceHeadline';
+import { BalanceAmount } from '@/components/BalanceHeadline';
 import AddToWalletModal from '@/components/Card/AddToWalletModal';
 import CardDirectDepositModal from '@/components/Card/CardDirectDepositModal';
 import CardFuseMigration from '@/components/Card/FuseMigration/CardFuseMigration';
@@ -20,6 +20,13 @@ import HomeBalancePills from '@/components/Home/NewHome/HomeBalancePills';
 import HomeRecentActivity from '@/components/Home/NewHome/HomeRecentActivity';
 import HomeSpendCashbackTiles from '@/components/Home/NewHome/HomeSpendCashbackTiles';
 import PageLayout from '@/components/PageLayout';
+import {
+  TAB_SUMMARY_ACTION_ROW,
+  TAB_SUMMARY_LABEL,
+  TabSummary,
+  TabSummaryActionButton,
+  TabSummaryHeadline,
+} from '@/components/TabSummary';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { DigitalWalletType } from '@/constants/digital-wallet';
@@ -162,76 +169,77 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
       }
     >
       <View className="w-full gap-6 pb-28">
-        <View className="gap-5">
-          {isBalanceLoading ? (
-            <View className="items-center gap-1 pt-2">
-              <Text className="text-base font-medium text-white/70">Spendable</Text>
-              <Skeleton className="h-[54px] w-52 rounded-xl" />
-            </View>
-          ) : displayBalance === undefined ? (
-            <View className="items-center gap-1 pt-2">
-              <Text className="text-base font-medium text-white/70">Spendable</Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() =>
-                  void (isWirex
-                    ? Promise.all([borrowPosition.refetchGate(), refetchAll()])
-                    : refetchWithBalance())
-                }
-              >
-                <Text className="text-brand">Balance unavailable · Retry</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <View>
-              <BalanceHeadline
-                balance={displayBalance}
-                label="Spendable"
-                mutedDecimals={false}
-                symbol={symbol}
-              />
-              <HomeBalancePills
-                canHaveCardCredit={false}
-                dailyYield={dailyYield === undefined ? undefined : toDisplayAmount(dailyYield)}
-                yieldSymbol={symbol}
-              />
-            </View>
-          )}
-
-          <View className="w-full flex-row justify-center gap-[13px] px-4">
-            {canAddFunds && (
-              <Pressable
-                accessibilityRole="button"
-                className="h-14 flex-1 items-center justify-center rounded-full bg-white px-2 active:opacity-80"
-                onPress={addFunds}
-              >
-                <Text className="text-base font-semibold text-black">Add Funds</Text>
-              </Pressable>
-            )}
-            <Pressable
-              accessibilityLabel={
-                requests.length > 0 ? `Manage card, ${requests.length} approvals` : 'Manage card'
+        <TabSummary
+          headline={
+            <TabSummaryHeadline
+              label={<Text className={TAB_SUMMARY_LABEL}>Spendable</Text>}
+              value={
+                isBalanceLoading ? (
+                  <Skeleton className="h-[54px] w-52 rounded-xl" />
+                ) : displayBalance === undefined ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() =>
+                      void (isWirex
+                        ? Promise.all([borrowPosition.refetchGate(), refetchAll()])
+                        : refetchWithBalance())
+                    }
+                  >
+                    <Text className="text-brand">Balance unavailable · Retry</Text>
+                  </Pressable>
+                ) : (
+                  <BalanceAmount balance={displayBalance} symbol={symbol} />
+                )
               }
-              accessibilityRole="button"
-              className="h-14 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-card px-2 active:opacity-80"
-              onPress={showManage}
-            >
-              <Image
-                accessible={false}
-                source={require('@/assets/images/card-tab/manage.svg')}
-                style={{ width: 18, height: 18 }}
-              />
-              <Text className="text-base font-semibold text-white">Manage</Text>
-              {requests.length > 0 && (
-                <View className="rounded-full bg-brand px-1.5">
-                  <Text className="text-xs font-semibold text-black">
-                    {requests.length > 9 ? '9+' : requests.length}
-                  </Text>
-                </View>
+              badge={
+                !isBalanceLoading &&
+                displayBalance !== undefined && (
+                  <HomeBalancePills
+                    canHaveCardCredit={false}
+                    dailyYield={dailyYield === undefined ? undefined : toDisplayAmount(dailyYield)}
+                    yieldSymbol={symbol}
+                  />
+                )
+              }
+            />
+          }
+          actions={
+            <View className={TAB_SUMMARY_ACTION_ROW}>
+              {canAddFunds && (
+                <TabSummaryActionButton
+                  label="Add Funds"
+                  primary
+                  className="flex-1"
+                  onPress={addFunds}
+                />
               )}
-            </Pressable>
-          </View>
-        </View>
+              <TabSummaryActionButton
+                label="Manage"
+                accessibilityLabel={
+                  requests.length > 0 ? `Manage card, ${requests.length} approvals` : 'Manage card'
+                }
+                className="flex-1"
+                onPress={showManage}
+                icon={
+                  <Image
+                    accessible={false}
+                    source={require('@/assets/images/card-tab/manage.svg')}
+                    style={{ width: 18, height: 18 }}
+                  />
+                }
+                trailing={
+                  requests.length > 0 && (
+                    <View className="rounded-full bg-brand px-1.5">
+                      <Text className="text-xs font-semibold text-black">
+                        {requests.length > 9 ? '9+' : requests.length}
+                      </Text>
+                    </View>
+                  )
+                }
+              />
+            </View>
+          }
+        />
 
         <View className="px-[18px]">
           <CardRevealSection

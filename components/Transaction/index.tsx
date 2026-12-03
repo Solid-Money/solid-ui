@@ -307,16 +307,16 @@ const Transaction = ({
     <Pressable
       onPress={onPress}
       className={cn(
-        'flex-row items-center justify-between bg-[#1C1C1E] px-4 py-4',
+        'flex-row items-center gap-2 bg-[#1C1C1E] px-4 py-4',
         !isLast && 'border-b border-[#2C2C2E]',
         isFirst && 'rounded-t-[20px]',
         isLast && 'rounded-b-[20px]',
         classNames?.container,
       )}
     >
-      <View className="min-w-0 flex-[1.5] flex-row items-center gap-2 md:gap-4">
+      <View className="min-w-0 flex-1 flex-row items-center gap-2 md:gap-4">
         <ActivityTokenIcon tokenIcon={tokenIcon} size={44} badge={activityBadge} variant="list" />
-        <View className="min-w-0 flex-shrink gap-0.5">
+        <View className="min-w-0 flex-1 gap-0.5">
           <Text className="text-base font-medium web:text-lg" numberOfLines={1}>
             {displayTitle}
           </Text>
@@ -343,21 +343,13 @@ const Transaction = ({
       </View>
 
       {formattedTimestamp && isScreenMedium && showTimestamp && (
-        <View className="flex-[1.5] flex-row items-center justify-center px-2">
-          <Text className="text-center text-sm font-medium text-muted-foreground">
-            {formattedTimestamp}
-          </Text>
-        </View>
+        <Text className="max-w-[40%] shrink-0 text-center text-sm font-medium text-muted-foreground">
+          {formattedTimestamp}
+        </Text>
       )}
 
-      {/* An amount keeps to one line: the column takes the amount's full width (the title truncates
-          instead), so a long BTC figure doesn't push its symbol onto a second line. */}
-      <View
-        className={cn(
-          'items-end',
-          showsStatusText ? 'min-w-0 flex-[1]' : 'shrink-0 grow basis-auto pl-2',
-        )}
-      >
+      {/* Amounts use their natural width so the title can fill the rest of the row. */}
+      <View className={cn('shrink-0 items-end', showsStatusText && 'max-w-[40%]')}>
         {showsStatusText ? (
           <Text
             className={cn(

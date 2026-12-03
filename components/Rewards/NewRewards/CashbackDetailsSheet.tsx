@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import ResponsiveModal, { ModalState } from '@/components/ResponsiveModal';
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { useDimension } from '@/hooks/useDimension';
+import { cn } from '@/lib/utils';
 
 import CashbackDetailsContent from './CashbackDetailsContent';
 
@@ -24,6 +25,7 @@ const CashbackDetailsSheet = ({
   ...cashbackData
 }: CashbackDetailsSheetProps) => {
   const { isScreenMedium } = useDimension();
+  const hasBands = Boolean(cashbackData.bands);
   const [open, setOpen] = useState(false);
   const [animationSession, setAnimationSession] = useState(0);
 
@@ -39,13 +41,16 @@ const CashbackDetailsSheet = ({
   };
 
   const content = (
-    <CashbackDetailsContent
-      {...cashbackData}
-      animationSession={animationSession}
-      isSheet={!isScreenMedium}
-      onGetMoreCashback={handleGetMoreCashback}
-      onClose={() => setOpen(false)}
-    />
+    <>
+      <DialogTitle className="sr-only">Cashback</DialogTitle>
+      <CashbackDetailsContent
+        {...cashbackData}
+        animationSession={animationSession}
+        isSheet={!isScreenMedium}
+        onGetMoreCashback={handleGetMoreCashback}
+        onClose={() => setOpen(false)}
+      />
+    </>
   );
 
   if (isScreenMedium) {
@@ -59,6 +64,7 @@ const CashbackDetailsSheet = ({
           trigger={trigger}
           contentKey="cashback-details"
           shouldAnimate={false}
+          contentClassName={hasBands ? 'max-h-[90dvh] border border-brand/20 bg-card' : undefined}
         >
           {content}
         </ResponsiveModal>
@@ -72,11 +78,24 @@ const CashbackDetailsSheet = ({
         <DialogTrigger asChild>{trigger}</DialogTrigger>
         <DialogContent
           webPresentation="bottom-sheet"
+          showCloseButton={!hasBands}
           overlayClassName="web:fixed"
-          className="w-full max-w-none overflow-hidden rounded-b-none rounded-t-[40px] bg-[#1C1C1C] p-0 web:max-h-[calc(100dvh-env(safe-area-inset-top))] web:pb-[calc(env(safe-area-inset-bottom)+7px)]"
+          className={cn(
+            'w-full max-w-none overflow-hidden rounded-b-none rounded-t-[40px] bg-[#1C1C1C] p-0 web:max-h-[calc(100dvh-env(safe-area-inset-top))]',
+            hasBands
+              ? 'web:pb-[max(41px,calc(env(safe-area-inset-bottom)+8px))]'
+              : 'web:pb-[calc(env(safe-area-inset-bottom)+7px)]',
+          )}
         >
-          <View className="absolute left-1/2 top-4 z-10 h-[5px] w-[73px] -translate-x-1/2 rounded-full bg-white/20" />
-          <ScrollView>{content}</ScrollView>
+          <View
+            className={cn(
+              'absolute left-1/2 z-10 h-[5px] w-[73px] -translate-x-1/2 rounded-full bg-white/20',
+              hasBands ? 'top-[19px]' : 'top-4',
+            )}
+          />
+          <ScrollView contentContainerStyle={hasBands ? { paddingTop: 24 } : undefined}>
+            {content}
+          </ScrollView>
         </DialogContent>
       </Dialog>
     </View>

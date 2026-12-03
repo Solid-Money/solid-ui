@@ -76,12 +76,19 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-it('only uses the refreshed balances layout for the pilot', () => {
-  render({ uiRefresh: true, boost: React.createElement('Text', null, 'Yield boost') });
+it('shows the two Figma balances for the pilot without a separate heading', () => {
+  render({
+    uiRefresh: true,
+    total: 5.17,
+    totalEarned: 0,
+    past30: 0.02,
+    boost: React.createElement('Text', null, 'Yield boost'),
+  });
 
   expect(textContent()).toContain(
-    'Balances | Total earned | $104.20 | Last 30 days | +$10.95 | Yield boost | Yields',
+    'Total earned | $0.00 | Last 30 days | +$0.02 | Yield boost | Yields',
   );
+  expect(textContent()).not.toContain('Balances');
   expect(textContent()).not.toContain('Interest added');
   expect(root.root.findAllByType('FundedActions')).toHaveLength(0);
 });
