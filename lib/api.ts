@@ -46,6 +46,7 @@ import {
   readWalletTopUpResponse,
   toWalletTopUpRequestError,
 } from '@/lib/walletTopUp';
+import { canRevealWithWirexSdk } from '@/lib/wirexRevealSdkSupport';
 import { useUserStore } from '@/store/useUserStore';
 
 import {
@@ -233,9 +234,10 @@ import {
 import { generateClientNonceData } from './utils/cardDetailsReveal';
 import { requireOrderArrays, requirePreviewLines } from './utils/orderPreview';
 import { decryptSecret, generateSessionId } from './utils/rainCardSecrets';
-import { revealWirexCardWithSession } from './utils/wirexCardReveal';
+import { revealWirexCard } from './utils/wirexCardReveal';
 
 import type { UserFeePromotionsResponse } from '@/lib/utils/feePromotion';
+import type { CardDetailsReveal } from '@/lib/wirexRevealSdk.types';
 
 // Helper function to get platform-specific headers
 export const getPlatformHeaders = () => {
@@ -4664,22 +4666,26 @@ export const getWirexRevealSession = async (): Promise<WirexRevealSessionRespons
 };
 
 /**
- * Wirex card reveal: confirm with a wallet signature, then read the PAN/CVV
- * DIRECTLY from Wirex.
+ * Wirex card reveal: confirm with a wallet signature, then either hand the reveal
+ * to Wirex's PCI SDK or read the PAN/CVV DIRECTLY from Wirex.
  *
- * Only the session comes from our backend. The card data itself is fetched by the
- * device, because Wirex permits proxying cardholder data only through a PCI DSS
- * compliant backend — the same principle as Rain, where the backend only ever
- * handles ciphertext. The protocol lives in `lib/utils/wirexCardReveal`.
+ * Only the session comes from our backend. When it carries an `sdk` block (and
+ * this build can run it), Wirex's SDK fetches and draws the values itself, so
+ * they never reach this app's JavaScript. Otherwise the device reads them, as
+ * Wirex permits proxying cardholder data only through a PCI DSS compliant
+ * backend. The protocol lives in `lib/utils/wirexCardReveal`.
  *
  * @param signMessage Signs a message with the card's wallet (passkey-gated), so
  *   the prompt the user sees is the confirmation Wirex requires.
  */
-export const revealCardDetailsCompleteWirex = async (
+const revealCardDetailsWirex = async (
   signMessage: (message: string) => Promise<string>,
-): Promise<CardDetailsRevealResponse> => {
+): Promise<CardDetailsReveal> => {
   const session = await getWirexRevealSession();
-  return revealWirexCardWithSession(session, signMessage);
+  return revealWirexCard(session, signMessage, {
+    canUseSdk: canRevealWithWirexSdk,
+    mintSession: getWirexRevealSession,
+  });
 };
 
 /**
@@ -4692,14 +4698,14 @@ export const revealCardDetailsCompleteWirex = async (
 export const revealCardDetailsComplete = async (
   provider?: CardProvider,
   signMessage?: (message: string) => Promise<string>,
-): Promise<CardDetailsRevealResponse> => {
+): Promise<CardDetailsReveal> => {
   if (provider === CardProvider.WIREX) {
     if (!signMessage) {
       throw new Error('A wallet signature is required to show Wirex card details');
     }
-    return revealCardDetailsCompleteWirex(signMessage);
+    return revealCardDetailsWirex(signMessage);
   }
-  return revealCardDetailsCompleteRain();
+  return { kind: 'values', details: await revealCardDetailsCompleteRain() };
 };
 
 // --- Wirex card spending via SolidCashModule ---

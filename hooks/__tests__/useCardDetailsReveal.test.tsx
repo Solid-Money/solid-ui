@@ -5,6 +5,8 @@ import { useCardDetailsReveal } from '@/hooks/useCardDetailsReveal';
 import { revealCardDetailsComplete } from '@/lib/api';
 import { CardProvider } from '@/lib/types';
 
+import type { CardDetailsReveal, WirexSdkRevealGrant } from '@/lib/wirexRevealSdk.types';
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');
 
@@ -27,8 +29,8 @@ const sampleDetails = {
 it('discards a reveal that completes after the user leaves the card', async () => {
   const client = new QueryClient({ defaultOptions: { mutations: { gcTime: 0 } } });
   let result!: ReturnType<typeof useCardDetailsReveal>;
-  let complete!: (details: typeof sampleDetails) => void;
-  const response = new Promise<typeof sampleDetails>(resolve => {
+  let complete!: (reveal: CardDetailsReveal) => void;
+  const response = new Promise<CardDetailsReveal>(resolve => {
     complete = resolve;
   });
   jest.mocked(revealCardDetailsComplete).mockReturnValueOnce(response);
@@ -56,7 +58,7 @@ it('discards a reveal that completes after the user leaves the card', async () =
   });
   await act(async () => result.clearCardDetails());
   await act(async () => {
-    complete(sampleDetails);
+    complete({ kind: 'values', details: sampleDetails });
     await pending;
   });
 
@@ -68,9 +70,52 @@ it('discards a reveal that completes after the user leaves the card', async () =
       .every(mutation => mutation.state.data === undefined),
   ).toBe(true);
 
-  jest.mocked(revealCardDetailsComplete).mockResolvedValueOnce(sampleDetails);
+  jest
+    .mocked(revealCardDetailsComplete)
+    .mockResolvedValueOnce({ kind: 'values', details: sampleDetails });
   await act(async () => result.revealDetails());
   expect(result.cardDetails).toEqual(sampleDetails);
+  expect(result.sdkGrant).toBeNull();
+
+  await act(async () => renderer.unmount());
+  client.clear();
+});
+
+it('holds an SDK grant instead of values, and drops it when the card is hidden', async () => {
+  const client = new QueryClient({ defaultOptions: { mutations: { gcTime: 0 } } });
+  let result!: ReturnType<typeof useCardDetailsReveal>;
+  const grant = { actionToken: 'action-token' } as unknown as WirexSdkRevealGrant;
+
+  const Harness = () => {
+    const details = useCardDetailsReveal(CardProvider.WIREX, true);
+    useEffect(() => {
+      result = details;
+    }, [details]);
+    return null;
+  };
+
+  let renderer: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    );
+  });
+
+  jest
+    .mocked(revealCardDetailsComplete)
+    .mockResolvedValueOnce({ kind: 'values', details: sampleDetails });
+  await act(async () => result.revealDetails());
+  jest.mocked(revealCardDetailsComplete).mockResolvedValueOnce({ kind: 'sdk', grant });
+  await act(async () => result.revealDetails());
+
+  // The SDK draws the values: none are left in the app from the earlier reveal.
+  expect(result.sdkGrant).toBe(grant);
+  expect(result.cardDetails).toBeNull();
+
+  await act(async () => result.clearCardDetails());
+  expect(result.sdkGrant).toBeNull();
 
   await act(async () => renderer.unmount());
   client.clear();

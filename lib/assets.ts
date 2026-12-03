@@ -383,6 +383,14 @@ export const ASSETS = {
     hash: '1d9d5c25',
   },
   'images/card-oval.png': { module: require('@/assets/images/card-oval.png'), hash: '07e162f1' },
+  'images/card-reveal-copied.png': {
+    module: require('@/assets/images/card-reveal-copied.png'),
+    hash: '0d8528fe',
+  },
+  'images/card-reveal-copy.png': {
+    module: require('@/assets/images/card-reveal-copy.png'),
+    hash: 'cc9fae7f',
+  },
   'images/card-safe.png': { module: require('@/assets/images/card-safe.png'), hash: '530d8970' },
   'images/card-waiting-hero.png': {
     module: require('@/assets/images/card-waiting-hero.png'),

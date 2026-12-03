@@ -22,11 +22,15 @@ import {
 } from '@/components/Card/NewCardDetails/cardRevealValues';
 import { EASE_OUT_EXPO, HERO_ENTER, HeroEnter } from '@/components/Card/NewCardDetails/heroMotion';
 import NewCardArt from '@/components/Card/NewCardDetails/NewCardArt';
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useCardDetailsReveal } from '@/hooks/useCardDetailsReveal';
 import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
+import { useWirexSdkReveal } from '@/hooks/useWirexSdkReveal';
+import { track } from '@/lib/analytics';
 import { showErrorToast } from '@/lib/errors';
 import { CardHolderName, CardProvider } from '@/lib/types';
 import { canRevealCardDetails } from '@/lib/utils/cardHelpers';
+import { CARD_REVEAL_SLOT_LABELS, type CardRevealSlot } from '@/lib/wirexRevealSdk.types';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
 
 /** How long a copied card number is allowed to sit on the clipboard. */
@@ -61,6 +65,11 @@ interface CardRevealSectionProps {
  *
  * On a Wirex card the same rule extends to a card that cannot spend at all — see
  * `isRevealBlocked`.
+ *
+ * Where Wirex's PCI SDK is rolled out, the values on the flipped face are drawn
+ * by the SDK (`sdkGrant`) — native rows on iOS and Android, Wirex frames on web
+ * — and never reach this component: the card flips once the SDK reports them
+ * loaded, and copying happens inside the SDK.
  */
 const CardRevealSection = ({
   inline = false,
@@ -71,7 +80,7 @@ const CardRevealSection = ({
   issuingCountryCode,
   onRequireSpendSetup,
 }: CardRevealSectionProps) => {
-  const { cardDetails, isLoading, error, failure, revealDetails, clearCardDetails } =
+  const { cardDetails, sdkGrant, isLoading, error, failure, revealDetails, clearCardDetails } =
     useCardDetailsReveal(provider, uiRefresh);
   const { isRegistered: canCardSpend, isLoading: isSpendStateLoading } = useCardSpendRegistration();
   // A card whose Safe cannot be debited declines every payment, so its numbers are not
@@ -84,6 +93,38 @@ const CardRevealSection = ({
   const [isRevealFaceWarm, setIsRevealFaceWarm] = useState(false);
   const clipboardTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isActive = inline || isPaneOpen;
+
+  // Copying under the SDK happens inside it; it reports only which value.
+  const handleSdkCopied = useCallback(
+    (slot: CardRevealSlot) => {
+      Toast.show({
+        type: 'success',
+        text1: `${CARD_REVEAL_SLOT_LABELS[slot]} copied`,
+        props: { badgeText: '' },
+        visibilityTime: 2000,
+      });
+      track(TRACKING_EVENTS.CARD_DETAILS_COPIED, { provider, method: 'sdk', field: slot });
+    },
+    [provider],
+  );
+
+  const handleCaptureBlocked = useCallback(() => {
+    Toast.show({
+      type: 'info',
+      text1: 'Card details hidden',
+      text2: 'They show again once screen recording or mirroring stops',
+      props: { badgeText: '' },
+    });
+  }, []);
+
+  const sdkReveal = useWirexSdkReveal(sdkGrant, {
+    onCopied: handleSdkCopied,
+    onCaptureBlocked: handleCaptureBlocked,
+  });
+  const hasRevealedValues = cardDetails !== null || sdkReveal.status === 'ready';
+  // Between the confirmation and the SDK drawing the values, the toggle keeps spinning.
+  const isSdkLoading =
+    sdkGrant !== null && sdkReveal.status !== 'ready' && sdkReveal.status !== 'error';
 
   const hideDetails = useCallback(() => {
     setIsRevealed(false);
@@ -111,10 +152,21 @@ const CardRevealSection = ({
   // panel in that same frame is what made the first reveal stutter on Android. A
   // frame is enough for that render to commit first.
   useEffect(() => {
-    if (!hasRequested || isLoading || !cardDetails) return;
+    if (!hasRequested || isLoading || !hasRevealedValues) return;
     const frame = requestAnimationFrame(() => setIsRevealed(true));
     return () => cancelAnimationFrame(frame);
-  }, [hasRequested, isLoading, cardDetails]);
+  }, [hasRequested, isLoading, hasRevealedValues]);
+
+  // Read when the card flips, so the event describes the reveal that flipped it.
+  const revealMethod = useRef<'sdk' | 'direct'>('direct');
+  useEffect(() => {
+    revealMethod.current = sdkGrant ? 'sdk' : 'direct';
+  }, [sdkGrant]);
+
+  useEffect(() => {
+    if (!isRevealed) return;
+    track(TRACKING_EVENTS.CARD_DETAILS_REVEALED, { provider, method: revealMethod.current });
+  }, [isRevealed, provider]);
 
   // A failed reveal used to flip the card onto Figma's placeholder digits, which
   // looked exactly like a working card. Report it and stay on the front face so the
@@ -124,6 +176,15 @@ const CardRevealSection = ({
     setHasRequested(false);
     void showErrorToast(failure ?? error, { action: 'card_reveal' });
   }, [hasRequested, isLoading, error, failure, cardDetails]);
+
+  // The same for an SDK that could draw none of the values. Clearing drops its
+  // grant, so the next tap confirms afresh with a new action token.
+  useEffect(() => {
+    if (sdkReveal.status !== 'error') return;
+    setHasRequested(false);
+    clearCardDetails();
+    void showErrorToast(sdkReveal.error, { action: 'card_reveal' });
+  }, [sdkReveal.status, sdkReveal.error, clearCardDetails]);
 
   // Build the revealed face while the pane sits idle, so the first tap doesn't pay
   // for three pieces of pill artwork decoding and the copy icons rasterising. Runs
@@ -183,6 +244,14 @@ const CardRevealSection = ({
     })();
   }, []);
 
+  const copySecret = useCallback(
+    (slot: CardRevealSlot, value: string, autoClear = false) => {
+      copy(CARD_REVEAL_SLOT_LABELS[slot], value, autoClear);
+      track(TRACKING_EVENTS.CARD_DETAILS_COPIED, { provider, method: 'direct', field: slot });
+    },
+    [copy, provider],
+  );
+
   // 0 = front (glyph badge), 1 = flipped to the pill face.
   const flip = useSharedValue(0);
 
@@ -221,9 +290,10 @@ const CardRevealSection = ({
             overlay={
               <CardRevealFace
                 values={values}
-                onCopyNumber={() => copy('Card number', values.numberPlain, true)}
-                onCopyExpiry={() => copy('Expiry date', values.expiry)}
-                onCopyCvv={() => copy('Security code', values.cvv)}
+                onCopyNumber={() => copySecret('number', values.numberPlain, true)}
+                onCopyExpiry={() => copySecret('expiry', values.expiry)}
+                onCopyCvv={() => copySecret('cvv', values.cvv)}
+                renderSecureSlot={sdkGrant ? sdkReveal.renderSlot : undefined}
               />
             }
           />
@@ -237,7 +307,7 @@ const CardRevealSection = ({
       compact={inline}
       hideCollapsedContent={uiRefresh}
       isRevealed={isRevealed}
-      isLoading={isLoading || isSpendStateLoading}
+      isLoading={isLoading || isSdkLoading || isSpendStateLoading}
       onToggle={handleToggle}
       values={values}
       onCopyName={() => copy('Name on card', values.nameOnCard)}

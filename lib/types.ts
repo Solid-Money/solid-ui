@@ -1376,6 +1376,26 @@ export interface WirexRevealSessionResponse {
   actionType: string;
   /** Message to sign, containing a `{nonce}` placeholder to substitute. */
   messageTemplate: string;
+  /**
+   * Set when this user reveals through Wirex's PCI Compliant SDK, which draws
+   * the values itself so they never reach this app's JavaScript. Null (or
+   * absent, from a backend that predates it) keeps the direct read.
+   */
+  sdk?: WirexCardRevealSdkConfig | null;
+}
+
+/**
+ * How to set up Wirex's PCI Compliant SDK for a reveal. The environments follow
+ * the Wirex host the session's token was minted on.
+ * @see https://docs.wirexapp.com/docs/retail-pci-sdk
+ */
+export interface WirexCardRevealSdkConfig {
+  /** `@wirexapp/card-reveal-web` environment. */
+  webEnvironment: 'prod' | 'uat';
+  /** `WirexReveal.configure({ testMode })` for `@wirexapp/mobile-sdk`. */
+  testMode: boolean;
+  /** The web frames' client id; null where none is configured (no web SDK). */
+  clientId: string | null;
 }
 
 // --- Wirex 3D Secure ---

@@ -445,6 +445,13 @@ export const TRACKING_EVENTS = {
   CARD_ACTIVATION_SUCCEEDED: 'card_activation_succeeded',
   CARD_ACTIVATION_FAILED: 'card_activation_failed',
 
+  // Card details ("Show details"). `method` is `sdk` where Wirex's PCI SDK
+  // draws the values (they never reach the app) and `direct` where the app
+  // reads them itself (Rain, and Wirex users outside the SDK rollout). Failures
+  // are `error_shown` with `error_action: card_reveal`. Never any card value.
+  CARD_DETAILS_REVEALED: 'card_details_revealed',
+  CARD_DETAILS_COPIED: 'card_details_copied',
+
   // Card Deposit Events
   CARD_DEPOSIT_STARTED: 'card_deposit_started',
   CARD_DEPOSIT_TRANSACTION_SENT: 'card_deposit_transaction_sent',

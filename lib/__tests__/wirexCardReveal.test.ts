@@ -1,5 +1,11 @@
 /// <reference types="jest" />
-import { revealWirexCardWithSession } from '@/lib/utils/wirexCardReveal';
+import {
+  createWirexAccessTokenSource,
+  isWirexAccessTokenFresh,
+  revealWirexCard,
+  revealWirexCardWithSession,
+  WirexRevealSdkError,
+} from '@/lib/utils/wirexCardReveal';
 
 const WALLET = '0xaB2c32046543b71c84B0C816BeE7831ADC603C89';
 const CARD_ID = '9cc695f3-21b6-4f2d-a44c-a1473e6e8527';
@@ -227,5 +233,185 @@ describe('revealWirexCardWithSession', () => {
       );
       expect(reads).toHaveLength(0);
     });
+  });
+});
+
+/**
+ * Wirex's PCI SDK draws the values itself; the app only confirms the reveal and
+ * hands the SDK the action token. These pin that the SDK path never reads a
+ * card value, and that the user is asked to sign exactly once either way.
+ */
+describe('revealWirexCard', () => {
+  const sdk = { webEnvironment: 'uat' as const, testMode: true, clientId: 'client-id' };
+  let signMessage: jest.Mock;
+
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-08-12T00:00:00.000Z'));
+    signMessage = jest.fn().mockResolvedValue(SIGNATURE);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('hands the SDK an action token and reads no card value', async () => {
+    const fetchMock = routeFetch();
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const mintSession = jest.fn();
+
+    const reveal = await revealWirexCard({ ...session, sdk }, signMessage, {
+      canUseSdk: () => true,
+      mintSession,
+    });
+
+    expect(reveal.kind).toBe('sdk');
+    if (reveal.kind !== 'sdk') throw new Error('expected an SDK reveal');
+    expect(reveal.grant.actionToken).toBe('action-token-1');
+    expect(reveal.grant.mintedAtMs).toBe(Date.parse('2026-08-12T00:00:00.000Z'));
+    expect(reveal.grant.session.sdk).toEqual(sdk);
+    await expect(reveal.grant.getAccessToken()).resolves.toBe('wirex-user-token');
+    expect(signMessage).toHaveBeenCalledTimes(1);
+    expect(mintSession).not.toHaveBeenCalled();
+    // The confirmation only: the details and CVV are the SDK's to fetch.
+    expect((fetchMock.mock.calls as FetchCall[]).map(([url]) => url)).toEqual([
+      `${API}/api/v1/confirmation/signature/verify`,
+    ]);
+  });
+
+  it('reads the values directly when the session offers no SDK', async () => {
+    global.fetch = routeFetch() as unknown as typeof fetch;
+    const canUseSdk = jest.fn(() => true);
+
+    const reveal = await revealWirexCard(session, signMessage, {
+      canUseSdk,
+      mintSession: jest.fn(),
+    });
+
+    expect(reveal).toEqual({
+      kind: 'values',
+      details: {
+        card_number: '4111111111111111',
+        card_security_code: '123',
+        expiry_date: '12/2027',
+      },
+    });
+    expect(canUseSdk).not.toHaveBeenCalled();
+  });
+
+  it('reads the values directly when this build cannot run the SDK', async () => {
+    global.fetch = routeFetch() as unknown as typeof fetch;
+
+    const reveal = await revealWirexCard({ ...session, sdk }, signMessage, {
+      canUseSdk: () => false,
+      mintSession: jest.fn(),
+    });
+
+    expect(reveal.kind).toBe('values');
+    expect(signMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the SDK nothing when the confirmation fails', async () => {
+    global.fetch = routeFetch({
+      confirm: jsonResponse({ error_description: 'Request failed validation' }, false, 400),
+    }) as unknown as typeof fetch;
+
+    await expect(
+      revealWirexCard({ ...session, sdk }, signMessage, {
+        canUseSdk: () => true,
+        mintSession: jest.fn(),
+      }),
+    ).rejects.toThrow('Request failed validation');
+  });
+});
+
+describe('createWirexAccessTokenSource', () => {
+  const at = (iso: string) => () => Date.parse(iso);
+  const expiresAt = Date.parse('2026-08-12T00:10:00.000Z') / 1000;
+
+  it("answers with the session's own token while it is fresh", async () => {
+    const mintSession = jest.fn();
+    const source = createWirexAccessTokenSource(
+      { ...session, expiresAt },
+      mintSession,
+      at('2026-08-12T00:00:00.000Z'),
+    );
+
+    await expect(source()).resolves.toBe('wirex-user-token');
+    expect(mintSession).not.toHaveBeenCalled();
+  });
+
+  it('mints one new session for concurrent asks once the token nears expiry', async () => {
+    const mintSession = jest.fn().mockResolvedValue({
+      ...session,
+      accessToken: 'wirex-user-token-2',
+      expiresAt: expiresAt + 600,
+    });
+    // 20s before expiry: inside the 30s margin.
+    const source = createWirexAccessTokenSource(
+      { ...session, expiresAt },
+      mintSession,
+      at('2026-08-12T00:09:40.000Z'),
+    );
+
+    await expect(Promise.all([source(), source(), source()])).resolves.toEqual([
+      'wirex-user-token-2',
+      'wirex-user-token-2',
+      'wirex-user-token-2',
+    ]);
+    expect(mintSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries again on the next ask after a failed refresh', async () => {
+    const mintSession = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({
+        ...session,
+        accessToken: 'wirex-user-token-2',
+        expiresAt: expiresAt + 600,
+      });
+    const source = createWirexAccessTokenSource(
+      { ...session, expiresAt },
+      mintSession,
+      at('2026-08-12T00:09:40.000Z'),
+    );
+
+    await expect(source()).rejects.toThrow('offline');
+    await expect(source()).resolves.toBe('wirex-user-token-2');
+  });
+});
+
+describe('isWirexAccessTokenFresh', () => {
+  it('treats a session without an expiry as fresh', () => {
+    expect(isWirexAccessTokenFresh({}, 0)).toBe(true);
+  });
+
+  it('stops 30 seconds short of the expiry', () => {
+    expect(isWirexAccessTokenFresh({ expiresAt: 100 }, 69_000)).toBe(true);
+    expect(isWirexAccessTokenFresh({ expiresAt: 100 }, 70_000)).toBe(false);
+  });
+});
+
+describe('WirexRevealSdkError', () => {
+  it('folds the SDK code into a reporting code', () => {
+    const error = new WirexRevealSdkError('card_not_active');
+    expect(error.code).toBe('WIREX_SDK_CARD_NOT_ACTIVE');
+    expect(error.sdkCode).toBe('card_not_active');
+    expect(error.message).toBe('Card issuer could not show the card details (card_not_active)');
+  });
+
+  it('reads timeouts and network failures as such', () => {
+    expect(new WirexRevealSdkError('timeout').message).toMatch(/timed out/);
+    expect(new WirexRevealSdkError('network').message).toMatch(/Network error/);
+  });
+
+  it('keeps the code within the 40 characters reporting accepts', () => {
+    const error = new WirexRevealSdkError('Every requested fetch failed for this card right now');
+    expect(error.code).toMatch(/^[A-Z0-9_]{3,40}$/);
+  });
+
+  it('names an empty code unknown', () => {
+    expect(new WirexRevealSdkError('  ').code).toBe('WIREX_SDK_UNKNOWN');
   });
 });

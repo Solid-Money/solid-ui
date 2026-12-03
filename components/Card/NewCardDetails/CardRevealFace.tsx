@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { ReactNode, useMemo, useState } from 'react';
 import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 
@@ -6,6 +6,8 @@ import { CardRevealValues } from '@/components/Card/NewCardDetails/cardRevealVal
 import CopyButton from '@/components/Card/NewCardDetails/CopyButton';
 import { Text } from '@/components/ui/text';
 import { getAsset } from '@/lib/assets';
+
+import type { CardRevealSlot, CardRevealSlotBox } from '@/lib/wirexRevealSdk.types';
 
 /**
  * Figma's card body. The artwork — ovals and all — is scaled to whatever width the
@@ -68,11 +70,29 @@ const Pill = ({ width, value, onCopy, accessibilityLabel, scale }: PillProps) =>
   </View>
 );
 
+/** One oval's box at this card width, for a value the app does not draw itself. */
+const slotBox = (slot: CardRevealSlot, scale: number): CardRevealSlotBox => ({
+  width: PILL.width[slot] * scale,
+  height: PILL.height * scale,
+  scale,
+  insetLeft: PILL.paddingLeft * scale,
+  insetRight: PILL.paddingRight * scale,
+  fontSize: PILL.fontSize * scale,
+  lineHeight: PILL.lineHeight * scale,
+  iconSize: PILL.iconSize * scale,
+});
+
 interface CardRevealFaceProps {
   values: CardRevealValues;
   onCopyNumber: () => void;
   onCopyExpiry: () => void;
   onCopyCvv: () => void;
+  /**
+   * Draws each oval's value and copy control in place of the app's own — Wirex's
+   * PCI SDK, which keeps the values out of this app. `values` holds only masks
+   * then, and the copy handlers go unused.
+   */
+  renderSecureSlot?: (slot: CardRevealSlot, box: CardRevealSlotBox) => ReactNode;
 }
 
 /**
@@ -89,7 +109,13 @@ interface CardRevealFaceProps {
  * in a baked-in drop shadow, so `body` insets this overlay to the body's edges first —
  * then the design's own fractions apply directly.
  */
-const CardRevealFace = ({ values, onCopyNumber, onCopyExpiry, onCopyCvv }: CardRevealFaceProps) => {
+const CardRevealFace = ({
+  values,
+  onCopyNumber,
+  onCopyExpiry,
+  onCopyCvv,
+  renderSecureSlot,
+}: CardRevealFaceProps) => {
   // Measured rather than derived: the card's width comes out of the artwork's bleed
   // maths and the content column, so reading it back is the one thing guaranteed to
   // agree with the ovals in the image.
@@ -112,6 +138,31 @@ const CardRevealFace = ({ values, onCopyNumber, onCopyExpiry, onCopyCvv }: CardR
 
   const handleLayout = (event: LayoutChangeEvent) => setBodyWidth(event.nativeEvent.layout.width);
 
+  const slot = (
+    key: CardRevealSlot,
+    value: string,
+    onCopy: () => void,
+    accessibilityLabel: string,
+  ) => {
+    const box = slotBox(key, scale);
+    if (renderSecureSlot) {
+      return (
+        <View pointerEvents="box-none" style={{ height: box.height, width: box.width }}>
+          {renderSecureSlot(key, box)}
+        </View>
+      );
+    }
+    return (
+      <Pill
+        width={box.width}
+        value={value}
+        onCopy={onCopy}
+        accessibilityLabel={accessibilityLabel}
+        scale={scale}
+      />
+    );
+  };
+
   return (
     <View pointerEvents="box-none" style={styles.body} onLayout={handleLayout}>
       <Image
@@ -125,29 +176,11 @@ const CardRevealFace = ({ values, onCopyNumber, onCopyExpiry, onCopyCvv }: CardR
       {bodyWidth > 0 && (
         <>
           <View pointerEvents="box-none" style={rowStyles.number}>
-            <Pill
-              width={PILL.width.number * scale}
-              value={values.number}
-              onCopy={onCopyNumber}
-              accessibilityLabel="Copy card number"
-              scale={scale}
-            />
+            {slot('number', values.number, onCopyNumber, 'Copy card number')}
           </View>
           <View pointerEvents="box-none" style={rowStyles.secondary}>
-            <Pill
-              width={PILL.width.expiry * scale}
-              value={values.expiry}
-              onCopy={onCopyExpiry}
-              accessibilityLabel="Copy expiry date"
-              scale={scale}
-            />
-            <Pill
-              width={PILL.width.cvv * scale}
-              value={values.cvv}
-              onCopy={onCopyCvv}
-              accessibilityLabel="Copy security code"
-              scale={scale}
-            />
+            {slot('expiry', values.expiry, onCopyExpiry, 'Copy expiry date')}
+            {slot('cvv', values.cvv, onCopyCvv, 'Copy security code')}
           </View>
         </>
       )}
