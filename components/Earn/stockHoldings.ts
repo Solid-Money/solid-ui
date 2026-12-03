@@ -47,11 +47,13 @@ export const stockPosition = (
   const at = (raw: bigint) =>
     priceRaw > 0n ? (raw * priceRaw) / 10n ** BigInt(decimals) : undefined;
   const walletValue = walletRaw > 0n ? at(walletRaw) : 0n;
-  // The yield's own valuation first; else what it redeems for, at the stock's price.
+  // The yield's own valuation first; else what it redeems for, at the stock's price. Held
+  // shares valued at 0 are a value not read (the portfolio sums only what it knows), never $0.
+  const ownValue = yieldHeld ? product.valueUsd : undefined;
   const yieldValue = !yieldHeld
     ? 0n
-    : product.valueUsd !== undefined
-      ? toRaw(product.valueUsd, USD_DECIMALS)
+    : ownValue !== undefined && ownValue > 0
+      ? toRaw(ownValue, USD_DECIMALS)
       : at(yieldRaw);
   return {
     units: Number(formatUnits(walletRaw + yieldRaw, decimals)),

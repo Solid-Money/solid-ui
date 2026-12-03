@@ -64,3 +64,12 @@ it('reads a yield-only holding at the stock token’s decimals when the wallet h
   const product = yieldProduct({ shareAmount: 1, underlyingAmount: 1.5, valueUsd: 450 });
   expect(stockPosition(apple, undefined, product, 300)).toEqual({ units: 1.5, valueUsd: 450 });
 });
+
+it('reads held shares valued at $0 as a value not read: priced from the stock, else unknown', () => {
+  const product = yieldProduct({ shareAmount: 1, underlyingAmount: 1, valueUsd: 0 });
+  expect(stockPosition(apple, undefined, product, 300)).toEqual({ units: 1, valueUsd: 300 });
+  expect(stockPosition(apple, undefined, product, undefined)).toEqual({
+    units: 1,
+    valueUsd: undefined,
+  });
+});
