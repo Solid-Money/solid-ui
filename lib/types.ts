@@ -4366,6 +4366,7 @@ export enum VaultType {
   TSLA = 'tsla',
   GOOGL = 'googl',
   SPCX = 'spcx',
+  ANT = 'ant',
 }
 
 /** A stock vault's type. */
@@ -4377,7 +4378,8 @@ export type StockVaultType =
   | VaultType.META
   | VaultType.TSLA
   | VaultType.GOOGL
-  | VaultType.SPCX;
+  | VaultType.SPCX
+  | VaultType.ANT;
 
 export interface SavingsDataQuality {
   balanceSource: 'on-chain' | 'cached' | 'fallback';
