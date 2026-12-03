@@ -67,6 +67,7 @@ export default function StocksScreen() {
   const hasYield = (stock: StockVault) => productOf(stock) !== undefined;
   const positionOf = (stock: StockVault) =>
     stockPosition(
+      stock,
       stockTokens.find(token => token.stock.type === stock.type),
       productOf(stock),
       quotes?.[stock.type]?.priceUsd,
