@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { useShallow } from 'zustand/react/shallow';
 
 import Max from '@/components/Max';
-import RenderTokenIcon from '@/components/RenderTokenIcon';
+import SendTokenIcon from '@/components/Send/SendTokenIcon';
 import TierBalanceOutflowNotice from '@/components/TierBalance/TierBalanceOutflowNotice';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
@@ -17,8 +17,8 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useEarnOutflowUsd, useTierBalanceOutflowWarning } from '@/hooks/useTierBalance';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
 import { track } from '@/lib/analytics';
-import getTokenIcon from '@/lib/getTokenIcon';
 import { cn, formatNumber } from '@/lib/utils';
+import { sendNetworkName, sendTokenSymbol } from '@/lib/utils/sendTokenDisplay';
 import { useSendStore } from '@/store/useSendStore';
 
 import ToInput from './ToInput';
@@ -202,7 +202,7 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
                 <Text className="text-base opacity-50">
                   {isLoading && balanceWei === 0n
                     ? '...'
-                    : `${formatNumber(balanceAmount)} ${liveToken.contractTickerSymbol}`}
+                    : `${formatNumber(balanceAmount)} ${sendTokenSymbol(liveToken)}`}
                 </Text>
                 {balanceWei > 0n && <Max onPress={handleMaxPress} />}
               </View>
@@ -242,16 +242,10 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
             >
               {selectedToken ? (
                 <>
-                  <RenderTokenIcon
-                    tokenIcon={getTokenIcon({
-                      logoUrl: selectedToken.logoUrl,
-                      tokenSymbol: selectedToken.contractTickerSymbol,
-                      size: 28,
-                    })}
-                    size={28}
-                  />
-                  <Text className="text-lg font-semibold">
-                    {selectedToken.contractTickerSymbol}
+                  <SendTokenIcon token={selectedToken} size={28} />
+                  <Text className="text-lg font-semibold">{sendTokenSymbol(selectedToken)}</Text>
+                  <Text className="text-sm font-medium opacity-60">
+                    {sendNetworkName(selectedToken.chainId)}
                   </Text>
                   <ChevronDown size={20} color="white" />
                 </>
