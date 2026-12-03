@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { Pressable, Text as InlineText, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Image } from 'expo-image';
 import { type Href, router } from 'expo-router';
 
@@ -18,16 +18,19 @@ import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { usePortfolio } from '@/hooks/usePortfolio';
-import { sumKnownValues } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
 
-import { lockedFuseDescription } from './HomeAssetsCard';
+import {
+  homeCashAssetSnapshot,
+  homeYieldAssetSnapshot,
+  lockedFuseDescription,
+} from './HomeAssetsCard';
 
 import type { HomeSnapshotAsset } from '@/lib/homeSnapshot';
 
 const assetsChevron = require('@/assets/images/portfolio/home-assets-chevron.svg');
 const assetsLock = require('@/assets/images/portfolio/home-assets-lock.svg');
-const borrowedIcon = require('@/assets/images/portfolio/home-assets-borrowed.svg');
+const legacySummaryRows = new Set(['cash-summary', 'earn-summary', 'borrowed']);
 
 const apyLabel = (apy: number | undefined) =>
   apy !== undefined && Number.isFinite(apy) && apy > 0 ? (
@@ -41,28 +44,11 @@ type Portfolio = ReturnType<typeof usePortfolio>;
 export const buildHomeAssetsSummary = (portfolio: Portfolio): HomeSnapshotAsset[] => {
   const cashAndShares = [...portfolio.stableAssets, ...portfolio.cryptoAssets];
   const cash = cashAndShares.filter(asset => !isYieldShare(asset));
-  const holdings = yieldHoldings(portfolio.earnAssets, cashAndShares).filter(
-    holding => (holding.valueUsd ?? 0) > 0,
-  );
-  const earnSymbols = holdings
-    .map(holding => (holding.type === VaultType.USDC ? 'USD' : holding.type.toUpperCase()))
-    .slice(0, 3)
-    .join(', ');
-  const earnApy = Math.max(0, ...holdings.map(holding => holding.apy ?? 0));
-  const { eurYield, pendingWithdrawals, lockedFuse, lockedTotal, nextUnlockAt, debt } = portfolio;
-  const assets: HomeSnapshotAsset[] = [];
+  const { eurYield, pendingWithdrawals, lockedFuse, lockedTotal, nextUnlockAt } = portfolio;
+  const assets = yieldHoldings(portfolio.earnAssets, cashAndShares)
+    .filter(holding => holding.shareAmount > 0 || (holding.valueUsd ?? 0) > 0)
+    .map(homeYieldAssetSnapshot);
 
-  if (holdings.length > 0) {
-    assets.push({
-      key: 'earn-summary',
-      title: 'Earn',
-      value: holdings.length ? sumKnownValues(holdings.map(asset => asset.valueUsd)).total : 0,
-      apy: earnApy,
-      subtitle: earnSymbols,
-      icon: { type: 'kind', kind: 'usd' },
-      href: path.EARN,
-    });
-  }
   if (eurYield && eurYield.valueEur > 0) {
     assets.push({
       key: 'earn:EUR',
@@ -89,18 +75,7 @@ export const buildHomeAssetsSummary = (portfolio: Portfolio): HomeSnapshotAsset[
       href: path.REWARDS,
     });
   }
-  if (cash.length > 0) {
-    const { total, complete } = sumKnownValues(cash.map(asset => asset.valueUsd));
-    const symbols = [...new Set(cash.map(asset => asset.symbol))].slice(0, 3).join(', ');
-    assets.push({
-      key: 'cash-summary',
-      title: 'Cash',
-      value: total,
-      subtitle: complete ? symbols : `Prices incomplete · ${symbols}`,
-      icon: { type: 'kind', kind: 'usdc' },
-      href: path.ASSETS,
-    });
-  }
+  assets.push(...cash.map(homeCashAssetSnapshot));
   if (pendingWithdrawals.length > 0) {
     assets.push({
       key: 'withdrawing',
@@ -127,26 +102,10 @@ export const buildHomeAssetsSummary = (portfolio: Portfolio): HomeSnapshotAsset[
       href: path.CARD_INFO,
     });
   }
-  if (debt !== undefined && debt > 0) {
-    assets.push({
-      key: 'borrowed',
-      title: 'Borrowed',
-      value: -debt,
-      icon: { type: 'kind', kind: 'usd' },
-      href: path.CARD_CREDIT,
-    });
-  }
   return assets;
 };
 
 const assetIcon = ({ key, icon }: HomeSnapshotAsset) => {
-  if (key === 'borrowed') {
-    return (
-      <View className="size-10 items-center justify-center rounded-full bg-[#333]">
-        <Image accessible={false} source={borrowedIcon} style={{ width: 20, height: 20 }} />
-      </View>
-    );
-  }
   if (key === 'locked') {
     return (
       <View className="size-10">
@@ -162,35 +121,8 @@ const assetIcon = ({ key, icon }: HomeSnapshotAsset) => {
   return <YieldIcon vaultType={icon.vaultType} badge={icon.badge} />;
 };
 
-const AssetSummaryRow = ({
-  asset,
-  borrowApy,
-  onBorrowPress,
-}: {
-  asset: HomeSnapshotAsset;
-  borrowApy?: string;
-  onBorrowPress?: () => void;
-}) => {
-  const { key, title, value, apy, subtitle, amountLines, href } = asset;
-  const isBorrowed = key === 'borrowed';
-  const summarySubtitle = isBorrowed ? (
-    onBorrowPress ? (
-      borrowApy ? (
-        `${borrowApy} APY · tap to repay`
-      ) : (
-        'Tap to repay'
-      )
-    ) : (
-      'Credit details unavailable'
-    )
-  ) : key === 'earn-summary' && apy !== undefined && Number.isFinite(apy) && apy > 0 ? (
-    <>
-      <InlineText style={{ color: '#94F27F' }}>Up to {apy.toFixed(1)}% APY</InlineText>
-      {subtitle ? ` · ${subtitle}` : ''}
-    </>
-  ) : (
-    (subtitle ?? apyLabel(apy))
-  );
+const AssetSummaryRow = ({ asset }: { asset: HomeSnapshotAsset }) => {
+  const { title, value, apy, subtitle, amountLines, href } = asset;
 
   return (
     <>
@@ -200,8 +132,8 @@ const AssetSummaryRow = ({
         title={title}
         value={value}
         icon={assetIcon(asset)}
-        subtitle={summarySubtitle}
-        onPress={isBorrowed ? onBorrowPress : () => router.push(href)}
+        subtitle={subtitle ?? apyLabel(apy)}
+        onPress={() => router.push(href)}
         trailing={
           amountLines && (
             <View className="shrink-0 items-end gap-[3px]">
@@ -223,28 +155,22 @@ const AssetSummaryRow = ({
 export default function HomeAssetsSummaryCard({
   portfolio,
   lastKnown,
-  borrowApy,
-  onBorrowPress,
 }: {
   portfolio: Portfolio;
   lastKnown?: HomeSnapshotAsset[] | null;
-  borrowApy?: string;
-  onBorrowPress?: () => void;
 }) {
   const openAssets = () => router.push(path.ASSETS);
-  const showingSnapshot =
-    (portfolio.isLoading || portfolio.netBalance === undefined) && !!lastKnown?.length;
-  const assets = showingSnapshot
-    ? lastKnown
+  const savedAssets = lastKnown?.filter(asset => !legacySummaryRows.has(asset.key)) ?? [];
+  const showingSavedAssets =
+    (portfolio.isLoading || portfolio.netBalance === undefined) && savedAssets.length > 0;
+  const assets = showingSavedAssets
+    ? savedAssets
     : portfolio.isLoading
       ? []
       : buildHomeAssetsSummary(portfolio);
-  const repay =
-    !showingSnapshot && !portfolio.isLoading && portfolio.creditDetailsAvailable
-      ? onBorrowPress
-      : undefined;
+  const loadingAssets = portfolio.isLoading && assets.length === 0;
 
-  if (!portfolio.isLoading && !assets.length) return null;
+  if (!loadingAssets && assets.length === 0) return null;
 
   return (
     <View className="mt-5 gap-[14px] px-4">
@@ -263,7 +189,7 @@ export default function HomeAssetsSummaryCard({
           </Text>
           <Image accessible={false} source={assetsChevron} style={{ width: 20, height: 20 }} />
         </Pressable>
-        {portfolio.isLoading && !assets.length ? (
+        {loadingAssets ? (
           <View
             accessibilityLabel="Loading assets"
             accessibilityRole="progressbar"
@@ -284,14 +210,9 @@ export default function HomeAssetsSummaryCard({
             ))}
           </View>
         ) : (
-          <View accessibilityState={showingSnapshot ? { busy: true } : undefined}>
+          <View accessibilityState={showingSavedAssets ? { busy: true } : undefined}>
             {assets.map(asset => (
-              <AssetSummaryRow
-                key={asset.key}
-                asset={asset}
-                borrowApy={borrowApy}
-                onBorrowPress={repay}
-              />
+              <AssetSummaryRow key={asset.key} asset={asset} />
             ))}
           </View>
         )}

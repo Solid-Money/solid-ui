@@ -141,6 +141,7 @@ function TabButton({
   const [pressed, setPressed] = useState(false);
   const webLink = uiRefresh && Platform.OS === 'web';
   const Control = webLink ? PlatformPressable : Pressable;
+  const labelColor = isFocused ? ACTIVE_TAB_COLOR : INACTIVE_TAB_COLOR;
 
   const handlePressIn = () => {
     setPressed(true);
@@ -176,17 +177,9 @@ function TabButton({
     >
       <View style={[styles.tabContent, pressStyle]}>
         <View style={styles.iconWrapper}>{icon}</View>
-        {uiRefresh ? (
-          <Text className="font-medium text-white" style={styles.refreshedTabLabel}>
-            {label}
-          </Text>
-        ) : (
-          <Text
-            style={[styles.tabLabel, { color: isFocused ? ACTIVE_TAB_COLOR : INACTIVE_TAB_COLOR }]}
-          >
-            {label}
-          </Text>
-        )}
+        <Text style={[styles.tabLabel, !uiRefresh && styles.legacyTabLabel, { color: labelColor }]}>
+          {label}
+        </Text>
       </View>
     </Control>
   );
@@ -454,6 +447,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabLabel: { fontSize: 12, marginTop: -2 },
-  refreshedTabLabel: { fontSize: 14 },
+  tabLabel: { fontSize: 12 },
+  legacyTabLabel: { marginTop: -2 },
 });

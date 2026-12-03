@@ -240,6 +240,27 @@ function WhatsNewWrapper() {
   );
 }
 
+function WhatsNewRouteGate() {
+  const { notificationPermission } = useGlobalSearchParams();
+  return notificationPermission === 'open' ? null : <WhatsNewWrapper />;
+}
+
+function RouteTracking({ analyticsReady }: { analyticsReady: boolean }) {
+  const pathname = usePathname();
+  const params = useGlobalSearchParams();
+
+  useEffect(() => {
+    // Wait for the analytics SDK so the first page view has the configured endpoint.
+    if (analyticsReady) trackScreen(pathname, params);
+  }, [pathname, params, analyticsReady]);
+
+  useEffect(() => {
+    setCurrentScreen(pathname);
+  }, [pathname]);
+
+  return null;
+}
+
 // On native, React Query's focus and online managers have no default wiring:
 // `refetchOnWindowFocus` listens to `visibilitychange` (web-only) and
 // `refetchOnReconnect` has no transport to detect connectivity. Without this
@@ -368,9 +389,6 @@ function RootLayout() {
       }).catch(e => console.warn('Error loading secondary fonts:', e));
     }
   }, [criticalFontsLoaded]);
-  const pathname = usePathname();
-  const params = useGlobalSearchParams();
-
   useEffect(() => {
     // Only run on Web and only in production
     if (Platform.OS === 'web' && isProduction) {
@@ -427,36 +445,13 @@ function RootLayout() {
     }
   }, [splashScreenHidden]);
 
-  // Track screen views on all platforms (web, iOS, Android)
-  // trackScreen() handles platform-specific routing internally:
-  // - Amplitude: tracks on all platforms
-  // - Firebase: tracks on web only
-  useEffect(() => {
-    // Wait until analytics is initialized before tracking screen views. On
-    // web the SDK has no proxy/serverUrl configured until init() runs, so an
-    // early Page Viewed would be queued and flushed to the wrong endpoint (or
-    // lost). Gating on analyticsReady also re-fires this effect once init
-    // completes, capturing the landing screen with full attribution context.
-    if (!analyticsReady) return;
-    trackScreen(pathname, params);
-  }, [pathname, params, analyticsReady]);
-
-  // Error reports carry the screen the user was on.
-  useEffect(() => {
-    setCurrentScreen(pathname);
-  }, [pathname]);
-
   useEffect(() => {
     if (fontError) {
       console.error('Error loading fonts:', fontError);
     }
   }, [fontError]);
 
-  if (!appIsReady || !criticalFontsLoaded) {
-    return null;
-  }
-
-  return (
+  const app = appIsReady && criticalFontsLoaded && (
     <SafeAreaProvider style={{ flex: 1 }}>
       {Platform.OS === 'android' && (
         <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
@@ -556,9 +551,7 @@ function RootLayout() {
                       </Stack>
                       <PortalHost />
                       <DeferredModalProviders />
-                      {hasSelectedUser && params.notificationPermission !== 'open' && (
-                        <WhatsNewWrapper />
-                      )}
+                      {hasSelectedUser && <WhatsNewRouteGate />}
                       {hasSelectedUser && Platform.OS !== 'web' && (
                         <>
                           <CashbackStoreReviewTrigger />
@@ -576,6 +569,13 @@ function RootLayout() {
         <AppToast />
       </TurnkeyProvider>
     </SafeAreaProvider>
+  );
+
+  return (
+    <>
+      <RouteTracking analyticsReady={analyticsReady} />
+      {app}
+    </>
   );
 }
 

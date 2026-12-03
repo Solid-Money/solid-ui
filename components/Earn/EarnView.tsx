@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'reac
 import { ChevronRight } from 'lucide-react-native';
 
 import { BalanceAmount } from '@/components/BalanceHeadline';
+import GreenStatsCard from '@/components/GreenStatsCard';
 import SavingsFundedActions from '@/components/Savings/NewSavings/SavingsFundedActions';
 import StartEarningButton from '@/components/Savings/NewSavings/StartEarningButton';
 import {
@@ -82,19 +83,19 @@ const RefreshedStat = ({
   value: string | undefined;
   label: string;
 }) => (
-  <View className="min-w-0 flex-1 items-start gap-[6px] border-r border-white/[0.08] p-4">
+  <View className="min-w-0 flex-1 items-center justify-center gap-2.5 px-2">
     <Text
-      className="max-w-full text-[14px] font-normal leading-5 text-white/70"
+      className="max-w-full text-center text-[16px] font-normal leading-5 text-white/70"
       numberOfLines={1}
       style={styles.statLabel}
     >
       {label}
     </Text>
     {value === undefined ? (
-      <Skeleton className="h-[34px] w-20 rounded-md bg-white/10" />
+      <Skeleton className="h-8 w-20 max-w-full rounded-md bg-white/10" />
     ) : (
       <Text
-        className="max-w-full text-[24px] font-semibold leading-[34px] text-white"
+        className="max-w-full text-center text-[26px] font-semibold leading-8 text-white web:[font-synthesis:none]"
         numberOfLines={1}
         style={styles.statValue}
       >
@@ -105,9 +106,8 @@ const RefreshedStat = ({
 );
 
 const styles = StyleSheet.create({
-  balancesTitle: { fontFamily: 'MonaSans_500Medium' },
   statLabel: { fontFamily: 'MonaSans_400Regular' },
-  statValue: { fontFamily: 'MonaSans_600SemiBold' },
+  statValue: { fontFamily: 'MonaSans_600SemiBold', fontWeight: 'normal' },
 });
 
 const ProductRow = ({
@@ -221,6 +221,7 @@ export default function EarnView({
   const yields = products.filter(product => !isStockVaultType(product.type));
   const { fontScale } = useWindowDimensions();
   const isFunded = !isLoading && (total ?? 0) > 0;
+  const showStartEarning = !isLoading && !isFunded;
   const totalEarnedLabel = !isFunded
     ? formatYieldUsd(0)
     : totalEarned === undefined
@@ -266,35 +267,26 @@ export default function EarnView({
           />
         }
         actions={
-          uiRefresh ? null : isLoading ? (
-            <TabSummaryActionSkeleton count={2} />
-          ) : isFunded ? (
-            <SavingsFundedActions vaultType={VaultType.USDC} variant="tab" />
-          ) : (
+          showStartEarning ? (
             <StartEarningButton vaultType={VaultType.USDC} variant="tab" source="earn_start" />
+          ) : uiRefresh ? null : isLoading ? (
+            <TabSummaryActionSkeleton count={2} />
+          ) : (
+            <SavingsFundedActions vaultType={VaultType.USDC} variant="tab" />
           )
         }
       />
 
-      <View className="mx-auto mt-5 w-full max-w-[419px] gap-6 px-4 pb-[140px] web:md:max-w-[40rem]">
+      <View className="mx-auto mt-6 w-full max-w-[419px] gap-6 px-4 pb-[140px] web:md:max-w-[40rem]">
         {uiRefresh ? (
           <>
-            {!isLoading && !isFunded && (
-              <StartEarningButton vaultType={VaultType.USDC} className="px-0" source="earn_start" />
-            )}
-            <View className="overflow-hidden rounded-twice bg-card">
-              <Text
-                className="px-4 py-[18px] text-[16px] font-medium leading-[23px] text-white"
-                style={styles.balancesTitle}
-              >
-                Balances
-              </Text>
-              <View className="h-px bg-white/[0.08]" />
-              <View className="flex-row">
+            <GreenStatsCard>
+              <View className="min-h-24 flex-row">
                 <RefreshedStat value={totalEarnedLabel} label="Total earned" />
+                <View className="w-px bg-white/10" />
                 <RefreshedStat value={past30Label} label="Last 30 days" />
               </View>
-            </View>
+            </GreenStatsCard>
             {boost}
           </>
         ) : (

@@ -10,7 +10,7 @@ import WithdrawingRow, {
   pendingWithdrawalsUsd,
   withdrawingSubtitle,
 } from '@/components/Assets/WithdrawingRow';
-import { isYieldShare, yieldHoldings } from '@/components/Earn/earnPortfolio';
+import { isYieldShare, type YieldHolding, yieldHoldings } from '@/components/Earn/earnPortfolio';
 import YieldIcon from '@/components/Earn/YieldIcon';
 import {
   formatYieldAmount,
@@ -107,8 +107,35 @@ export const ShowMoreRow = ({
 const withdrawalsHref = (withdrawals: Portfolio['pendingWithdrawals']): Href =>
   withdrawals.length === 1 ? (`/activity/${withdrawals[0].clientTxId}` as Href) : path.ACTIVITY;
 
-const cashHref = (asset: PortfolioAsset): Href =>
-  asset.heldInWallet && asset.tokens[0] ? (coinAssetPath(asset.tokens[0]) as Href) : path.ASSETS;
+export const homeYieldAssetSnapshot = ({
+  type,
+  valueUsd,
+  apy,
+}: YieldHolding): HomeSnapshotAsset => ({
+  key: `earn:${type}`,
+  title: yieldProductName(type),
+  // A held product with no priced shares has a zero subtotal from yieldHoldings.
+  value: valueUsd || undefined,
+  apy,
+  icon: { type: 'yield', vaultType: type },
+  href: openYieldProduct(type),
+});
+
+export const homeCashAssetSnapshot = (asset: PortfolioAsset): HomeSnapshotAsset => {
+  const token = asset.tokens[0];
+  return {
+    key: `cash:${asset.id}`,
+    title: asset.symbol,
+    value: asset.valueUsd,
+    subtitle: `${formatTokenAmount(asset.balance, asset.stable)} ${asset.symbol}`,
+    icon: {
+      type: 'token',
+      symbol: token?.contractTickerSymbol ?? asset.symbol,
+      logoUrl: token?.logoUrl,
+    },
+    href: asset.heldInWallet && token ? (coinAssetPath(token) as Href) : path.ASSETS,
+  };
+};
 
 /**
  * Every Assets row, largest first, each with what it draws, where it goes and the same row as
@@ -120,36 +147,29 @@ export const buildHomeAssets = (portfolio: Portfolio): HomeAsset[] => {
   // don't cover — a production soUSD seen from a development build lands in the wallet's
   // tokens, and would otherwise show up here as a plain "soUSD" row.
   const cashAssets = [...portfolio.stableAssets, ...portfolio.cryptoAssets];
-  const products = yieldHoldings(portfolio.earnAssets, cashAssets)
-    .filter(product => (product.valueUsd ?? 0) > 0)
-    .map(({ type, valueUsd, apy }) => ({ type, value: valueUsd, apy }));
+  const products = yieldHoldings(portfolio.earnAssets, cashAssets).filter(
+    product => (product.valueUsd ?? 0) > 0,
+  );
   const eurYield = portfolio.eurYield;
 
   return [
-    ...products.map(({ type, value, apy }) => {
-      const title = yieldProductName(type);
-      const href = openYieldProduct(type) as Href;
+    ...products.map(product => {
+      const snapshot = homeYieldAssetSnapshot(product);
+      const { key, title, value, apy, href } = snapshot;
       return {
-        key: `earn:${type}`,
+        key,
         value,
         onPress: () => router.push(href),
         row: (onPress: () => void) => (
           <AssetRow
             title={title}
             value={value}
-            icon={<YieldIcon vaultType={type} />}
+            icon={<YieldIcon vaultType={product.type} />}
             subtitle={apyLabel(apy)}
             onPress={onPress}
           />
         ),
-        snapshot: {
-          key: `earn:${type}`,
-          title,
-          value,
-          apy,
-          icon: { type: 'yield', vaultType: type },
-          href,
-        },
+        snapshot,
       } satisfies HomeAsset;
     }),
     // EUR Yield is held in euros: its own row, the dollar estimate only beneath it and for order.
@@ -215,33 +235,22 @@ export const buildHomeAssets = (portfolio: Portfolio): HomeAsset[] => {
     ...cashAssets
       .filter(asset => !isYieldShare(asset))
       .map(asset => {
-        const subtitle = `${formatTokenAmount(asset.balance, asset.stable)} ${asset.symbol}`;
-        const href = cashHref(asset);
+        const snapshot = homeCashAssetSnapshot(asset);
+        const { key, title, value, subtitle, href } = snapshot;
         return {
-          key: `cash:${asset.id}`,
-          value: asset.valueUsd,
+          key,
+          value,
           onPress: () => router.push(href),
           row: (onPress: () => void) => (
             <AssetRow
-              title={asset.symbol}
-              value={asset.valueUsd}
+              title={title}
+              value={value}
               icon={<PortfolioIcon token={asset.tokens[0]} />}
               subtitle={subtitle}
               onPress={onPress}
             />
           ),
-          snapshot: {
-            key: `cash:${asset.id}`,
-            title: asset.symbol,
-            value: asset.valueUsd,
-            subtitle,
-            icon: {
-              type: 'token',
-              symbol: asset.tokens[0]?.contractTickerSymbol ?? asset.symbol,
-              logoUrl: asset.tokens[0]?.logoUrl,
-            },
-            href,
-          },
+          snapshot,
         } satisfies HomeAsset;
       }),
     // Left savings, not in the wallet yet. Without this row the balance counts it and no row does.
