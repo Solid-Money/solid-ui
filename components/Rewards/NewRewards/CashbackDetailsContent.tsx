@@ -4,9 +4,9 @@ import { View } from 'react-native';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { EUR_VAULT } from '@/constants/vaults';
-import { CASHBACK_EARNED_COLOR } from '@/lib/cashbackProgress';
 import { cn, formatNumber } from '@/lib/utils';
 
+import CashbackBandsProgress from './CashbackBandsProgress';
 import RewardsDiamondIcon from './RewardsDiamondIcon';
 
 import type { CashbackDetailsData } from './CashbackDetailsSheet.types';
@@ -14,7 +14,6 @@ import type { CashbackBandsSummary } from '@/lib/cashbackBands';
 
 interface CashbackDetailsContentProps extends CashbackDetailsData {
   onGetMoreCashback: () => void;
-  /** Closes the sheet. The bands layout ends on a Close button (Figma 31658:18166). */
   onClose?: () => void;
   animationSession: number;
   /**
@@ -24,162 +23,69 @@ interface CashbackDetailsContentProps extends CashbackDetailsData {
   isSheet?: boolean;
 }
 
-/** The band rail's bar colours: the band being earned in, one already done, one still ahead. */
-const RAIL_CURRENT = CASHBACK_EARNED_COLOR;
-const RAIL_DONE = 'rgba(148,242,127,0.35)';
-const RAIL_AHEAD = 'rgba(255,255,255,0.14)';
-
-/**
- * One band of the sheet's rail: a 6pt bar down the left of its copy.
- *
- * Bars run 4pt past their row into the 16pt gap, leaving the 8pt break the
- * design draws between them, with the "you are here" marker in it once the
- * month is past the first band.
- */
-const BandRow = ({
-  color,
-  edge,
-  marker,
-  children,
-}: {
-  color: string;
-  /** Which end of the bar reaches into the gap between the two rows. */
-  edge: 'bottom' | 'top';
-  marker?: { color: string; top: number };
-  children: ReactNode;
-}) => (
-  <View className="flex-row gap-[14px]">
-    <View className="w-4 self-stretch" style={{ overflow: 'visible' }}>
-      <View
-        style={{
-          position: 'absolute',
-          left: 5,
-          width: 6,
-          borderRadius: 3,
-          backgroundColor: color,
-          top: edge === 'top' ? -4 : 0,
-          bottom: edge === 'bottom' ? -4 : 0,
-        }}
-      />
-      {marker ? (
-        <View
-          style={{
-            position: 'absolute',
-            left: 0,
-            top: marker.top,
-            width: 16,
-            height: 4,
-            borderRadius: 2,
-            backgroundColor: marker.color,
-          }}
-        />
-      ) : null}
-    </View>
-    <View className="flex-1 gap-0.5">{children}</View>
-  </View>
-);
-
-const bandTitle = (active: boolean) => ({
-  fontFamily: 'MonaSans_500Medium',
-  fontSize: active ? 18 : 16,
-  lineHeight: active ? 22 : 20,
-  color: active ? '#FFFFFF' : 'rgba(255,255,255,0.5)',
-});
-const bandNote = (active: boolean) => ({
-  fontFamily: 'MonaSans_400Regular',
-  fontSize: 14,
-  lineHeight: 18,
-  color: active ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.4)',
-});
-
-/**
- * The month's two bands (Figma 31658:18147 inside the first band, 31658:18444
- * after it): the full rate on the first part of the month's spend, the base
- * rate on the rest, which one the month is in, and when it starts again.
- */
-const CashbackBandsTable = ({ bands }: { bands: CashbackBandsSummary }) => {
-  const inside = bands.state === 'inside';
-
-  return (
-    <View className="w-full overflow-hidden rounded-twice border border-white/[0.12]">
-      <View className="gap-4 p-5">
-        <BandRow
-          color={inside ? RAIL_CURRENT : RAIL_DONE}
-          edge="bottom"
-          marker={inside ? { color: RAIL_CURRENT, top: 0 } : undefined}
-        >
-          <Text style={bandTitle(inside)}>
-            {`${bands.fullRateLabel} on first ${bands.limitLabel}`}
-          </Text>
-          <Text style={bandNote(inside)}>
-            {inside ? `${bands.fullRateSpentLabel} spent` : 'Done for this month'}
-          </Text>
-        </BandRow>
-        <BandRow
-          color={inside ? RAIL_AHEAD : RAIL_CURRENT}
-          edge="top"
-          marker={inside ? undefined : { color: '#FFFFFF', top: -10 }}
-        >
-          <Text style={bandTitle(!inside)}>{`${bands.baseRateLabel} on the rest`}</Text>
-          {inside ? null : (
-            <Text style={bandNote(true)}>{`${bands.baseRateSpentLabel} spent`}</Text>
-          )}
-        </BandRow>
-      </View>
-      {bands.resetsLabel ? (
-        <>
-          <View className="h-px bg-white/10" />
-          <Text
-            className="py-[14px] text-center text-white/70"
-            style={{ fontFamily: 'MonaSans_400Regular', fontSize: 14, lineHeight: 18 }}
-          >
-            {`Resets ${bands.resetsLabel}`}
-          </Text>
-        </>
-      ) : null}
-    </View>
-  );
-};
-
-/**
- * The sheet for a user on cashback bands (Figma 31658:18140): no rate, cap or
- * totals table — the bands say what the month earns, and there is no cap.
- */
 const CashbackBandsContent = ({
   bands,
+  monthlyCashbackLabel,
   onGetMoreCashback,
   onClose,
   animationSession,
   isSheet,
 }: {
   bands: CashbackBandsSummary;
+  monthlyCashbackLabel?: string;
   onGetMoreCashback: () => void;
   onClose?: () => void;
   animationSession: number;
   isSheet: boolean;
 }) => (
-  <View className={cn('items-center gap-4', isSheet && 'px-[34px] pt-[46px]')}>
-    <RewardsDiamondIcon key={animationSession} loop />
+  <View className={cn('items-center gap-4', isSheet && 'px-[35px] pt-10')}>
+    <RewardsDiamondIcon key={animationSession} variant="cashback-bands" />
 
     <Text
-      className="text-center text-[30px] text-white"
-      style={{ fontFamily: 'MonaSans_600SemiBold', lineHeight: 36 }}
+      className="text-center font-semibold text-white"
+      style={{
+        fontFamily: 'MonaSans_600SemiBold',
+        fontSize: 30,
+        lineHeight: 42,
+        fontWeight: 'normal',
+      }}
     >
       Cashback
     </Text>
     <Text
       className="w-full text-center text-white/70"
-      style={{ fontFamily: 'MonaSans_400Regular', fontSize: 16, lineHeight: 20 }}
+      style={{ fontFamily: 'MonaSans_400Regular', fontSize: 16, lineHeight: 23 }}
     >
       Earn cashback on eligible card spend. It never stops, the rate depends on how much you spent
       this month.
     </Text>
 
-    <CashbackBandsTable bands={bands} />
+    <View className="w-full gap-2.5">
+      <View className="flex-row items-center justify-between gap-2 rounded-twice bg-[#2B2B2B] px-5 py-[18px]">
+        <Text
+          className="flex-shrink text-white/70"
+          style={{ fontFamily: 'MonaSans_400Regular', fontSize: 16, lineHeight: 20 }}
+        >
+          Earned this month
+        </Text>
+        <Text
+          className="max-w-[55%] text-right font-semibold text-white"
+          style={{
+            fontFamily: 'MonaSans_600SemiBold',
+            fontSize: 24,
+            lineHeight: 30,
+            fontWeight: 'normal',
+          }}
+        >
+          {monthlyCashbackLabel ?? '—'}
+        </Text>
+      </View>
+      <CashbackBandsProgress bands={bands} />
+    </View>
 
     <Text
       className="w-full text-center text-white/50"
-      style={{ fontFamily: 'MonaSans_400Regular', fontSize: 14, lineHeight: 18 }}
+      style={{ fontFamily: 'MonaSans_400Regular', fontSize: 14, lineHeight: 20 }}
     >
       Subscriptions, rides and airlines have their own rates.{' '}
       <Text
@@ -188,7 +94,7 @@ const CashbackBandsContent = ({
         style={{
           fontFamily: 'MonaSans_400Regular',
           fontSize: 14,
-          lineHeight: 18,
+          lineHeight: 20,
           textDecorationLine: 'underline',
         }}
         onPress={onGetMoreCashback}
@@ -201,18 +107,33 @@ const CashbackBandsContent = ({
       variant="brand"
       accessibilityRole="button"
       onPress={onGetMoreCashback}
-      className="w-full transition-all active:scale-95 active:opacity-80"
+      className="native:h-[49px] h-[49px] w-full transition-all active:scale-95 active:opacity-80"
     >
-      <Text className="text-black">Get more cashback</Text>
+      <Text
+        className="text-black"
+        style={{ fontFamily: 'MonaSans_600SemiBold', lineHeight: 23, fontWeight: 'normal' }}
+      >
+        Get more cashback
+      </Text>
     </Button>
     {onClose ? (
       <Button
         variant="outline"
         accessibilityRole="button"
         onPress={onClose}
-        className="w-full rounded-full border-0 bg-white/[0.08] transition-all active:scale-95 active:opacity-80"
+        className="h-[49px] w-full rounded-[30px] border-0 bg-white/[0.08] py-0 transition-all active:scale-95 active:opacity-80"
       >
-        <Text className="text-white">Close</Text>
+        <Text
+          className="font-semibold text-white"
+          style={{
+            fontFamily: 'MonaSans_600SemiBold',
+            fontSize: 16,
+            lineHeight: 23,
+            fontWeight: 'normal',
+          }}
+        >
+          Close
+        </Text>
       </Button>
     ) : null}
   </View>
@@ -244,6 +165,7 @@ const CashbackDetailsContent = ({
   bands ? (
     <CashbackBandsContent
       bands={bands}
+      monthlyCashbackLabel={monthlyCashbackLabel}
       onGetMoreCashback={onGetMoreCashback}
       onClose={onClose}
       animationSession={animationSession}

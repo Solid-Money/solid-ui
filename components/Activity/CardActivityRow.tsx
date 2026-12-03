@@ -81,15 +81,15 @@ const CardActivityRow = ({
     <Pressable
       onPress={onPress}
       className={cn(
-        'flex-row items-center justify-between bg-[#1C1C1E] px-4 py-4',
+        'flex-row items-center gap-2 bg-[#1C1C1E] px-4 py-4',
         !isLast && 'border-b border-[#2C2C2E]',
         isFirst && 'rounded-t-[20px]',
         isLast && 'rounded-b-[20px]',
       )}
     >
-      <View className="min-w-0 flex-[1.5] flex-row items-center gap-2 md:gap-4">
+      <View className="min-w-0 flex-1 flex-row items-center gap-2 md:gap-4">
         <CardActivityIcon transaction={transaction} size={44} />
-        <View className="min-w-0 flex-shrink gap-0.5">
+        <View className="min-w-0 flex-1 gap-0.5">
           <Text className="text-base font-medium web:text-lg" numberOfLines={1}>
             {merchantName}
           </Text>
@@ -131,15 +131,16 @@ const CardActivityRow = ({
       </View>
 
       {formattedTimestamp && isScreenMedium && showTimestamp && (
-        <View className="flex-[1.5] flex-row items-center justify-center px-2">
-          <Text className="text-center text-sm font-medium text-muted-foreground">
-            {formattedTimestamp}
-          </Text>
-        </View>
+        <Text className="max-w-[40%] shrink-0 text-center text-sm font-medium text-muted-foreground">
+          {formattedTimestamp}
+        </Text>
       )}
 
-      <View className="min-w-0 flex-[1] items-end gap-0.5">
-        <Text className={cn('text-base font-medium web:text-lg', isRefund && 'text-brand')}>
+      <View className="shrink-0 items-end gap-0.5">
+        <Text
+          className={cn('text-base font-medium web:text-lg', isRefund && 'text-brand')}
+          numberOfLines={1}
+        >
           {formatCardTransactionAmount(
             transaction.amount,
             isOutgoing,
@@ -150,7 +151,9 @@ const CardActivityRow = ({
         {/* Green whether or not the payout has landed: it is money coming back
             either way. The receipt shows when escrowed cashback releases. */}
         {cashbackInfo?.amount && (
-          <Text className="text-sm font-medium text-brand">{cashbackInfo.amount}</Text>
+          <Text className="text-sm font-medium text-brand" numberOfLines={1}>
+            {cashbackInfo.amount}
+          </Text>
         )}
       </View>
     </Pressable>

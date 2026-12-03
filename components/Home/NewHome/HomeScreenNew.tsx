@@ -308,7 +308,7 @@ export default function HomeScreenNew() {
   // in the Assets section keeps the holdings apart. The mobile header title
   // is the same figure, so scrolling the headline away doesn't change the number.
   // Balance is what the user holds net of what they've borrowed (Figma v2, credit home):
-  // the Assets rows, Borrowed included, add up to it. Gross holdings are "Total assets" on the
+  // the Assets rows minus card debt add up to it. Gross holdings are "Total assets" on the
   // overview. If debt couldn't be read the figure is flagged incomplete below the headline.
   const totalBalance = portfolio.netBalance;
   // Shown in the main currency, like the card tiles beside it. The card details it reads are
@@ -367,7 +367,6 @@ export default function HomeScreenNew() {
     portfolio.pendingWithdrawals,
     portfolio.hasCardBalance,
     portfolio.cardBalance,
-    portfolio.debt,
     portfolio.lockedFuse,
     uiRefresh,
   ]);
@@ -470,15 +469,11 @@ export default function HomeScreenNew() {
           actions={
             <HeroExit spec={HERO_EXIT.actions}>
               {lastKnown ? (
-                <WalletActions
-                  hasFunds={lastKnown.hasFunds}
-                  hasCard={lastKnown.hasCard}
-                  uiRefresh={uiRefresh}
-                />
+                <WalletActions hasFunds={lastKnown.hasFunds} hasCard={lastKnown.hasCard} />
               ) : isBalanceSectionLoading ? (
                 <TabSummaryActionSkeleton count={3} />
               ) : (
-                <WalletActions hasFunds={hasFunds} hasCard={userHasCard} uiRefresh={uiRefresh} />
+                <WalletActions hasFunds={hasFunds} hasCard={userHasCard} />
               )}
             </HeroExit>
           }
@@ -487,7 +482,7 @@ export default function HomeScreenNew() {
         {/* HomeWalletCard brings its own px-4 and bleeds back out by the shadow the
             PNG bakes into each side, so the visible card lines up with the sections
             below rather than sitting inset. */}
-        <View className={uiRefresh ? undefined : 'gap-5'}>
+        <View className={uiRefresh ? 'gap-3' : 'gap-5'}>
           {!uiRefresh && !isBalanceSectionLoading && (
             <HomeWalletCard
               hasCard={userHasCard}
@@ -522,10 +517,6 @@ export default function HomeScreenNew() {
             <HomeAssetsSummaryCard
               portfolio={portfolio}
               lastKnown={lastKnown?.assetsSummary ? lastKnown.assets : undefined}
-              borrowApy={spendModeFigures.isLoading ? undefined : spendModeFigures.borrowApy}
-              onBorrowPress={
-                spendModeFigures.hasPosition ? () => router.push(path.CARD_CREDIT) : undefined
-              }
             />
           ) : (
             <HomeAssetsCard

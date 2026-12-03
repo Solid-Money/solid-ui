@@ -7,6 +7,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Text } from '@/components/ui/text';
 import { getTierDisplayName } from '@/constants/rewards';
 import { TierTrial } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 import { trialRemainingLabel } from './tierTrialCopy';
 
@@ -79,24 +80,13 @@ const TierTrialPill = ({ trial, variant }: { trial?: TierTrial | null; variant?:
         accessibilityLabel={`${tierName} trial, ${remaining}. Tap for details.`}
         onPress={() => setIsOpen(true)}
         hitSlop={8}
-        className={
-          isPaired
-            ? 'min-h-[35px] min-w-0 flex-initial items-center justify-center rounded-full bg-brand/15 px-2 py-[6px] transition-opacity active:opacity-70'
-            : `${TAB_SUMMARY_BADGE} bg-brand/15 transition-opacity active:opacity-70`
-        }
+        className={cn(
+          TAB_SUMMARY_BADGE,
+          'justify-center bg-brand/15 transition-opacity active:opacity-70',
+          isPaired && 'min-w-0 shrink px-2',
+        )}
       >
-        <Text
-          className={
-            isPaired
-              ? 'text-center font-medium text-brand'
-              : `${TAB_SUMMARY_BADGE_LABEL} text-brand`
-          }
-          style={
-            isPaired
-              ? { fontFamily: 'MonaSans_500Medium', fontSize: 14, lineHeight: 20 }
-              : undefined
-          }
-        >
+        <Text className={cn(TAB_SUMMARY_BADGE_LABEL, 'text-center text-brand')}>
           {tierName} trial · {remaining}
         </Text>
       </Pressable>
