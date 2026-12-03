@@ -53,6 +53,10 @@ const FALLBACK_DETAIL_BY_CODE: Record<string, string> = {
     'This was a problem at our card issuer, not with your account or your verification. Please try again — if it keeps failing, contact support.',
   ACTIVATION_PENDING: 'This page updates itself — there is no need to keep retrying.',
   TEMPORARY_FAILURE: 'Please try again in a few minutes.',
+  ISSUER_ACCOUNT_CLOSED:
+    'Our card partner has closed your card account, so a new card cannot be issued. This is not related to your country. Your Solid account still works — contact support if you have questions.',
+  ISSUER_ACCOUNT_RESTRICTED:
+    'Our card partner has restricted your card account. This is not related to your country. Contact support and we will help you sort it out.',
 };
 
 export function CardStatusBanner({

@@ -52,6 +52,19 @@ export const hasPendingCard = (cardStatus: CardStatusResponse | null | undefined
   cardStatus?.status === CardStatus.PENDING && cardStatus.provider !== CardProvider.BRIDGE;
 
 /**
+ * The card issuer closed the cardholder's account, so no card can be activated,
+ * replaced or ordered again.
+ *
+ * Checked ahead of every other card route. Without it, a cardholder whose
+ * account Wirex deleted was offered a new card, and the order then failed with
+ * "card issuance is not available in your country" — the closed account's
+ * capability read as a country refusal. The backend now reports the closure
+ * itself; this keeps the app from offering a path that cannot work.
+ */
+export const isClosedByIssuer = (cardStatus: CardStatusResponse | null | undefined): boolean =>
+  cardStatus?.issuerClosure?.closed === true;
+
+/**
  * The card is closed for good and the backend will issue its holder a new one.
  *
  * Distinct from every state above: `inactive` is not a usable card (so not
@@ -63,7 +76,9 @@ export const hasPendingCard = (cardStatus: CardStatusResponse | null | undefined
  * activate step orders the new card.
  */
 export const canReplaceClosedCard = (cardStatus: CardStatusResponse | null | undefined): boolean =>
-  cardStatus?.status === CardStatus.INACTIVE && cardStatus.canRequestNewCard === true;
+  cardStatus?.status === CardStatus.INACTIVE &&
+  cardStatus.canRequestNewCard === true &&
+  !isClosedByIssuer(cardStatus);
 
 /**
  * Which issuer the user's card is on, or null when they effectively have none.

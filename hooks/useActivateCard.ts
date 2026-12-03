@@ -14,6 +14,7 @@ import {
   hasCard,
   hasCardStatusWithRainApplication,
   hasPendingCard,
+  isClosedByIssuer,
 } from '@/lib/utils';
 import { isCardIssuanceUnderReview } from '@/lib/utils/cardReviewState';
 import { isKycAwaitingDecision } from '@/lib/utils/kyc/verificationProgress';
@@ -150,7 +151,8 @@ export function useActivateCard() {
   // who already holds a card has cleared it — send them straight to card details
   // instead of keeping them on the issuance flow.
   useEffect(() => {
-    if (!userHasCard) return;
+    // A closed account shows its own screen here, not a card that no longer works.
+    if (!userHasCard || isClosedByIssuer(cardStatusResponse)) return;
     if (
       cardStatus === CardStatus.ACTIVE ||
       cardStatus === CardStatus.FROZEN ||
@@ -158,7 +160,7 @@ export function useActivateCard() {
     ) {
       router.replace(path.CARD_INFO);
     }
-  }, [userHasCard, cardStatus, router]);
+  }, [userHasCard, cardStatus, cardStatusResponse, router]);
 
   // Retry from the failure banner. Deliberately the SAME destination as the
   // "Activate card" step — /card/ready, where the consents are accepted and

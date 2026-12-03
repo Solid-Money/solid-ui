@@ -26,7 +26,7 @@ import { useCardStatus } from '@/hooks/useCardStatus';
 import { useHomeSetupSteps } from '@/hooks/useHomeSetupSteps';
 import { track } from '@/lib/analytics';
 import { getAsset } from '@/lib/assets';
-import { canReplaceClosedCard } from '@/lib/utils/cardStatusRouting';
+import { canReplaceClosedCard, isClosedByIssuer } from '@/lib/utils/cardStatusRouting';
 import { isKycAwaitingDecision } from '@/lib/utils/kyc/verificationProgress';
 import { routesToNewCard } from '@/lib/utils/rainSunset';
 import { useCardHeroStore } from '@/store/useCardHeroStore';
@@ -134,18 +134,23 @@ const HomeWalletCard = ({
   // Rain sunset: the sunset closed their card. Its screens (the new card, or why
   // it closed) are where a tap goes, not the "Your card is waiting" prompt.
   const closedBySunset = Boolean(cardStatus?.rainSunset?.cardClosed);
+  // The card partner closed the account: no card can be had, and the card
+  // screen explains why.
+  const closedByIssuer = isClosedByIssuer(cardStatus);
   // What the cardless card says it does. A closed card's holder is not getting
   // their first card, so "Get your card" would misdescribe the replacement
   // flow the tap opens — and it is the whole label for a screen reader.
-  const cardlessLabel = closedBySunset
-    ? routesToNewCard(cardStatus)
-      ? 'Get your new card'
-      : 'Card closed'
-    : replacingClosedCard
-      ? 'Get a new card'
-      : awaitingKycDecision
-        ? 'Your card is on its way'
-        : 'Get your card';
+  const cardlessLabel = closedByIssuer
+    ? 'Card account closed'
+    : closedBySunset
+      ? routesToNewCard(cardStatus)
+        ? 'Get your new card'
+        : 'Card closed'
+      : replacingClosedCard
+        ? 'Get a new card'
+        : awaitingKycDecision
+          ? 'Your card is on its way'
+          : 'Get your card';
 
   const card = <NewCardArt last4={last4} />;
 
@@ -161,6 +166,10 @@ const HomeWalletCard = ({
    * activate step orders the replacement.
    */
   const handleCardlessPress = () => {
+    if (closedByIssuer) {
+      router.push(path.CARD_ACTIVATE);
+      return;
+    }
     if (closedBySunset) {
       router.push(routesToNewCard(cardStatus) ? path.CARD_NEW_CARD : path.CARD_CLOSED);
       return;
