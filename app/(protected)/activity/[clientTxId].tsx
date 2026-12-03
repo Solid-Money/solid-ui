@@ -1019,7 +1019,11 @@ export default function ActivityDetail() {
   );
 
   // Fetch from backend if not found in cache (fallback for activities not yet loaded)
-  const { data: backendActivity, isLoading: isBackendLoading } = useQuery({
+  const {
+    data: backendActivity,
+    isLoading: isBackendLoading,
+    isError: isBackendError,
+  } = useQuery({
     queryKey: ['activity-event', clientTxId],
     queryFn: () => withRefreshToken(() => fetchActivityEvent(clientTxId)),
     enabled: !activity && !isActivitiesLoading && !!clientTxId && !isCardTransaction,
@@ -1051,9 +1055,18 @@ export default function ActivityDetail() {
   // Poll blockchain for receipt when activity is stuck at PROCESSING
   useTransactionReceiptPolling(finalActivity);
 
-  // Check if backend query should be loading but hasn't started yet
+  // Check if backend query should be loading but hasn't started yet. Not once
+  // it has failed: `fetchActivityEvent` throws on any failed response (offline,
+  // or a row the backend does not have yet), and a screen opened from a push
+  // with nothing cached would otherwise spin for good instead of reaching
+  // "Transaction not found", which explains and offers support.
   const isBackendQueryPending =
-    !activity && !isActivitiesLoading && !!clientTxId && !isCardTransaction && !backendActivity;
+    !activity &&
+    !isActivitiesLoading &&
+    !!clientTxId &&
+    !isCardTransaction &&
+    !backendActivity &&
+    !isBackendError;
   const isAnyLoading =
     isActivitiesLoading ||
     isBackendLoading ||
@@ -1356,6 +1369,18 @@ export default function ActivityDetail() {
               : toTitleCase(status)}
           </Value>
         ),
+        // A bank deposit's payout sends a push and an email the moment it
+        // lands, so the row says so rather than leave the user checking back.
+        // A caption, on its own line, so it never crowds the Status label on a
+        // narrow screen or with large text.
+        caption:
+          status === TransactionStatus.PROCESSING &&
+          isPayoutAwaitingFunds(metadata) &&
+          finalActivity.type === TransactionType.WIREX_BANK_DEPOSIT ? (
+            <Text className="mt-2 text-[13px] leading-4 text-white/50">
+              {"We'll notify you when it's in your balance"}
+            </Text>
+          ) : undefined,
       },
       isCrossChainSend &&
         crossChainNetwork && {
@@ -1880,6 +1905,7 @@ export default function ActivityDetail() {
               key={row.key}
               label={row.label}
               value={row.value}
+              caption={row.caption}
               isLast={index === rows.length - 1}
             />
           ))}
