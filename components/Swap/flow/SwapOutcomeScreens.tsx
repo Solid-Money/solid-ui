@@ -8,7 +8,6 @@ import { formatUnits } from 'viem';
 import { useShallow } from 'zustand/react/shallow';
 
 import { BRAND, DetailCard, StepTracker, TrackerStep } from '@/components/Send/CrossChain/shared';
-import { openSendWithReceived } from '@/components/Swap/flow/sendReceived';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { CHAIN_NAMES } from '@/constants/chains';
@@ -20,9 +19,6 @@ import { formatSwapAmount, formatSwapUsd } from '@/lib/utils/swap/format';
 import { getChain } from '@/lib/wagmi';
 import { useLifiSwapStore } from '@/store/lifiSwapStore';
 import { SwapReceipt, useSwapState } from '@/store/swapStore';
-
-/** How long the swap modal takes to leave before Send's opens: two sheets at once is what this avoids. */
-const SHEET_HANDOFF_MS = 200;
 
 const timeOf = (at: number) => format(at, 'HH:mm');
 const whenOf = (at: number) => `${isToday(at) ? 'Today' : format(at, 'd MMM')}, ${timeOf(at)}`;
@@ -67,7 +63,7 @@ const trackerFootnote = (failed: boolean) =>
     ? 'You can close this screen. If your coins aren’t back in your wallet soon, contact support.'
     : 'You can close this screen. We’ll let you know when it arrives.';
 
-/** Screen 5 of the swap: it's done, the coin is in the wallet, and it can go straight on to Send. */
+/** Screen 5 of the swap: it's done, and the coin is in the wallet. */
 export const SwapSwappedScreen: React.FC = () => {
   const receipt = useSwapState(state => state.receipt);
   if (!receipt) return null;
@@ -86,11 +82,6 @@ const SwappedView = ({ receipt }: { receipt: SwapReceipt }) => {
     close();
     router.push(path.ACTIVITY);
   }, [close, router]);
-
-  const handleSend = useCallback(() => {
-    close();
-    setTimeout(() => openSendWithReceived(receipt), SHEET_HANDOFF_MS);
-  }, [close, receipt]);
 
   return (
     <View className="flex-1 justify-between gap-8 pt-6">
@@ -136,9 +127,6 @@ const SwappedView = ({ receipt }: { receipt: SwapReceipt }) => {
         <Pressable onPress={handleActivity} className="items-center py-2">
           <Text className="text-base font-medium text-brand">View in Activity</Text>
         </Pressable>
-        <Button variant="brand" className="h-12 rounded-full" size="lg" onPress={handleSend}>
-          <Text className="text-base font-bold">Send it</Text>
-        </Button>
         <Button variant="secondary" className="h-12 rounded-full" size="lg" onPress={close}>
           <Text className="text-base font-bold text-white">Done</Text>
         </Button>

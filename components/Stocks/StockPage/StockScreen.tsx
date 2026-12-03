@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Href, router } from 'expo-router';
 import { Address, formatUnits } from 'viem';
+import { base } from 'viem/chains';
 
 import { useStockProducts } from '@/components/Earn/useStockProducts';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
 import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
+import SendModal from '@/components/Send/SendModal';
 import { Text } from '@/components/ui/text';
 import { STOCK_ABOUT } from '@/constants/stockAbout';
 import { type StockVault } from '@/constants/stockVaults';
@@ -16,6 +18,7 @@ import { useStockPrices } from '@/hooks/useStockPrices';
 import { isVaultOffered, useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 import { useStockVaultTransactions } from '@/hooks/useStockVaultTransactions';
 import useUser from '@/hooks/useUser';
+import { useWalletTokens } from '@/hooks/useWalletTokens';
 import { openBuyStock, openSellStock } from '@/lib/buyStock';
 import { cn } from '@/lib/utils';
 
@@ -44,7 +47,7 @@ const YEAR_MS = 360 * 24 * 60 * 60 * 1000;
 
 /**
  * One stock, one page (Figma 32604:1123): the stock token (AAPLc) and its yield
- * (AAPL Yield) together. The price and its chart, Buy and Sell, the position split into
+ * (AAPL Yield) together. The price and its chart, Buy, Sell and Send, the position split into
  * what earns and what doesn't, the yield, stats, what the company does and recent
  * activity. A stock with no yield (Figma 32604:1724) drops the APY tag and the earning
  * row.
@@ -61,6 +64,7 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
     user?.safeAddress as Address | undefined,
   );
   const { activities } = useActivity();
+  const { tokens: walletTokens } = useWalletTokens();
   const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
   // More goes into the yield only where it is offered; shares already in it stay reachable.
   const isOffered = isVaultOffered(stock.type, isStockVaultsEnabled);
@@ -69,6 +73,12 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
   const token = stockTokens.find(candidate => candidate.stock.type === stock.type);
   const quote = quotes?.[stock.type];
   const market = markets?.[stock.ticker];
+  // The stock token as the wallet holds it, for Send: only what is outside the yield moves.
+  const walletToken = walletTokens?.find(
+    candidate =>
+      candidate.chainId === base.id &&
+      candidate.contractAddress.toLowerCase() === stock.stockToken.address.toLowerCase(),
+  );
 
   const notEarning = token ? Number(formatUnits(token.balance, token.decimals)) : 0;
   const earning = product?.underlyingAmount ?? 0;
@@ -153,7 +163,7 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
 
         <StockPriceChart ticker={stock.ticker} />
 
-        <View className="flex-row gap-3">
+        <View className="flex-row gap-2">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Buy ${stock.displayName}`}
@@ -175,6 +185,30 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
           >
             <Text className="text-[16px] font-semibold leading-5 text-white">Sell</Text>
           </Pressable>
+          {walletToken && notEarning > 0 ? (
+            <SendModal
+              token={walletToken}
+              trigger={
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Send ${stock.stockToken.symbol}`}
+                  className="h-[52px] flex-1 items-center justify-center rounded-full bg-[#1C1C1C] active:bg-white/10"
+                >
+                  <Text className="text-[16px] font-semibold leading-5 text-white">Send</Text>
+                </Pressable>
+              }
+            />
+          ) : (
+            // Shares earning in the yield can't be sent until they are withdrawn.
+            <View
+              accessibilityRole="button"
+              accessibilityLabel={`Send ${stock.stockToken.symbol}`}
+              accessibilityState={{ disabled: true }}
+              className="h-[52px] flex-1 items-center justify-center rounded-full bg-[#1C1C1C] opacity-40"
+            >
+              <Text className="text-[16px] font-semibold leading-5 text-white">Send</Text>
+            </View>
+          )}
         </View>
 
         {!isLoading && total > 0 ? (

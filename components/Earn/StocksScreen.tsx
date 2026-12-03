@@ -10,10 +10,12 @@ import { Text } from '@/components/ui/text';
 import { stockPagePath } from '@/constants/path';
 import { STOCK_VAULTS, type StockVault } from '@/constants/stockVaults';
 import { useStockPrices } from '@/hooks/useStockPrices';
+import { formatTokenAmount } from '@/lib/portfolio';
 
 import { ApyTag } from './EarnChips';
-import EarnStockRow, { formatStockPrice, StockChange } from './EarnStockRow';
+import EarnStockRow, { formatStockPrice, StockChange, StockRowNote } from './EarnStockRow';
 import { matchesStock } from './EarnStocksSection';
+import { stockPosition } from './stockHoldings';
 import { useStockProducts } from './useStockProducts';
 
 const Divider = () => <View className="h-px bg-[#2A2A2A]" />;
@@ -42,8 +44,10 @@ const Section = ({ title, children }: { title: string; children: ReactNode[] }) 
 
 /**
  * All stocks (Figma 32605:19331), from "See all" under Earn's Stocks: every stock, not
- * only the ones that earn. Those earning yield first, the rest under "No yield" with a
- * grey tag. A row opens the stock's page, which holds its token and its yield together.
+ * only the ones that earn. The ones the user holds first, under "Your stocks", largest
+ * first, with what they hold (in the wallet and in the yield together) in place of the
+ * price. Then the rest: those earning yield, and those under "No yield" with a grey tag.
+ * A row opens the stock's page, which holds its token and its yield together.
  */
 export default function StocksScreen() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
@@ -61,10 +65,17 @@ export default function StocksScreen() {
   // whatever it pays today: a new vault reads 0% until it has a rate history.
   const productOf = (stock: StockVault) => products.find(product => product.type === stock.type);
   const hasYield = (stock: StockVault) => productOf(stock) !== undefined;
+  const positionOf = (stock: StockVault) =>
+    stockPosition(
+      stockTokens.find(token => token.stock.type === stock.type),
+      productOf(stock),
+      quotes?.[stock.type]?.priceUsd,
+    );
 
   const row = (stock: StockVault) => {
     const quote = quotes?.[stock.type];
     const product = productOf(stock);
+    const position = positionOf(stock);
     return (
       <EarnStockRow
         key={stock.type}
@@ -78,9 +89,11 @@ export default function StocksScreen() {
             <NoYieldTag />
           )
         }
-        value={formatStockPrice(quote?.priceUsd)}
+        value={position ? formatStockPrice(position.valueUsd) : formatStockPrice(quote?.priceUsd)}
         valueSub={
-          quote?.changePercent !== undefined ? (
+          position ? (
+            <StockRowNote>{`${formatTokenAmount(position.units)} ${stock.stockToken.symbol}`}</StockRowNote>
+          ) : quote?.changePercent !== undefined ? (
             <StockChange percent={quote.changePercent} />
           ) : undefined
         }
@@ -88,8 +101,14 @@ export default function StocksScreen() {
     );
   };
 
-  const earning = stocks.filter(hasYield).map(row);
-  const noYield = stocks.filter(stock => !hasYield(stock)).map(row);
+  // Held stocks first, largest first; the sort is stable, so equal values keep the catalog's order.
+  const held = stocks
+    .filter(stock => positionOf(stock) !== undefined)
+    .sort((a, b) => (positionOf(b)?.valueUsd ?? 0) - (positionOf(a)?.valueUsd ?? 0));
+  const rest = stocks.filter(stock => positionOf(stock) === undefined);
+  const yours = held.map(row);
+  const earning = rest.filter(hasYield).map(row);
+  const noYield = rest.filter(stock => !hasYield(stock)).map(row);
 
   return (
     <PageLayout
@@ -129,8 +148,9 @@ export default function StocksScreen() {
           />
         </View>
 
-        {earning.length > 0 || noYield.length > 0 ? (
+        {yours.length > 0 || earning.length > 0 || noYield.length > 0 ? (
           <View className="gap-6">
+            <Section title="Your stocks">{yours}</Section>
             <Section title="Earning yield">{earning}</Section>
             <Section title="No yield">{noYield}</Section>
           </View>

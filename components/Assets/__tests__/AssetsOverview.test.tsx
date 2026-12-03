@@ -5,6 +5,7 @@ import { cashToken, portfolioFixture, spendFixture } from '@/components/Assets/_
 import { AssetsOverview } from '@/components/Assets/AssetsScreen';
 import HomeAssetsCard from '@/components/Home/NewHome/HomeAssetsCard';
 import HomeAssetsSummaryCard from '@/components/Home/NewHome/HomeAssetsSummaryCard';
+import { STOCK_VAULTS } from '@/constants/stockVaults';
 import { PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
 import { groupPortfolioCash } from '@/lib/portfolio';
 
@@ -41,12 +42,13 @@ jest.mock('@/components/BalanceHeadline', () => ({
     jest.requireActual('react').createElement('Text', null, `${label} $${balance.toFixed(2)}`),
 }));
 jest.mock('@/lib/utils', () => ({
+  cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
   formatBalanceUSD: (value: number) => `$${value.toFixed(2)}`,
   formatNumber: (value: number) => String(value),
 }));
 let root: any;
 const refresh = jest.fn(async () => {});
-const render = (changes = {}) =>
+const render = (changes = {}, stockQuotes?: any) =>
   act(() => {
     root = create(
       <AssetsOverview
@@ -55,6 +57,7 @@ const render = (changes = {}) =>
         bankBalances={[]}
         refetchAll={refresh}
         isRefreshing={false}
+        stockQuotes={stockQuotes}
       />,
     );
   });
@@ -371,4 +374,41 @@ it('groups Earn, Cash and Borrowed when rendered in the pilot', () => {
 
   press('View Borrowed');
   expect(repay).toHaveBeenCalledTimes(1);
+});
+
+it('lists stock tokens under Stocks, out of Crypto, with the day’s move, and opens the stock page', () => {
+  const anthropic = STOCK_VAULTS.find(stock => stock.ticker === 'ANT')!;
+  const nvidia = STOCK_VAULTS.find(stock => stock.ticker === 'NVDA')!;
+  const stockToken = (symbol: string, address: string, balance: string, rate: number) => ({
+    ...cashToken(symbol, balance, rate, 8453),
+    commonId: undefined,
+    contractAddress: address,
+  });
+  const cryptoAssets = groupPortfolioCash([
+    cashToken('ETH', '0.0091', 4000),
+    stockToken('ANTc', anthropic.stockToken.address, '0.1711', 115),
+    // Alchemy names NVIDIA's token NVDA; the row still says NVDAc.
+    stockToken('NVDA', nvidia.stockToken.address, '0.0672', 150),
+    // A stock token on another network is not ours: it stays in Crypto.
+    { ...stockToken('AAPLc', STOCK_VAULTS[0].stockToken.address, '1', 300), chainId: 1 },
+  ]);
+  render({ cryptoAssets }, { [anthropic.type]: { priceUsd: 115, changePercent: 7.54 } });
+
+  const titles = root.root
+    .findAllByType('Text')
+    .map((node: any) => node.children.join(''))
+    .filter((title: string) => ['Stocks', 'Crypto'].includes(title));
+  expect(titles).toEqual(['Stocks', 'Crypto']);
+
+  const ant = root.root.findAllByProps({ accessibilityLabel: 'View Anthropic' })[0];
+  expect(textContent(ant)).toContain('0.1711 ANTc');
+  expect(textContent(ant)).toContain('+7.54% today');
+  const nvda = root.root.findAllByProps({ accessibilityLabel: 'View NVIDIA' })[0];
+  expect(textContent(nvda)).toContain('0.0672 NVDAc');
+  expect(textContent(nvda)).not.toContain('today');
+  expect(root.root.findAllByProps({ accessibilityLabel: 'View ANTc' })).toHaveLength(0);
+  expect(root.root.findAllByProps({ accessibilityLabel: 'View AAPLc' }).length).toBeGreaterThan(0);
+
+  press('View Anthropic');
+  expect(router.push).toHaveBeenLastCalledWith('/earn/stocks/ANT');
 });
