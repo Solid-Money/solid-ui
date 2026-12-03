@@ -5,7 +5,7 @@ import { formatUnits } from 'viem';
 import { fuse, mainnet } from 'viem/chains';
 
 import { explorerUrls, layerzero } from '@/constants/explorers';
-import { getStockVault, isStockVaultType } from '@/constants/stockVaults';
+import { getStockVault } from '@/constants/stockVaults';
 import {
   getInfoClient,
   getInfoClientEth,
@@ -596,9 +596,8 @@ export const useTVL = () => {
 export const vaultBreakdownQueryOptions = (vault?: string) => ({
   queryKey: [ANALYTICS, 'vaultBreakdown', vault ?? 'usdc'],
   queryFn: async () => {
-    // The vault manager reports no stock vault's strategies yet: none, rather than
-    // whatever it answers for a vault it does not know.
-    if (isStockVaultType(vault)) return [];
+    // A stock vault's strategies come from the vault manager like any other's (it
+    // answers [] for a vault whose strategies it does not know).
     const vaultBreakdown = await fetchVaultBreakdown(vault);
     return formatVaultBreakdown(vaultBreakdown);
   },
