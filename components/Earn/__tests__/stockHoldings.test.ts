@@ -55,9 +55,9 @@ it('still lists a holding with no price, but never values it at $0', () => {
   });
 });
 
-it('adds wallet and yield amounts in raw units, without float drift', () => {
-  const product = yieldProduct({ shareAmount: 0.2, underlyingAmount: 0.2, valueUsd: 2 });
-  expect(stockPosition(apple, wallet('0.1'), product, 10)?.units).toBe(0.3);
+it('adds wallet and yield in fixed point, without float drift in amount or value', () => {
+  const product = yieldProduct({ shareAmount: 0.2, underlyingAmount: 0.2, valueUsd: undefined });
+  expect(stockPosition(apple, wallet('0.1'), product, 1)).toEqual({ units: 0.3, valueUsd: 0.3 });
 });
 
 it('reads a yield-only holding at the stock token’s decimals when the wallet has none', () => {

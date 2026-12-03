@@ -5,7 +5,10 @@ import { type StockVault } from '@/constants/stockVaults';
 import { type EarnProduct } from './EarnView';
 import { type HeldStockToken } from './useStockProducts';
 
-/** A token amount read as a number (the yield's redemption) in raw units; 0n when unreadable. */
+/** Dollars are valued in fixed point at this many decimals, and become a number once, at the end. */
+const USD_DECIMALS = 8;
+
+/** An amount read as a number (the yield's redemption, a price) in raw units; 0n when unreadable. */
 const toRaw = (amount: number, decimals: number): bigint => {
   if (!Number.isFinite(amount) || amount <= 0) return 0n;
   try {
@@ -17,9 +20,10 @@ const toRaw = (amount: number, decimals: number): bigint => {
 
 /**
  * What the user holds of a stock, wallet and yield together, in stock units and dollars:
- * undefined for none. The two are added in raw units, at the token's decimals; only the
- * result is a number, for display. Yield shares whose redemption isn't read yet count one
- * stock token each, the least a share redeems for (the rate starts at one and only grows).
+ * undefined for none. Amounts and dollars are added in fixed point (the token's decimals,
+ * and USD_DECIMALS); only the results become numbers, for display. Yield shares whose
+ * redemption isn't read yet count one stock token each, the least a share redeems for
+ * (the rate starts at one and only grows).
  */
 export const stockPosition = (
   stock: StockVault,
@@ -35,16 +39,25 @@ export const stockPosition = (
   const yieldRaw = yieldHeld
     ? toRaw(product.underlyingAmount ?? product.shareAmount, decimals)
     : 0n;
-  const price =
-    priceUsd !== undefined && Number.isFinite(priceUsd) && priceUsd > 0 ? priceUsd : undefined;
+  const priceRaw =
+    priceUsd !== undefined && Number.isFinite(priceUsd) && priceUsd > 0
+      ? toRaw(priceUsd, USD_DECIMALS)
+      : 0n;
+  // Units times price, in USD_DECIMALS: undefined without a price.
   const at = (raw: bigint) =>
-    price === undefined ? undefined : Number(formatUnits(raw, decimals)) * price;
-  const walletValue = walletRaw > 0n ? at(walletRaw) : 0;
+    priceRaw > 0n ? (raw * priceRaw) / 10n ** BigInt(decimals) : undefined;
+  const walletValue = walletRaw > 0n ? at(walletRaw) : 0n;
   // The yield's own valuation first; else what it redeems for, at the stock's price.
-  const yieldValue = yieldHeld ? (product.valueUsd ?? at(yieldRaw)) : 0;
+  const yieldValue = !yieldHeld
+    ? 0n
+    : product.valueUsd !== undefined
+      ? toRaw(product.valueUsd, USD_DECIMALS)
+      : at(yieldRaw);
   return {
     units: Number(formatUnits(walletRaw + yieldRaw, decimals)),
     valueUsd:
-      walletValue === undefined || yieldValue === undefined ? undefined : walletValue + yieldValue,
+      walletValue === undefined || yieldValue === undefined
+        ? undefined
+        : Number(formatUnits(walletValue + yieldValue, USD_DECIMALS)),
   };
 };
