@@ -32,10 +32,9 @@ const btcVault = liveVault(VaultType.BTC);
  * multiply their soToken→native rate by the native token's USD price, and each stock
  * vault its share→stock rate by the stock's USD price (see `useStockVaultHoldings`).
  *
- * soEURC is deliberately NOT in any of the USD figures — it is held and shown in
- * EUR, and converting it would need a live rate that can fail or go stale (see
- * `lib/vaultCurrency.ts`). It is reported on its own, in EUR, as `eurValue`, with
- * its own loading and error flags so a slow Base read never holds the USD totals.
+ * soEURC is not in this hook's USD figures — it is held and shown in EUR. It is
+ * reported on its own, in EUR, as `eurValue`, with its own loading and error flags;
+ * `usePortfolio` adds its dollar value to the portfolio totals (see `lib/vaultCurrency.ts`).
  */
 type SavingsValuesByVault = Record<UsdVaultType, number>;
 export type ExactSavingsValuesByVault = Record<UsdVaultType, number | undefined>;

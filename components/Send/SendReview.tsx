@@ -34,6 +34,7 @@ import { useSendStore } from '@/store/useSendStore';
 
 import ContractAddressWarning from './ContractAddressWarning';
 import SaveContact from './SaveContact';
+import { formatTokenFiatValue, useSoEurPricingFor } from './tokenFiatValue';
 
 const SendReview: React.FC = () => {
   const { selectedToken, amount, address, name, setTransaction, setModal, setName } = useSendStore(
@@ -56,6 +57,9 @@ const SendReview: React.FC = () => {
     chainId: selectedToken?.chainId || 1,
     tokenType: selectedToken?.type || TokenType.ERC20,
   });
+
+  // Dollars from the token's quote; soEURC, which has none, in the main currency.
+  const soEurPricing = useSoEurPricingFor([selectedToken]);
 
   const { isContract } = useIsContract({
     address: address as Address | undefined,
@@ -177,8 +181,6 @@ const SendReview: React.FC = () => {
     );
   }
 
-  const balanceUSD = Number(amount) * (selectedToken.quoteRate || 0);
-
   const rows = [
     {
       label: 'Amount',
@@ -197,7 +199,9 @@ const SendReview: React.FC = () => {
               {formatNumber(Number(amount))} {selectedToken.contractTickerSymbol}
             </Text>
           </View>
-          <Text className="text-sm opacity-50">${formatNumber(balanceUSD, 2)}</Text>
+          <Text className="text-sm opacity-50">
+            {formatTokenFiatValue(selectedToken, Number(amount), soEurPricing)}
+          </Text>
         </View>
       ),
     },
