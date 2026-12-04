@@ -11,6 +11,7 @@ import {
 } from '@/components/Card/ActivateCard';
 import { WirexActivating } from '@/components/Card/WirexOnboarding/WirexActivating';
 import {
+  IssuerAccountClosed,
   WirexActivationFailed,
   WirexChecking,
   WirexDeclined,
@@ -25,6 +26,7 @@ import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
 import { useActivateCard } from '@/hooks/useActivateCard';
 import { useCardStatus } from '@/hooks/useCardStatus';
 import { useCardSpendDeployments } from '@/hooks/useEuroSpendEnablement';
+import { isClosedByIssuer } from '@/lib/utils/cardStatusRouting';
 import { routesToClosedCard, routesToNewCard } from '@/lib/utils/rainSunset';
 
 export default function ActivateMobile() {
@@ -52,6 +54,19 @@ export default function ActivateMobile() {
     handleGoBack,
   } = useActivateCard();
   const { data: cardStatus } = useCardStatus();
+
+  // The card partner closed the account: no issuance step, retry or replacement
+  // can produce a card, so none is offered. Ahead of everything else, including
+  // the Rain sunset screens, which would offer a new card.
+  if (isClosedByIssuer(cardStatus)) {
+    return (
+      <IssuerAccountClosed
+        closure={cardStatus?.issuerClosure}
+        onContinue={() => router.replace(path.HOME)}
+        onBack={handleGoBack}
+      />
+    );
+  }
 
   // Rain sunset: a Rain application that can no longer become a card, where the
   // new card is available. Checked before anything else renders so the Rain
@@ -93,6 +108,14 @@ export default function ActivateMobile() {
         return <WirexDeclined onContinue={goHome} onBack={handleGoBack} />;
       case 'support':
         return <WirexNeedsSupport onBack={handleGoBack} />;
+      case 'issuer-closed':
+        return (
+          <IssuerAccountClosed
+            closure={cardStatus?.issuerClosure}
+            onContinue={goHome}
+            onBack={handleGoBack}
+          />
+        );
       case 'activation-failed':
         return (
           <WirexActivationFailed

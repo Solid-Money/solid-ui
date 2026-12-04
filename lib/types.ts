@@ -1005,6 +1005,21 @@ export interface CardActivationFailure {
 }
 
 /**
+ * The card issuer closed the cardholder's account (Wirex deletes the user).
+ * Present on `/cards/status` only while closed. The account cannot hold a card
+ * again, so every "activate" and "get a new card" path gives way to a screen
+ * showing `title` and `message` — wording the team edits in the admin portal,
+ * which never blames the cardholder's country.
+ */
+export interface CardIssuerClosure {
+  closed: true;
+  /** When we learned of the closure (ISO). */
+  closedAt: string;
+  title: string;
+  message: string;
+}
+
+/**
  * Rain sunset: the card a user holds is closing, and — where the new card
  * partner serves them — they can get their new Solid card now. Present on
  * `/cards/status` only for a user this affects, and gone once they have moved.
@@ -1061,6 +1076,8 @@ export interface CardStatusResponse {
    * Rain card is replaced by support. See `canReplaceClosedCard`.
    */
   canRequestNewCard?: boolean;
+  /** See {@link CardIssuerClosure}. When set, `canRequestNewCard` is false. */
+  issuerClosure?: CardIssuerClosure;
   /** Internal KYC status (covers Didit rejection before Rain is reached) */
   kycStatus?: KycStatus;
   /** Warning entries from Didit verification (e.g. DOCUMENT_EXPIRED) and Rain forward failures. */

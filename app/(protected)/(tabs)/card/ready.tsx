@@ -24,6 +24,7 @@ import { createCard, submitCardConsents } from '@/lib/api';
 import { showErrorToast } from '@/lib/errors';
 import { CardProvider, CardStatus } from '@/lib/types';
 import { getActiveCardRoute, hasCard, hasPendingCard, withRefreshToken } from '@/lib/utils';
+import { isClosedByIssuer } from '@/lib/utils/cardStatusRouting';
 import { isWirexOnboarding } from '@/lib/utils/wirexOnboarding';
 import { useCardWelcomePopupStore } from '@/store/useCardWelcomePopupStore';
 import { useCountryStore } from '@/store/useCountryStore';
@@ -44,6 +45,9 @@ export default function CardReady() {
   const { data: cardStatusResponse, isLoading } = useCardStatus();
 
   if (isLoading) return <PageLayout isLoading>{null}</PageLayout>;
+  // The card partner closed the account: creating a card would only fail. The
+  // activate screen says why.
+  if (isClosedByIssuer(cardStatusResponse)) return <Redirect href={path.CARD_ACTIVATE} />;
   if (isWirexOnboarding(cardStatusResponse)) return <WirexCardApproval />;
   return <IssuanceCardReady />;
 }

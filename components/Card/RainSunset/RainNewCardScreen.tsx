@@ -10,6 +10,7 @@ import {
   WirexOnboardingLayout,
 } from '@/components/Card/WirexOnboarding/WirexOnboardingLayout';
 import {
+  IssuerAccountClosed,
   WirexActivationFailed,
   WirexChecking,
   WirexDeclined,
@@ -217,6 +218,14 @@ export function RainNewCardScreen() {
       return <WirexDeclined onContinue={goToCard} onBack={goToCard} />;
     case 'support':
       return <WirexNeedsSupport onBack={goToCard} />;
+    case 'issuer-closed':
+      return (
+        <IssuerAccountClosed
+          closure={migration?.issuerClosure}
+          onContinue={goToCard}
+          onBack={goToCard}
+        />
+      );
     case 'activation-failed':
       if (retryingActivation) return <WirexCardApproval migrationStatus={migration} />;
       return (

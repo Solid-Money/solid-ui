@@ -1,6 +1,6 @@
 import { DigitalWalletType } from '@/constants/digital-wallet';
 import { CardStatusResponse } from '@/lib/types';
-import { canReplaceClosedCard } from '@/lib/utils/cardStatusRouting';
+import { canReplaceClosedCard, isClosedByIssuer } from '@/lib/utils/cardStatusRouting';
 import { KycProgress, resolveKycProgress } from '@/lib/utils/kyc/verificationProgress';
 
 import type { HomePromptKey } from '@/store/useHomePromptStore';
@@ -91,6 +91,10 @@ export function resolveHomePromptStep({
   // the withdrawal or the new card; read as "no card", the ladder would offer to
   // activate the card that was just closed.
   if (cardStatus?.rainSunset?.cardClosed) return null;
+
+  // The card partner closed the account: no rung of the ladder can be climbed
+  // (no card can be activated or ordered again), and the card tab explains why.
+  if (isClosedByIssuer(cardStatus)) return null;
 
   // Verified long ago and spent on a card that is now gone: "Your Solid card is
   // ready! Activate" would be the wrong news, and was all this user was shown.

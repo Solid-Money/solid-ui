@@ -7,6 +7,7 @@ import { path } from '@/constants/path';
 const { act, create } = jest.requireActual('react-test-renderer');
 const mockAccess = { hasFeature: false, ready: true };
 let mockLegacyEntry: string | undefined;
+let mockClosedByIssuer = false;
 
 jest.mock('expo-router', () => ({
   Redirect: 'Redirect',
@@ -15,6 +16,9 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/components/Card/NewCardDetails/CardTabScreen', () => 'CardTabScreen');
 jest.mock('@/components/Card/NewCardDetails/NewCardArt', () => 'NewCardArt');
+jest.mock('@/components/Card/WirexOnboarding/WirexStatusScreens', () => ({
+  IssuerAccountClosed: 'IssuerAccountClosed',
+}));
 jest.mock('@/components/PageLayout', () => 'PageLayout');
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/hooks/useCardStatus', () => ({
@@ -31,6 +35,7 @@ jest.mock('@/lib/utils', () => ({
   hasCard: () => true,
   hasCardStatusWithRainApplication: () => false,
   hasPendingCard: () => false,
+  isClosedByIssuer: () => mockClosedByIssuer,
 }));
 jest.mock('@/lib/utils/kyc/verificationProgress', () => ({ isKycAwaitingDecision: () => false }));
 jest.mock('@/lib/utils/rainSunset', () => ({
@@ -50,6 +55,7 @@ beforeEach(() => {
   mockAccess.hasFeature = false;
   mockAccess.ready = true;
   mockLegacyEntry = undefined;
+  mockClosedByIssuer = false;
 });
 
 afterEach(() => act(() => root?.unmount()));
@@ -78,4 +84,18 @@ it('continues to resolve old onboarding links for pilot users', () => {
   mockLegacyEntry = '1';
   render();
   expect(root.root.findByType(Redirect).props.href).toEqual(path.CARD_INFO);
+});
+
+it('shows the closed-account screen, not the card, when the card partner closed the account', () => {
+  mockAccess.hasFeature = true;
+  mockClosedByIssuer = true;
+  render();
+  expect(root.root.findAllByType('IssuerAccountClosed')).toHaveLength(1);
+  expect(root.root.findAllByType('CardTabScreen')).toHaveLength(0);
+});
+
+it('sends a closed account outside the pilot to the screen that explains it', () => {
+  mockClosedByIssuer = true;
+  render();
+  expect(root.root.findByType(Redirect).props.href).toEqual(path.CARD_ACTIVATE);
 });

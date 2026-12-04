@@ -193,3 +193,31 @@ describe('hasOpenedWirexCheck', () => {
     expect(hasOpenedWirexCheck(null)).toBe(false);
   });
 });
+
+describe('a card account the card partner closed', () => {
+  const closed = wirex({
+    status: CardStatus.INACTIVE,
+    kycStatus: KycStatus.APPROVED,
+    issuerClosure: {
+      closed: true,
+      closedAt: '2026-12-01T00:00:00.000Z',
+      title: 'Your card account has been closed',
+      message: 'Our card partner has closed your card account.',
+    },
+  });
+
+  it('gets the closed screen, never activation or a retry', () => {
+    expect(isWirexOnboarding(closed)).toBe(true);
+    expect(resolveWirexOnboardingStep(closed)).toBe('issuer-closed');
+    expect(
+      resolveWirexOnboardingStep({
+        ...closed,
+        activationFailure: {
+          code: 'ISSUER_ACCOUNT_CLOSED',
+          reason: 'Closed',
+          terminal: true,
+        },
+      }),
+    ).toBe('issuer-closed');
+  });
+});
