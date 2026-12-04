@@ -20,6 +20,8 @@ let mockCardStatus: any;
 let mockProvider: string;
 /** The price queries (by key) whose last read failed; they keep their cached price. */
 let mockPriceErrors: Set<string>;
+/** EURC's USD price, as the `eurcPriceUsd` query returns it; undefined when the lookup failed. */
+let mockEurcPrice: string | undefined;
 let mockPending: { withdrawals: any[]; totalUsd: number };
 let model: ReturnType<typeof usePortfolio>;
 let root: any;
@@ -30,7 +32,9 @@ jest.mock('@tanstack/react-query', () => ({
     mockQueryOptions.set(key, options);
     return key === 'btcPriceUsd'
       ? { data: '90000', isLoading: false, isError: mockPriceErrors.has(key) }
-      : { data: undefined, isLoading: false, isError: false };
+      : key === 'eurcPriceUsd'
+        ? { data: mockEurcPrice, isLoading: false, isError: mockPriceErrors.has(key) }
+        : { data: undefined, isLoading: false, isError: false };
   },
 }));
 jest.mock('@/constants/spendModuleDeployments', () => ({
@@ -107,6 +111,7 @@ beforeEach(() => {
   };
   mockProvider = CardProvider.WIREX;
   mockPriceErrors = new Set();
+  mockEurcPrice = '1.16';
   mockPending = { withdrawals: [], totalUsd: 0 };
   mockRegistration = {
     position: {},
@@ -143,6 +148,12 @@ beforeEach(() => {
       [VaultType.BTC]: 0,
     },
     exactGapsByVault: {},
+    eurValue: 0,
+    eurShares: 0,
+    isEurLoading: false,
+    isEurError: false,
+    isEurRateLoading: false,
+    isEurRateError: false,
     isLoading: false,
     isError: false,
   };
@@ -316,7 +327,7 @@ it('keeps custody independent of a failed registration read and includes retired
   expect(model.isError).toBe(true);
   expect(model.gaps).toEqual(['credit.details']);
 });
-it('subtracts debt owed to the Base card module and counts its escrowed soEURC as EUR Yield', () => {
+it('subtracts debt owed to the Base card module and counts soEURC, escrowed too, in the totals', () => {
   mockSavings = { ...mockSavings, eurValue: 100, eurShares: 98, eurRate: 1.02 };
   mockCustody = {
     ...mockCustody,
@@ -339,16 +350,68 @@ it('subtracts debt owed to the Base card module and counts its escrowed soEURC a
   };
   act(() => root.update(<Probe />));
   expect(model.debt).toBeCloseTo(1815.65);
-  // soEURC never enters a dollar total: assets are unchanged, the Base debt comes off them.
-  expect(model.totalAssets).toBeCloseTo(3218.4);
-  expect(model.netBalance).toBeCloseTo(3218.4 - 1815.65);
+  // soEURC, in the wallet and escrowed, counts at EURC's USD price; the Base debt comes off it.
+  const eurUsd = (100 + 1483 * 1.02) * 1.16;
+  expect(model.totalAssets).toBeCloseTo(3218.4 + eurUsd);
+  expect(model.netBalance).toBeCloseTo(3218.4 + eurUsd - 1815.65);
+  expect(model.earnTotal).toBeCloseTo(2870 + eurUsd);
   expect(model.eurYield).toMatchObject({
     shareAmount: 98 + 1483,
     escrowedShareAmount: 1483,
     backsCredit: true,
   });
   expect(model.eurYield!.valueEur).toBeCloseTo(100 + 1483 * 1.02);
+  expect(model.eurYield!.valueUsdEstimate).toBeCloseTo(eurUsd);
   expect(model.isError).toBe(false);
+});
+it('flags the total when soEURC cannot be valued in dollars, never counting it at $0', () => {
+  mockSavings = { ...mockSavings, eurValue: 100, eurShares: 98, eurRate: 1.02 };
+  act(() => root.update(<Probe />));
+  expect(model.totalAssets).toBeCloseTo(3218.4 + 116);
+
+  mockEurcPrice = undefined;
+  act(() => root.update(<Probe />));
+  expect(model.totalAssets).toBeCloseTo(3218.4);
+  expect(model.eurYield?.valueUsdEstimate).toBeUndefined();
+  expect(model.isComplete).toBe(false);
+  expect(model.gaps).toEqual(['price.eurc']);
+});
+it('flags the total when the soEURC balance read failed', () => {
+  mockSavings = { ...mockSavings, isEurError: true };
+  act(() => root.update(<Probe />));
+  expect(model.isError).toBe(true);
+  expect(model.isComplete).toBe(false);
+  expect(model.gaps).toEqual(['savings.eur']);
+});
+it('never counts escrowed soEURC in dollars at a guessed rate', () => {
+  mockSavings = { ...mockSavings, eurRate: undefined };
+  mockCustody = {
+    ...mockCustody,
+    credit: {
+      ...mockCustody.credit,
+      data: {
+        ...mockCustody.credit.data,
+        collateral: [
+          {
+            ...cashToken('soEUR', '1000', 1.0992, 8453),
+            commonId: undefined,
+            contractAddress: SOEURC,
+          },
+        ],
+      },
+    },
+  };
+  act(() => root.update(<Probe />));
+  // The euro figure still reads 1:1; the dollar total leaves it out and says so.
+  expect(model.eurYield?.valueEur).toBe(1000);
+  expect(model.eurYield?.valueUsdEstimate).toBeUndefined();
+  expect(model.isComplete).toBe(false);
+  expect(model.gaps).toEqual(['savings.eur.rate']);
+
+  // Still loading the rate: the portfolio waits rather than reporting a gap.
+  mockSavings = { ...mockSavings, isEurRateLoading: true };
+  act(() => root.update(<Probe />));
+  expect(model.isLoading).toBe(true);
 });
 it('reads the EURC price for EUR Yield held only as credit collateral', () => {
   mockSavings = { ...mockSavings, eurValue: 0, eurShares: 0, eurRate: 1.02 };
