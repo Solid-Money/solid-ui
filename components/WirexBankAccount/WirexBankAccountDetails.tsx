@@ -26,6 +26,7 @@ import { FeePromotionNotice } from './FeePromotionNotice';
 import { KolPerkNotice } from './KolPerkNotice';
 import {
   detailRows,
+  endedAccountNotice,
   RAIL_PRESENTATION,
   selectActiveRail,
   unavailableRail,
@@ -124,6 +125,18 @@ const RailPlaceholder = ({
             <Text className="text-base font-semibold text-black">Get {label} details</Text>
           )}
         </Button>
+      </View>
+    );
+  }
+
+  // An account Wirex ended outranks the capability reason: "not offered in
+  // your country" is wrong for a user whose account was opened and then closed.
+  const ended = endedAccountNotice(rail);
+  if (ended) {
+    return (
+      <View className="flex-1 items-center justify-center gap-3 py-16">
+        <Text className="text-center text-base text-white">{ended.title}</Text>
+        <Text className="max-w-[300px] text-center text-sm text-white/60">{ended.body}</Text>
       </View>
     );
   }

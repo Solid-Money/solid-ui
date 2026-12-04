@@ -1,6 +1,7 @@
 import {
   canSendFrom,
   detailRows,
+  endedAccountNotice,
   RAIL_PRESENTATION,
   replaceRail,
   selectActiveRail,
@@ -303,5 +304,36 @@ describe('RAIL_PRESENTATION', () => {
     const { blurb } = RAIL_PRESENTATION[WirexBankAccountType.SEPA];
     expect(blurb).toContain('EURC');
     expect(blurb).not.toContain('dollars');
+  });
+});
+
+describe('endedAccountNotice', () => {
+  const endedRail = (status: WirexBankAccountStatus) =>
+    sepaRail({
+      capabilityStatus: 'NotAvailable',
+      account: {
+        id: 'account:details',
+        accountType: WirexBankAccountType.SEPA,
+        currency: 'EUR',
+        status,
+        canReceive: false,
+      },
+    });
+
+  it.each([
+    [WirexBankAccountStatus.CLOSED, 'Your EUR account was closed'],
+    [WirexBankAccountStatus.FAILED, "Your EUR account couldn't be opened"],
+    [WirexBankAccountStatus.BLOCKED, 'Your EUR account is on hold'],
+  ])('explains a %s account instead of blaming the country', (status, title) => {
+    const notice = endedAccountNotice(endedRail(status));
+    expect(notice?.title).toBe(title);
+    expect(notice?.body).toContain('Contact support');
+    expect(notice?.body).not.toContain('country');
+  });
+
+  it('says nothing for a live or pending account, or no account', () => {
+    expect(endedAccountNotice(sepaRail())).toBeNull();
+    expect(endedAccountNotice(endedRail(WirexBankAccountStatus.PENDING))).toBeNull();
+    expect(endedAccountNotice(sepaRail({ account: undefined }))).toBeNull();
   });
 });
