@@ -55,6 +55,12 @@ export const useTotalSavingsUSD = (): {
   eurRate: number | undefined;
   isEurLoading: boolean;
   isEurError: boolean;
+  /**
+   * The soEURC rate read on its own, whatever the wallet holds: soEURC escrowed as credit
+   * collateral needs it too, and `isEurLoading`/`isEurError` only cover it for wallet shares.
+   */
+  isEurRateLoading: boolean;
+  isEurRateError: boolean;
   isLoading: boolean;
   isError: boolean;
 } => {
@@ -304,6 +310,8 @@ export const useTotalSavingsUSD = (): {
         : undefined,
     isEurLoading,
     isEurError: !!eurVault && (isErrorBalanceEur || (hasEurBalance && isErrorRateEur)),
+    isEurRateLoading: !!eurVault && isLoadingRateEur,
+    isEurRateError: !!eurVault && isErrorRateEur,
     isLoading,
     isError:
       isErrorBalanceUsdc ||

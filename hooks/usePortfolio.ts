@@ -259,8 +259,11 @@ export function usePortfolio() {
     const usdPerEurc = Number(eurcPrice.data);
     const eurValue =
       savings.eurValue === undefined ? undefined : savings.eurValue + escrowedEur.valueEur;
+    // The euro figure shows escrowed shares at 1:1 until the rate is read; a dollar total never
+    // counts them at a guessed rate. Wallet shares are covered by the savings hook's own flags.
+    const escrowedRateUnknown = escrowedEur.shares > 0 && savings.eurRate === undefined;
     const eurValueUsd =
-      eurValue === undefined
+      eurValue === undefined || escrowedRateUnknown
         ? undefined
         : eurValue === 0
           ? 0
@@ -269,11 +272,14 @@ export function usePortfolio() {
             : undefined;
     // A failed soEURC balance read reads as 0 in the savings hook: flag it, or the total is short
     // by the whole position without saying so.
-    if (eurValue === undefined || savings.isEurError) gaps.push(gapId('savings', 'eur'));
+    const eurReadFailed = eurValue === undefined || savings.isEurError;
+    if (eurReadFailed) gaps.push(gapId('savings', 'eur'));
+    else if (escrowedRateUnknown) gaps.push(gapId('savings', 'eur', 'rate'));
     else if (eurValueUsd === undefined) gaps.push(gapId('price', 'eurc'));
 
     const earn = sumKnownValues([...earnAssets.map(asset => asset.valueUsd), eurValueUsd]);
-    const earnComplete = earn.complete && earnAssets.every(asset => asset.isComplete);
+    const earnComplete =
+      earn.complete && !eurReadFailed && earnAssets.every(asset => asset.isComplete);
 
     const cashAssets = groupPortfolioCash(wallet.tokens, collateral);
     const walletUnavailable = !!wallet.error && wallet.tokens.length === 0;
@@ -390,6 +396,7 @@ export function usePortfolio() {
     btcApy,
     savings.eurValue,
     savings.isEurError,
+    savings.eurRate,
     savings.eurShares,
     escrowedEur,
     eurcPrice.data,
@@ -409,6 +416,7 @@ export function usePortfolio() {
     wallet.isLoading ||
     savings.isLoading ||
     savings.isEurLoading ||
+    (escrowedEur.shares > 0 && savings.isEurRateLoading) ||
     (holdsEurYield && eurcPrice.isLoading) ||
     membership.isLoading ||
     custody.credit.isLoading ||

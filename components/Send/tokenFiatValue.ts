@@ -46,14 +46,11 @@ export const useSoEurPricingFor = (
 };
 
 /**
- * What `amount` of `token` is worth in dollars, for ranking rows. soEURC at its dollar value,
- * or at its euro value while EURC's price is unread: close enough to order a list.
+ * What `amount` of `token` is worth in dollars, for ranking rows. soEURC at its dollar value;
+ * while that is unknown it ranks as 0, like any other unpriced token, never by its euro value.
  */
 export const tokenFiatRank = (token: FiatToken, amount: number, soEur?: SoEurPricing): number =>
-  amount *
-  ((isSoEURCToken(token.contractAddress)
-    ? (soEur?.usdPerShare ?? soEur?.eurPerShare)
-    : token.quoteRate) || 0);
+  amount * ((isSoEURCToken(token.contractAddress) ? soEur?.usdPerShare : token.quoteRate) || 0);
 
 /**
  * `amount` of `token` as a fiat label: `$1,234.56` from its USD quote. soEURC reads in the main

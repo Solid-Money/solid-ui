@@ -152,6 +152,8 @@ beforeEach(() => {
     eurShares: 0,
     isEurLoading: false,
     isEurError: false,
+    isEurRateLoading: false,
+    isEurRateError: false,
     isLoading: false,
     isError: false,
   };
@@ -378,7 +380,38 @@ it('flags the total when the soEURC balance read failed', () => {
   mockSavings = { ...mockSavings, isEurError: true };
   act(() => root.update(<Probe />));
   expect(model.isError).toBe(true);
+  expect(model.isComplete).toBe(false);
   expect(model.gaps).toEqual(['savings.eur']);
+});
+it('never counts escrowed soEURC in dollars at a guessed rate', () => {
+  mockSavings = { ...mockSavings, eurRate: undefined };
+  mockCustody = {
+    ...mockCustody,
+    credit: {
+      ...mockCustody.credit,
+      data: {
+        ...mockCustody.credit.data,
+        collateral: [
+          {
+            ...cashToken('soEUR', '1000', 1.0992, 8453),
+            commonId: undefined,
+            contractAddress: SOEURC,
+          },
+        ],
+      },
+    },
+  };
+  act(() => root.update(<Probe />));
+  // The euro figure still reads 1:1; the dollar total leaves it out and says so.
+  expect(model.eurYield?.valueEur).toBe(1000);
+  expect(model.eurYield?.valueUsdEstimate).toBeUndefined();
+  expect(model.isComplete).toBe(false);
+  expect(model.gaps).toEqual(['savings.eur.rate']);
+
+  // Still loading the rate: the portfolio waits rather than reporting a gap.
+  mockSavings = { ...mockSavings, isEurRateLoading: true };
+  act(() => root.update(<Probe />));
+  expect(model.isLoading).toBe(true);
 });
 it('reads the EURC price for EUR Yield held only as credit collateral', () => {
   mockSavings = { ...mockSavings, eurValue: 0, eurShares: 0, eurRate: 1.02 };
