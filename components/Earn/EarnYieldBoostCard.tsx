@@ -11,6 +11,32 @@ import { cn, formatBalanceUSD, formatNumber } from '@/lib/utils';
 /** "1,234.57 soFUSE", from the backend's decimal string. */
 const formatSoFuse = (amount: string) => `${formatNumber(Number(amount), 2)} soFUSE`;
 
+/**
+ * A claim the backend refused because Solid's payout wallet can't cover it
+ * right now (503 with one of these codes): the boost is safe and nothing is
+ * wrong on the user's side, and with `_NOTIFY` a push says when it can be
+ * claimed. The failure sheet's generic 5xx copy ("Something went wrong on our
+ * side") would hide both, so these get their own toast.
+ */
+const claimsPausedToast = (error: unknown) => {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'YIELD_BOOST_CLAIMS_PAUSED_NOTIFY') {
+    return {
+      type: 'info',
+      text1: 'Claims are paused for a moment',
+      text2: "Your boost is safe. We'll notify you as soon as you can claim it.",
+    };
+  }
+  if (code === 'YIELD_BOOST_CLAIMS_PAUSED') {
+    return {
+      type: 'info',
+      text1: 'Claims are paused for a moment',
+      text2: 'Your boost is safe. Try again in a little while.',
+    };
+  }
+  return null;
+};
+
 /** What to tell the user once the claim request comes back. */
 const claimToast = (claim: YieldBoostClaim) => {
   switch (claim.status) {
@@ -76,6 +102,11 @@ const EarnYieldBoostCard = ({ className }: EarnYieldBoostCardProps) => {
       const { claim: result } = await claim();
       Toast.show({ ...claimToast(result), props: { badgeText: 'Onchain' } });
     } catch (error) {
+      const paused = claimsPausedToast(error);
+      if (paused) {
+        Toast.show(paused);
+        return;
+      }
       void showFailureSheet(error, { action: 'claim', title: 'Couldn’t claim your yield boost' });
     }
   };
