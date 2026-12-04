@@ -94,6 +94,14 @@ interface BalanceData {
   isLoading: boolean;
   isRefreshing: boolean;
   error: string | null;
+  /** The read failed and nothing is cached: every figure here is unknown, not zero. */
+  isUnavailable: boolean;
+  /**
+   * Chains whose token read failed on the last poll with no recent read carried over: their
+   * holdings are unknown, not the empty list they read. A chain in `failedChainIds` that still
+   * carries its last good read is not here.
+   */
+  unreadChainIds: number[];
   refresh: () => void;
   retry: () => void;
 }
@@ -1249,6 +1257,10 @@ export const useBalances = (): BalanceData => {
     isLoading,
     isRefreshing: isRefetching,
     error: error?.message || null,
+    isUnavailable: !!error && data === undefined,
+    unreadChainIds: data
+      ? data.failedChainIds.filter(chainId => data.chainReadAt?.[chainId] === undefined)
+      : [],
     refresh: refetch,
     retry: refetch,
   };
