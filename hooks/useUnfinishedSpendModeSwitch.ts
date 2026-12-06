@@ -99,18 +99,20 @@ export const useUnfinishedSpendModeSwitch = (): UnfinishedSwitch | null => {
   }, [shouldKeep, account, answer]);
 
   // Ask Base again once for each Fuse answer it is behind. A read already under way answers later
-  // than that Fuse answer anyway, and a failed one is not retried in a loop.
+  // than that Fuse answer anyway, and a failed one is not retried in a loop. Once per account and
+  // module: another module's read is its own, and may be behind the same Fuse answer.
   const refetchBaseRef = useRef(refetchBase);
   useEffect(() => {
     refetchBaseRef.current = refetchBase;
   });
-  const askedForFuseAnswer = useRef(0);
+  const askedForFuseAnswer = useRef('');
   const shouldReadBase = isBaseBehind && !isFetchingBase && !isBasePaused;
   useEffect(() => {
-    if (!shouldReadBase || askedForFuseAnswer.current === fuseUpdatedAt) return;
-    askedForFuseAnswer.current = fuseUpdatedAt;
+    const fuseAnswer = `${account}:${fuseUpdatedAt}`;
+    if (!shouldReadBase || askedForFuseAnswer.current === fuseAnswer) return;
+    askedForFuseAnswer.current = fuseAnswer;
     void refetchBaseRef.current();
-  }, [shouldReadBase, fuseUpdatedAt]);
+  }, [shouldReadBase, account, fuseUpdatedAt]);
 
   return answer;
 };

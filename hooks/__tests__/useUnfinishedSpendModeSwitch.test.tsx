@@ -286,6 +286,21 @@ describe('while the reads are refetching', () => {
     expect(rerender()).toEqual({ mode: 'credit', baseMode: 'cash' });
   });
 
+  test('asks the new Base module again for a Fuse answer the old one was already asked for', () => {
+    mockFuseUpdatedAt = 3;
+    expect(mount()).toBeNull();
+    expect(mockRefetchBase).toHaveBeenCalledTimes(1);
+
+    // The backend names another module, whose cached answer is also older than that Fuse answer.
+    mockModuleAddress = '0xModule2';
+    expect(rerender()).toBeNull();
+    expect(mockRefetchBase).toHaveBeenCalledTimes(2);
+
+    // Still once only for the same module and Fuse answer.
+    expect(rerender()).toBeNull();
+    expect(mockRefetchBase).toHaveBeenCalledTimes(2);
+  });
+
   test('does not ask Base again when the two answers agree', () => {
     mockBaseMode = { mode: 'credit', isLoading: false, isError: false };
     mockFuseUpdatedAt = 3;
