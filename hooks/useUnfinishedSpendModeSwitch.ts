@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { useBaseSpendMode } from '@/hooks/useCardCreditPositions';
 import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
@@ -77,7 +77,12 @@ export const useUnfinishedSpendModeSwitch = (): UnfinishedSwitch | null => {
         ? { mode, baseMode }
         : null;
   }
-  settled.current = { account, answer };
+  // Kept only from renders React committed, and only once both reads settled or a switch is armed:
+  // a render React discards (an interrupted update, say) must not leave its answer behind.
+  const shouldKeep = !!pendingMode || (!isReadingFuse && !isReadingBase);
+  useEffect(() => {
+    if (shouldKeep) settled.current = { account, answer };
+  }, [shouldKeep, account, answer]);
 
   return answer;
 };
