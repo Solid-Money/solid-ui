@@ -37,6 +37,10 @@ jest.mock('lucide-react-native', () => ({ ClipboardList: () => null }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
 jest.mock('@/lib/assets', () => ({ getAsset: () => null }));
 jest.mock('@/lib/errors', () => ({ showError: (...args: unknown[]) => mockShowError(...args) }));
+jest.mock('@/store/useUserStore', () => ({
+  useUserStore: (select: (state: unknown) => unknown) =>
+    select({ users: [{ userId: 'user-1', selected: true }] }),
+}));
 jest.mock('@/lib/api', () => {
   class ApiError extends Error {
     status: number;

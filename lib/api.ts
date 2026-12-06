@@ -1593,7 +1593,16 @@ export const getWirexQuestionnaire = async (): Promise<WirexQuestionnaireForUser
 
   if (!response.ok) throw await toApiError(response, 'Could not load the questions.');
 
-  return response.json();
+  const result = await response.json();
+  // Network data is untrusted: a malformed definition fails the query, not the render.
+  const sections = result?.questionnaire?.sections;
+  if (
+    !Array.isArray(sections) ||
+    !sections.every((section: { items?: unknown }) => section && Array.isArray(section.items))
+  ) {
+    throw new Error('Could not load the questions.');
+  }
+  return result;
 };
 
 /** Send the answers. `submitted`: Wirex has them; `processing`: they are on their way. */
@@ -1623,8 +1632,13 @@ export const submitWirexQuestionnaire = async (body: {
       .json()
       .catch(() => null);
     const base = await toApiError(response, 'Could not send your answers.');
-    const answerErrors = Array.isArray(details?.errors)
-      ? (details.errors as WirexQuestionnaireAnswerError[])
+    const answerErrors: WirexQuestionnaireAnswerError[] = Array.isArray(details?.errors)
+      ? details.errors.filter(
+          (entry: Partial<WirexQuestionnaireAnswerError> | null) =>
+            typeof entry?.sectionId === 'string' &&
+            typeof entry.itemId === 'string' &&
+            typeof entry.message === 'string',
+        )
       : [];
     throw new WirexQuestionnaireError(base, answerErrors);
   }

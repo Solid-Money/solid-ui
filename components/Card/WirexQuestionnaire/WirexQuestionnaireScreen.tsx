@@ -84,8 +84,22 @@ export function WirexQuestionnaireScreen() {
   const goToCard = () => router.replace(path.CARD_INFO);
 
   const edit = (next: WirexQuestionnaireAnswers) => {
+    // The sent answers are fixed once the request is out: an edit now would be lost.
+    if (submit.isPending || !definition) return;
     setAnswers(next);
-    setRefused({});
+    // Keep a refusal only for a question still on screen whose answer is unchanged.
+    setRefused(current => {
+      const onScreen = new Set<string>();
+      for (const section of visibleSections(definition, next)) {
+        for (const item of section.items) {
+          const same =
+            JSON.stringify(answers[section.id]?.[item.id] ?? []) ===
+            JSON.stringify(next[section.id]?.[item.id] ?? []);
+          if (same) onScreen.add(answerKey(section.id, item.id));
+        }
+      }
+      return Object.fromEntries(Object.entries(current).filter(([key]) => onScreen.has(key)));
+    });
   };
 
   const send = () => {
@@ -154,12 +168,14 @@ export function WirexQuestionnaireScreen() {
 
   if (isError || !data || !definition || state === 'submitted' || state === 'processing') {
     const done = state === 'submitted' || state === 'processing';
-    const title = isError
+    // A sent answer outranks a failed refetch afterwards.
+    const failed = isError && !done;
+    const title = failed
       ? 'We couldn’t load the questions'
       : done
         ? 'Thanks, that’s everything'
         : 'Nothing to answer right now';
-    const body = isError
+    const body = failed
       ? 'Check your connection and try again.'
       : state === 'submitted'
         ? 'Your answers are with Wirex. Your card keeps working as usual.'
@@ -183,7 +199,7 @@ export function WirexQuestionnaireScreen() {
             <Text className="text-center text-[16px] leading-[22px] text-white/70">{body}</Text>
           </View>
           <View className="pb-6 pt-3">
-            {isError ? (
+            {failed ? (
               <Button
                 variant="brand"
                 className="mb-2 h-[54px] rounded-full"

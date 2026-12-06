@@ -12,6 +12,7 @@ import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
+import { useUserStore } from '@/store/useUserStore';
 import { useWirexQuestionnaireStore } from '@/store/useWirexQuestionnaireStore';
 
 import type { WirexQuestionnaireStatus } from '@/lib/types';
@@ -32,9 +33,10 @@ const WirexQuestionnaireNotice = ({
   className?: string;
 }) => {
   const router = useRouter();
-  const dismissed = useWirexQuestionnaireStore(state =>
-    state.dismissedIds.includes(status.questionnaireId),
-  );
+  // Per account: the same questionnaire can be asked of several accounts.
+  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
+  const dismissalKey = `${userId ?? ''}:${status.questionnaireId}`;
+  const dismissed = useWirexQuestionnaireStore(state => state.dismissedIds.includes(dismissalKey));
   const dismiss = useWirexQuestionnaireStore(state => state.dismiss);
   const visible = status.state === 'required' && !dismissed;
 
@@ -60,7 +62,7 @@ const WirexQuestionnaireNotice = ({
       action: 'dismiss',
       questionnaire_id: status.questionnaireId,
     });
-    dismiss(status.questionnaireId);
+    dismiss(dismissalKey);
   };
 
   return (

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 interface WirexQuestionnaireState {
   /**
-   * Questionnaires whose card-screen notice was closed this session. Kept in
+   * Questionnaires (as `userId:questionnaireId`) whose card-screen notice was closed this session. Kept in
    * memory only: the questionnaire is mandatory, so the notice comes back the
    * next time the app starts.
    */
