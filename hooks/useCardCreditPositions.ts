@@ -597,6 +597,8 @@ export const useBaseSpendMode = ({
   mode: SpendMode | null;
   isLoading: boolean;
   isError: boolean;
+  /** This Safe's Base mode read is in flight, a background refetch included. */
+  isFetching: boolean;
   refetch: () => Promise<unknown>;
 } => {
   const { user } = useUser();
@@ -626,6 +628,7 @@ export const useBaseSpendMode = ({
       !hasAnswer &&
       (isGateLoading || (canRead && query.isPending && query.fetchStatus !== 'idle')),
     isError: enabled && !hasAnswer && (isGateError || (canRead && query.isError)),
+    isFetching: query.isFetching,
     // Only what failed: a manual refetch ignores `enabled` and would read without an address.
     refetch: () =>
       isGateError ? refetchGate() : canRead ? query.refetch() : Promise.resolve(undefined),

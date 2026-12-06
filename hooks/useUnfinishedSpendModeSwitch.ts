@@ -1,13 +1,13 @@
 import { useRef } from 'react';
-import { useIsFetching } from '@tanstack/react-query';
 
 import { useBaseSpendMode } from '@/hooks/useCardCreditPositions';
-import {
-  CARD_SPEND_REGISTRATION_QUERY_KEY,
-  useCardSpendRegistration,
-} from '@/hooks/useCardSpendRegistration';
+import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
+import useUser from '@/hooks/useUser';
+import { useUserStore } from '@/store/useUserStore';
 
 import type { SpendMode } from '@/components/Card/NewCardDetails/SpendMode/spendModes';
+
+type UnfinishedSwitch = { mode: SpendMode; baseMode: SpendMode };
 
 /**
  * Whether Base kept its old mode after a switch that reached Fuse alone.
@@ -37,23 +37,45 @@ export const isSpendModeSwitchUnfinished = (
  * is therefore only taken while neither read is in flight, and the last such answer is kept
  * until then: no false warning right after a switch that worked, and a real one does not blink
  * on every refetch.
+ *
+ * Only those two reads count: other reads share their key prefix (credit positions, loan sales)
+ * and poll or retry on their own, and must not hold a settled answer back.
+ *
+ * A kept answer belongs to the account it was read for, and is dropped when another account is
+ * selected. An armed switch always wins over it, as it does in the sheet.
  */
-export const useUnfinishedSpendModeSwitch = (): { mode: SpendMode; baseMode: SpendMode } | null => {
-  const { mode, pendingMode, canChangeMode } = useCardSpendRegistration();
-  const { mode: baseMode } = useBaseSpendMode({ enabled: canChangeMode });
+export const useUnfinishedSpendModeSwitch = (): UnfinishedSwitch | null => {
+  const {
+    mode,
+    pendingMode,
+    canChangeMode,
+    isFetching: isReadingFuse,
+  } = useCardSpendRegistration();
+  const { mode: baseMode, isFetching: isReadingBase } = useBaseSpendMode({
+    enabled: canChangeMode,
+  });
+  const { user } = useUser();
+  const selectedUserId = useUserStore(state => state.users.find(u => u.selected)?.userId);
+  // What the two reads are keyed by. The Base module address is the deployment's, not the account's.
+  const account = `${selectedUserId ?? ''}:${user?.safeAddress ?? ''}`;
 
-  // Both reads sit under this key, as does everything a switch invalidates.
-  const isReading = useIsFetching({ queryKey: [CARD_SPEND_REGISTRATION_QUERY_KEY] }) > 0;
+  const settled = useRef<{ account: string; answer: UnfinishedSwitch | null } | null>(null);
+  const kept = settled.current?.account === account ? settled.current.answer : null;
 
-  const settled = useRef<{ mode: SpendMode; baseMode: SpendMode } | null>(null);
-  if (!isReading) {
-    settled.current =
+  let answer: UnfinishedSwitch | null;
+  if (pendingMode) {
+    answer = null;
+  } else if (isReadingFuse || isReadingBase) {
+    answer = kept;
+  } else {
+    answer =
       canChangeMode && isSpendModeSwitchUnfinished(mode, baseMode, pendingMode)
         ? { mode, baseMode }
         : null;
   }
+  settled.current = { account, answer };
 
-  return settled.current;
+  return answer;
 };
 
 export default useUnfinishedSpendModeSwitch;

@@ -1999,6 +1999,8 @@ export function useCardSpendRegistration({
     carriedLimit: registration?.carriedLimit ?? null,
 
     isLoading: query.isLoading,
+    /** This account's registration read is in flight, a background refetch included. */
+    isFetching: query.isFetching,
     readError: query.error,
     // v1 can answer even when the configured v2 contract read did not.
     isV2ReadUnavailable: isEnabled && preferV2 && registration?.v2Available === false,
