@@ -9,8 +9,17 @@ const { act, create } = jest.requireActual('react-test-renderer');
 
 let mockRegistration: any;
 let mockBaseMode: any;
+let mockReadsInFlight = 0;
+const mockUseIsFetching = jest.fn();
 const mockUseBaseSpendMode = jest.fn();
+jest.mock('@tanstack/react-query', () => ({
+  useIsFetching: (filters: any) => {
+    mockUseIsFetching(filters);
+    return mockReadsInFlight;
+  },
+}));
 jest.mock('@/hooks/useCardSpendRegistration', () => ({
+  CARD_SPEND_REGISTRATION_QUERY_KEY: 'cardSpendRegistration',
   useCardSpendRegistration: () => mockRegistration,
 }));
 jest.mock('@/hooks/useCardCreditPositions', () => ({
@@ -39,6 +48,8 @@ const read = () => {
 
 beforeEach(() => {
   mockUseBaseSpendMode.mockClear();
+  mockUseIsFetching.mockClear();
+  mockReadsInFlight = 0;
   mockRegistration = { mode: 'credit', pendingMode: null, canChangeMode: true };
   mockBaseMode = { mode: 'cash', isLoading: false, isError: false };
 });
@@ -70,6 +81,82 @@ test('does not read Base for a cardholder who cannot change mode', () => {
   mockBaseMode = { mode: null, isLoading: false, isError: false };
   expect(read()).toBeNull();
   expect(mockUseBaseSpendMode).toHaveBeenLastCalledWith({ enabled: false });
+});
+
+describe('while the reads are refetching', () => {
+  let root: any;
+  const mount = () => {
+    act(() => {
+      root = create(<Probe />);
+    });
+    return result;
+  };
+  const rerender = () => {
+    act(() => root.update(<Probe />));
+    return result;
+  };
+  afterEach(() => act(() => root.unmount()));
+
+  test('watches every read under the spend registration key', () => {
+    mount();
+    expect(mockUseIsFetching).toHaveBeenLastCalledWith({ queryKey: ['cardSpendRegistration'] });
+  });
+
+  test('gives no false warning after a switch that fully worked', () => {
+    mockRegistration = { mode: 'cash', pendingMode: null, canChangeMode: true };
+    mockBaseMode = { mode: 'cash', isLoading: false, isError: false };
+    expect(mount()).toBeNull();
+
+    // The switch finished and both reads refetch. Fuse answers first: new mode against Base's old.
+    mockReadsInFlight = 2;
+    expect(rerender()).toBeNull();
+    mockRegistration = { mode: 'credit', pendingMode: null, canChangeMode: true };
+    mockReadsInFlight = 1;
+    expect(rerender()).toBeNull();
+
+    mockBaseMode = { mode: 'credit', isLoading: false, isError: false };
+    mockReadsInFlight = 0;
+    expect(rerender()).toBeNull();
+  });
+
+  test('gives no false warning when Base answers first', () => {
+    mockRegistration = { mode: 'cash', pendingMode: null, canChangeMode: true };
+    mockBaseMode = { mode: 'cash', isLoading: false, isError: false };
+    expect(mount()).toBeNull();
+
+    mockBaseMode = { mode: 'credit', isLoading: false, isError: false };
+    mockReadsInFlight = 1;
+    expect(rerender()).toBeNull();
+  });
+
+  test('still warns once both reads settle on different modes', () => {
+    mockRegistration = { mode: 'cash', pendingMode: null, canChangeMode: true };
+    mockBaseMode = { mode: 'cash', isLoading: false, isError: false };
+    expect(mount()).toBeNull();
+
+    mockRegistration = { mode: 'credit', pendingMode: null, canChangeMode: true };
+    mockReadsInFlight = 1;
+    expect(rerender()).toBeNull();
+    mockReadsInFlight = 0;
+    expect(rerender()).toEqual({ mode: 'credit', baseMode: 'cash' });
+  });
+
+  test('keeps a real warning up through a refetch, and drops it once the reads agree', () => {
+    expect(mount()).toEqual({ mode: 'credit', baseMode: 'cash' });
+
+    mockReadsInFlight = 1;
+    expect(rerender()).toEqual({ mode: 'credit', baseMode: 'cash' });
+
+    mockBaseMode = { mode: 'credit', isLoading: false, isError: false };
+    expect(rerender()).toEqual({ mode: 'credit', baseMode: 'cash' });
+    mockReadsInFlight = 0;
+    expect(rerender()).toBeNull();
+  });
+
+  test('reports nothing when first shown mid-read', () => {
+    mockReadsInFlight = 1;
+    expect(mount()).toBeNull();
+  });
 });
 
 test('isSpendModeSwitchUnfinished', () => {
