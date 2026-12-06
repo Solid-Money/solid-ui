@@ -136,6 +136,9 @@ Solid is a React Native/Expo mobile application that provides users with:
 - **`store/`**: Global state management with Zustand
 
 ### Available Scripts
+
+Run these commands from the repository root.
+
 ```bash
 npm start             # Start Expo development server
 npm run android       # Run on Android emulator  
