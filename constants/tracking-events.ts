@@ -413,6 +413,13 @@ export const TRACKING_EVENTS = {
   CARD_ACTIVATION_SIGNATURES: 'card_activation_signatures',
   CARD_LIVE_POPUP_SHOWN: 'card_live_popup_shown',
   CARD_LIVE_POPUP_ACTION: 'card_live_popup_action',
+  // Wirex's KYC questionnaire for existing cardholders: the card-screen notice (`action`: open or
+  // dismiss), the screen, and the send (`state`: submitted or processing; failures carry `code`).
+  WIREX_QUESTIONNAIRE_NOTICE_SHOWN: 'wirex_questionnaire_notice_shown',
+  WIREX_QUESTIONNAIRE_NOTICE_ACTION: 'wirex_questionnaire_notice_action',
+  WIREX_QUESTIONNAIRE_VIEWED: 'wirex_questionnaire_viewed',
+  WIREX_QUESTIONNAIRE_SUBMITTED: 'wirex_questionnaire_submitted',
+  WIREX_QUESTIONNAIRE_SUBMIT_FAILED: 'wirex_questionnaire_submit_failed',
   // Fuse-to-Base migration: the one-time popup, the banner, the token sheet and the move itself.
   // `usd` on each is the movable Fuse balance at that moment.
   FUSE_MIGRATION_POPUP_SHOWN: 'fuse_migration_popup_shown',

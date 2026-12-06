@@ -94,6 +94,7 @@ const HIDDEN_TAB_ROUTES = new Set(['settings', 'sumsub-kyc']);
  *   button, so the balance cannot be moved off the card.
  * - `new-card`: the move to the new card; the bar covers "Not now" and the lower edge of the
  *   button above it. Same pinned footer as `closing-withdraw`.
+ * - `questionnaire`: Wirex's KYC questionnaire; the bar covers its Send answers button.
  * - `ai-api`, `ai-api-key`, `ai-api-setup`: the AI API screens end in their own
  *   full-width buttons, which the bar would sit on.
  * - `refer/*`: the referral v4 screens pin their share bar to the bottom edge.
@@ -107,6 +108,7 @@ const HIDDEN_NESTED_ROUTES = new Set([
   'credit',
   'closing-withdraw',
   'new-card',
+  'questionnaire',
   'ai-api',
   'ai-api-key',
   'ai-api-setup',

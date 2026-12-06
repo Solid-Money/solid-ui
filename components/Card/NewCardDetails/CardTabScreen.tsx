@@ -16,6 +16,7 @@ import { useCardBorrowPositionFigures } from '@/components/Card/NewCardDetails/S
 import { useSpendModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
 import RainClosingCardNotice from '@/components/Card/RainSunset/RainClosingCardNotice';
 import { RainClosingSheet } from '@/components/Card/RainSunset/RainClosingSheet';
+import WirexQuestionnaireNotice from '@/components/Card/WirexQuestionnaire/WirexQuestionnaireNotice';
 import HomeBalancePills from '@/components/Home/NewHome/HomeBalancePills';
 import HomeRecentActivity from '@/components/Home/NewHome/HomeRecentActivity';
 import HomeSpendCashbackTiles from '@/components/Home/NewHome/HomeSpendCashbackTiles';
@@ -252,6 +253,9 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
           <View className="px-4">
             <RainClosingCardNotice />
           </View>
+        )}
+        {cardStatus.wirexQuestionnaire && (
+          <WirexQuestionnaireNotice status={cardStatus.wirexQuestionnaire} className="px-4" />
         )}
         {isWirex && <CardFuseMigration active={isFocused} className="px-[18px]" />}
         <HomeSpendCashbackTiles

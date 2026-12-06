@@ -17,6 +17,7 @@ import {
 } from '@/lib/registerForPushNotifications';
 import { SUPPORT_PUSH_TYPE } from '@/lib/support/focus';
 import { VaultType } from '@/lib/types';
+import { WIREX_QUESTIONNAIRE_REMINDER_PUSH_TYPE } from '@/lib/utils/wirexQuestionnaire';
 import { useAttributionStore } from '@/store/useAttributionStore';
 import { useUserStore } from '@/store/useUserStore';
 
@@ -138,6 +139,7 @@ const ROUTE_BY_LINK_PATH: Record<string, Href> = {
   '/card': path.CARD_INFO,
   '/card/activate': path.CARD_ACTIVATE,
   '/card/main-currency': path.CARD_MAIN_CURRENCY,
+  '/card/questionnaire': path.CARD_QUESTIONNAIRE,
   '/savings': path.SAVINGS,
   '/activity': path.ACTIVITY,
   '/referral': path.REFERRAL,
@@ -337,6 +339,9 @@ function getNotificationRoute(data?: NotificationData): Href {
 
   // A support reply always opens the chat, whatever host its link was built with.
   if (type === SUPPORT_PUSH_TYPE) return path.SUPPORT;
+
+  // A Wirex questionnaire reminder opens the questions; this covers a link this build cannot read.
+  if (type === WIREX_QUESTIONNAIRE_REMINDER_PUSH_TYPE) return path.CARD_QUESTIONNAIRE;
 
   // AI API pushes (limit warning, limit reached, paused, cashback credited) all
   // carry a link; this covers one whose link this build cannot read.

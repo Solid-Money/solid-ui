@@ -221,6 +221,9 @@ import {
   WhatsNew,
   WirexCardRegistrationConfirmRequest,
   WirexCardRegistrationResponse,
+  WirexQuestionnaireAnswerError,
+  WirexQuestionnaireAnswers,
+  WirexQuestionnaireForUser,
   WirexRevealSessionResponse,
   WirexThreeDsDecisionResponse,
   WirexThreeDsRequestsResponse,
@@ -1550,6 +1553,81 @@ export const getPhysicalCardShippingData = async (): Promise<{
   );
 
   if (!response.ok) throw response;
+
+  return response.json();
+};
+
+// --- Wirex KYC questionnaire ---
+
+/**
+ * A refused questionnaire submission: the {@link ApiError} with the server's
+ * per-question errors (`WIREX_QUESTIONNAIRE_INVALID`), so the screen can put
+ * each message under its question.
+ */
+export class WirexQuestionnaireError extends ApiError {
+  readonly answerErrors: WirexQuestionnaireAnswerError[];
+
+  constructor(base: ApiError, answerErrors: WirexQuestionnaireAnswerError[]) {
+    super(base.status, base.message, base.code, base.requestId);
+    this.name = 'WirexQuestionnaireError';
+    this.answerErrors = answerErrors;
+  }
+}
+
+/** The questionnaire for this user, or null when they are not asked (404). */
+export const getWirexQuestionnaire = async (): Promise<WirexQuestionnaireForUser | null> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/cards/wirex-questionnaire`,
+    {
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+    },
+  );
+
+  if (response.status === 404) return null;
+
+  if (!response.ok) throw await toApiError(response, 'Could not load the questions.');
+
+  return response.json();
+};
+
+/** Send the answers. `submitted`: Wirex has them; `processing`: they are on their way. */
+export const submitWirexQuestionnaire = async (body: {
+  questionnaireId: string;
+  answers: WirexQuestionnaireAnswers;
+}): Promise<{ state: 'submitted' | 'processing' }> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/cards/wirex-questionnaire`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        'Content-Type': 'application/json',
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      body: JSON.stringify(body),
+    },
+  );
+
+  if (!response.ok) {
+    const details = await response
+      .clone()
+      .json()
+      .catch(() => null);
+    const base = await toApiError(response, 'Could not send your answers.');
+    const answerErrors = Array.isArray(details?.errors)
+      ? (details.errors as WirexQuestionnaireAnswerError[])
+      : [];
+    throw new WirexQuestionnaireError(base, answerErrors);
+  }
 
   return response.json();
 };
