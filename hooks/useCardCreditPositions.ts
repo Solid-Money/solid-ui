@@ -606,6 +606,10 @@ export const useBaseSpendMode = ({
   isError: boolean;
   /** This Safe's Base mode read is in flight, a background refetch included. */
   isFetching: boolean;
+  /** This Safe's Base mode read is waiting for the network to come back (offline). */
+  isReadPaused: boolean;
+  /** When the Base mode last arrived, 0 before it ever did. */
+  updatedAt: number;
   /** The Base module the mode is read from: the backend's, which can change while the app is open. */
   moduleAddress: Address | undefined;
   refetch: () => Promise<unknown>;
@@ -641,6 +645,8 @@ export const useBaseSpendMode = ({
     // only a gate that never answered leaves Base unreadable.
     isError: enabled && !hasAnswer && (isGateUnanswered || (canRead && query.isError)),
     isFetching: query.isFetching,
+    isReadPaused: query.fetchStatus === 'paused',
+    updatedAt: query.dataUpdatedAt,
     moduleAddress,
     // Only what failed: a manual refetch ignores `enabled` and would read without an address.
     refetch: () =>

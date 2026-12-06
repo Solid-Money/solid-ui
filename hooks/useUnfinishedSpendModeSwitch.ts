@@ -38,6 +38,11 @@ export const isSpendModeSwitchUnfinished = (
  * until then: no false warning right after a switch that worked, and a real one does not blink
  * on every refetch.
  *
+ * A read waiting offline counts as in flight too: its cached mode may be from before the switch.
+ * So does a Base answer older than the Fuse one it disagrees with: the registration refreshes on
+ * its own, far more often than Base, so it can report a change that Base has not been asked about
+ * yet. Base is then read again, and the warning waits for that answer.
+ *
  * Only those two reads count: other reads share their key prefix (credit positions, loan sales)
  * and poll or retry on their own, and must not hold a settled answer back.
  *
@@ -50,12 +55,17 @@ export const useUnfinishedSpendModeSwitch = (): UnfinishedSwitch | null => {
     mode,
     pendingMode,
     canChangeMode,
-    isFetching: isReadingFuse,
+    isFetching: isFetchingFuse,
+    isReadPaused: isFusePaused,
+    updatedAt: fuseUpdatedAt,
   } = useCardSpendRegistration();
   const {
     mode: baseMode,
-    isFetching: isReadingBase,
+    isFetching: isFetchingBase,
+    isReadPaused: isBasePaused,
+    updatedAt: baseUpdatedAt,
     moduleAddress,
+    refetch: refetchBase,
   } = useBaseSpendMode({ enabled: canChangeMode });
   const { user } = useUser();
   const selectedUserId = useUserStore(state => state.users.find(u => u.selected)?.userId);
@@ -63,26 +73,44 @@ export const useUnfinishedSpendModeSwitch = (): UnfinishedSwitch | null => {
   // so it can change under the same account, and the Base read then starts over for the new one.
   const account = `${selectedUserId ?? ''}:${user?.safeAddress ?? ''}:${moduleAddress ?? ''}`;
 
+  // A Base answer from before the Fuse answer it disagrees with is not yet a fair comparison.
+  const isBaseBehind =
+    canChangeMode && !!baseMode && baseMode !== mode && baseUpdatedAt < fuseUpdatedAt;
+  const isReading =
+    isFetchingFuse || isFetchingBase || isFusePaused || isBasePaused || isBaseBehind;
+
   const settled = useRef<{ account: string; answer: UnfinishedSwitch | null } | null>(null);
   const kept = settled.current?.account === account ? settled.current.answer : null;
 
   let answer: UnfinishedSwitch | null;
-  if (pendingMode) {
+  if (pendingMode || !canChangeMode) {
     answer = null;
-  } else if (isReadingFuse || isReadingBase) {
+  } else if (isReading) {
     answer = kept;
   } else {
-    answer =
-      canChangeMode && isSpendModeSwitchUnfinished(mode, baseMode, pendingMode)
-        ? { mode, baseMode }
-        : null;
+    answer = isSpendModeSwitchUnfinished(mode, baseMode, pendingMode) ? { mode, baseMode } : null;
   }
-  // Kept only from renders React committed, and only once both reads settled or a switch is armed:
-  // a render React discards (an interrupted update, say) must not leave its answer behind.
-  const shouldKeep = !!pendingMode || (!isReadingFuse && !isReadingBase);
+  // Kept only from renders React committed, and only once both reads settled, a switch is armed
+  // or the mode cannot be changed: a render React discards (an interrupted update, say) must not
+  // leave its answer behind, and a null kept for the last two cannot be brought back mid-read.
+  const shouldKeep = !!pendingMode || !canChangeMode || !isReading;
   useEffect(() => {
     if (shouldKeep) settled.current = { account, answer };
   }, [shouldKeep, account, answer]);
+
+  // Ask Base again once for each Fuse answer it is behind. A read already under way answers later
+  // than that Fuse answer anyway, and a failed one is not retried in a loop.
+  const refetchBaseRef = useRef(refetchBase);
+  useEffect(() => {
+    refetchBaseRef.current = refetchBase;
+  });
+  const askedForFuseAnswer = useRef(0);
+  const shouldReadBase = isBaseBehind && !isFetchingBase && !isBasePaused;
+  useEffect(() => {
+    if (!shouldReadBase || askedForFuseAnswer.current === fuseUpdatedAt) return;
+    askedForFuseAnswer.current = fuseUpdatedAt;
+    void refetchBaseRef.current();
+  }, [shouldReadBase, fuseUpdatedAt]);
 
   return answer;
 };

@@ -12,17 +12,36 @@ let mockBaseMode: any;
 // Each read reports its own flight, so a read of anything else cannot hold the answer back.
 let mockFuseReading = false;
 let mockBaseReading = false;
+// Offline: the read waits with its cached answer, and is not fetching.
+let mockFusePaused = false;
+let mockBasePaused = false;
+// When each answer arrived. Base after Fuse unless a test says otherwise.
+let mockFuseUpdatedAt = 1;
+let mockBaseUpdatedAt = 2;
+const mockRefetchBase = jest.fn(() => Promise.resolve());
 let mockUsers: any[];
 let mockSafeAddress: string;
 let mockModuleAddress: string;
 const mockUseBaseSpendMode = jest.fn();
 jest.mock('@/hooks/useCardSpendRegistration', () => ({
-  useCardSpendRegistration: () => ({ ...mockRegistration, isFetching: mockFuseReading }),
+  useCardSpendRegistration: () => ({
+    ...mockRegistration,
+    isFetching: mockFuseReading,
+    isReadPaused: mockFusePaused,
+    updatedAt: mockFuseUpdatedAt,
+  }),
 }));
 jest.mock('@/hooks/useCardCreditPositions', () => ({
   useBaseSpendMode: (options: any) => {
     mockUseBaseSpendMode(options);
-    return { ...mockBaseMode, isFetching: mockBaseReading, moduleAddress: mockModuleAddress };
+    return {
+      ...mockBaseMode,
+      isFetching: mockBaseReading,
+      isReadPaused: mockBasePaused,
+      updatedAt: mockBaseUpdatedAt,
+      moduleAddress: mockModuleAddress,
+      refetch: mockRefetchBase,
+    };
   },
 }));
 jest.mock('@/hooks/useUser', () => ({
@@ -54,6 +73,11 @@ beforeEach(() => {
   mockUseBaseSpendMode.mockClear();
   mockFuseReading = false;
   mockBaseReading = false;
+  mockFusePaused = false;
+  mockBasePaused = false;
+  mockFuseUpdatedAt = 1;
+  mockBaseUpdatedAt = 2;
+  mockRefetchBase.mockClear();
   mockUsers = [{ userId: 'user-1', selected: true }];
   mockSafeAddress = '0xSafe1';
   mockModuleAddress = '0xModule1';
@@ -206,6 +230,77 @@ describe('while the reads are refetching', () => {
     expect(rerender()).toBeNull();
 
     // And it does not come back while that same read is still in flight.
+    mockRegistration = { mode: 'credit', pendingMode: null, canChangeMode: true };
+    expect(rerender()).toBeNull();
+  });
+
+  test('gives no false warning while Base waits offline with its old answer', () => {
+    mockRegistration = { mode: 'cash', pendingMode: null, canChangeMode: true };
+    mockBaseMode = { mode: 'cash', isLoading: false, isError: false };
+    expect(mount()).toBeNull();
+
+    // The switch worked; Fuse has the new mode, Base's refetch waits for the network.
+    mockRegistration = { mode: 'credit', pendingMode: null, canChangeMode: true };
+    mockBasePaused = true;
+    expect(rerender()).toBeNull();
+
+    mockBasePaused = false;
+    mockBaseMode = { mode: 'credit', isLoading: false, isError: false };
+    expect(rerender()).toBeNull();
+  });
+
+  test('keeps a real warning up while a read waits offline', () => {
+    expect(mount()).toEqual({ mode: 'credit', baseMode: 'cash' });
+    mockFusePaused = true;
+    expect(rerender()).toEqual({ mode: 'credit', baseMode: 'cash' });
+  });
+
+  test('gives no false warning when only the registration refreshed, and asks Base again', () => {
+    mockRegistration = { mode: 'cash', pendingMode: null, canChangeMode: true };
+    mockBaseMode = { mode: 'cash', isLoading: false, isError: false };
+    expect(mount()).toBeNull();
+
+    // Both sides moved elsewhere; only the registration has been read since.
+    mockRegistration = { mode: 'credit', pendingMode: null, canChangeMode: true };
+    mockFuseUpdatedAt = 3;
+    expect(rerender()).toBeNull();
+    expect(mockRefetchBase).toHaveBeenCalledTimes(1);
+
+    // Once only, even if that read fails and Base stays behind.
+    expect(rerender()).toBeNull();
+    expect(mockRefetchBase).toHaveBeenCalledTimes(1);
+
+    mockBaseMode = { mode: 'credit', isLoading: false, isError: false };
+    mockBaseUpdatedAt = 4;
+    expect(rerender()).toBeNull();
+  });
+
+  test('still warns when Base, asked again, keeps the old mode', () => {
+    expect(mount()).toEqual({ mode: 'credit', baseMode: 'cash' });
+
+    mockFuseUpdatedAt = 3;
+    expect(rerender()).toEqual({ mode: 'credit', baseMode: 'cash' });
+    expect(mockRefetchBase).toHaveBeenCalledTimes(1);
+
+    mockBaseUpdatedAt = 4;
+    expect(rerender()).toEqual({ mode: 'credit', baseMode: 'cash' });
+  });
+
+  test('does not ask Base again when the two answers agree', () => {
+    mockBaseMode = { mode: 'credit', isLoading: false, isError: false };
+    mockFuseUpdatedAt = 3;
+    expect(mount()).toBeNull();
+    expect(mockRefetchBase).not.toHaveBeenCalled();
+  });
+
+  test('drops a kept warning once the mode cannot be changed, even mid-read', () => {
+    expect(mount()).toEqual({ mode: 'credit', baseMode: 'cash' });
+
+    mockBaseReading = true;
+    mockRegistration = { mode: 'credit', pendingMode: null, canChangeMode: false };
+    expect(rerender()).toBeNull();
+
+    // And it does not come back if changing is allowed again while that read is in flight.
     mockRegistration = { mode: 'credit', pendingMode: null, canChangeMode: true };
     expect(rerender()).toBeNull();
   });
