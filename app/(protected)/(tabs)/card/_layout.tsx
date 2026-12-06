@@ -7,6 +7,8 @@ export default function CardLayout() {
       <Stack.Screen name="ready" />
       <Stack.Screen name="pending" />
       <Stack.Screen name="activate" />
+      {/* The cashback asset picker, once, right after the card is created (T-506). */}
+      <Stack.Screen name="cashback-asset" />
       {/* Rain sunset: the move to the new card, emptying the closing one, and the
           card the sunset closed. */}
       <Stack.Screen name="new-card" />

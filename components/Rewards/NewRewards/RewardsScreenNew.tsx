@@ -8,7 +8,7 @@ import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
 import BlackFridayPromotion from '@/components/Promotions/BlackFridayPromotion';
 import ReferralProgramModalNew from '@/components/Referral/ReferralProgramModalNew';
-import CashbackAssetEntryRow from '@/components/Rewards/CashbackAsset/CashbackAssetEntryRow';
+import CashbackRewardsEntryCard from '@/components/Rewards/CashbackAsset/CashbackRewardsEntryCard';
 import RewardsWelcomePopup from '@/components/Rewards/RewardsWelcomePopup';
 import {
   TAB_SUMMARY_ACTION_ROW,
@@ -350,9 +350,9 @@ export default function RewardsScreenNew() {
           onReferralsPress={openReferral}
         />
 
-        {/* What cashback and referral rewards are paid in (T-505): only for
-            users the server gives the picker to. */}
-        <CashbackAssetEntryRow />
+        {/* Cashback and referral rewards to claim (T-505, T-506): only for
+            users the server gives cashback assets to. */}
+        <CashbackRewardsEntryCard />
 
         <View className="mt-8">
           <TierBenefitsGrid

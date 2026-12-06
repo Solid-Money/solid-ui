@@ -1,15 +1,129 @@
 import {
   cashbackAssetButton,
-  envelopeColors,
+  cashbackAssetCardText,
+  cashbackClaimPlan,
+  cashbackRewardsEntrySubtitle,
+  cashbackTxUrl,
   fillCashbackAssetCopy,
+  formatExampleUsd,
+  formatPercent,
   formatResetDate,
+  formatRewardUsd,
+  formatTokenAmount,
+  groupCashbackHistory,
   initialCashbackAssetIndex,
+  isCashbackRewardsEmpty,
   mixHex,
+  onboardingNeedsSave,
   readCashbackAssetError,
+  readCashbackClaimError,
   withAlpha,
 } from '@/lib/cashbackAsset';
 
-import type { AvailableCashbackAssetState } from '@/lib/types/cashback-asset';
+import type {
+  AvailableCashbackAssetRewards,
+  AvailableCashbackAssetState,
+  CashbackAssetCopy,
+  CashbackAssetHistoryItem,
+  CashbackAssetOption,
+} from '@/lib/types/cashback-asset';
+
+/** The backend's default copy (libs/common app-config constants). */
+const copy: CashbackAssetCopy = {
+  pickerTitle: 'Get your cashback in',
+  onboardingTitle: 'Choose your cashback asset',
+  exampleLead: 'On every {example} of cashback',
+  exampleResult: 'You get {amount} in {asset}',
+  feeFreeNote: 'No fee. {asset} is the best deal.',
+  poolNote: 'The other {percent} buys FUSE for the referral rewards pool.',
+  feeFreeBadge: '100% · no fee',
+  confirmLabel: 'Get cashback in {asset}',
+  onboardingConfirmLabel: 'Continue',
+  selectedLabel: 'You get cashback in {asset}',
+  limitReachedLabel: 'You can change again on {date}',
+  pickerFootnote: 'Applies to future cashback only. Referral rewards are always paid in FUSE.',
+  onboardingFootnote:
+    'You can change this anytime in Rewards. Referral rewards are always paid in FUSE.',
+  unavailableBadge: 'Not available',
+  unavailableReason: 'Not available in your country',
+  unavailableTitle: 'Pick another asset',
+  unavailableNote: '{assets} are available to you.',
+  changedToast: 'Your cashback is now paid in {asset}',
+  entryTitle: 'Rewards to claim',
+  entrySubtitle: '{ready} ready · {pending} pending',
+  entryButton: 'Claim',
+  rewardsTitle: 'Your rewards',
+  readyLabel: 'Ready to claim',
+  pendingPill: '{amount} pending',
+  claimAllLabel: 'Claim all',
+  minClaimNote: 'Minimum to claim is {min}. You have {amount} so far.',
+  assetRowTitle: 'Cashback paid in {asset}',
+  assetRowFeeFree: 'You get 100% · no fee',
+  assetRowPartial: 'You get {percent}',
+  changeLabel: 'Change',
+  pendingSection: 'Pending',
+  claimLabel: 'Claim',
+  pendingStatus: 'Pending',
+  apyTag: '{apy} APY',
+  marketClosedTag: 'Market closed',
+  convertingTag: 'Converting',
+  marketClosedNote: 'Paid in {asset} when the market opens. Nothing for you to do.',
+  convertingNote: 'Converting to {asset}. Nothing for you to do.',
+  historyLink: 'Rewards history',
+  rewardsFootnote:
+    'Rewards arrive in their yield version (like soUSD), so they keep earning until you claim. APY changes with the market and is not guaranteed.',
+  emptyTitle: 'No rewards yet',
+  emptyBody:
+    'Pick the asset you want your cashback in, then spend with your card. Invite friends to earn FUSE too.',
+  emptyPickButton: 'Pick your cashback asset',
+  emptyInviteButton: 'Invite friends',
+  historyTitle: 'Rewards history',
+  filterAll: 'All',
+  filterCard: 'Card cashback',
+  filterReferral: 'Referrals',
+  sourceCard: 'Card cashback',
+  sourceReferral: 'Referral reward',
+  statusReady: 'Ready to claim',
+  statusClaimed: 'Claimed',
+  statusProcessing: 'Processing',
+  historyEmpty: 'No rewards here yet.',
+  claimTitle: 'Claim rewards',
+  claimAllSubtitle: "You're claiming everything that's ready.",
+  claimOneSubtitle: "You're claiming your {asset} rewards.",
+  totalLabel: 'Total',
+  claimNote: 'Goes to your Solid account.',
+  claimPendingNote:
+    "Goes to your Solid account. The {pending} still pending stays here until it's ready.",
+  claimConfirmLabel: 'Claim {amount}',
+  cancelLabel: 'Cancel',
+  successTitle: 'Rewards claimed',
+  successSubtitle: '{amount} is now in your Solid account.',
+  viewTransactionLabel: 'View transaction',
+  successButton: 'Done',
+  processingNote: 'Some of it is still being confirmed and shows in your account once it lands.',
+  failureTitle: "Claim didn't go through",
+  failureBody: 'Nothing was claimed and your rewards are safe. Try again in a moment.',
+  retryLabel: 'Try again',
+  closeLabel: 'Close',
+  pendingSheetTitle: '{asset} cashback is pending',
+  marketClosedBody:
+    'The stock market is closed right now. Your {amount} cashback is paid in {asset} as soon as it opens, then you can claim it. Nothing for you to do.',
+  convertingBody:
+    'Your {amount} cashback is being converted to {asset}. You can claim it as soon as it is ready. Nothing for you to do.',
+  gotItLabel: 'Got it',
+};
+
+const option = (overrides: Partial<CashbackAssetOption> & Pick<CashbackAssetOption, 'key'>) => ({
+  label: overrides.key,
+  description: '',
+  payoutToken: `so${overrides.key}`,
+  color: '#94F27F',
+  apyPercent: null,
+  feeFree: false,
+  available: true,
+  unavailableReason: null,
+  ...overrides,
+});
 
 const state = (
   overrides: Partial<AvailableCashbackAssetState> = {},
@@ -18,78 +132,295 @@ const state = (
   reason: 'team',
   current: {
     asset: 'BTC',
-    label: 'BTC',
+    label: 'Bitcoin',
     isDefault: false,
     chosenAt: '2027-03-02T00:00:00.000Z',
     unavailablePick: null,
   },
   assets: [
-    { key: 'FUSE', label: 'FUSE', description: '', payoutToken: 'soFUSE', color: '#94F27F' },
-    { key: 'BTC', label: 'BTC', description: '', payoutToken: 'soBTC', color: '#F7931A' },
-    { key: 'NVDA', label: 'NVIDIA', description: '', payoutToken: 'soNVDA', color: '#76B900' },
+    option({ key: 'FUSE', feeFree: true }),
+    option({ key: 'BTC', label: 'Bitcoin' }),
+    option({ key: 'NVDA', label: 'NVIDIA', available: false, unavailableReason: 'country' }),
+    option({ key: 'USD', label: 'USD' }),
   ],
-  copy: {
-    entryTitle: 'Cashback asset',
-    entrySubtitle: 'Get your cashback in {asset}',
-    pickerTitle: 'Cashback asset: {asset}',
-    pickerSubtitle: 'Once a month',
-    confirmLabel: 'Confirm',
-    selectedLabel: 'Selected',
-    limitReachedLabel: 'You can change again on {date}',
-    successTitle: '{asset} cashback — All set',
-    successSubtitle: 'Future purchases earn {asset} cashback',
-    successButton: 'Back',
-  },
+  copy,
   change: { allowed: true, remaining: 1, limit: 1, resetsAt: '2027-04-01T00:00:00.000Z' },
+  rules: { fuseShare: 0.1, exampleUsd: 10 },
   ...overrides,
 });
 
-describe('cashback asset picker rules', () => {
-  it('opens on the current asset', () => {
+const rewards = (
+  overrides: Partial<AvailableCashbackAssetRewards> = {},
+): AvailableCashbackAssetRewards => ({
+  available: true,
+  claimEnabled: true,
+  minClaimUsd: 1,
+  maxClaimUsd: 0,
+  readyUsd: 47.32,
+  pendingUsd: 9,
+  processingUsd: 0,
+  current: { asset: 'USD', label: 'USD', feeFree: false, userPercent: 90 },
+  claimable: [
+    {
+      asset: 'USD',
+      label: 'USD',
+      payoutToken: 'soUSD',
+      tokenAmount: '37.32',
+      usd: 37.32,
+      apyPercent: 7.5,
+      count: 4,
+      claimable: true,
+    },
+    {
+      asset: 'EUR',
+      label: 'EUR',
+      payoutToken: 'soEUR',
+      tokenAmount: '8.6',
+      usd: 10,
+      apyPercent: null,
+      count: 1,
+      claimable: true,
+    },
+    {
+      asset: 'BTC',
+      label: 'Bitcoin',
+      payoutToken: 'soBTC',
+      tokenAmount: '0.0000912',
+      usd: 6,
+      apyPercent: null,
+      count: 1,
+      claimable: false,
+    },
+  ],
+  pending: [
+    {
+      asset: 'AAPL',
+      label: 'Apple',
+      payoutToken: 'soAAPL',
+      usd: 9,
+      reason: 'market_closed',
+      count: 1,
+    },
+  ],
+  processing: [],
+  hasHistory: true,
+  copy,
+  ...overrides,
+});
+
+describe('cashback asset picker', () => {
+  it('opens on the current asset, else the first one the user may pick', () => {
     expect(initialCashbackAssetIndex(state())).toBe(1);
     expect(
       initialCashbackAssetIndex(state({ current: { ...state().current, asset: 'EUR' } })),
     ).toBe(0);
+    const blockedFirst = state({
+      current: { ...state().current, asset: 'EUR' },
+      assets: [option({ key: 'NVDA', available: false }), option({ key: 'USD' })],
+    });
+    expect(initialCashbackAssetIndex(blockedFirst)).toBe(1);
   });
 
-  it('dims the button on the current asset, offers Confirm elsewhere', () => {
-    expect(cashbackAssetButton(state(), 'BTC')).toEqual({
+  it('works out the example: 100% with no fee for FUSE, 90% elsewhere', () => {
+    const fuse = cashbackAssetCardText(state(), state().assets[0]);
+    expect(fuse).toMatchObject({
+      badge: '100% · no fee',
+      lead: 'On every $10 of cashback',
+      headline: 'You get $10 in FUSE',
+      note: 'No fee. FUSE is the best deal.',
+    });
+    const btc = cashbackAssetCardText(state(), state().assets[1]);
+    expect(btc).toMatchObject({
+      badge: '90%',
+      headline: 'You get $9 in Bitcoin',
+      note: 'The other 10% buys FUSE for the referral rewards pool.',
+    });
+  });
+
+  it('says why a blocked asset cannot be picked, and what can', () => {
+    expect(cashbackAssetCardText(state(), state().assets[2])).toEqual({
+      badge: 'Not available',
+      cardLine: 'Not available in your country',
+      lead: 'Not available in your country',
+      headline: 'Pick another asset',
+      note: 'FUSE, Bitcoin and USD are available to you.',
+    });
+  });
+
+  it('labels the settings button for each case', () => {
+    const [fuse, btc, nvda] = state().assets;
+    expect(cashbackAssetButton(state(), btc)).toEqual({
       kind: 'selected',
-      label: 'Selected',
+      label: 'You get cashback in Bitcoin',
       disabled: true,
     });
-    expect(cashbackAssetButton(state(), 'NVDA')).toEqual({
+    expect(cashbackAssetButton(state(), fuse)).toEqual({
       kind: 'confirm',
-      label: 'Confirm',
+      label: 'Get cashback in FUSE',
       disabled: false,
     });
-  });
-
-  it('says when changes reset once the month is used', () => {
+    expect(cashbackAssetButton(state(), nvda)).toMatchObject({
+      kind: 'unavailable',
+      disabled: true,
+    });
     const used = state({
       change: { allowed: false, remaining: 0, limit: 1, resetsAt: '2027-04-01T00:00:00.000Z' },
     });
-    expect(cashbackAssetButton(used, 'FUSE')).toEqual({
+    expect(cashbackAssetButton(used, fuse)).toEqual({
       kind: 'limit',
       label: 'You can change again on Apr 1',
       disabled: true,
     });
   });
 
-  it('fills copy and formats the reset date in UTC', () => {
+  it('continues in onboarding on any asset the user may pick', () => {
+    const [, btc, nvda] = state().assets;
+    expect(cashbackAssetButton(state(), btc, 'onboarding')).toEqual({
+      kind: 'continue',
+      label: 'Continue',
+      disabled: false,
+    });
+    expect(cashbackAssetButton(state(), nvda, 'onboarding').disabled).toBe(true);
+  });
+
+  it('saves a first pick even of the current asset, later only a different one', () => {
+    const never = state({ current: { ...state().current, chosenAt: null } });
+    expect(onboardingNeedsSave(never, 'BTC')).toBe(true);
+    expect(onboardingNeedsSave(state(), 'BTC')).toBe(false);
+    expect(onboardingNeedsSave(state(), 'FUSE')).toBe(true);
+  });
+});
+
+describe('cashback rewards', () => {
+  it('claims everything claimable, leaving out what no transfer pays yet', () => {
+    const plan = cashbackClaimPlan(rewards());
+    expect(plan.groups.map(group => group.asset)).toEqual(['USD', 'EUR']);
+    expect(plan.usd).toBe(47.32);
+    expect(plan.blocked).toBeNull();
+  });
+
+  it('claims one asset', () => {
+    expect(cashbackClaimPlan(rewards(), 'EUR')).toMatchObject({ usd: 10, blocked: null });
+    expect(cashbackClaimPlan(rewards(), 'BTC')).toMatchObject({ usd: 0, blocked: 'nothing' });
+  });
+
+  it('blocks below the minimum, above the maximum and while claims are off', () => {
+    expect(cashbackClaimPlan(rewards({ minClaimUsd: 50 })).blocked).toBe('below_minimum');
+    expect(cashbackClaimPlan(rewards({ maxClaimUsd: 20 })).blocked).toBe('above_maximum');
+    expect(cashbackClaimPlan(rewards({ maxClaimUsd: 0 })).blocked).toBeNull();
+    expect(cashbackClaimPlan(rewards({ claimEnabled: false })).blocked).toBe('disabled');
+  });
+
+  it('shows the empty state only with nothing earned, in flight or in history', () => {
+    expect(isCashbackRewardsEmpty(rewards())).toBe(false);
+    expect(
+      isCashbackRewardsEmpty(
+        rewards({ claimable: [], pending: [], processing: [], hasHistory: false }),
+      ),
+    ).toBe(true);
+    expect(
+      isCashbackRewardsEmpty(
+        rewards({ claimable: [], pending: [], processing: [], hasHistory: true }),
+      ),
+    ).toBe(false);
+  });
+
+  it("writes the Rewards tab card's line", () => {
+    expect(cashbackRewardsEntrySubtitle(rewards())).toBe('$47.32 ready · $9.00 pending');
+  });
+
+  it('groups the history by month, with the year for another year', () => {
+    const item = (id: string, earnedAt: string): CashbackAssetHistoryItem => ({
+      id,
+      source: 'card_cashback',
+      asset: 'USD',
+      label: 'USD',
+      payoutToken: 'soUSD',
+      usd: 1,
+      tokenAmount: '1',
+      status: 'ready',
+      pendingReason: null,
+      earnedAt,
+      claimedAt: null,
+      txHash: null,
+      chainId: null,
+    });
+    const sections = groupCashbackHistory(
+      [
+        item('a', '2027-12-20T12:00:00.000Z'),
+        item('b', '2027-12-05T12:00:00.000Z'),
+        item('c', '2027-11-15T12:00:00.000Z'),
+        item('d', '2026-12-15T12:00:00.000Z'),
+        item('e', 'not a date'),
+      ],
+      new Date('2027-12-25T12:00:00.000Z'),
+    );
+    expect(
+      sections.map(section => [section.title, section.entries.map(entry => entry.id)]),
+    ).toEqual([
+      ['December', ['a', 'b']],
+      ['November', ['c']],
+      ['December 2026', ['d']],
+    ]);
+  });
+
+  it('reads a refused claim', async () => {
+    const refused = await readCashbackClaimError(
+      new Response(
+        JSON.stringify({
+          message: 'Minimum to claim is $1.00',
+          code: 'CASHBACK_ASSET_CLAIM_BELOW_MINIMUM',
+        }),
+        { status: 400 },
+      ),
+    );
+    expect(refused).toEqual({
+      status: 400,
+      code: 'CASHBACK_ASSET_CLAIM_BELOW_MINIMUM',
+      message: 'Minimum to claim is $1.00',
+    });
+    expect(await readCashbackClaimError(new Error('offline'))).toEqual({
+      status: null,
+      code: null,
+      message: null,
+    });
+  });
+});
+
+describe('cashback formatting', () => {
+  it('fills copy and drops a placeholder with no value', () => {
     expect(fillCashbackAssetCopy('{asset} cashback — {asset}', { asset: 'FUSE' })).toBe(
       'FUSE cashback — FUSE',
     );
+    expect(fillCashbackAssetCopy('Claim {amount}', {})).toBe('Claim ');
+  });
+
+  it('formats money, percentages, token amounts and dates', () => {
+    expect(formatRewardUsd(47.3)).toBe('$47.30');
+    expect(formatRewardUsd(1234.5)).toBe('$1,234.50');
+    expect(formatRewardUsd(Number.NaN)).toBe('$0.00');
+    expect(formatExampleUsd(9)).toBe('$9');
+    expect(formatExampleUsd(9.5)).toBe('$9.50');
+    expect(formatPercent(0.1)).toBe('10%');
+    expect(formatPercent(7.5, false)).toBe('7.5%');
+    expect(formatTokenAmount('1070', 'soFUSE')).toBe('1,070.00 soFUSE');
+    expect(formatTokenAmount('0.0166', 'soAAPL')).toBe('0.0166 soAAPL');
+    expect(formatTokenAmount(null, 'soBTC')).toBe('soBTC');
     expect(formatResetDate('2027-12-01T00:00:00.000Z')).toBe('Dec 1');
     expect(formatResetDate('nope')).toBe('');
     expect(formatResetDate(null)).toBe('');
   });
 
-  it('mixes colours and falls back on a bad one', () => {
+  it("links a claim's transfer on its chain's explorer", () => {
+    expect(cashbackTxUrl(8453, '0xabc')).toBe('https://basescan.org/tx/0xabc');
+    expect(cashbackTxUrl(122, '0xabc')).toMatch(/\/tx\/0xabc$/);
+    expect(cashbackTxUrl(null, '0xabc')).toBeUndefined();
+    expect(cashbackTxUrl(1234567, '0xabc')).toBeUndefined();
+  });
+
+  it('mixes colours', () => {
     expect(mixHex('#000000', '#FFFFFF', 0.5)).toBe('#808080');
     expect(withAlpha('#94F27F', 1)).toBe('#94f27fff');
-    expect(envelopeColors('not-a-colour').pocketBottom).toBe('#FFFFFF');
-    expect(envelopeColors('not-a-colour').pocketTop).toBe(mixHex('#94F27F', '#FFFFFF', 0.25));
   });
 
   it('reads a refused change', async () => {

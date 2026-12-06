@@ -1,14 +1,20 @@
+import { base } from 'viem/chains';
+
+import { explorerUrls } from '@/constants/explorers';
 import {
+  type AvailableCashbackAssetRewards,
   type AvailableCashbackAssetState,
   CASHBACK_ASSET_ERROR_CODES,
-  type CashbackAssetCopy,
+  type CashbackAssetHistoryItem,
   type CashbackAssetKey,
+  type CashbackAssetOption,
+  type CashbackAssetRewardGroup,
 } from '@/lib/types/cashback-asset';
 
 /**
- * The cashback asset picker's rules (T-505), kept free of React so they are
- * tested once. Every name, colour and line of text comes from the API; only
- * each asset's coin artwork is bundled (`constants/cashbackAssetIcons.ts`).
+ * The cashback asset picker's and rewards screens' rules (T-505, T-506), kept
+ * free of React so they are tested once. Every name, colour, number and line
+ * of text comes from the API.
  */
 
 /** The brand green, used when a colour from the API cannot be read. */
@@ -39,25 +45,13 @@ export const withAlpha = (hex: string, alpha: number): string =>
     .padStart(2, '0')}`;
 
 /**
- * The envelope's colours for an asset: the pocket fades from the asset's
- * colour at the top to white at the bottom, the back panel behind the coin is
- * a deeper tint of it.
+ * A line of copy with its placeholders (`{asset}`, `{amount}`, ...) filled
+ * in. A placeholder with no value is dropped rather than shown in braces.
  */
-export const envelopeColors = (color: string) => ({
-  pocketTop: mixHex(color, '#FFFFFF', 0.25),
-  pocketMid: mixHex(color, '#FFFFFF', 0.72),
-  pocketBottom: '#FFFFFF',
-  backTop: mixHex(color, '#FFFFFF', 0.1),
-  backBottom: mixHex(color, '#FFFFFF', 0.45),
-  glow: withAlpha(color, 0.35),
-});
-
-/** A line of copy with `{asset}` and `{date}` filled in. */
 export const fillCashbackAssetCopy = (
   template: string,
-  values: { asset?: string; date?: string },
-): string =>
-  template.replace(/\{asset\}/g, values.asset ?? '').replace(/\{date\}/g, values.date ?? '');
+  values: Record<string, string | undefined>,
+): string => template.replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? '');
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -69,28 +63,126 @@ export const formatResetDate = (iso: string | null | undefined): string => {
   return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}`;
 };
 
-/** Where the carousel opens: on the user's current asset, else the first card. */
-export const initialCashbackAssetIndex = (state: AvailableCashbackAssetState): number =>
-  Math.max(
-    0,
-    state.assets.findIndex(entry => entry.key === state.current.asset),
-  );
+/** "$47.32": a reward, to the cent. */
+export const formatRewardUsd = (value: number): string =>
+  `$${(Number.isFinite(value) ? value : 0).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 
-export type CashbackAssetButton =
-  | { kind: 'confirm'; label: string; disabled: false }
-  | { kind: 'selected' | 'limit'; label: string; disabled: true };
+/** "$9", "$10" or "$9.50": the picker's example, without cents when whole. */
+export const formatExampleUsd = (value: number): string => {
+  const rounded = Math.round(value * 100) / 100;
+  return Number.isInteger(rounded)
+    ? `$${rounded.toLocaleString('en-US')}`
+    : formatRewardUsd(rounded);
+};
+
+/** "10%" for 0.1; "7.5%" for 7.5 with `fromFraction` false. */
+export const formatPercent = (value: number, fromFraction = true): string =>
+  `${(Math.round((fromFraction ? value * 100 : value) * 100) / 100).toLocaleString('en-US')}%`;
+
+/** "FUSE, USD, EUR and Bitcoin". */
+export const joinNames = (names: string[]): string =>
+  names.length <= 1
+    ? names.join('')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 /**
- * The button under the card in view: Confirm, or dimmed — the user's current
- * asset ("Selected"), or the month's changes used ("You can change again on…").
+ * Where the carousel opens: on the user's current asset, else the first one
+ * they may pick, else the first card.
+ */
+export const initialCashbackAssetIndex = (state: AvailableCashbackAssetState): number => {
+  const current = state.assets.findIndex(entry => entry.key === state.current.asset);
+  if (current !== -1) return current;
+  return Math.max(
+    0,
+    state.assets.findIndex(entry => entry.available),
+  );
+};
+
+/** What the picker says under the card in view: the example, or why it can't be picked. */
+export interface CashbackAssetCardText {
+  /** The tag on the card's corner: "90%", "100% · no fee", "Not available". */
+  badge: string;
+  /** Replaces the card's own line when it can't be picked. */
+  cardLine: string | null;
+  lead: string;
+  headline: string;
+  note: string;
+}
+
+export const cashbackAssetCardText = (
+  state: AvailableCashbackAssetState,
+  option: CashbackAssetOption,
+): CashbackAssetCardText => {
+  const { copy, rules } = state;
+  if (!option.available) {
+    return {
+      badge: copy.unavailableBadge,
+      cardLine: copy.unavailableReason,
+      lead: copy.unavailableReason,
+      headline: copy.unavailableTitle,
+      note: fillCashbackAssetCopy(copy.unavailableNote, {
+        assets: joinNames(state.assets.filter(entry => entry.available).map(entry => entry.label)),
+      }),
+    };
+  }
+  const userShare = option.feeFree ? 1 : 1 - rules.fuseShare;
+  return {
+    badge: option.feeFree ? copy.feeFreeBadge : formatPercent(userShare),
+    cardLine: null,
+    lead: fillCashbackAssetCopy(copy.exampleLead, {
+      example: formatExampleUsd(rules.exampleUsd),
+    }),
+    headline: fillCashbackAssetCopy(copy.exampleResult, {
+      amount: formatExampleUsd(rules.exampleUsd * userShare),
+      asset: option.label,
+    }),
+    note: option.feeFree
+      ? fillCashbackAssetCopy(copy.feeFreeNote, { asset: option.label })
+      : fillCashbackAssetCopy(copy.poolNote, { percent: formatPercent(rules.fuseShare) }),
+  };
+};
+
+export type CashbackAssetPickerVariant = 'settings' | 'onboarding';
+
+export type CashbackAssetButton =
+  | { kind: 'confirm' | 'continue'; label: string; disabled: false }
+  | { kind: 'selected' | 'limit' | 'unavailable'; label: string; disabled: true };
+
+/**
+ * The button under the card in view.
+ *
+ * - Settings: "Get cashback in Bitcoin", or dimmed: the user's current asset
+ *   ("You get cashback in FUSE"), the month's changes used ("You can change
+ *   again on…"), or an asset blocked where they live.
+ * - Onboarding: "Continue", which takes the card in view, even the current
+ *   one (a first pick is free); dimmed only on a blocked asset.
  */
 export const cashbackAssetButton = (
   state: AvailableCashbackAssetState,
-  inView: CashbackAssetKey | undefined,
+  inView: CashbackAssetOption | undefined,
+  variant: CashbackAssetPickerVariant = 'settings',
 ): CashbackAssetButton => {
-  const copy: CashbackAssetCopy = state.copy;
-  if (!inView || inView === state.current.asset) {
-    return { kind: 'selected', label: copy.selectedLabel, disabled: true };
+  const { copy } = state;
+  const asset = inView?.label ?? state.current.label;
+  if (inView && !inView.available) {
+    return {
+      kind: 'unavailable',
+      label: fillCashbackAssetCopy(copy.confirmLabel, { asset }),
+      disabled: true,
+    };
+  }
+  if (variant === 'onboarding') {
+    return { kind: 'continue', label: copy.onboardingConfirmLabel, disabled: false };
+  }
+  if (!inView || inView.key === state.current.asset) {
+    return {
+      kind: 'selected',
+      label: fillCashbackAssetCopy(copy.selectedLabel, { asset }),
+      disabled: true,
+    };
   }
   if (!state.change.allowed) {
     return {
@@ -101,8 +193,22 @@ export const cashbackAssetButton = (
       disabled: true,
     };
   }
-  return { kind: 'confirm', label: copy.confirmLabel, disabled: false };
+  return {
+    kind: 'confirm',
+    label: fillCashbackAssetCopy(copy.confirmLabel, { asset }),
+    disabled: false,
+  };
 };
+
+/**
+ * Whether Continue in onboarding needs to save anything: a user who never
+ * picked records their first pick, even of the asset they are on; one who
+ * picked already only saves a different one.
+ */
+export const onboardingNeedsSave = (
+  state: AvailableCashbackAssetState,
+  inView: CashbackAssetKey,
+): boolean => state.current.chosenAt === null || inView !== state.current.asset;
 
 /** A refused change, read from the API's answer. */
 export interface CashbackAssetError {
@@ -133,5 +239,162 @@ export const readCashbackAssetError = async (error: unknown): Promise<CashbackAs
     message,
     resetsAt: typeof body.resetsAt === 'string' ? body.resetsAt : null,
     limitReached: code === CASHBACK_ASSET_ERROR_CODES.LIMIT_REACHED || error.status === 429,
+  };
+};
+
+// --- Rewards (T-506) --------------------------------------------------------
+
+/**
+ * "1,070.00 soFUSE", "9.90 soUSD", "0.0166 soAAPL": a token amount, with two
+ * decimals from 1 up and four significant ones below it.
+ */
+export const formatTokenAmount = (amount: string | null, token: string): string => {
+  const value = Number(amount);
+  if (!amount || !Number.isFinite(value)) return token;
+  if (value >= 1 || value === 0) {
+    return `${value.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })} ${token}`;
+  }
+  return `${value.toLocaleString('en-US', {
+    maximumSignificantDigits: 4,
+    minimumSignificantDigits: 3,
+  })} ${token}`;
+};
+
+export type CashbackClaimBlock = 'disabled' | 'nothing' | 'below_minimum' | 'above_maximum';
+
+export interface CashbackClaimPlan {
+  /** The groups the claim would send. */
+  groups: (CashbackAssetRewardGroup & { claimable: boolean })[];
+  usd: number;
+  /** Why it cannot go ahead; null when it can. The server checks the same. */
+  blocked: CashbackClaimBlock | null;
+}
+
+const roundUsd = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+
+/**
+ * What a claim of every ready asset (or only `asset`) would send, and whether
+ * the settings let it: only assets a transfer pays (`claimable`), at least the
+ * minimum, at most the maximum.
+ */
+export const cashbackClaimPlan = (
+  view: AvailableCashbackAssetRewards,
+  asset?: CashbackAssetKey,
+): CashbackClaimPlan => {
+  const groups = view.claimable.filter(
+    group => group.claimable && (asset === undefined || group.asset === asset),
+  );
+  const usd = roundUsd(groups.reduce((sum, group) => sum + group.usd, 0));
+  let blocked: CashbackClaimBlock | null = null;
+  if (!view.claimEnabled) blocked = 'disabled';
+  else if (groups.length === 0 || usd <= 0) blocked = 'nothing';
+  else if (usd < view.minClaimUsd) blocked = 'below_minimum';
+  else if (view.maxClaimUsd > 0 && usd > view.maxClaimUsd) blocked = 'above_maximum';
+  return { groups, usd, blocked };
+};
+
+/** Nothing earned yet, nothing in flight and no history: the empty state. */
+export const isCashbackRewardsEmpty = (view: AvailableCashbackAssetRewards): boolean =>
+  view.claimable.length === 0 &&
+  view.pending.length === 0 &&
+  view.processing.length === 0 &&
+  !view.hasHistory;
+
+/** The Rewards tab card's subtitle: "$47.32 ready · $9.00 pending". */
+export const cashbackRewardsEntrySubtitle = (view: AvailableCashbackAssetRewards): string =>
+  fillCashbackAssetCopy(view.copy.entrySubtitle, {
+    ready: formatRewardUsd(view.readyUsd),
+    pending: formatRewardUsd(view.pendingUsd),
+  });
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** "Dec 5", in the user's own time zone (when they earned it). */
+export const formatHistoryDate = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+};
+
+/**
+ * The history in month sections, newest first: "December", or "December
+ * 2025" for a month of another year than `now`'s.
+ */
+export const groupCashbackHistory = (
+  entries: CashbackAssetHistoryItem[],
+  now: Date = new Date(),
+): { key: string; title: string; entries: CashbackAssetHistoryItem[] }[] => {
+  const sections: { key: string; title: string; entries: CashbackAssetHistoryItem[] }[] = [];
+  for (const entry of entries) {
+    const date = new Date(entry.earnedAt);
+    if (Number.isNaN(date.getTime())) continue;
+    const key = `${date.getFullYear()}-${date.getMonth()}`;
+    let section = sections[sections.length - 1];
+    if (!section || section.key !== key) {
+      const month = MONTH_NAMES[date.getMonth()];
+      section = {
+        key,
+        title: date.getFullYear() === now.getFullYear() ? month : `${month} ${date.getFullYear()}`,
+        entries: [],
+      };
+      sections.push(section);
+    }
+    section.entries.push(entry);
+  }
+  return sections;
+};
+
+/**
+ * A claim's transfer on its chain's explorer: Blockscout where the app has
+ * one (Fuse), Basescan for Base, as the card's own transactions link.
+ */
+export const cashbackTxUrl = (
+  chainId: number | null | undefined,
+  hash: string | null | undefined,
+): string | undefined => {
+  if (!chainId || !hash) return undefined;
+  const explorer =
+    explorerUrls[chainId]?.blockscout ??
+    (chainId === base.id ? base.blockExplorers.default.url : undefined);
+  return explorer ? `${explorer}/tx/${hash}` : undefined;
+};
+
+/** A refused or failed claim, read from the API's answer. */
+export interface CashbackClaimError {
+  status: number | null;
+  code: string | null;
+  message: string | null;
+}
+
+export const readCashbackClaimError = async (error: unknown): Promise<CashbackClaimError> => {
+  if (typeof Response === 'undefined' || !(error instanceof Response)) {
+    return { status: null, code: null, message: null };
+  }
+  let body: { message?: unknown; code?: unknown } = {};
+  try {
+    body = await error.clone().json();
+  } catch {
+    // Not JSON: the status alone.
+  }
+  return {
+    status: error.status,
+    code: typeof body.code === 'string' ? body.code : null,
+    message: typeof body.message === 'string' && body.message.trim() ? body.message : null,
   };
 };

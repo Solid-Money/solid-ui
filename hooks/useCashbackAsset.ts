@@ -1,15 +1,40 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { type Href } from 'expo-router';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
-import { chooseCashbackAsset, fetchCashbackAsset } from '@/lib/api/cashback-asset';
-import { readCashbackAssetError } from '@/lib/cashbackAsset';
+import {
+  chooseCashbackAsset,
+  claimCashbackAssetRewards,
+  fetchCashbackAsset,
+  fetchCashbackAssetHistory,
+  fetchCashbackAssetRewards,
+} from '@/lib/api/cashback-asset';
+import { readCashbackAssetError, readCashbackClaimError } from '@/lib/cashbackAsset';
 import { withRefreshToken } from '@/lib/utils';
 import { useUserStore } from '@/store/useUserStore';
 
-import type { CashbackAssetKey, CashbackAssetState } from '@/lib/types/cashback-asset';
+import type {
+  CashbackAssetHistoryFilter,
+  CashbackAssetKey,
+  CashbackAssetPickerSource,
+  CashbackAssetRewardsView,
+  CashbackAssetState,
+} from '@/lib/types/cashback-asset';
 
 export const cashbackAssetQueryKey = (userId?: string) => ['cashback-asset', userId] as const;
+export const cashbackRewardsQueryKey = (userId?: string) =>
+  ['cashback-asset', userId, 'rewards'] as const;
+const historyQueryKey = (userId: string | undefined, source: CashbackAssetHistoryFilter) =>
+  ['cashback-asset', userId, 'history', source] as const;
+
+/** The history's page size: a screenful and a little more. */
+const HISTORY_PAGE = 30;
+
+const useSelectedUserId = () =>
+  useUserStore(state => state.users.find(user => user.selected)?.userId);
 
 /**
  * The cashback asset picker (T-505): which assets the user may take their
@@ -22,7 +47,7 @@ export const cashbackAssetQueryKey = (userId?: string) => ['cashback-asset', use
  * shows for a user the server says has the picker.
  */
 export const useCashbackAsset = ({ enabled = true }: { enabled?: boolean } = {}) => {
-  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
+  const userId = useSelectedUserId();
   const query = useQuery<CashbackAssetState>({
     queryKey: cashbackAssetQueryKey(userId),
     queryFn: () => withRefreshToken(() => fetchCashbackAsset()),
@@ -39,25 +64,58 @@ export const useCashbackAsset = ({ enabled = true }: { enabled?: boolean } = {})
 };
 
 /**
+ * Card onboarding's one-time cashback asset step (T-506). Given where the
+ * flow would go once the card is created, it returns the picker first for a
+ * user who has it and has never picked, carrying where to go after it;
+ * everyone else goes straight on. While the picker's state is still loading,
+ * or could not be read, the step is skipped rather than holding up the card.
+ */
+export const useCardOnboardingCashbackStep = ({ enabled = true }: { enabled?: boolean } = {}) => {
+  const { state } = useCashbackAsset({ enabled });
+  return useCallback(
+    (next: 'card' | 'activate', fallback: Href): Href =>
+      enabled && state && state.current.chosenAt === null
+        ? ({ pathname: path.CARD_CASHBACK_ASSET as string, params: { next } } as Href)
+        : fallback,
+    [enabled, state],
+  );
+};
+
+/**
  * Move the user to an asset, for rewards earned from now on. On success the
  * picker's state is replaced with the server's answer (the new current asset
  * and what is left of the month's changes).
  */
 export const useChooseCashbackAsset = () => {
   const queryClient = useQueryClient();
-  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
+  const userId = useSelectedUserId();
   return useMutation({
-    mutationFn: ({ asset }: { asset: CashbackAssetKey; from: CashbackAssetKey }) =>
-      withRefreshToken(() => chooseCashbackAsset(asset)),
-    onSuccess: (next, { asset, from }) => {
+    mutationFn: ({
+      asset,
+    }: {
+      asset: CashbackAssetKey;
+      from: CashbackAssetKey;
+      /** The user had never picked: this is their first pick. */
+      firstPick: boolean;
+      source: CashbackAssetPickerSource;
+    }) => withRefreshToken(() => chooseCashbackAsset(asset)),
+    onSuccess: (next, { asset, from, firstPick, source }) => {
       queryClient.setQueryData(cashbackAssetQueryKey(userId), next);
-      track(TRACKING_EVENTS.CASHBACK_ASSET_CHANGE_COMPLETED, { asset, from });
+      // The rewards screen names the current asset and its share.
+      void queryClient.invalidateQueries({ queryKey: cashbackRewardsQueryKey(userId) });
+      track(
+        firstPick
+          ? TRACKING_EVENTS.CASHBACK_ASSET_PICKED
+          : TRACKING_EVENTS.CASHBACK_ASSET_CHANGE_COMPLETED,
+        { asset, from, source },
+      );
     },
-    onError: async (error, { asset, from }) => {
+    onError: async (error, { asset, from, source }) => {
       const reason = await readCashbackAssetError(error);
       track(TRACKING_EVENTS.CASHBACK_ASSET_CHANGE_FAILED, {
         asset,
         from,
+        source,
         status: reason.status,
         code: reason.code,
       });
@@ -66,6 +124,96 @@ export const useChooseCashbackAsset = () => {
       if (reason.status !== null) {
         void queryClient.invalidateQueries({ queryKey: cashbackAssetQueryKey(userId) });
       }
+    },
+  });
+};
+
+/**
+ * Your rewards (T-506): what is ready to claim per asset, what is pending and
+ * why, the claim settings and every line of text. Fails closed like the
+ * picker: `rewards` is undefined until the server says the user has it. A
+ * refresh that fails afterwards (the one after a claim, say) keeps the last
+ * answer, so the screen and its sheets stay up rather than sending the user
+ * back to Rewards.
+ */
+export const useCashbackAssetRewards = ({ enabled = true }: { enabled?: boolean } = {}) => {
+  const userId = useSelectedUserId();
+  const query = useQuery<CashbackAssetRewardsView>({
+    queryKey: cashbackRewardsQueryKey(userId),
+    queryFn: () => withRefreshToken(() => fetchCashbackAssetRewards()),
+    enabled: enabled && !!userId,
+    staleTime: 30 * 1000,
+    retry: 1,
+  });
+  const view = query.data;
+  return {
+    ...query,
+    rewards: view?.available ? view : undefined,
+  };
+};
+
+/** The rewards history, newest first, one page at a time. */
+export const useCashbackAssetHistory = (source: CashbackAssetHistoryFilter) => {
+  const userId = useSelectedUserId();
+  return useInfiniteQuery({
+    queryKey: historyQueryKey(userId, source),
+    queryFn: ({ pageParam }) =>
+      withRefreshToken(() =>
+        fetchCashbackAssetHistory({ source, before: pageParam, limit: HISTORY_PAGE }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: page => page.nextCursor,
+    enabled: !!userId,
+    staleTime: 30 * 1000,
+  });
+};
+
+/**
+ * Claim every ready asset, or one. Whatever happens, the rewards and history
+ * are read again: a claim moves rows even when part of it fails.
+ */
+export const useClaimCashbackAssetRewards = () => {
+  const queryClient = useQueryClient();
+  const userId = useSelectedUserId();
+  const refresh = () =>
+    queryClient.invalidateQueries({
+      predicate: query =>
+        query.queryKey[0] === 'cashback-asset' &&
+        query.queryKey[1] === userId &&
+        (query.queryKey[2] === 'rewards' || query.queryKey[2] === 'history'),
+    });
+  return useMutation({
+    mutationFn: ({
+      assets,
+    }: {
+      assets: CashbackAssetKey[] | undefined;
+      scope: 'all' | 'asset';
+      usd: number;
+    }) => withRefreshToken(() => claimCashbackAssetRewards(assets)),
+    onMutate: ({ assets, scope, usd }) => {
+      track(TRACKING_EVENTS.CASHBACK_ASSET_CLAIM_STARTED, { scope, assets, usd });
+    },
+    onSuccess: (result, { scope }) => {
+      track(TRACKING_EVENTS.CASHBACK_ASSET_CLAIM_COMPLETED, {
+        scope,
+        claim_id: result.claimId,
+        claimed_usd: result.claimedUsd,
+        processing_usd: result.processingUsd,
+        failed_usd: result.failedUsd,
+        assets: result.results.map(entry => `${entry.asset}:${entry.status}`),
+      });
+    },
+    onError: async (error, { scope, usd }) => {
+      const reason = await readCashbackClaimError(error);
+      track(TRACKING_EVENTS.CASHBACK_ASSET_CLAIM_FAILED, {
+        scope,
+        usd,
+        status: reason.status,
+        code: reason.code,
+      });
+    },
+    onSettled: () => {
+      void refresh();
     },
   });
 };
