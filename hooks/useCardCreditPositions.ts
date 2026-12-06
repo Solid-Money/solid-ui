@@ -606,6 +606,8 @@ export const useBaseSpendMode = ({
   isError: boolean;
   /** This Safe's Base mode read is in flight, a background refetch included. */
   isFetching: boolean;
+  /** The Base module the mode is read from: the backend's, which can change while the app is open. */
+  moduleAddress: Address | undefined;
   refetch: () => Promise<unknown>;
 } => {
   const { user } = useUser();
@@ -639,6 +641,7 @@ export const useBaseSpendMode = ({
     // only a gate that never answered leaves Base unreadable.
     isError: enabled && !hasAnswer && (isGateUnanswered || (canRead && query.isError)),
     isFetching: query.isFetching,
+    moduleAddress,
     // Only what failed: a manual refetch ignores `enabled` and would read without an address.
     refetch: () =>
       isGateError ? refetchGate() : canRead ? query.refetch() : Promise.resolve(undefined),

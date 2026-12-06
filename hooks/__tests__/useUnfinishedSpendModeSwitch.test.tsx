@@ -14,6 +14,7 @@ let mockFuseReading = false;
 let mockBaseReading = false;
 let mockUsers: any[];
 let mockSafeAddress: string;
+let mockModuleAddress: string;
 const mockUseBaseSpendMode = jest.fn();
 jest.mock('@/hooks/useCardSpendRegistration', () => ({
   useCardSpendRegistration: () => ({ ...mockRegistration, isFetching: mockFuseReading }),
@@ -21,7 +22,7 @@ jest.mock('@/hooks/useCardSpendRegistration', () => ({
 jest.mock('@/hooks/useCardCreditPositions', () => ({
   useBaseSpendMode: (options: any) => {
     mockUseBaseSpendMode(options);
-    return { ...mockBaseMode, isFetching: mockBaseReading };
+    return { ...mockBaseMode, isFetching: mockBaseReading, moduleAddress: mockModuleAddress };
   },
 }));
 jest.mock('@/hooks/useUser', () => ({
@@ -55,6 +56,7 @@ beforeEach(() => {
   mockBaseReading = false;
   mockUsers = [{ userId: 'user-1', selected: true }];
   mockSafeAddress = '0xSafe1';
+  mockModuleAddress = '0xModule1';
   mockRegistration = { mode: 'credit', pendingMode: null, canChangeMode: true };
   mockBaseMode = { mode: 'cash', isLoading: false, isError: false };
 });
@@ -177,6 +179,20 @@ describe('while the reads are refetching', () => {
 
     mockRegistration = { mode: 'cash', pendingMode: null, canChangeMode: true };
     mockFuseReading = false;
+    mockBaseReading = false;
+    expect(rerender()).toBeNull();
+  });
+
+  test('does not carry a warning over to another Base module', () => {
+    expect(mount()).toEqual({ mode: 'credit', baseMode: 'cash' });
+
+    // The backend names another module: the Base read starts over, with no answer yet.
+    mockModuleAddress = '0xModule2';
+    mockBaseMode = { mode: null, isLoading: true, isError: false };
+    mockBaseReading = true;
+    expect(rerender()).toBeNull();
+
+    mockBaseMode = { mode: 'credit', isLoading: false, isError: false };
     mockBaseReading = false;
     expect(rerender()).toBeNull();
   });

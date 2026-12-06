@@ -41,8 +41,9 @@ export const isSpendModeSwitchUnfinished = (
  * Only those two reads count: other reads share their key prefix (credit positions, loan sales)
  * and poll or retry on their own, and must not hold a settled answer back.
  *
- * A kept answer belongs to the account it was read for, and is dropped when another account is
- * selected. An armed switch always wins over it, as it does in the sheet.
+ * A kept answer belongs to the account and the Base module it was read for, and is dropped when
+ * another account is selected or the module changes. An armed switch always wins over it, as it
+ * does in the sheet.
  */
 export const useUnfinishedSpendModeSwitch = (): UnfinishedSwitch | null => {
   const {
@@ -51,13 +52,16 @@ export const useUnfinishedSpendModeSwitch = (): UnfinishedSwitch | null => {
     canChangeMode,
     isFetching: isReadingFuse,
   } = useCardSpendRegistration();
-  const { mode: baseMode, isFetching: isReadingBase } = useBaseSpendMode({
-    enabled: canChangeMode,
-  });
+  const {
+    mode: baseMode,
+    isFetching: isReadingBase,
+    moduleAddress,
+  } = useBaseSpendMode({ enabled: canChangeMode });
   const { user } = useUser();
   const selectedUserId = useUserStore(state => state.users.find(u => u.selected)?.userId);
-  // What the two reads are keyed by. The Base module address is the deployment's, not the account's.
-  const account = `${selectedUserId ?? ''}:${user?.safeAddress ?? ''}`;
+  // What the two reads are keyed by. The Base module comes from the backend's deployment answer,
+  // so it can change under the same account, and the Base read then starts over for the new one.
+  const account = `${selectedUserId ?? ''}:${user?.safeAddress ?? ''}:${moduleAddress ?? ''}`;
 
   const settled = useRef<{ account: string; answer: UnfinishedSwitch | null } | null>(null);
   const kept = settled.current?.account === account ? settled.current.answer : null;
