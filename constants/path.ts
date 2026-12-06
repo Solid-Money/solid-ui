@@ -93,6 +93,8 @@ type Path = {
   CARD_CLOSED: Href;
   CARD_COUNTRY_SELECTION: Href;
   EARN: Href;
+  /** Every stock and stock yield, from See all under Earn's Stocks. */
+  EARN_STOCKS: Href;
   SETTINGS: Href;
   NOTIFICATIONS: Href;
   PASSKEY_NOT_SUPPORTED: Href;
@@ -177,6 +179,7 @@ export const path: Path = {
   CARD_CLOSED: '/card/closed' as Href,
   CARD_COUNTRY_SELECTION: '/card-onboard/country_selection',
   EARN: '/earn',
+  EARN_STOCKS: '/earn/stocks' as Href,
   SETTINGS: '/settings',
   NOTIFICATIONS: '/notifications',
   PASSKEY_NOT_SUPPORTED: '/passkey-not-supported',
@@ -300,3 +303,6 @@ export const cardThreeDsRequestPath = (
     // Expo Router's generated route types are rebuilt when the dev server
     // starts, so a route added in the same change is not in them yet.
   }) as unknown as Href;
+
+/** A stock's page (`/earn/stocks/AAPL`): its token and its yield, together. */
+export const stockPagePath = (ticker: string): Href => `/earn/stocks/${ticker}` as Href;

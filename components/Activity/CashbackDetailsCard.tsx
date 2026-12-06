@@ -185,8 +185,8 @@ const CashbackDetailsCard = memo(function CashbackDetailsCard({
   const toggle = useCallback(() => setIsExpanded(expanded => !expanded), []);
   const openBenefits = useCallback(() => router.push(path.REWARDS_BENEFITS), []);
 
-  const { isIneligible, footer, timing, tierLabel, rateLabel } = breakdown;
-  const hasDetails = !isIneligible && !!(tierLabel || timing || footer);
+  const { isIneligible, footer, timing, tierLabel, rateLabel, band } = breakdown;
+  const hasDetails = !isIneligible && !!(band || tierLabel || timing || footer);
   const amountTone = isIneligible ? 'text-white/50' : 'text-brand';
 
   const footerTrigger = footer ? (
@@ -263,6 +263,15 @@ const CashbackDetailsCard = memo(function CashbackDetailsCard({
 
       {hasDetails && isExpanded && (
         <>
+          {/* A purchase a cashback band priced: where the month's spend stood
+              once it was added, and why it earned the rate above. */}
+          {band ? (
+            <DetailRow
+              label={band.spentRowLabel}
+              value={<Text className={VALUE}>{band.spentLabel}</Text>}
+              note={band.note}
+            />
+          ) : null}
           {tierLabel ? (
             <DetailRow label="Tier" value={<Text className={VALUE}>{tierLabel}</Text>} />
           ) : null}

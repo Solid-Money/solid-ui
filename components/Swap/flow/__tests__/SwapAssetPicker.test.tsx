@@ -33,6 +33,9 @@ jest.mock('@/hooks/swap/useSwapAssets', () => ({
 jest.mock('@/hooks/useAnalytics', () => ({
   useMaxAPY: () => ({ maxAPY: 4.8, isAPYsLoading: false }),
 }));
+jest.mock('@/hooks/useStockVaultsAccess', () => ({
+  useStockVaultsAccess: () => ({ isEnabled: mockStocksOffered, isLoading: false }),
+}));
 jest.mock('@/store/swapStore', () => {
   const state = () => ({
     actions: { setModal: mockSetModal, selectCurrency: mockSelectCurrency },
@@ -76,6 +79,11 @@ const usdcBase = coin('USDC', 8453, '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
 const usdtFuse = coin('USDT', 122, '0x3695Dd1D1D43B794C0B13eb8be8419Eb3ac22bf7', 5);
 const usdtBase = coin('USDT', 8453, '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2', 1);
 const usdYield = coin('soUSD', 122, PRODUCTION_VAULT_ADDRESSES.fuse.vault, 33.18);
+const aaplBase = {
+  ...coin('AAPLc', 8453, '0xb200000000000000000000C2e324d24d7eEcd1fb', 0),
+  decimals: 8,
+};
+let mockStocksOffered = true;
 let mockAssets = [usdcFuse, usdcBase, usdtFuse];
 let mockAssetsLoading = false;
 let mockReachable: ReadonlySet<string> | null | undefined = null;
@@ -116,6 +124,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockAssets = [usdcFuse, usdcBase, usdtFuse];
   mockAssetsLoading = false;
+  mockStocksOffered = true;
   mockReachable = null;
   mockFrom = undefined;
   mockPair = NO_PAIR;
@@ -261,4 +270,43 @@ it('waits for destination routes before showing selectable results on first open
   act(() => root.update(getPicker()));
   expect(button('USD Coin, USDC, Fuse')).toBeDefined();
   expect(text()).not.toContain('2 networks');
+});
+
+it('lists stock tokens under Stocks by their company, for those offered stocks', () => {
+  mockAssets.push(aaplBase);
+  mount('get');
+  press('Stocks');
+  expect(text()).toContain('Apple');
+  expect(text()).toContain('AAPLc');
+  expect(text()).not.toContain('USD Coin');
+  press('Apple,');
+  expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.OUTPUT, aaplBase);
+});
+
+it('offers no stocks to someone they are not offered to', () => {
+  mockStocksOffered = false;
+  mockAssets.push(aaplBase);
+  mount('get');
+  expect(button('Stocks')).toBeUndefined();
+  expect(text()).not.toContain('Apple');
+});
+
+it('falls back to All when the Stocks chip goes', () => {
+  mockAssets.push(aaplBase);
+  mount('get');
+  press('Stocks');
+  expect(text()).not.toContain('USD Coin');
+  mockStocksOffered = false;
+  act(() => root.update(getPicker()));
+  expect(button('Stocks')).toBeUndefined();
+  expect(button('All').props.accessibilityState).toEqual({ selected: true });
+  expect(text()).toContain('USD Coin');
+});
+
+it('draws the selected filter label dark on its white chip', () => {
+  mount('get');
+  const label = (name: string) =>
+    root.root.findAll((node: any) => node.type === 'Text' && node.props.children === name)[0];
+  expect(label('All').props.style).toEqual({ color: '#111111' });
+  expect(label('Crypto').props.style).toBeUndefined();
 });

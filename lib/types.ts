@@ -1488,10 +1488,22 @@ export interface StatementDownload {
   mimeType: string;
 }
 
+/** Whether the stock vaults may be offered to this user. See useStockVaultsAccess. */
+export interface StockVaultsAccessResponse {
+  enabled: boolean;
+}
+
 /** Whether the new deposit tokens may be offered to this user. See useDepositTokensAccess. */
 export interface DepositTokensAccessResponse {
   enabled: boolean;
   /** `cohort` — tagged on the internal team. `open` — rolled out to everyone. `not-in-cohort` — hidden. */
+  reason: 'cohort' | 'open' | 'not-in-cohort';
+}
+
+/** `GET /accounts/v1/wirex/stocks/access`. Whether to offer Turn on Stocks. See useStocksAccess. */
+export interface StocksAccessResponse {
+  enabled: boolean;
+  /** `cohort` — tagged "Stocks" on the internal team. `open` — rolled out to everyone. */
   reason: 'cohort' | 'open' | 'not-in-cohort';
 }
 
@@ -2383,7 +2395,45 @@ export interface Cashback {
   billedAmount?: string;
   billedCurrency?: string;
   billedToEurRate?: number;
+  /**
+   * How this purchase counted toward its month's cashback band. Absent on rows
+   * from cardholders not on bands, and on rows written before bands existed.
+   *
+   * On a priced row `cashbackPercentage` is already the blended rate, so amounts
+   * need nothing from here; this is what lets the receipt say which rate each
+   * part of the purchase earned.
+   */
+  cashbackBand?: CashbackRowBand;
   createdAt: string;
+}
+
+/**
+ * One purchase's place in its month's cashback band. Rates here are FRACTIONS
+ * (0.03 is 3%), like the row's `cashbackPercentage`; amounts are USD, euro
+ * spend included.
+ */
+export interface CashbackRowBand {
+  /** 'YYYY-MM' (UTC) the purchase counted in. */
+  month: string;
+  /** Eligible spend this purchase counted, USD. */
+  spendUsd: number;
+  /** The month's counted spend before it, USD. */
+  spendBeforeUsd: number;
+  /**
+   * True when this row's rate comes from the band split. False on a category,
+   * campaign or custom-rate row, which only counts toward the band.
+   */
+  priced: boolean;
+  /** The tier could not be read yet; the split is filled in later. */
+  pending?: boolean;
+  tier?: RewardsTier;
+  limitUsd?: number;
+  fullRate?: number;
+  baseRate?: number;
+  /** The part of `spendUsd` that earned `fullRate`. */
+  fullRateSpendUsd?: number;
+  /** The part of `spendUsd` that earned `baseRate`. */
+  baseRateSpendUsd?: number;
 }
 
 export interface CashbackInfo {
@@ -2592,6 +2642,19 @@ export interface RewardsUserData {
   cashbackCurrency?: CashbackCurrency;
   /** Euro cashback and caps, including euro earnings before a switch to USD. */
   cashbackEur?: RewardsCashbackEur;
+  /**
+   * Cashback bands — the full rate on the first part of a month's spend, then a
+   * base rate on the rest, with no monthly cap. The backend decides who is on
+   * them: present means this user is, and the cap fields above must not be
+   * shown; absent means today's capped program, unchanged.
+   */
+  cashbackBands?: RewardsCashbackBands;
+  /**
+   * The user is on cashback bands even when {@link cashbackBands} is absent —
+   * their band could not be read just now, or a rate pinned to them is shown
+   * instead. Absent on older backends.
+   */
+  onCashbackBands?: boolean;
   /** Whether the user has joined the new rewards program. */
   hasOptedIn?: boolean;
   /** The user's old Solid Points total prior to conversion. */
@@ -2664,6 +2727,41 @@ export interface RewardsUserData {
    * apply here.
    */
   activeTierTrial?: TierTrial | null;
+}
+
+/** One tier's full-rate band, for the tier pages' bands table. */
+export interface CashbackBandsTier {
+  tier: RewardsTier;
+  /** Percentage points, e.g. 3. */
+  fullRate: number;
+  limitUsd: number;
+}
+
+/**
+ * This month's cashback band for the signed-in user. Rates are PERCENTAGE
+ * POINTS (3 is 3%), like `cashbackRate`; amounts are USD.
+ */
+export interface RewardsCashbackBands {
+  /** 'YYYY-MM' (UTC) the counter covers. */
+  month: string;
+  /** ISO; the first instant of next month, UTC. */
+  resetsAt: string;
+  /** The user's tier now. */
+  tier: RewardsTier;
+  /** Eligible card spend counted this month. */
+  spentUsd: number;
+  /** This tier's full-rate band. */
+  limitUsd: number;
+  /** max(0, limitUsd - spentUsd). */
+  remainingFullRateUsd: number;
+  fullRate: number;
+  /** The rate after the band, shared by every tier. */
+  baseRate: number;
+  /** What the next purchase earns: `fullRate` inside the band, `baseRate` after it. */
+  currentRate: number;
+  state: 'inside' | 'after';
+  /** Every tier's band. */
+  tiers: CashbackBandsTier[];
 }
 
 /** A euro cardholder's month of cashback: the USD fields of the same names, in EUR. */
@@ -3436,6 +3534,14 @@ export interface CardTransaction {
    * and on backends that predate card credit.
    */
   card_credit?: CardTransactionCardCredit;
+  /**
+   * Made on a card the user has since moved off — their USD Rain card, retired
+   * when they moved to the Wirex card. The backend lists these after the current
+   * card's history so a card switch no longer hides them. The row is in the old
+   * card's own currency and was issued by Rain, so Wirex-only handling (the
+   * "Not enough to pay" decline card) does not apply to it.
+   */
+  previous_card?: boolean;
 }
 
 /** What the activity surfaces need to render a fee, derived from `fees`. */
@@ -3661,7 +3767,13 @@ export interface APYs {
   firstRateAt?: string | null;
 }
 
-export interface TotalAPYResponse {
+/**
+ * The stock vaults, keyed by their lowercase ticker like every other vault. 0 until a vault
+ * has a rate history, and absent on an API that does not know it yet: both read as "no APY".
+ */
+type StockVaultAPYs<T> = Partial<Record<StockVaultType, T | null>>;
+
+export interface TotalAPYResponse extends StockVaultAPYs<number> {
   usdc: number;
   fuse: number;
   eth: number;
@@ -3671,7 +3783,7 @@ export interface TotalAPYResponse {
   btc?: number | null;
 }
 
-export interface APYsByAsset {
+export interface APYsByAsset extends StockVaultAPYs<APYs> {
   usdc: APYs;
   fuse: APYs;
   eth: APYs;
@@ -3971,6 +4083,15 @@ export interface TransfiStatusResponse {
    * (from the geo store) takes precedence when it has one.
    */
   kycProvider?: KycProvider;
+  /**
+   * On `needs_kyc` and `can_share`: the country (alpha-2) the user's TransFi
+   * profile would be opened under, when TransFi doesn't serve it. For a
+   * verified user that is where their verification says they live, not their
+   * ID document's country. When it is set, the flow shows "not available in
+   * your country" instead of starting a share or a verification that can only
+   * be refused. The status is left as it is for builds that don't read this.
+   */
+  unsupportedCountry?: string;
 }
 
 /**
@@ -4234,7 +4355,31 @@ export enum VaultType {
    * dollar value is BTC × the BTC price.
    */
   BTC = 'btc',
+  // The stock vaults on Base, one per Coinbase tokenized stock, valued in USD like the
+  // stock. Their values are the lowercase tickers the backend keys their APY by. See
+  // `constants/stockVaults`, which every per-vault detail of theirs comes from.
+  AAPL = 'aapl',
+  NVDA = 'nvda',
+  AMZN = 'amzn',
+  MSFT = 'msft',
+  META = 'meta',
+  TSLA = 'tsla',
+  GOOGL = 'googl',
+  SPCX = 'spcx',
+  ANT = 'ant',
 }
+
+/** A stock vault's type. */
+export type StockVaultType =
+  | VaultType.AAPL
+  | VaultType.NVDA
+  | VaultType.AMZN
+  | VaultType.MSFT
+  | VaultType.META
+  | VaultType.TSLA
+  | VaultType.GOOGL
+  | VaultType.SPCX
+  | VaultType.ANT;
 
 export interface SavingsDataQuality {
   balanceSource: 'on-chain' | 'cached' | 'fallback';

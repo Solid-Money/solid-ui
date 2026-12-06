@@ -51,6 +51,18 @@ it('quotes the selected tier and its configured rates', () => {
   ]);
 });
 
+it('sells a tier on its cashback band, not a cap, to a user on bands', () => {
+  // The band's own figures, deliberately not the benefits endpoint's 3% / $100.
+  const band = { tier: RewardsTier.PRIME, fullRate: 4.5, limitUsd: 2500 };
+  expect(resolveTierUpgradeBenefits(primeBenefits(), band)).toEqual([
+    { key: 'cashback', label: '4.5% cashback' },
+    { key: 'yield-boost', label: 'Base yield + 2% APY yield boost' },
+    { key: 'subscription', label: '10% on AI, streaming and music' },
+    { key: 'rides', label: '8% on rides' },
+    { key: 'cashback-cap', label: 'Full rate on your first $2,500 a month' },
+  ]);
+});
+
 it('does not claim one shared rate when subscription category rates differ', () => {
   expect(
     categoryBenefits(

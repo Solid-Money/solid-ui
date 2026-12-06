@@ -1,5 +1,7 @@
 import DefaultTokenIcon from '@/components/DefaultTokenIcon';
+import StockTickerIcon from '@/components/StockTickerIcon';
 import { G_DOLLAR_LOGO_URI } from '@/constants/gooddollar';
+import { getStockVaultByShareSymbol, getStockVaultByStockSymbol } from '@/constants/stockVaults';
 import { WALLET_DEPOSIT_TOKENS } from '@/constants/walletDepositTokens';
 
 import { AssetPath, getAsset } from './assets';
@@ -116,6 +118,18 @@ const getTokenIcon = ({ logoUrl, tokenSymbol, size = 24 }: GetTokenIconProps): T
         token => token.symbol.toUpperCase() === tokenSymbol?.toUpperCase(),
       );
       if (depositToken) return { type: 'image', source: getAsset(depositToken.icon) };
+
+      // A stock vault's share (soAAPL) is its ticker, as its yield is; the stock token
+      // (AAPLc) without a logo of its own is the company's, so the two never look alike.
+      const share = getStockVaultByShareSymbol(tokenSymbol);
+      const stockToken = share ? undefined : getStockVaultByStockSymbol(tokenSymbol);
+      const stock = share ?? stockToken;
+      if (stock) {
+        return {
+          type: 'component',
+          component: <StockTickerIcon size={size} ticker={stock.ticker} logo={!!stockToken} />,
+        };
+      }
 
       return {
         type: 'component',

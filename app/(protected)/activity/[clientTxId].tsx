@@ -40,6 +40,7 @@ import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { Underline } from '@/components/ui/underline';
 import { path } from '@/constants/path';
+import { getStockVaultByShareSymbol, getStockVaultByStockSymbol } from '@/constants/stockVaults';
 import { getTransactionCategory, TRANSACTION_DETAILS } from '@/constants/transaction';
 import { useActivity } from '@/hooks/useActivity';
 import useCancelOnchainWithdraw, {
@@ -318,6 +319,10 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
   const { data: cashbacks } = useCashbacks();
   const { data: cardDetails } = useCardDetails();
   const last4 = cardDetails?.card_details?.last_4;
+  // Made on the card the user moved off (their old USD card). The current card's
+  // last four digits would name the wrong card, so it is named for what it is.
+  const isPreviousCard = !!transaction.previous_card;
+  const cardLabel = isPreviousCard ? 'Previous card' : last4 ? `****${last4}` : 'Card';
 
   const txHash = transaction.crypto_transaction_details?.tx_hash;
   const explorerUrl = cardTransactionExplorerUrl(transaction.crypto_transaction_details);
@@ -373,9 +378,15 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
   // here. Our own code when the ledger answered; Wirex's reason otherwise, which is
   // the same "insufficient" for a limit decline — the card's live comparison then
   // says the balance already covers it rather than offering money they have.
+  // Never on a previous card's row: that card was Rain's, and topping up the
+  // current one would not have paid it.
   const isNotEnoughToPay = useMemo(
-    () => isDeclined && cardProvider === CardProvider.WIREX && isInsufficientDecline(transaction),
-    [isDeclined, cardProvider, transaction],
+    () =>
+      isDeclined &&
+      !isPreviousCard &&
+      cardProvider === CardProvider.WIREX &&
+      isInsufficientDecline(transaction),
+    [isDeclined, isPreviousCard, cardProvider, transaction],
   );
 
   // Support needs the ledger side to trace a purchase whose sweep is stuck or
@@ -535,7 +546,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
           value: (
             <View className="flex-row items-center gap-2">
               <CreditCard size={20} color="#FFFFFF" />
-              <Value>{last4 ? `****${last4}` : 'Card'}</Value>
+              <Value>{cardLabel}</Value>
             </View>
           ),
         },
@@ -592,7 +603,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
       ].filter(Boolean) as { key: string; label: React.ReactNode; value: React.ReactNode }[],
     [
       isRefund,
-      last4,
+      cardLabel,
       localDetails,
       merchantPlace,
       handleLocationPress,
@@ -1008,7 +1019,11 @@ export default function ActivityDetail() {
   );
 
   // Fetch from backend if not found in cache (fallback for activities not yet loaded)
-  const { data: backendActivity, isLoading: isBackendLoading } = useQuery({
+  const {
+    data: backendActivity,
+    isLoading: isBackendLoading,
+    isError: isBackendError,
+  } = useQuery({
     queryKey: ['activity-event', clientTxId],
     queryFn: () => withRefreshToken(() => fetchActivityEvent(clientTxId)),
     enabled: !activity && !isActivitiesLoading && !!clientTxId && !isCardTransaction,
@@ -1040,9 +1055,18 @@ export default function ActivityDetail() {
   // Poll blockchain for receipt when activity is stuck at PROCESSING
   useTransactionReceiptPolling(finalActivity);
 
-  // Check if backend query should be loading but hasn't started yet
+  // Check if backend query should be loading but hasn't started yet. Not once
+  // it has failed: `fetchActivityEvent` throws on any failed response (offline,
+  // or a row the backend does not have yet), and a screen opened from a push
+  // with nothing cached would otherwise spin for good instead of reaching
+  // "Transaction not found", which explains and offers support.
   const isBackendQueryPending =
-    !activity && !isActivitiesLoading && !!clientTxId && !isCardTransaction && !backendActivity;
+    !activity &&
+    !isActivitiesLoading &&
+    !!clientTxId &&
+    !isCardTransaction &&
+    !backendActivity &&
+    !isBackendError;
   const isAnyLoading =
     isActivitiesLoading ||
     isBackendLoading ||
@@ -1063,10 +1087,14 @@ export default function ActivityDetail() {
     (isFuseVaultDepositSymbol(symbolLower) ||
       isFuseVaultDepositSymbol(metaInput) ||
       isFuseVaultDepositSymbol(metaOutput));
-  // soEURC deposits are a single teller call on Base, like soFUSE's on Fuse.
+  // soEURC and stock vault deposits are a single teller call on Base, like soFUSE's on Fuse.
   const isSoEurcOnBase =
     Number(chainId) === base.id &&
-    (symbolLower === 'eurc' || symbolLower === 'soeurc' || symbolLower === 'soeur');
+    (symbolLower === 'eurc' ||
+      symbolLower === 'soeurc' ||
+      symbolLower === 'soeur' ||
+      !!getStockVaultByStockSymbol(symbolLower) ||
+      !!getStockVaultByShareSymbol(symbolLower));
 
   const createdAt = useMemo(
     () => (finalActivity?.timestamp ? new Date(Number(finalActivity.timestamp) * 1000) : null),
@@ -1341,6 +1369,18 @@ export default function ActivityDetail() {
               : toTitleCase(status)}
           </Value>
         ),
+        // A bank deposit's payout sends a push and an email the moment it
+        // lands, so the row says so rather than leave the user checking back.
+        // A caption, on its own line, so it never crowds the Status label on a
+        // narrow screen or with large text.
+        caption:
+          status === TransactionStatus.PROCESSING &&
+          isPayoutAwaitingFunds(metadata) &&
+          finalActivity.type === TransactionType.WIREX_BANK_DEPOSIT ? (
+            <Text className="mt-2 text-[13px] leading-4 text-white/50">
+              {"We'll notify you when it's in your balance"}
+            </Text>
+          ) : undefined,
       },
       isCrossChainSend &&
         crossChainNetwork && {
@@ -1865,6 +1905,7 @@ export default function ActivityDetail() {
               key={row.key}
               label={row.label}
               value={row.value}
+              caption={row.caption}
               isLast={index === rows.length - 1}
             />
           ))}

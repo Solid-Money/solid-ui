@@ -4,7 +4,9 @@ import { type Address, formatUnits, Hex, isAddressEqual } from 'viem';
 import { base, mainnet } from 'viem/chains';
 import { useShallow } from 'zustand/react/shallow';
 
+import { getStockVaultByShareSymbol, STOCK_VAULTS } from '@/constants/stockVaults';
 import { getVaultKey, type VaultKey } from '@/constants/withdraw';
+import { hasInfoClientStocks } from '@/graphql/clients';
 import { useBtcPriceQuery } from '@/hooks/useBtcPriceUsd';
 import { useNativePriceQuery } from '@/hooks/useNativePriceUsd';
 import useUser from '@/hooks/useUser';
@@ -12,7 +14,11 @@ import { ADDRESSES } from '@/lib/config';
 import { isSoBtcConfigured, SOBTC_ADDRESSES, SOBTC_DECIMALS } from '@/lib/soBtc';
 import { isSoEthBaseConfigured } from '@/lib/soEthWithdraw';
 import { isSoUsdBaseConfigured } from '@/lib/soUsdWithdraw';
-import { BaseWithdrawRequest, readBaseWithdrawRequest } from '@/lib/soUsdWithdrawStatus';
+import {
+  BaseWithdrawRequest,
+  isBaseWithdrawRequestSettled,
+  readBaseWithdrawRequest,
+} from '@/lib/soUsdWithdrawStatus';
 import { ActivityEvent, TransactionStatus, TransactionType } from '@/lib/types';
 import { useActivityStore } from '@/store/useActivityStore';
 
@@ -28,6 +34,9 @@ const PENDING_STALE_MS = 30_000;
  * (soBTC has no Base queue; every request is for WBTC on Ethereum): its transaction confirmed, so
  * it is in the queue or has left it. The soBTC queue tracks requests on-chain, so it needs no
  * subgraph.
+ *
+ * A stock vault's request is read from its own Base queue too, where this build has
+ * no stocks subgraph; with one, its status comes from there (see useActivity).
  *
  * soEURC withdraws on Base too, but its status comes from the EUR subgraph (see
  * useActivity). An activity naming no vault is soUSD, as every withdraw was
@@ -48,11 +57,14 @@ export const isBaseWithdrawRequest = (
   const vault = getVaultKey(activity.symbol) ?? 'USD';
   if (activity.chainId === mainnet.id) return vault === 'BTC' && isSoBtcConfigured;
   if (activity.chainId !== base.id) return false;
+  if (getStockVaultByShareSymbol(activity.symbol)) return !hasInfoClientStocks();
   return (vault === 'USD' && isSoUsdBaseConfigured) || (vault === 'ETH' && isSoEthBaseConfigured);
 };
 
 /** The queue a request from {@link isBaseWithdrawRequest} was made on. */
 const baseWithdrawQueueOf = (activity: ActivityEvent) => {
+  const stock = getStockVaultByShareSymbol(activity.symbol);
+  if (stock) return stock.boringQueue;
   const vault = getVaultKey(activity.symbol);
   if (vault === 'ETH') return ADDRESSES.base.soEthBoringQueue;
   if (vault === 'BTC') return SOBTC_ADDRESSES.ethereum.boringQueue;
@@ -65,6 +77,10 @@ const baseWithdrawQueueOf = (activity: ActivityEvent) => {
  */
 export const baseWithdrawRequestKey = (activity: ActivityEvent & { hash: string }) =>
   `${activity.hash.toLowerCase()}@${baseWithdrawQueueOf(activity).toLowerCase()}`;
+
+/** Whether `queue` is one of the stock vaults' Base queues. */
+const isStockVaultQueue = (queue: Address) =>
+  STOCK_VAULTS.some(stock => isAddressEqual(stock.boringQueue, queue));
 
 /**
  * The on-chain status of every Base withdraw request among `activities`, keyed
@@ -118,11 +134,20 @@ export function useBaseWithdrawRequests(
             isAddressEqual(queue as Address, SOBTC_ADDRESSES.ethereum.boringQueue)
               ? mainnet.id
               : base.id,
+            // A stock vault's request has no cancel activity to tell a cancel from a solve:
+            // read how it ended from its queue's events.
+            { readOutcome: isStockVaultQueue(queue as Address) },
           ),
+        // Read again until final: a request still queued, or a stock vault's whose ending
+        // could not be read yet, is polled like a pending one.
         staleTime: (query: { state: { data?: BaseWithdrawRequest | null } }) =>
-          query.state.data && query.state.data.status !== 'pending' ? Infinity : PENDING_STALE_MS,
+          query.state.data && isBaseWithdrawRequestSettled(query.state.data.status)
+            ? Infinity
+            : PENDING_STALE_MS,
         refetchInterval: (query: { state: { data?: BaseWithdrawRequest | null } }) =>
-          query.state.data && query.state.data.status !== 'pending' ? false : PENDING_REFETCH_MS,
+          query.state.data && isBaseWithdrawRequestSettled(query.state.data.status)
+            ? false
+            : PENDING_REFETCH_MS,
         retry: 2,
       };
     }),
@@ -196,6 +221,8 @@ export function usePendingBaseWithdrawals(): {
     const seen = new Set<string>();
     for (const activity of activities ?? []) {
       if (!activity || !isBaseWithdrawRequest(activity)) continue;
+      // What a stock vault's request pays out is a stock, not a dollar asset.
+      if (getStockVaultByShareSymbol(activity.symbol)) continue;
       const key = getVaultKey(activity.symbol);
       const vault = key === 'ETH' || key === 'BTC' ? key : 'USD';
       const requestKey = baseWithdrawRequestKey(activity);

@@ -181,6 +181,38 @@ describe('tierPresentationContent', () => {
     expect(content.airlineRate).toBe('10%');
     expect(TIER_PRESENTATION[ULTRA].subscriptionRate).toBe('20%');
   });
+
+  describe('on cashback bands', () => {
+    // Not the launch figures, so nothing here can pass on hardcoded copy.
+    const band = { tier: PRIME, fullRate: 4.5, limitUsd: 2500 };
+
+    it('quotes the band’s rate as the cashback stat', () => {
+      expect(tierPresentationContent(PRIME, undefined, band).stats).toContainEqual({
+        value: '4.5%',
+        label: 'Cashback',
+      });
+    });
+
+    it('turns Prime’s cap perk into its band (Figma 31651:18274)', () => {
+      const perk = tierPresentationContent(PRIME, undefined, band).perks.find(
+        entry => entry.icon === 'cap',
+      );
+      expect(perk).toEqual({
+        icon: 'cap',
+        title: '4.5% cashback on more spend',
+        description: 'Full rate on your first $2,500 a month',
+      });
+    });
+
+    it('keeps today’s cap copy and launch stat without a band', () => {
+      const content = tierPresentationContent(PRIME);
+      expect(content.stats).toContainEqual({ value: '4%', label: 'Cashback' });
+      expect(content.perks.find(entry => entry.icon === 'cap')).toMatchObject({
+        title: 'Higher cashback caps',
+        description: 'Up to $100 cashback a month',
+      });
+    });
+  });
 });
 
 describe('tierPresentationFees', () => {

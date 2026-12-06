@@ -99,6 +99,8 @@ export type SwapEntryPoint =
   | 'not_enough_to_pay'
   /** "Add funds" on the AI API screen: anything held in Solid, into USDC on Base. */
   | 'ai_api'
+  /** "Buy stocks" on a stock deposit or the Stocks page: USDC on Base into a stock token. */
+  | 'stocks'
   | 'unknown';
 
 /** A swap the new flow made, as its outcome screens show it. */

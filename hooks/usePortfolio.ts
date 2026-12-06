@@ -4,20 +4,22 @@ import { Address, formatUnits, parseUnits, zeroAddress } from 'viem';
 import { base, fuse, mainnet } from 'viem/chains';
 
 import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
-import { useMaxAPY } from '@/hooks/useAnalytics';
+import { getStockVault } from '@/constants/stockVaults';
+import { useMaxAPY, useMaxAPYs } from '@/hooks/useAnalytics';
 import { usePendingBaseWithdrawals } from '@/hooks/useBaseWithdrawRequests';
 import { useBtcPriceQuery } from '@/hooks/useBtcPriceUsd';
 import { useCardDetails } from '@/hooks/useCardDetails';
 import { useCardProvider } from '@/hooks/useCardProvider';
 import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
 import { useCardStatus } from '@/hooks/useCardStatus';
-import { PriceUnavailableError, useNativePriceQuery } from '@/hooks/useNativePriceUsd';
+import { eurcPriceUsdQuery } from '@/hooks/useEurcPriceUsd';
+import { useNativePriceQuery } from '@/hooks/useNativePriceUsd';
 import { CreditModuleRef, usePortfolioCustody } from '@/hooks/usePortfolioCustody';
+import { useStockVaultHoldings } from '@/hooks/useStockVaultHoldings';
 import { useTierMembership } from '@/hooks/useTierMembership';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
 import useUser from '@/hooks/useUser';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
-import { fetchTokenPriceUsd } from '@/lib/api';
 import { ADDRESSES } from '@/lib/config';
 import {
   bridgedShareValues,
@@ -45,11 +47,9 @@ import { isEurVault, type UsdVaultType } from '@/lib/vaultCurrency';
 import { LIVE_VAULTS } from '@/lib/vaults';
 
 /**
- * The vaults this model values: every live vault valued in USD. soEURC is held in
- * EUR and is never converted into the USD totals built here (Earn, total assets,
- * net balance), so it is left out rather than entered as an unknown — an unknown
- * part would mark every portfolio that holds soEURC as incomplete. It has its own
- * `eurYield` entry instead, in euros.
+ * The vaults this model values per vault: every live vault valued in USD, the stock vaults
+ * included. soEURC is held in EUR and has its own `eurYield` entry instead, in euros; its dollar
+ * value (EURC's USD price) is added to the Earn total, and so to total assets and net balance.
  */
 const PORTFOLIO_VAULTS = LIVE_VAULTS.filter(
   (vault): vault is Vault & { type: UsdVaultType } => !isEurVault(vault.type),
@@ -113,6 +113,9 @@ export function usePortfolio() {
   const fuseApy = useMaxAPY(VaultType.FUSE);
   const ethApy = useMaxAPY(VaultType.ETH);
   const eurApy = useMaxAPY(VaultType.EUR);
+  const maxApys = useMaxAPYs();
+  // Each stock's USD price, for its holding's amount in stock tokens.
+  const { data: stockHoldings } = useStockVaultHoldings();
   const btcApy = useMaxAPY(VaultType.BTC);
   const custody = usePortfolioCustody({
     userId: user?.userId,
@@ -161,19 +164,8 @@ export function usePortfolio() {
     };
   }, [credit, savings.eurRate]);
   const holdsEurYield = (savings.eurValue ?? 0) > 0 || escrowedEur.shares > 0;
-  // Only for the "≈ $" line beside soEURC's euro value; it never enters a dollar total.
-  const eurcPrice = useQuery({
-    queryKey: ['eurcPriceUsd'],
-    // Throws rather than resolving to undefined, so a missed lookup is retried (see
-    // PriceUnavailableError).
-    queryFn: async () => {
-      const price = await fetchTokenPriceUsd('EURC');
-      if (price != null && Number(price) > 0) return price;
-      throw new PriceUnavailableError('EURC');
-    },
-    enabled: holdsEurYield,
-    staleTime: 60_000,
-  });
+  // Values soEURC in dollars: the "≈ $" line beside its euro value, and its part of the totals.
+  const eurcPrice = useQuery({ ...eurcPriceUsdQuery, enabled: holdsEurYield });
 
   const model = useMemo(() => {
     const collateral = (credit?.collateral ?? []).map(token => {
@@ -191,6 +183,7 @@ export function usePortfolio() {
     });
     const bridged = bridgedShareValues(wallet.tokens);
     const apys: Record<UsdVaultType, typeof usdApy> = {
+      ...maxApys,
       [VaultType.USDC]: usdApy,
       [VaultType.FUSE]: fuseApy,
       [VaultType.ETH]: ethApy,
@@ -224,6 +217,7 @@ export function usePortfolio() {
       // No custody read at all is the `credit` gap below; this is collateral it could not price.
       if (credit && escrowedValue === undefined) gaps.push(gapId('collateral', vaultKey));
       const apy = apys[vault.type];
+      const stock = getStockVault(vault.type);
       const price =
         vault.type === VaultType.ETH
           ? Number(ethPrice.data)
@@ -233,18 +227,59 @@ export function usePortfolio() {
               ? Number(btcPrice.data)
               : 1;
       const valueUsd = parts.total;
+      const shares = vaultShareHoldings(wallet.tokens, collateral, vault.type);
+      // A stock position's amount in stock tokens is its shares (in the wallet and backing
+      // credit alike) at the accountant's rate, read whether or not the stock has a price.
+      // Unknown, never 0, when the rate could not be read.
+      const stockRate = stock ? stockHoldings?.[stock.type]?.rate : undefined;
+      const underlyingAmount = stock
+        ? shares.shareAmount === undefined
+          ? undefined
+          : stockRate
+            ? shares.shareAmount * stockRate
+            : undefined
+        : valueUsd !== undefined && price > 0
+          ? valueUsd / price
+          : undefined;
       return {
         vault,
         valueUsd,
-        ...vaultShareHoldings(wallet.tokens, collateral, vault.type),
+        ...shares,
         isComplete: parts.complete,
-        underlyingAmount: valueUsd !== undefined && price > 0 ? valueUsd / price : undefined,
+        underlyingAmount,
         backsCredit: heldCollateral.length > 0,
         apy: !apy.isAPYsLoading && apy.maxAPY > 0 ? apy.maxAPY : undefined,
       };
     });
-    const earn = sumKnownValues(earnAssets.map(asset => asset.valueUsd));
-    const earnComplete = earn.complete && earnAssets.every(asset => asset.isComplete);
+    // EUR Yield, held in euros. soEURC escrowed as Base credit collateral is still the user's: it
+    // counts here, at the same rate as the wallet's shares (1:1 until the rate is read, as the
+    // wallet figure does). Its dollar figure, at EURC's USD price, counts in the Earn total like
+    // any other product; unknown (never 0) while that price is missing, so the total is flagged
+    // incomplete rather than short by the whole position.
+    const usdPerEurc = Number(eurcPrice.data);
+    const eurValue =
+      savings.eurValue === undefined ? undefined : savings.eurValue + escrowedEur.valueEur;
+    // The euro figure shows escrowed shares at 1:1 until the rate is read; a dollar total never
+    // counts them at a guessed rate. Wallet shares are covered by the savings hook's own flags.
+    const escrowedRateUnknown = escrowedEur.shares > 0 && savings.eurRate === undefined;
+    const eurValueUsd =
+      eurValue === undefined || escrowedRateUnknown
+        ? undefined
+        : eurValue === 0
+          ? 0
+          : usdPerEurc > 0
+            ? eurValue * usdPerEurc
+            : undefined;
+    // A failed soEURC balance read reads as 0 in the savings hook: flag it, or the total is short
+    // by the whole position without saying so.
+    const eurReadFailed = eurValue === undefined || savings.isEurError;
+    if (eurReadFailed) gaps.push(gapId('savings', 'eur'));
+    else if (escrowedRateUnknown) gaps.push(gapId('savings', 'eur', 'rate'));
+    else if (eurValueUsd === undefined) gaps.push(gapId('price', 'eurc'));
+
+    const earn = sumKnownValues([...earnAssets.map(asset => asset.valueUsd), eurValueUsd]);
+    const earnComplete =
+      earn.complete && !eurReadFailed && earnAssets.every(asset => asset.isComplete);
 
     const cashAssets = groupPortfolioCash(wallet.tokens, collateral);
     const walletUnavailable = !!wallet.error && wallet.tokens.length === 0;
@@ -309,18 +344,12 @@ export function usePortfolio() {
     // Shown instead of the daily figure when that rounds below a cent.
     const monthlyYield = periodYield(12);
 
-    // EUR Yield, held in euros. Its dollar figure is an estimate for display and ordering only.
-    // soEURC escrowed as Base credit collateral is still the user's: it counts here, at the same
-    // rate as the wallet's shares (1:1 until the rate is read, as the wallet figure does).
-    const usdPerEurc = Number(eurcPrice.data);
-    const eurValue =
-      savings.eurValue === undefined ? undefined : savings.eurValue + escrowedEur.valueEur;
     const eurYield =
       eurValue === undefined
         ? undefined
         : {
             valueEur: eurValue,
-            valueUsdEstimate: usdPerEurc > 0 ? eurValue * usdPerEurc : undefined,
+            valueUsdEstimate: eurValueUsd,
             shareAmount: (savings.eurShares ?? 0) + escrowedEur.shares,
             escrowedShareAmount: escrowedEur.shares,
             backsCredit: escrowedEur.shares > 0,
@@ -362,8 +391,12 @@ export function usePortfolio() {
     fuseApy,
     ethApy,
     eurApy,
+    maxApys,
+    stockHoldings,
     btcApy,
     savings.eurValue,
+    savings.isEurError,
+    savings.eurRate,
     savings.eurShares,
     escrowedEur,
     eurcPrice.data,
@@ -382,6 +415,9 @@ export function usePortfolio() {
   const isLoading =
     wallet.isLoading ||
     savings.isLoading ||
+    savings.isEurLoading ||
+    (escrowedEur.shares > 0 && savings.isEurRateLoading) ||
+    (holdsEurYield && eurcPrice.isLoading) ||
     membership.isLoading ||
     custody.credit.isLoading ||
     custody.locked.isLoading ||
@@ -401,6 +437,8 @@ export function usePortfolio() {
     if (membership.isError) list.push('membership');
     if ((lockedFuse ?? 0) > 0 && fusePrice.isError && !list.includes('price.fuse'))
       list.push('price.fuse');
+    // The same for soEURC: valued at the last EURC price after a failed refetch.
+    if (holdsEurYield && eurcPrice.isError && !list.includes('price.eurc')) list.push('price.eurc');
     // The same for savings valued at a price whose refetch failed: the savings hook reads the
     // same price queries, and keeps valuing at the last price, so it reports no gap of its own.
     const priceFailed: [UsdVaultType, boolean][] = [
@@ -426,6 +464,8 @@ export function usePortfolio() {
     fusePrice.isError,
     ethPrice.isError,
     btcPrice.isError,
+    holdsEurYield,
+    eurcPrice.isError,
     exactSavings,
     fuseDebt,
     creditDetailsAvailable,

@@ -4,7 +4,11 @@ import { router } from 'expo-router';
 import { cashToken, portfolioFixture, spendFixture } from '@/components/Assets/__tests__/fixtures';
 import { AssetsOverview } from '@/components/Assets/AssetsScreen';
 import HomeAssetsCard from '@/components/Home/NewHome/HomeAssetsCard';
-import HomeAssetsSummaryCard from '@/components/Home/NewHome/HomeAssetsSummaryCard';
+import HomeAssetsSummaryCard, {
+  buildHomeAssetsSummary,
+} from '@/components/Home/NewHome/HomeAssetsSummaryCard';
+import { path } from '@/constants/path';
+import { STOCK_VAULTS } from '@/constants/stockVaults';
 import { PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
 import { groupPortfolioCash } from '@/lib/portfolio';
 
@@ -13,6 +17,7 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), canGoBack: () => false, replace: jest.fn() },
 }));
 jest.mock('@/lib/wagmi', () => ({}));
+jest.mock('@/lib/assets', () => ({ getAsset: (path: string) => path }));
 jest.mock('@/hooks/usePortfolio', () => ({ usePortfolio: jest.fn() }));
 jest.mock('@/hooks/useActivityRefresh', () => ({ useActivityRefresh: jest.fn() }));
 jest.mock('@/hooks/useWirexBankAccounts', () => ({ useWirexUnifiedBalances: jest.fn() }));
@@ -41,12 +46,14 @@ jest.mock('@/components/BalanceHeadline', () => ({
     jest.requireActual('react').createElement('Text', null, `${label} $${balance.toFixed(2)}`),
 }));
 jest.mock('@/lib/utils', () => ({
-  formatBalanceUSD: (value: number) => `$${value.toFixed(2)}`,
+  cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
+  formatBalanceUSD: (value: number) =>
+    value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`,
   formatNumber: (value: number) => String(value),
 }));
 let root: any;
 const refresh = jest.fn(async () => {});
-const render = (changes = {}) =>
+const render = (changes = {}, stockQuotes?: any) =>
   act(() => {
     root = create(
       <AssetsOverview
@@ -55,6 +62,7 @@ const render = (changes = {}) =>
         bankBalances={[]}
         refetchAll={refresh}
         isRefreshing={false}
+        stockQuotes={stockQuotes}
       />,
     );
   });
@@ -359,16 +367,156 @@ it('stays out of the way when nothing could be listed yet', () => {
   expect(root.toJSON()).toBeNull();
 });
 
-it('groups Earn, Cash and Borrowed when rendered in the pilot', () => {
-  const repay = jest.fn();
+it('lists wallet assets and yield products individually in the pilot', () => {
+  const portfolio = {
+    ...portfolioFixture,
+    eurYield: {
+      valueEur: 50,
+      valueUsdEstimate: 55,
+      shareAmount: 50,
+      escrowedShareAmount: 0,
+      backsCredit: false,
+      apy: 5.9,
+    },
+  };
   act(() => {
-    root = create(<HomeAssetsSummaryCard portfolio={portfolioFixture} onBorrowPress={repay} />);
+    root = create(<HomeAssetsSummaryCard portfolio={portfolio} />);
   });
 
-  expect(textContent()).toContain('Up to 4.5% APY');
-  expect(textContent()).toContain('USDC, ETH, FUSE');
-  expect(textContent()).toContain('−$350.00');
+  expect(root.root.findAllByProps({ accessibilityLabel: 'View Cash' })).toHaveLength(0);
+  expect(root.root.findAllByProps({ accessibilityLabel: 'View Earn' })).toHaveLength(0);
+  for (const [label, detail, value] of [
+    ['USD Yield', '4.5% APY', '$2560.00'],
+    ['ETH Yield', '2.9% APY', '$310.00'],
+    ['EUR Yield', '5.9% APY', '€50.00'],
+    ['USDC', '180.00 USDC', '$180.00'],
+    ['ETH', '0.0091 ETH', '$36.40'],
+    ['FUSE', '1,000.00 FUSE', '$12.00'],
+    ['SMALL1', '0.0001 SMALL1', '<$0.01'],
+    ['SMALL2', '0.0001 SMALL2', '<$0.01'],
+  ]) {
+    const row = root.root.findAllByProps({ accessibilityLabel: `View ${label}` })[0];
+    expect(textContent(row)).toContain(detail);
+    expect(textContent(row)).toContain(value);
+  }
+  expect(textContent()).not.toMatch(/Card debt|Borrowed/);
 
-  press('View Borrowed');
-  expect(repay).toHaveBeenCalledTimes(1);
+  press('View ETH Yield');
+  expect(router.push).toHaveBeenLastCalledWith({ pathname: '/savings', params: { vault: 'eth' } });
+  press('View ETH');
+  expect(router.push).toHaveBeenLastCalledWith(
+    '/coins/1-0x0000000000000000000000000000000000000000',
+  );
+});
+
+it('skips old group totals and Borrowed while restoring individual holdings from saved snapshots', () => {
+  const portfolio = { ...portfolioFixture, isLoading: true };
+  const saved = buildHomeAssetsSummary(portfolioFixture);
+  act(() => {
+    root = create(
+      <HomeAssetsSummaryCard
+        portfolio={portfolio}
+        lastKnown={[
+          {
+            key: 'earn-summary',
+            title: 'Earn',
+            value: 2870,
+            apy: 4.5,
+            icon: { type: 'kind', kind: 'usd' },
+            href: path.EARN,
+          },
+          {
+            key: 'cash-summary',
+            title: 'Cash',
+            value: 228.4,
+            icon: { type: 'kind', kind: 'usdc' },
+            href: path.ASSETS,
+          },
+          {
+            key: 'borrowed',
+            title: 'Borrowed',
+            value: -350,
+            icon: { type: 'kind', kind: 'usd' },
+            href: path.CARD_CREDIT,
+          },
+        ]}
+      />,
+    );
+  });
+  expect(textContent()).not.toContain('Borrowed');
+  expect(root.root.findAllByProps({ accessibilityLabel: 'View Cash' })).toHaveLength(0);
+  expect(root.root.findAllByProps({ accessibilityLabel: 'View Earn' })).toHaveLength(0);
+
+  act(() => {
+    root.update(<HomeAssetsSummaryCard portfolio={portfolio} lastKnown={saved} />);
+  });
+  expect(textContent()).toContain('0.0091 ETH');
+  expect(textContent()).toContain('0.0001 SMALL2');
+  expect(textContent()).toContain('USD Yield');
+  expect(textContent()).toContain('ETH Yield');
+});
+
+it('hides the Home Assets card when the account only has debt', () => {
+  const portfolio = {
+    ...portfolioFixture,
+    earnAssets: [],
+    cryptoAssets: [],
+    stableAssets: [],
+    lockedFuse: 0,
+  };
+  act(() => {
+    root = create(<HomeAssetsSummaryCard portfolio={portfolio} />);
+  });
+  expect(root.toJSON()).toBeNull();
+});
+
+it('includes a yield product with shares whose value is unavailable', () => {
+  const portfolio = {
+    ...portfolioFixture,
+    earnAssets: portfolioFixture.earnAssets.map(asset =>
+      asset.vault.type === 'eth' ? { ...asset, valueUsd: undefined } : asset,
+    ),
+  };
+  act(() => {
+    root = create(<HomeAssetsSummaryCard portfolio={portfolio} />);
+  });
+  const row = root.root.findAllByProps({ accessibilityLabel: 'View ETH Yield' })[0];
+  expect(textContent(row)).toContain('—');
+});
+
+it('lists stock tokens under Stocks, out of Crypto, with the day’s move, and opens the stock page', () => {
+  const anthropic = STOCK_VAULTS.find(stock => stock.ticker === 'ANT')!;
+  const nvidia = STOCK_VAULTS.find(stock => stock.ticker === 'NVDA')!;
+  const stockToken = (symbol: string, address: string, balance: string, rate: number) => ({
+    ...cashToken(symbol, balance, rate, 8453),
+    commonId: undefined,
+    contractAddress: address,
+  });
+  const cryptoAssets = groupPortfolioCash([
+    cashToken('ETH', '0.0091', 4000),
+    stockToken('ANTc', anthropic.stockToken.address, '0.1711', 115),
+    // Alchemy names NVIDIA's token NVDA; the row still says NVDAc.
+    stockToken('NVDA', nvidia.stockToken.address, '0.0672', 150),
+    // A stock token on another network is not ours: it stays in Crypto.
+    { ...stockToken('AAPLc', STOCK_VAULTS[0].stockToken.address, '1', 300), chainId: 1 },
+  ]);
+  render({ cryptoAssets }, { [anthropic.type]: { priceUsd: 115, changePercent: 7.54 } });
+
+  const titles = root.root
+    .findAllByType('Text')
+    .map((node: any) => node.children.join(''))
+    .filter((title: string) => ['Stocks', 'Crypto'].includes(title));
+  expect(titles).toEqual(['Stocks', 'Crypto']);
+
+  const ant = root.root.findAllByProps({ accessibilityLabel: 'View Anthropic' })[0];
+  expect(textContent(ant)).toContain('0.1711 ANTc');
+  expect(textContent(ant)).toContain('+7.54% today');
+  const nvda = root.root.findAllByProps({ accessibilityLabel: 'View NVIDIA' })[0];
+  expect(textContent(nvda)).toContain('0.0672 NVDAc');
+  expect(textContent(nvda)).not.toContain('today');
+  expect(root.root.findAllByProps({ accessibilityLabel: 'View ANTc' })).toHaveLength(0);
+  expect(root.root.findAllByProps({ accessibilityLabel: 'View AAPLc' }).length).toBeGreaterThan(0);
+
+  press('View Anthropic');
+  expect(router.push).toHaveBeenLastCalledWith('/earn/stocks/ANT');
 });

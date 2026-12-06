@@ -74,6 +74,16 @@ describe('home snapshot', () => {
     expect(readHomeSnapshot(undefined)).toBeNull();
   });
 
+  it('restores the complete Assets summary when there are more than 25 rows', () => {
+    const assets = Array.from({ length: 30 }, (_, index) => ({
+      ...INPUT.assets[1],
+      key: `cash:token-${index}`,
+    }));
+    load().saveHomeSnapshot({ ...INPUT, assetsSummary: true, assets });
+
+    expect(load().readHomeSnapshot('u1')?.assets).toEqual(assets);
+  });
+
   it('shows nothing older than a week', () => {
     load().saveHomeSnapshot(INPUT);
     jest.setSystemTime(Date.now() + 8 * 24 * 60 * 60 * 1000);

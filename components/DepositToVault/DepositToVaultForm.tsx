@@ -5,7 +5,7 @@ import Toast from 'react-native-toast-message';
 import { Image } from 'expo-image';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ChevronDown, Fuel, Wallet } from 'lucide-react-native';
-import { Address, formatUnits } from 'viem';
+import { Address, formatUnits, parseUnits } from 'viem';
 import { base, fuse, mainnet } from 'viem/chains';
 import { z } from 'zod';
 import { useShallow } from 'zustand/react/shallow';
@@ -25,6 +25,7 @@ import { getBridgeTokenDecimals } from '@/constants/bridge';
 import { explorerUrls, layerzero } from '@/constants/explorers';
 import { DEPOSIT_MODAL } from '@/constants/modals';
 import { isStablecoinSymbol } from '@/constants/stablecoins';
+import { getStockVault } from '@/constants/stockVaults';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useMaxAPY } from '@/hooks/useAnalytics';
 import useDepositFromEOA from '@/hooks/useDepositFromEOA';
@@ -36,6 +37,7 @@ import useDepositFromSolidBtc from '@/hooks/useDepositFromSolidBtc';
 import useDepositFromSolidEth from '@/hooks/useDepositFromSolidEth';
 import useDepositFromSolidEur from '@/hooks/useDepositFromSolidEur';
 import useDepositFromSolidFuse from '@/hooks/useDepositFromSolidFuse';
+import useDepositFromSolidStock from '@/hooks/useDepositFromSolidStock';
 import useDepositFromSolidUsdc from '@/hooks/useDepositFromSolidUsdc';
 import { useDimension } from '@/hooks/useDimension';
 import { usePreviewDeposit } from '@/hooks/usePreviewDeposit';
@@ -118,7 +120,7 @@ function DepositToVaultForm() {
   );
   const { user } = useUser();
   const { isScreenMedium } = useDimension();
-  const { vault, depositConfig } = useVaultDepositConfig();
+  const { vault, depositConfig, isVaultResolving } = useVaultDepositConfig();
   const { data: vaultExchangeRate } = useVaultExchangeRate(vault.name);
   const {
     ethereumTokens,
@@ -349,6 +351,16 @@ function DepositToVaultForm() {
     vault.minimumAmount,
   );
 
+  // A stock vault (soAAPL…), or undefined for every other vault.
+  const stockVault = getStockVault(vault.type);
+  const {
+    balance: balanceSolidStock,
+    deposit: depositSolidStock,
+    depositStatus: depositStatusSolidStock,
+    hash: hashSolidStock,
+    error: errorSolidStock,
+  } = useDepositFromSolidStock(stockVault, vault.minimumAmount);
+
   const {
     balance: balanceBtc,
     deposit: depositBtc,
@@ -388,6 +400,8 @@ function DepositToVaultForm() {
   const useSolidForFuse = isFuseVault && depositFromSolid;
   const useSolidForEth = isEthVault && depositFromSolid;
   const useSolidForEur = isEurVault && depositFromSolid;
+  // A stock vault takes its stock token from the Solid wallet only: no connected wallet.
+  const useSolidForStock = !!stockVault;
   // The USD vault is the explicit case now rather than "anything else": an
   // unrecognised vault used to be deposited as USDC.
   const isUsdVault = vault.type === VaultType.USDC;
@@ -395,11 +409,16 @@ function DepositToVaultForm() {
   // Exactly one of these holds whenever the deposit comes from the Solid
   // balance, which is also when the form has no external wallet to name.
   const isDepositFromSolid =
-    useSolidForFuse || useSolidForEth || useSolidForEur || useSolidForUsdc || useSolidForBtc;
+    useSolidForFuse ||
+    useSolidForEth ||
+    useSolidForEur ||
+    useSolidForStock ||
+    useSolidForUsdc ||
+    useSolidForBtc;
 
   // Synthesize a TokenBalance for the WalletTokenButton when depositFromSolid
   const selectedWalletToken: TokenBalance | null = useMemo(() => {
-    if (!depositFromSolid || !normalizedSelection.chainId || !selectedTokenInfo.address)
+    if (!isDepositFromSolid || !normalizedSelection.chainId || !selectedTokenInfo.address)
       return null;
     return {
       contractTickerSymbol: selectedTokenInfo.name,
@@ -411,7 +430,7 @@ function DepositToVaultForm() {
       chainId: normalizedSelection.chainId,
       logoUrl: undefined,
     };
-  }, [depositFromSolid, normalizedSelection.chainId, selectedTokenInfo, isFuseVault, isEthVault]);
+  }, [isDepositFromSolid, normalizedSelection.chainId, selectedTokenInfo, isFuseVault, isEthVault]);
 
   // Auto-switch to WFUSE if native FUSE is selected but not depositing from Solid
   useEffect(() => {
@@ -436,7 +455,9 @@ function DepositToVaultForm() {
             : balanceFuse
           : useSolidForUsdc
             ? balanceSolidUsdc
-            : balance;
+            : useSolidForStock
+              ? balanceSolidStock
+              : balance;
   const balanceDecimals = selectedTokenInfo.decimals ?? (isFuseVault || isEthVault ? 18 : 6);
   const depositFn = isBtcVault
     ? btcPick(depositSolidBtc, depositBtc)
@@ -454,7 +475,9 @@ function DepositToVaultForm() {
             : depositFuse
           : useSolidForUsdc
             ? depositSolidUsdc
-            : deposit;
+            : useSolidForStock
+              ? depositSolidStock
+              : deposit;
   const depositStatusForVault = isBtcVault
     ? btcPick(depositStatusSolidBtc, depositStatusBtc)
     : isEurVault
@@ -471,7 +494,9 @@ function DepositToVaultForm() {
             : depositStatusFuse
           : useSolidForUsdc
             ? depositStatusSolidUsdc
-            : depositStatus;
+            : useSolidForStock
+              ? depositStatusSolidStock
+              : depositStatus;
   const hashForVault = isBtcVault
     ? btcPick(hashSolidBtc, hashBtc)
     : isEurVault
@@ -488,7 +513,9 @@ function DepositToVaultForm() {
             : hashFuse
           : useSolidForUsdc
             ? hashSolidUsdc
-            : hash;
+            : useSolidForStock
+              ? hashSolidStock
+              : hash;
   const errorForVault = isBtcVault
     ? btcPick(errorSolidBtc, errorBtc)
     : isEurVault
@@ -505,7 +532,9 @@ function DepositToVaultForm() {
             : errorFuse
           : useSolidForUsdc
             ? errorSolidUsdc
-            : error;
+            : useSolidForStock
+              ? errorSolidStock
+              : error;
 
   const isLoading = depositStatusForVault.status === Status.PENDING;
   const { maxAPY, isAPYsLoading } = useMaxAPY(vault.type);
@@ -517,16 +546,35 @@ function DepositToVaultForm() {
     const balanceAmount = balanceForVault
       ? Number(formatUnits(balanceForVault, balanceDecimals))
       : 0;
-    const tokenLabel = isBtcVault
-      ? (selectedTokenInfo?.name ?? 'WBTC')
-      : isFuseVault
-        ? (selectedTokenInfo?.name ?? 'WFUSE')
-        : isEthVault
-          ? (selectedTokenInfo?.name ?? 'WETH')
-          : isEurVault
-            ? 'EURC'
-            : 'USDC';
+    const tokenLabel = stockVault
+      ? stockVault.stockToken.symbol
+      : isBtcVault
+        ? (selectedTokenInfo?.name ?? 'WBTC')
+        : isFuseVault
+          ? (selectedTokenInfo?.name ?? 'WFUSE')
+          : isEthVault
+            ? (selectedTokenInfo?.name ?? 'WETH')
+            : isEurVault
+              ? 'EURC'
+              : 'USDC';
     const maxAmount = balanceAmount;
+    // The balance and minimum are compared in base units, never as floats, which can round
+    // two different amounts to the same number. A plain decimal only (no sign, no exponent).
+    const isPlainDecimal = (val: string) => /^\d*\.?\d*$/.test(val.trim()) && /\d/.test(val);
+    // parseUnits rounds digits past the token's decimals instead of rejecting them, so the
+    // precision is checked first: trailing zeros don't count (1.000000 is fine for USDC).
+    const fitsDecimals = (val: string) =>
+      (val.trim().split('.')[1] ?? '').replace(/0+$/, '').length <= balanceDecimals;
+    const toUnits = (val: string): bigint | undefined => {
+      if (!isPlainDecimal(val) || !fitsDecimals(val)) return undefined;
+      try {
+        return parseUnits(val.trim(), balanceDecimals);
+      } catch {
+        return undefined;
+      }
+    };
+    const balanceUnits = balanceForVault ?? 0n;
+    const minimumUnits = toUnits(String(vault.minimumAmount)) ?? 0n;
     // BTC balances need their decimals: formatNumber's default rounds 0.00049 BTC to 0.
     const formatLimit = (value: number) =>
       isBtcVault ? formatBtcAmount(value, '').trim() : formatNumber(value);
@@ -534,17 +582,20 @@ function DepositToVaultForm() {
     return z.object({
       amount: z
         .string()
-        .refine(val => val !== '' && !isNaN(Number(val)), {
+        .refine(val => isPlainDecimal(val), {
           error: 'Please enter a valid amount',
         })
-        .refine(val => Number(val) > 0, { error: 'Amount must be greater than 0' })
-        .refine(val => Number(val) >= Number(vault.minimumAmount), {
+        .refine(val => fitsDecimals(val), {
+          error: `At most ${balanceDecimals} decimal places`,
+        })
+        .refine(val => (toUnits(val) ?? 0n) > 0n, { error: 'Amount must be greater than 0' })
+        .refine(val => (toUnits(val) ?? 0n) >= minimumUnits, {
           error: `Minimum ${vault.minimumAmount} ${tokenLabel}`,
         })
         .refine(val => !isNativeFuse || Number(val) >= Number(EXPO_PUBLIC_FUSE_GAS_RESERVE), {
           error: 'Amount too low',
         })
-        .refine(val => Number(val) <= maxAmount, {
+        .refine(val => (toUnits(val) ?? 0n) <= balanceUnits, {
           error: `Available balance is ${formatLimit(maxAmount)} ${tokenLabel}`,
         }),
     });
@@ -555,6 +606,7 @@ function DepositToVaultForm() {
     isFuseVault,
     isEthVault,
     isEurVault,
+    stockVault,
     isNativeFuse,
     selectedTokenInfo?.name,
     vault.minimumAmount,
@@ -568,6 +620,7 @@ function DepositToVaultForm() {
     formState: { errors, isValid },
     watch,
     reset,
+    resetField,
     setValue,
     trigger,
   } = useForm<DepositFormData>({
@@ -579,6 +632,17 @@ function DepositToVaultForm() {
   });
 
   const watchedAmount = watch('amount');
+
+  // An amount is entered for one product: when the vault changes under it (picked again,
+  // or a stored stock vault resolved by the access answer), it is cleared rather than
+  // carried over and deposited into a product the user did not enter it for.
+  const amountVaultRef = useRef(vault.type);
+  useEffect(() => {
+    if (amountVaultRef.current === vault.type) return;
+    amountVaultRef.current = vault.type;
+    // resetField, not setValue: the previous vault's error (its balance) goes too.
+    resetField('amount');
+  }, [vault.type, resetField]);
   const isSponsor = Number(watchedAmount) >= Number(vault.minimumAmount);
 
   const amountInputRef = useRef<TextInput>(null);
@@ -637,9 +701,9 @@ function DepositToVaultForm() {
     isQuoteUnavailable,
     routingFee,
   } = usePreviewDeposit(
-    // The preview quotes a route into USDC, which a EURC deposit never takes:
-    // a zero amount keeps it from asking LI.FI for one.
-    isEurVault ? '0' : watchedAmount || '0',
+    // The preview quotes a route into USDC, which a EURC or stock deposit never
+    // takes: a zero amount keeps it from asking LI.FI for one.
+    isEurVault || stockVault ? '0' : watchedAmount || '0',
     selectedTokenInfo?.address,
     normalizedSelection.chainId,
     // LI.FI simulates the route from the wallet the deposit comes from.
@@ -683,28 +747,32 @@ function DepositToVaultForm() {
     const isBtcOnBase = isBtcVault && normalizedSelection.chainId === base.id;
     const explorerUrl = isFuseVault
       ? explorerUrls[fuse.id]?.blockscout
-      : isEurVault || isBtcOnBase
+      : isEurVault || stockVault || isBtcOnBase
         ? base.blockExplorers.default.url
         : explorerUrls[layerzero.id]?.layerzeroscan;
 
-    const toastToken = isBtcVault
-      ? (selectedTokenInfo?.name ?? 'BTC')
-      : isFuseVault
-        ? 'FUSE'
-        : isEthVault
-          ? 'ETH'
-          : isEurVault
-            ? 'EURC'
-            : 'USDC';
-    const toastIcon = isBtcVault
-      ? 'images/wbtc.png'
-      : isFuseVault
-        ? 'images/fuse-4x.png'
-        : isEthVault
-          ? 'images/eth.png'
-          : isEurVault
-            ? 'images/eurc.png'
-            : 'images/usdc.png';
+    const toastToken = stockVault
+      ? stockVault.stockToken.symbol
+      : isBtcVault
+        ? (selectedTokenInfo?.name ?? 'BTC')
+        : isFuseVault
+          ? 'FUSE'
+          : isEthVault
+            ? 'ETH'
+            : isEurVault
+              ? 'EURC'
+              : 'USDC';
+    const toastIcon = stockVault
+      ? 'images/stock-yield.svg'
+      : isBtcVault
+        ? 'images/wbtc.png'
+        : isFuseVault
+          ? 'images/fuse-4x.png'
+          : isEthVault
+            ? 'images/eth.png'
+            : isEurVault
+              ? 'images/eurc.png'
+              : 'images/usdc.png';
 
     Toast.show({
       type: 'success',
@@ -740,7 +808,7 @@ function DepositToVaultForm() {
       track(TRACKING_EVENTS.DEPOSIT_INITIATED, {
         amount: data.amount,
         chain_id: srcChainId,
-        is_ethereum: !isFuseVault && !isEurVault && isEthereum,
+        is_ethereum: !isFuseVault && !isEurVault && !stockVault && isEthereum,
         is_sponsor: isSponsor,
         exchange_rate: vaultExchangeRate,
         ...attributionData,
@@ -763,7 +831,7 @@ function DepositToVaultForm() {
       track(TRACKING_EVENTS.DEPOSIT_FAILED, {
         amount: data.amount,
         chain_id: srcChainId,
-        is_ethereum: !isFuseVault && !isEurVault && isEthereum,
+        is_ethereum: !isFuseVault && !isEurVault && !stockVault && isEthereum,
         error: String(error),
         ...attributionData,
         attribution_channel: attributionChannel,
@@ -773,7 +841,7 @@ function DepositToVaultForm() {
   };
 
   const isFormDisabled = () => {
-    return isBtcEoaOnBase || isLoading || !isValid || !watchedAmount;
+    return isBtcEoaOnBase || isVaultResolving || isLoading || !isValid || !watchedAmount;
   };
 
   return (
@@ -843,7 +911,7 @@ function DepositToVaultForm() {
                     />
                   )}
                 />
-                {depositFromSolid ? (
+                {isDepositFromSolid ? (
                   <WalletTokenButton
                     selectedToken={selectedWalletToken}
                     onPress={() => setModal(DEPOSIT_MODAL.OPEN_TOKEN_SELECTOR)}
@@ -935,8 +1003,9 @@ function DepositToVaultForm() {
                     <Text className="text-lg font-semibold text-[#94F27F]">
                       {maxAPY ? (
                         `${maxAPY.toFixed(2)}%`
-                      ) : isEurVault && !isAPYsLoading ? (
-                        // EUR Yield's rate is 0% for now: shown, not a skeleton that never resolves.
+                      ) : (isEurVault || stockVault) && !isAPYsLoading ? (
+                        // EUR Yield's rate is 0% for now, and a stock vault's until it has a
+                        // rate history: shown, not a skeleton that never resolves.
                         '0.00%'
                       ) : isBtcVault && !isAPYsLoading ? (
                         // No soBTC rate reported yet: a dash, never an invented one.

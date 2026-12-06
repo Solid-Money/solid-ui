@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { focusManager, keepPreviousData, QueryClient, useQuery } from '@tanstack/react-query';
 import { secondsToMilliseconds } from 'date-fns';
 import { formatUnits } from 'viem';
 import { fuse, mainnet } from 'viem/chains';
 
 import { explorerUrls, layerzero } from '@/constants/explorers';
+import { getStockVault } from '@/constants/stockVaults';
 import {
   getInfoClient,
   getInfoClientEth,
@@ -15,6 +16,7 @@ import {
   GetUserTransactionsDocument,
   GetUserTransactionsQuery,
 } from '@/graphql/generated/user-info';
+import { isStockVaultRow } from '@/graphql/queries/stockVaults';
 import {
   bridgeDepositTransactions,
   depositTransactions,
@@ -48,6 +50,8 @@ import {
 } from '@/lib/types';
 import { BridgeApiTransfer } from '@/lib/types/bank-transfer';
 import { withRefreshToken } from '@/lib/utils';
+
+import { fetchStockVaultTransactions } from './useStockVaultTransactions';
 
 const ANALYTICS = 'analytics';
 /** setTimeout's longest delay; a longer one fires at once. */
@@ -99,7 +103,8 @@ export const useTotalAPY = (vault?: VaultType) => {
   return useQuery({
     queryKey: [ANALYTICS, 'totalAPY'],
     queryFn: fetchTotalAPY,
-    // `eur` is 0 until soEURC earns, and absent or null on older APIs: no APY.
+    // `eur` is 0 until soEURC earns, and absent or null on older APIs: no APY. The
+    // same for a stock vault until it has a rate history.
     select: data => data[vaultKey] ?? undefined,
   });
 };
@@ -153,6 +158,18 @@ export const userTransactionsQueryOptions = (
   queryKey: ['user-transactions', safeAddress?.toLowerCase(), vault],
   queryFn: async () => {
     if (!safeAddress) return undefined;
+    // The stock vaults share one subgraph: this vault's rows of it, or an empty history
+    // where this build has none — never the USD vault's.
+    const stock = getStockVault(vault);
+    if (stock) {
+      const data = await fetchStockVaultTransactions(safeAddress);
+      if (!data) return EMPTY_USER_TRANSACTIONS;
+      return {
+        deposits: data.deposits.filter(row => isStockVaultRow(row, stock.vault)),
+        withdraws: data.withdraws.filter(row => isStockVaultRow(row, stock.vault)),
+        bridges: [],
+      };
+    }
     // soBTC has no subgraph: an empty history, never the USD vault's.
     if (vault === VaultType.BTC) return EMPTY_USER_TRANSACTIONS;
     const client =
@@ -579,6 +596,8 @@ export const useTVL = () => {
 export const vaultBreakdownQueryOptions = (vault?: string) => ({
   queryKey: [ANALYTICS, 'vaultBreakdown', vault ?? 'usdc'],
   queryFn: async () => {
+    // A stock vault's strategies come from the vault manager like any other's (it
+    // answers [] for a vault whose strategies it does not know).
     const vaultBreakdown = await fetchVaultBreakdown(vault);
     return formatVaultBreakdown(vaultBreakdown);
   },
@@ -604,16 +623,19 @@ export const useAPYs = (vault?: VaultType) => {
   const vaultKey = getAnalyticsVaultKey(vault);
   return useQuery({
     ...apysQueryOptions(),
-    // `eur` is 0 until soEURC earns, and absent or null on older APIs: no APY.
+    // `eur` is 0 until soEURC earns, and absent or null on older APIs: no APY. A stock
+    // vault's key is absent until the API knows it, and 0 until it has a rate history.
     select: (data): APYs | undefined => data[vaultKey] ?? undefined,
   });
 };
+
+export type MaxAPY = { maxAPY: number; maxAPYDays: number; isAPYsLoading: boolean };
 
 /**
  * The APY a vault is shown at: its trailing day while it is under 15 days old,
  * otherwise the best of its 7, 15 and 30-day windows (see displayApy).
  */
-export const useMaxAPY = (vault?: VaultType) => {
+export const useMaxAPY = (vault?: VaultType): MaxAPY => {
   const { data: apys, dataUpdatedAt, isLoading: isAPYsLoading } = useAPYs(vault);
   // Whether the vault counts as new turns on the clock, not the data: re-render when
   // it changes, which an unchanged poll would not do.
@@ -651,6 +673,24 @@ export const useMaxAPY = (vault?: VaultType) => {
     maxAPYDays: days,
     isAPYsLoading,
   };
+};
+
+/**
+ * {@link useMaxAPY} for every vault at once, from the one APY read: for the screens
+ * that list the stock vaults, where a hook call per vault would not do. Each rate is
+ * read as `useMaxAPY` reads it (see displayApy), as of the latest poll.
+ */
+export const useMaxAPYs = (): Record<VaultType, MaxAPY> => {
+  const { data, dataUpdatedAt, isLoading } = useAPYsByAsset();
+  return useMemo(() => {
+    const now = dataUpdatedAt || Date.now();
+    return Object.fromEntries(
+      Object.values(VaultType).map(type => {
+        const { apy, days } = displayApy(data?.[type] ?? undefined, now);
+        return [type, { maxAPY: apy, maxAPYDays: days, isAPYsLoading: isLoading }];
+      }),
+    ) as Record<VaultType, MaxAPY>;
+  }, [data, dataUpdatedAt, isLoading]);
 };
 
 export const formatVaultBreakdown = (vaultBreakdown: VaultBreakdown[]): VaultBreakdown[] => {

@@ -13,6 +13,7 @@ import {
   BACKEND_PRICE_CHAIN_IDS,
 } from '@/constants/alchemy';
 import { MOCK_REWARDS_USER_DATA, MOCK_TIER_BENEFITS } from '@/constants/rewards';
+import { isStockVaultType } from '@/constants/stockVaults';
 import { Cooldown, createBatchedLoader } from '@/lib/batchedLoader';
 import { getBotProtectionHeaders } from '@/lib/botProtection';
 import { readCashoutLimits } from '@/lib/cashoutLimits';
@@ -175,6 +176,8 @@ import {
   SourceDepositInstructions,
   StatementDownload,
   StatementFormat,
+  StocksAccessResponse,
+  StockVaultsAccessResponse,
   StoreReviewPromptedResponse,
   SubmitPersonaKycResponse,
   SumsubSessionFlow,
@@ -5079,6 +5082,46 @@ export const getDepositTokensAccess = async (): Promise<DepositTokensAccessRespo
   return response.json();
 };
 
+/** Whether Turn on Stocks may be offered to this user — see useStocksAccess. */
+export const getStocksAccess = async (): Promise<StocksAccessResponse> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/stocks/access`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
+/** Whether the stock vaults may be offered to this user — see useStockVaultsAccess. */
+export const getStockVaultsAccess = async (): Promise<StockVaultsAccessResponse> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/savings/stocks/access`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
 /** Which whitelisted features this user has — see useHasFeature. */
 export const getFeatureAccess = async (): Promise<FeatureAccessResponse> => {
   const jwt = getJWTToken();
@@ -5581,6 +5624,9 @@ export const fetchHistoricalAPY = async (
   days: string = '30',
   vault?: VaultType,
 ): Promise<HistoricalAPYPoint[]> => {
+  // No stock vault has a rate history to chart yet: an empty chart, rather than the
+  // USD vault's history under its name.
+  if (isStockVaultType(vault)) return [];
   const params = new URLSearchParams({ days });
   // Every vault but the USD default names itself. soEURC used to fall to the
   // default and would have charted the USD vault's history as its own; the
@@ -6209,4 +6255,81 @@ export const fetchSavingsSummary = async (
   if (!response.ok) throw response;
 
   return response.json();
+};
+
+/** A stock token's market data from the backend's shared CoinGecko cache. */
+export type StockMarket = {
+  priceUsd: number;
+  /** Over the last 24 hours: the tokens trade around the clock. */
+  change24hUsd: number | null;
+  change24hPercent: number | null;
+  /** The token's own 24-hour trading volume. */
+  volume24hUsd: number | null;
+  high24hUsd: number | null;
+  low24hUsd: number | null;
+};
+
+/** The ranges the stock chart takes. */
+export type StockChartRange = '1D' | '1W' | '1M' | '3M' | '1Y' | 'ALL';
+
+/** `[timestamp ms, USD price]`, oldest first. */
+export type StockPricePoint = [number, number];
+
+const STOCK_MARKET_TIMEOUT_MS = 8_000;
+
+const fetchStockRoute = async <T>(route: string): Promise<T> => {
+  const jwt = getJWTToken();
+  const response = await fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/prices/stocks${route}`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+    STOCK_MARKET_TIMEOUT_MS,
+  );
+  if (!response.ok) throw new Error(`Stock market data responded ${response.status}`);
+  return (await response.json()) as T;
+};
+
+const finiteOrNull = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+/**
+ * Every stock token's market data (price, the last 24 hours' change and volume), by
+ * ticker. A stock with no data is left out.
+ */
+export const fetchStockMarkets = async (): Promise<Record<string, StockMarket>> => {
+  const data = await fetchStockRoute<{ stocks?: Record<string, Partial<StockMarket>> }>('');
+  const markets: Record<string, StockMarket> = {};
+  for (const [ticker, row] of Object.entries(data?.stocks ?? {})) {
+    const price = finiteOrNull(row?.priceUsd);
+    if (price === null || price <= 0) continue;
+    markets[ticker] = {
+      priceUsd: price,
+      change24hUsd: finiteOrNull(row.change24hUsd),
+      change24hPercent: finiteOrNull(row.change24hPercent),
+      volume24hUsd: finiteOrNull(row.volume24hUsd),
+      high24hUsd: finiteOrNull(row.high24hUsd),
+      low24hUsd: finiteOrNull(row.low24hUsd),
+    };
+  }
+  return markets;
+};
+
+/** A stock token's USD price over `range`, oldest first; malformed points dropped. */
+export const fetchStockChart = async (
+  ticker: string,
+  range: StockChartRange,
+): Promise<StockPricePoint[]> => {
+  const data = await fetchStockRoute<{ points?: unknown }>(
+    `/${encodeURIComponent(ticker)}/chart?range=${range}`,
+  );
+  if (!Array.isArray(data?.points)) return [];
+  return data.points.filter(
+    (point): point is StockPricePoint =>
+      Array.isArray(point) && finiteOrNull(point[0]) !== null && (finiteOrNull(point[1]) ?? 0) > 0,
+  );
 };

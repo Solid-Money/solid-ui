@@ -39,7 +39,7 @@ type SpendingHistory = {
  * feed, capped at ten pages in memory, and paging it from here would push the
  * newest rows out of the list the user is looking at.
  */
-const fetchSpendingHistory = async (cutoffMs: number): Promise<SpendingHistory> => {
+export const fetchSpendingHistory = async (cutoffMs: number): Promise<SpendingHistory> => {
   const transactions: CardTransaction[] = [];
   const seen = new Set<string>();
   let token: string | undefined;
@@ -56,8 +56,11 @@ const fetchSpendingHistory = async (cutoffMs: number): Promise<SpendingHistory> 
 
     const hasMore = response.page < response.total_pages;
     // A page with nothing new means the numbered pages ran out (Rain repeats
-    // its issuer rows on every page), which is the end of the history.
-    if (!hasMore || (request > 0 && added === 0)) {
+    // its issuer rows on every page), which is the end of the history. Not when
+    // the page hands back a token, which always moves on: an empty page can sit
+    // in front of one — a Wirex history ending on a full page, or the previous
+    // card's history left behind a token because reading it failed.
+    if (!hasMore || (request > 0 && added === 0 && !response.pagination_token)) {
       return { transactions, historyComplete: true };
     }
 

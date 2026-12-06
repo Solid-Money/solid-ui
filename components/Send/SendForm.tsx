@@ -22,6 +22,7 @@ import { cn, formatNumber } from '@/lib/utils';
 import { useSendStore } from '@/store/useSendStore';
 
 import ToInput from './ToInput';
+import { formatTokenFiatValue, useSoEurPricingFor } from './tokenFiatValue';
 
 interface SendFormProps {
   onNext: () => void;
@@ -124,10 +125,12 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
     },
   });
 
-  const balanceUSD = useMemo(() => {
-    if (!liveToken) return 0;
-    return Number(amount) * (liveToken?.quoteRate || 0);
-  }, [liveToken, amount]);
+  // Dollars from the token's quote; soEURC, which has none, in the main currency.
+  const soEurPricing = useSoEurPricingFor([liveToken]);
+  const amountFiatLabel = useMemo(
+    () => (liveToken ? formatTokenFiatValue(liveToken, Number(amount) || 0, soEurPricing) : '$0'),
+    [liveToken, amount, soEurPricing],
+  );
 
   // Sending an Earn share (on any chain) takes it out of Earn, which can cost
   // a tier held or being built on the "Hold in Earn" route.
@@ -233,7 +236,7 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
                 )}
               />
 
-              <Text className="text-sm opacity-50">${formatNumber(balanceUSD, 2)}</Text>
+              <Text className="text-sm opacity-50">{amountFiatLabel}</Text>
             </View>
 
             <Pressable

@@ -2,9 +2,11 @@ import { useMemo } from 'react';
 import { Address } from 'viem';
 import { fuse, mainnet } from 'viem/chains';
 
+import { byStockVaultType } from '@/constants/stockVaults';
 import { VAULTS } from '@/constants/vaults';
 import { useBtcPriceQuery } from '@/hooks/useBtcPriceUsd';
 import { useNativePriceQuery } from '@/hooks/useNativePriceUsd';
+import { useStockVaultHoldings } from '@/hooks/useStockVaultHoldings';
 import useUser from '@/hooks/useUser';
 import { useVaultBalance } from '@/hooks/useVault';
 import { useVaultExchangeRate } from '@/hooks/useVaultExchangeRate';
@@ -26,13 +28,13 @@ const btcVault = liveVault(VaultType.BTC);
 
 /**
  * Total redeemable savings in USD across the USD-valued vaults: soUSD + soFUSE +
- * soETH. USDC uses its soUSD→USD rate directly; FUSE and ETH multiply their
- * soToken→native rate by the native token's USD price.
+ * soETH + the stock vaults. USDC uses its soUSD→USD rate directly; FUSE and ETH
+ * multiply their soToken→native rate by the native token's USD price, and each stock
+ * vault its share→stock rate by the stock's USD price (see `useStockVaultHoldings`).
  *
- * soEURC is deliberately NOT in any of the USD figures — it is held and shown in
- * EUR, and converting it would need a live rate that can fail or go stale (see
- * `lib/vaultCurrency.ts`). It is reported on its own, in EUR, as `eurValue`, with
- * its own loading and error flags so a slow Base read never holds the USD totals.
+ * soEURC is not in this hook's USD figures — it is held and shown in EUR. It is
+ * reported on its own, in EUR, as `eurValue`, with its own loading and error flags;
+ * `usePortfolio` adds its dollar value to the portfolio totals (see `lib/vaultCurrency.ts`).
  */
 type SavingsValuesByVault = Record<UsdVaultType, number>;
 export type ExactSavingsValuesByVault = Record<UsdVaultType, number | undefined>;
@@ -53,6 +55,12 @@ export const useTotalSavingsUSD = (): {
   eurRate: number | undefined;
   isEurLoading: boolean;
   isEurError: boolean;
+  /**
+   * The soEURC rate read on its own, whatever the wallet holds: soEURC escrowed as credit
+   * collateral needs it too, and `isEurLoading`/`isEurError` only cover it for wallet shares.
+   */
+  isEurRateLoading: boolean;
+  isEurRateError: boolean;
   isLoading: boolean;
   isError: boolean;
 } => {
@@ -84,6 +92,12 @@ export const useTotalSavingsUSD = (): {
     isLoading: isLoadingBalanceBtc,
     isError: isErrorBalanceBtc,
   } = useVaultBalance(address, btcVault ?? usdcVault);
+
+  const {
+    data: stockHoldings,
+    isLoading: isLoadingStocks,
+    isError: isErrorStocks,
+  } = useStockVaultHoldings();
 
   const {
     data: exchangeRateUsdc,
@@ -138,6 +152,7 @@ export const useTotalSavingsUSD = (): {
     isLoadingBalanceFuse ||
     isLoadingBalanceEth ||
     (!!btcVault && isLoadingBalanceBtc) ||
+    isLoadingStocks ||
     isLoadingRateUsdc ||
     (hasFuseBalance && (isLoadingRateFuse || isLoadingFusePrice)) ||
     (hasEthBalance && (isLoadingRateEth || isLoadingEthPrice)) ||
@@ -158,6 +173,8 @@ export const useTotalSavingsUSD = (): {
         : 0,
       [VaultType.ETH]: hasEthBalance ? (balanceEth ?? 0) * (exchangeRateEth ?? 1) * ethPrice : 0,
       [VaultType.BTC]: hasBtcBalance ? (balanceBtc ?? 0) * (exchangeRateBtc ?? 1) * btcPrice : 0,
+      // A stock is never valued 1:1 or at a guessed price: unpriced reads as 0 here.
+      ...byStockVaultType(stock => stockHoldings?.[stock.type]?.valueUsd ?? 0),
     };
   }, [
     isLoading,
@@ -175,6 +192,7 @@ export const useTotalSavingsUSD = (): {
     fusePriceUsd,
     ethPriceUsd,
     btcPriceUsd,
+    stockHoldings,
   ]);
 
   // Strict, per vault, for the Assets overview: a vault whose balance, rate or price is
@@ -197,6 +215,9 @@ export const useTotalSavingsUSD = (): {
         : isErrorBalanceBtc
           ? undefined
           : savingsUsdValue(balanceBtc, exchangeRateBtc, Number(btcPriceUsd)),
+      ...byStockVaultType(stock =>
+        isErrorStocks ? undefined : stockHoldings?.[stock.type]?.valueUsd,
+      ),
     };
   }, [
     isLoading,
@@ -204,6 +225,7 @@ export const useTotalSavingsUSD = (): {
     isErrorBalanceFuse,
     isErrorBalanceEth,
     isErrorBalanceBtc,
+    isErrorStocks,
     balanceUsdc,
     balanceFuse,
     balanceEth,
@@ -215,6 +237,7 @@ export const useTotalSavingsUSD = (): {
     fusePriceUsd,
     ethPriceUsd,
     btcPriceUsd,
+    stockHoldings,
   ]);
 
   const exactGapsByVault = useMemo<ExactSavingsGapsByVault | undefined>(() => {
@@ -287,11 +310,14 @@ export const useTotalSavingsUSD = (): {
         : undefined,
     isEurLoading,
     isEurError: !!eurVault && (isErrorBalanceEur || (hasEurBalance && isErrorRateEur)),
+    isEurRateLoading: !!eurVault && isLoadingRateEur,
+    isEurRateError: !!eurVault && isErrorRateEur,
     isLoading,
     isError:
       isErrorBalanceUsdc ||
       isErrorBalanceFuse ||
       isErrorBalanceEth ||
+      isErrorStocks ||
       ((balanceUsdc ?? 0) > 0 && isErrorRateUsdc) ||
       (hasFuseBalance && (isErrorRateFuse || isErrorFusePrice)) ||
       (hasEthBalance && (isErrorRateEth || isErrorEthPrice)) ||
