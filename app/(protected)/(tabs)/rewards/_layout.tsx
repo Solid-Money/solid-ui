@@ -39,6 +39,8 @@ export default function RewardsLayout() {
         <Stack.Screen name="ai-api" options={{ headerShown: false }} />
         <Stack.Screen name="ai-api-key" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="ai-api-setup" options={{ headerShown: false }} />
+        {/* The asset cashback and referral rewards are paid in (T-505). */}
+        <Stack.Screen name="cashback-asset" options={{ headerShown: false }} />
         {/* Referral v4. Each screen sends the user back to today's referral
             popup while the program is off. */}
         <Stack.Screen name="refer/index" options={{ headerShown: false }} />

@@ -714,6 +714,13 @@ export const TRACKING_EVENTS = {
   AI_API_KEY_RENAMED: 'ai_api_key_renamed',
   AI_API_ADD_FUNDS_PRESSED: 'ai_api_add_funds_pressed',
 
+  // Cashback asset (T-505): the asset cashback and referral rewards are paid
+  // in, picked from the Rewards tab. `asset` / `from` are the asset keys.
+  CASHBACK_ASSET_ENTRY_PRESSED: 'cashback_asset_entry_pressed',
+  CASHBACK_ASSET_SCREEN_VIEWED: 'cashback_asset_screen_viewed',
+  CASHBACK_ASSET_CHANGE_COMPLETED: 'cashback_asset_change_completed',
+  CASHBACK_ASSET_CHANGE_FAILED: 'cashback_asset_change_failed',
+
   // Referral program v4: invite bonuses paid as card credit, plus a share of what
   // friends spend. The referrer's side first, then card credit itself, then the
   // invited friend's side — the invite page and the code reaching signup, by

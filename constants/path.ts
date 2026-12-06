@@ -116,6 +116,8 @@ type Path = {
   AI_API: Href;
   AI_API_KEY: Href;
   AI_API_SETUP: Href;
+  /** The cashback asset picker (T-505), for users the server gives it to. */
+  CASHBACK_ASSET: Href;
   OVERVIEW: Href;
   /**
    * @deprecated Same story as `CARD` — `/card-onboard` served the standalone card
@@ -197,6 +199,8 @@ export const path: Path = {
   // The new key, shown once. Never carries the key itself — see useAiApiRevealStore.
   AI_API_KEY: '/rewards/ai-api-key' as Href,
   AI_API_SETUP: '/rewards/ai-api-setup' as Href,
+  // The cashback asset picker (T-505), for users the server gives it to.
+  CASHBACK_ASSET: '/rewards/cashback-asset' as Href,
   OVERVIEW: '/overview',
   CARD_WAITLIST: '/card-onboard',
   CARD_WAITLIST_SUCCESS: '/card-onboard/success',
