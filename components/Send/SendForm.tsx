@@ -104,7 +104,10 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
             }
           },
           {
-            error: `Available balance is ${formatNumber(balanceAmount)} ${liveToken?.contractTickerSymbol || ''}`,
+            // The symbol and network the picker showed (USDC.e on Fuse, not USDC).
+            error: liveToken
+              ? `Available balance is ${formatNumber(balanceAmount)} ${sendTokenSymbol(liveToken)} on ${sendNetworkName(liveToken.chainId)}`
+              : `Available balance is ${formatNumber(balanceAmount)}`,
           },
         ),
     });

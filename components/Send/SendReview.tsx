@@ -137,7 +137,8 @@ const SendReview: React.FC = () => {
       Toast.show({
         type: 'success',
         text1: 'Send transaction completed',
-        text2: `${amount} ${selectedToken?.contractTickerSymbol}`,
+        // What the review showed: the chain's own symbol (USDC.e, not USDC).
+        text2: `${amount} ${sendTokenSymbol(selectedToken)}`,
         props: {
           badgeText: 'Onchain',
           link: `${getChain(selectedToken?.chainId)?.blockExplorers?.default.url}/tx/${transaction.transactionHash}`,
@@ -163,7 +164,7 @@ const SendReview: React.FC = () => {
         action: 'send',
         details: {
           amount: amount.toString(),
-          token: selectedToken?.contractTickerSymbol,
+          token: selectedToken ? sendTokenSymbol(selectedToken) : undefined,
           network: getChain(selectedToken?.chainId)?.name,
         },
       });
