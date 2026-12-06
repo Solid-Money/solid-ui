@@ -1,0 +1,89 @@
+import React from 'react';
+
+import { useBaseSpendMode } from '@/hooks/useCardCreditPositions';
+
+const { act, create } = jest.requireActual('react-test-renderer');
+
+let mockAccess: any;
+let mockDeployments: any;
+let mockModeQuery: any;
+
+jest.mock('@/lib/wagmi', () => ({}));
+jest.mock('@tanstack/react-query', () => ({ useQuery: () => mockModeQuery }));
+jest.mock('@/hooks/useUser', () => ({
+  __esModule: true,
+  default: () => ({ user: { safeAddress: '0x00000000000000000000000000000000000000aa' } }),
+}));
+jest.mock('@/hooks/useCardSpendModeAccess', () => ({
+  useCardSpendModeAccess: () => mockAccess,
+}));
+jest.mock('@/hooks/useEuroSpendEnablement', () => ({
+  useCardSpendDeployments: () => mockDeployments,
+}));
+jest.mock('@/hooks/useCardSpendRegistration', () => ({
+  CARD_SPEND_REGISTRATION_QUERY_KEY: 'cardSpendRegistration',
+  creditHeadroom: jest.fn(),
+  lensCredit: jest.fn(),
+  readBaseModeState: jest.fn(),
+}));
+
+const readBaseMode = () => {
+  let result: ReturnType<typeof useBaseSpendMode> | undefined;
+  const Probe = () => {
+    const baseMode = useBaseSpendMode({ enabled: true });
+    React.useEffect(() => {
+      result = baseMode;
+    }, [baseMode]);
+    return null;
+  };
+  let root: ReturnType<typeof create>;
+  act(() => {
+    root = create(<Probe />);
+  });
+  act(() => root.unmount());
+  return result!;
+};
+
+beforeEach(() => {
+  mockAccess = {
+    isEnabled: false,
+    isLoading: false,
+    isError: false,
+    hasAnswer: true,
+    refetch: jest.fn(() => Promise.resolve()),
+  };
+  mockDeployments = {
+    data: undefined,
+    isPending: false,
+    fetchStatus: 'idle',
+    isError: false,
+    refetch: jest.fn(() => Promise.resolve()),
+  };
+  // The mode read is disabled without a live Base, so it never answers or fails.
+  mockModeQuery = {
+    data: undefined,
+    isPending: true,
+    fetchStatus: 'idle',
+    isError: false,
+    refetch: jest.fn(() => Promise.resolve()),
+  };
+});
+
+it('keeps a known "no Base" when only a refresh of the gate fails', async () => {
+  mockAccess.isError = true;
+
+  const baseMode = readBaseMode();
+
+  expect(baseMode).toMatchObject({ mode: null, isLoading: false, isError: false });
+  // The failed gate is still the one a retry goes to.
+  await baseMode.refetch();
+  expect(mockAccess.refetch).toHaveBeenCalledTimes(1);
+  expect(mockModeQuery.refetch).not.toHaveBeenCalled();
+});
+
+it('is unreadable when the gate failed before it ever answered', () => {
+  mockAccess.isError = true;
+  mockAccess.hasAnswer = false;
+
+  expect(readBaseMode()).toMatchObject({ mode: null, isLoading: false, isError: true });
+});
