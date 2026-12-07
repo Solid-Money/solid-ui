@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import { Pressable, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 
+import { useRequireStocks } from '@/components/Stocks/TurnOn/StocksTurnOnProvider';
 import { Text } from '@/components/ui/text';
 import { type StockQuote } from '@/hooks/useStockPrices';
 import { type StockVaultType } from '@/lib/types';
@@ -15,7 +16,12 @@ const EARN_STOCKS_PREVIEW_COUNT = 4;
 
 const Divider = () => <View className="h-px bg-[#2A2A2A]" />;
 
-/** The Earn preview shows holdings when present, or offers stock yields to explore. */
+/**
+ * The Earn preview shows holdings when present, or offers stock yields to explore.
+ *
+ * A row asks for the Stocks consent first (see StocksTurnOnProvider) while the Safe is not on the
+ * v3 core, held stocks included: a stock on the card is what the move is for.
+ */
 export default function EarnStocksSection({
   products,
   stockTokens,
@@ -32,6 +38,7 @@ export default function EarnStocksSection({
   onOpenProduct: (type: StockVaultType) => void;
   onSeeAll: () => void;
 }) {
+  const requireStocks = useRequireStocks();
   const { held, unheld } = listStocks(products, stockTokens, quotes);
   const shown = (held.length ? held : unheld.filter(item => item.product)).slice(
     0,
@@ -49,7 +56,13 @@ export default function EarnStocksSection({
             <EarnStockRow
               listing={listing}
               isLoading={isLoading}
-              onPress={() => onOpenProduct(listing.stock.type)}
+              onPress={() =>
+                requireStocks({
+                  source: 'stock_yield_row',
+                  continueLabel: `View ${listing.stock.displayName}`,
+                  action: () => onOpenProduct(listing.stock.type),
+                })
+              }
             />
           </Fragment>
         ))}
