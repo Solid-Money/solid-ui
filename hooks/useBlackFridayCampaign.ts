@@ -20,29 +20,28 @@ export function useBlackFridayCampaign() {
     refreshInterval: focused ? 15_000 : undefined,
   });
   const banner = isError ? undefined : banners.find(item => item.slug === BLACK_FRIDAY_SLUG);
-  const preview = __DEV__ && process.env.EXPO_PUBLIC_BLACK_FRIDAY_PREVIEW !== 'false' && !banner;
 
-  return { banners, banner, focused, preview, enabled: !!banner || preview };
+  return { banners, banner, focused, enabled: !!banner };
 }
 
 export interface BlackFridayPromotionData {
-  banner?: PromotionsBannerItem;
+  banner: PromotionsBannerItem;
   prime: BlackFridayOffer;
   ultra: BlackFridayOffer;
 }
 
 export function useBlackFridayPromotion() {
   const campaign = useBlackFridayCampaign();
-  const { banners, banner, focused } = campaign;
+  const { banners, banner, focused, enabled } = campaign;
   const { data: membership, isError: membershipError } = useTierMembership({
-    enabled: !!banner,
-    refreshInterval: banner && focused ? 15_000 : undefined,
+    enabled,
+    refreshInterval: enabled && focused ? 15_000 : undefined,
   });
-  const { data: benefits, isError: benefitsError } = useTierBenefits({ enabled: !!banner });
+  const { data: benefits, isError: benefitsError } = useTierBenefits({ enabled });
   // A cardholder on cashback bands earns their band's own rate, with no cap:
   // the campaign's promotional cashback is not offered to them — nor shown to
   // anyone until their rewards data says which program they are on.
-  const { data: rewardsData } = useRewardsUserData({ enabled: !!banner });
+  const { data: rewardsData } = useRewardsUserData({ enabled });
   const campaignOffer = (tier: RewardsTier) => {
     const offer = !membershipError && membership?.enabled ? findOffer(membership, tier) : undefined;
     return blackFridayOfferForCardholder(
@@ -61,7 +60,7 @@ export function useBlackFridayPromotion() {
   const matchesAdvertisedDiscount = (offer: BlackFridayOffer) =>
     Math.round((1 - offer.saleUsd / offer.beforeUsd) * 100) === 30;
   const promotion =
-    prime && ultra && matchesAdvertisedDiscount(prime) && matchesAdvertisedDiscount(ultra)
+    banner && prime && ultra && matchesAdvertisedDiscount(prime) && matchesAdvertisedDiscount(ultra)
       ? { banner, prime, ultra }
       : undefined;
 

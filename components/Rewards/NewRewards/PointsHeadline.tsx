@@ -1,13 +1,17 @@
 import { Pressable, TextStyle, View } from 'react-native';
 import { Image } from 'expo-image';
 
-import { BALANCE_VALUE_STYLE, MUTED_BALANCE_VALUE_STYLE } from '@/components/BalanceHeadline';
+import { BALANCE_VALUE_STYLE } from '@/components/BalanceHeadline';
 import { TAB_SUMMARY_LABEL, TabSummaryHeadline } from '@/components/TabSummary';
 import { Text } from '@/components/ui/text';
 import { getTierDisplayName, getTierIcon } from '@/constants/rewards';
 import { RewardsTier } from '@/lib/types';
 import { compactNumberFormat } from '@/lib/utils';
 
+const MAGNITUDE_STYLE: TextStyle = {
+  ...BALANCE_VALUE_STYLE,
+  color: 'rgba(255, 255, 255, 0.5)',
+};
 const SUFFIX_STYLE: TextStyle = {
   fontSize: 16,
   lineHeight: 23,
@@ -31,8 +35,8 @@ interface PointsHeadlineProps {
 /** Current-tier badge + compact points count (e.g. "Prime" / "10.5M Points"). */
 const PointsHeadline = ({ tier, points, badge, onPressTier }: PointsHeadlineProps) => {
   const formattedPoints = compactNumberFormat(points ?? 0);
-  const numberParts = formattedPoints.match(/^([\d,]+)(\.\d+)?(.*)$/);
-  const fadedNumberPart = numberParts ? `${numberParts[2] ?? ''}${numberParts[3] ?? ''}` : '';
+  const numberParts = formattedPoints.match(/^([\d,]+(?:\.\d+)?)(.*)$/);
+  const magnitude = numberParts?.[2];
 
   return (
     <TabSummaryHeadline
@@ -59,9 +63,9 @@ const PointsHeadline = ({ tier, points, badge, onPressTier }: PointsHeadlineProp
           <Text className="font-semibold" style={BALANCE_VALUE_STYLE}>
             {numberParts ? numberParts[1] : formattedPoints}
           </Text>
-          {fadedNumberPart ? (
-            <Text className="font-semibold" style={MUTED_BALANCE_VALUE_STYLE}>
-              {fadedNumberPart}
+          {magnitude ? (
+            <Text className="font-semibold" style={MAGNITUDE_STYLE}>
+              {magnitude}
             </Text>
           ) : null}
           <Text style={[SUFFIX_STYLE, { marginLeft: 6 }]}>Points</Text>

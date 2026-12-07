@@ -57,6 +57,16 @@ const isStockSwap = (event: ActivityEvent, symbol: string, side: 'in' | 'out') =
   event.status === TransactionStatus.SUCCESS &&
   event.metadata?.[side === 'in' ? 'outputToken' : 'inputToken'] === symbol;
 
+const stockSwapPaidUsd = ({ metadata, symbol, amount }: ActivityEvent): number | undefined => {
+  // Older LI.FI settlement updates dropped the input metadata but kept the original debit.
+  const settledLifi = metadata?.lifiStatus === 'DONE' && metadata.lifiSubstatus === 'COMPLETED';
+  const inputToken = metadata?.inputToken ?? (settledLifi ? symbol : '');
+  if (!DOLLAR_COINS.has(String(inputToken).toUpperCase())) return undefined;
+
+  const spent = toNumber(metadata?.inputAmount ?? (settledLifi ? amount : undefined));
+  return spent > 0 ? spent : undefined;
+};
+
 export type StockCostBasis = {
   /** Dollars paid per stock token, across the buys paid in dollars. */
   averagePrice: number;
@@ -79,11 +89,9 @@ export const stockCostBasis = (
   let buys = 0;
   for (const event of events) {
     if (!isStockSwap(event, stock.stockToken.symbol, 'in')) continue;
-    const input = String(event.metadata?.inputToken ?? '').toUpperCase();
-    if (!DOLLAR_COINS.has(input)) continue;
-    const spent = toNumber(event.metadata?.inputAmount);
+    const spent = stockSwapPaidUsd(event);
     const got = toNumber(event.metadata?.outputAmount);
-    if (spent <= 0 || got <= 0) continue;
+    if (spent === undefined || got <= 0) continue;
     paid += spent;
     units += got;
     buys += 1;
@@ -116,12 +124,11 @@ export const stockActivityRows = (
   for (const event of events) {
     if (event.deleted || event.status === TransactionStatus.FAILED) continue;
     if (isStockSwap(event, token, 'in')) {
-      const input = String(event.metadata?.inputToken ?? '').toUpperCase();
       rows.push({
         event,
         kind: 'bought',
         units: toNumber(event.metadata?.outputAmount),
-        paidUsd: DOLLAR_COINS.has(input) ? toNumber(event.metadata?.inputAmount) : undefined,
+        paidUsd: stockSwapPaidUsd(event),
       });
     } else if (isStockSwap(event, token, 'out')) {
       rows.push({ event, kind: 'sold', units: -toNumber(event.metadata?.inputAmount) });

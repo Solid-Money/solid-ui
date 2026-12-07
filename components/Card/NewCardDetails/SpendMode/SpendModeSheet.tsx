@@ -74,6 +74,7 @@ const SpendModeSheet = ({
       contentKey="spend-mode"
       designTop={SPEND_MODE_SHEET_TOP}
       designBottom={SPEND_MODE_SHEET_BOTTOM}
+      scrollable
     >
       {({ session, topPadding, presentation }) => (
         <SpendModeSheetContent

@@ -31,9 +31,12 @@ import WalletActions from '@/components/Home/NewHome/WalletActions';
 import PageLayout from '@/components/PageLayout';
 import TierTrialSlot from '@/components/Rewards/NewRewards/TierTrialSlot';
 import {
+  TAB_SUMMARY_BALANCE_BADGE_MARGIN,
+  TAB_SUMMARY_BALANCE_GAP,
   TAB_SUMMARY_LABEL,
   TabSummary,
   TabSummaryActionSkeleton,
+  TabSummaryBadgeRow,
   TabSummaryHeadline,
 } from '@/components/TabSummary';
 import Skeleton from '@/components/ui/skeleton';
@@ -416,6 +419,7 @@ export default function HomeScreenNew() {
             Card closing banner"). Nothing for anyone it does not affect. */}
         <RainClosingHomeBanner className="px-4" />
         <TabSummary
+          className={TAB_SUMMARY_BALANCE_GAP}
           headline={
             <HeroExit spec={HERO_EXIT.balance}>
               <TabSummaryHeadline
@@ -442,15 +446,17 @@ export default function HomeScreenNew() {
                     <BalanceAmount balance={displayTotal} symbol={displaySymbol} />
                   )
                 }
-                badge={
+                badgeRow={
                   lastKnown ? (
-                    <Text
-                      className="text-sm text-white/50"
-                      accessibilityLabel="Balances updating"
-                      accessibilityState={{ busy: true }}
-                    >
-                      Updating…
-                    </Text>
+                    <TabSummaryBadgeRow className={TAB_SUMMARY_BALANCE_BADGE_MARGIN}>
+                      <Text
+                        className="text-sm text-white/50"
+                        accessibilityLabel="Balances updating"
+                        accessibilityState={{ busy: true }}
+                      >
+                        Updating…
+                      </Text>
+                    </TabSummaryBadgeRow>
                   ) : isBalanceSectionLoading || displayTotal === undefined ? null : (
                     <HomeBalancePills
                       dailyYield={

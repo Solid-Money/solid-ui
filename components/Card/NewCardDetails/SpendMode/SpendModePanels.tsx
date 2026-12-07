@@ -1,4 +1,4 @@
-import { LayoutChangeEvent, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { Image } from 'expo-image';
 
@@ -24,53 +24,10 @@ import type { ReactNode } from 'react';
  * same block shows the same number wherever it is placed.
  */
 
-/**
- * Figma 29120:9486, which grows a row per spendable asset held: 23 above the header, the 50pt
- * header, 16 below the last row; the divider (27) and the "Spends in this order" title (34) when
- * there is a row to title or an "Edit order" to offer. A row is 48pt, or 56 with a second line.
- * Fixed per row, so the sheet can reserve room for the panel before it renders.
- *
- * With Base's stables and crypto beside Fuse's, a Safe can hold a dozen of these, and a panel
- * that grew a row each pushed the sheet off the screen. The list stops growing at four and a half
- * rows and scrolls inside the panel instead; the half row showing is what says there is more.
- */
-const BALANCE_HEADER_HEIGHT = 23 + 50;
-const BALANCE_ASSETS_TITLE_HEIGHT = 27 + 34;
-const BALANCE_PANEL_BOTTOM = 16;
+/** At standard text sizes, leave part of the next row visible when the list scrolls. */
 const MAX_ASSET_LIST_HEIGHT = 4.5 * 56;
 const assetRowHeight = (row: Pick<SpendableAssetRow, 'subtitle' | 'detail'>) =>
   row.subtitle || row.detail ? 56 : 48;
-const assetListContentHeight = (rows: readonly Pick<SpendableAssetRow, 'subtitle' | 'detail'>[]) =>
-  rows.reduce((sum, row) => sum + assetRowHeight(row), 0);
-const assetListHeight = (rows: readonly Pick<SpendableAssetRow, 'subtitle' | 'detail'>[]) =>
-  Math.min(assetListContentHeight(rows), MAX_ASSET_LIST_HEIGHT);
-/**
- * Whether the balance panel draws its "Spends in this order" title: over its rows, or with none
- * listed while "Edit order" is offered — every balance left out of the order still has to be
- * reachable from here to bring one back.
- */
-export const balancePanelHasTitle = (rowCount: number, canEditOrder: boolean) =>
-  rowCount > 0 || canEditOrder;
-export const balancePanelHeight = (
-  rows: readonly Pick<SpendableAssetRow, 'subtitle' | 'detail'>[],
-  hasTitle = rows.length > 0,
-) =>
-  BALANCE_HEADER_HEIGHT +
-  (hasTitle ? BALANCE_ASSETS_TITLE_HEIGHT : 0) +
-  (rows.length ? assetListHeight(rows) : 0) +
-  BALANCE_PANEL_BOTTOM;
-/** Figma 25961:3504. Fixed, so the sheet can reserve room for any stack of these. */
-export const BORROWED_PANEL_HEIGHT = 126;
-
-/** Figma 31143:15608. The summary, its divider and the Credit details link. */
-const CREDIT_BORROWED_HEIGHT = 119;
-const CREDIT_DETAILS_LINK_HEIGHT = 48;
-export const CREDIT_PANEL_HEIGHT = CREDIT_BORROWED_HEIGHT + 1 + CREDIT_DETAILS_LINK_HEIGHT;
-/**
- * Figma 26974:14829, at its two-line wrap on the 419pt artboard. Not fixed like the panels:
- * a narrower sheet wraps the message to a third line, so the sheet measures the real one.
- */
-export const SPEND_MODE_NOTICE_HEIGHT = 63;
 
 const NOTICE_BACKGROUND = getAsset('images/spend-mode-credit-notice-bg.png');
 const NOTICE_BADGE = getAsset('images/spend-mode-credit-notice-badge.svg');
@@ -265,31 +222,6 @@ export const CollateralLogo = ({ icon }: { icon: CollateralRowFigures['icon'] })
   );
 };
 
-/**
- * A panel's rows at a fixed height, scrolling once they outgrow it.
- *
- * Gesture handler's scroll view rather than React Native's, so on native a drag inside the list
- * scrolls the list instead of dragging the bottom sheet it sits in.
- */
-const PanelList = ({
-  height,
-  overflows,
-  children,
-}: {
-  height: number;
-  overflows: boolean;
-  children: ReactNode;
-}) => (
-  <ScrollView
-    style={{ height }}
-    scrollEnabled={overflows}
-    nestedScrollEnabled
-    showsVerticalScrollIndicator={false}
-  >
-    {children}
-  </ScrollView>
-);
-
 interface BalancePanelProps {
   /** "$246.50": every spendable asset, euro ones at their dollar value. */
   balance: string;
@@ -304,6 +236,8 @@ interface BalancePanelProps {
   onHelpPress?: () => void;
   /** "Edit order": opens the Spend order screen. Without one the pill is not drawn. */
   onEditOrder?: () => void;
+  /** Disables the buttons while another mode is selected. */
+  disabled?: boolean;
 }
 
 /**
@@ -318,12 +252,43 @@ export const SpendModeBalancePanel = ({
   onAddFunds,
   onHelpPress,
   onEditOrder,
+  disabled = false,
 }: BalancePanelProps) => {
-  const hasTitle = balancePanelHasTitle(rows.length, !!onEditOrder);
+  // Editing can restore assets to an empty order.
+  const hasTitle = rows.length > 0 || !!onEditOrder;
+  const { fontScale } = useWindowDimensions();
+  // At larger text sizes, let the sheet scroll through the entire list and down to its action.
+  const scrollWithinPanel =
+    fontScale <= 1 &&
+    rows.reduce((sum, row) => sum + assetRowHeight(row), 0) > MAX_ASSET_LIST_HEIGHT;
+  const assetRows = rows.map(row => (
+    <View key={row.key} style={[styles.assetRow, { minHeight: assetRowHeight(row) }]}>
+      <View style={styles.assetLeft}>
+        <AssetLogo icon={row.icon} />
+        <View style={styles.assetName}>
+          <Text className="text-[16px] font-medium leading-[20px] text-white">{row.name}</Text>
+          {row.subtitle ? (
+            <Text className="text-[14px] font-normal leading-[18px] text-white/50">
+              {row.subtitle}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      <View style={styles.assetRight}>
+        <Text className="text-right text-[16px] font-medium leading-[20px] text-white">
+          {row.value}
+        </Text>
+        {row.detail ? (
+          <Text className="text-right text-[14px] font-normal leading-[18px] text-white/50">
+            {row.detail}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  ));
+
   return (
-    <View
-      style={[styles.panel, styles.balancePanel, { height: balancePanelHeight(rows, hasTitle) }]}
-    >
+    <View style={[styles.panel, styles.balancePanel]}>
       <View style={styles.balanceHeader}>
         <View style={styles.balanceText}>
           <Text className="text-[16px] font-normal leading-[16px] text-white/70">Your balance</Text>
@@ -334,10 +299,11 @@ export const SpendModeBalancePanel = ({
             accessibilityLabel="Add funds"
             accessibilityRole="button"
             className="transition-all active:scale-95 active:opacity-80"
+            disabled={disabled}
             onPress={onAddFunds}
             style={styles.addFunds}
           >
-            <Text className="text-[16px] font-semibold text-black">Add funds</Text>
+            <Text className="text-center text-[16px] font-semibold text-black">Add funds</Text>
           </Pressable>
         ) : null}
       </View>
@@ -347,69 +313,52 @@ export const SpendModeBalancePanel = ({
             <View style={styles.balanceDividerLine} />
           </View>
           <View style={styles.assetsTitle}>
-            <Text className="text-[18px] font-medium leading-[18px] text-white">
-              {onEditOrder ? 'Spends in this order' : 'Spendable assets'}
-            </Text>
-            {onHelpPress ? (
-              <Pressable
-                accessibilityLabel={
-                  onEditOrder ? 'How spend order works' : 'How spendable assets work'
-                }
-                accessibilityRole="button"
-                className="active:opacity-80"
-                hitSlop={12}
-                onPress={onHelpPress}
-              >
+            <View style={styles.assetsTitleLabel}>
+              <Text className="shrink text-[18px] font-medium leading-[18px] text-white">
+                {onEditOrder ? 'Spends in this order' : 'Spendable assets'}
+              </Text>
+              {onHelpPress ? (
+                <Pressable
+                  accessibilityLabel={
+                    onEditOrder ? 'How spend order works' : 'How spendable assets work'
+                  }
+                  accessibilityRole="button"
+                  className="active:opacity-80"
+                  disabled={disabled}
+                  hitSlop={12}
+                  onPress={onHelpPress}
+                >
+                  <HelpBadge />
+                </Pressable>
+              ) : (
                 <HelpBadge />
-              </Pressable>
-            ) : (
-              <HelpBadge />
-            )}
+              )}
+            </View>
             {onEditOrder ? (
               <Pressable
                 accessibilityLabel="Edit spend order"
                 accessibilityRole="button"
                 className="transition-all active:scale-95 active:opacity-80"
+                disabled={disabled}
                 hitSlop={8}
                 onPress={onEditOrder}
                 style={styles.editOrder}
               >
-                <Text className="text-[14px] font-semibold text-white">Edit order</Text>
+                <Text className="text-center text-[14px] font-semibold text-white">Edit order</Text>
               </Pressable>
             ) : null}
           </View>
-          {rows.length ? (
-            <PanelList
-              height={assetListHeight(rows)}
-              overflows={assetListContentHeight(rows) > MAX_ASSET_LIST_HEIGHT}
+          {scrollWithinPanel ? (
+            <ScrollView
+              style={styles.assetList}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={false}
             >
-              {rows.map(row => (
-                <View key={row.key} style={[styles.assetRow, { height: assetRowHeight(row) }]}>
-                  <AssetLogo icon={row.icon} />
-                  <View style={styles.assetLeft}>
-                    <Text className="text-[16px] font-medium leading-[20px] text-white">
-                      {row.name}
-                    </Text>
-                    {row.subtitle ? (
-                      <Text className="text-[14px] font-normal leading-[18px] text-white/50">
-                        {row.subtitle}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <View style={styles.assetRight}>
-                    <Text className="text-right text-[16px] font-medium leading-[20px] text-white">
-                      {row.value}
-                    </Text>
-                    {row.detail ? (
-                      <Text className="text-right text-[14px] font-normal leading-[18px] text-white/50">
-                        {row.detail}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-              ))}
-            </PanelList>
-          ) : null}
+              {assetRows}
+            </ScrollView>
+          ) : (
+            assetRows
+          )}
         </>
       ) : null}
     </View>
@@ -437,14 +386,18 @@ export const BorrowedSummary = ({
   borrowApy,
   borrowedProgress,
   trackStyle,
-}: BorrowedSummaryFigures & { trackStyle?: ViewStyle }) => (
+  status,
+}: BorrowedSummaryFigures & { trackStyle?: ViewStyle; status?: ReactNode }) => (
   <>
-    <Text className="px-5 text-[18px] font-medium leading-[18px] text-white">Borrowed</Text>
+    <View style={styles.borrowedTitle}>
+      <Text className="shrink text-[18px] font-medium leading-[18px] text-white">Borrowed</Text>
+      {status}
+    </View>
     <View style={styles.borrowedRow}>
-      <Text className="text-[16px] font-normal leading-[16px] text-white/70">
+      <Text className="shrink text-[16px] font-normal leading-[16px] text-white/70">
         {borrowed} / {creditLimit}
       </Text>
-      <Text className="text-[16px] font-normal leading-[16px] text-white/70">
+      <Text className="ml-auto shrink text-right text-[16px] font-normal leading-[16px] text-white/70">
         at {borrowApy} APY
       </Text>
     </View>
@@ -457,16 +410,14 @@ export const BorrowedSummary = ({
 
 interface NoticeProps {
   message: string;
-  /** Reports the rendered height, which grows when the message wraps further. */
-  onLayout?: (event: LayoutChangeEvent) => void;
 }
 
 /**
  * "! Currently credit mode works only with your USD yield balance" — a caveat about the
  * highlighted mode, in yellow on a faint yellow wash (Figma 26974:14829).
  */
-export const SpendModeNotice = ({ message, onLayout }: NoticeProps) => (
-  <View onLayout={onLayout} style={styles.notice}>
+export const SpendModeNotice = ({ message }: NoticeProps) => (
+  <View style={styles.notice}>
     <Image
       accessible={false}
       source={NOTICE_BACKGROUND}
@@ -495,6 +446,7 @@ interface CreditPanelProps extends BorrowedSummaryFigures {
   hasDebt: boolean;
   /** Opens the full Credit page. */
   onViewDetails: () => void;
+  disabled?: boolean;
 }
 
 /**
@@ -517,6 +469,7 @@ export const SpendModeCreditPanel = ({
   risk,
   hasDebt,
   onViewDetails,
+  disabled = false,
   ...borrowed
 }: CreditPanelProps) => (
   <Pressable
@@ -529,22 +482,28 @@ export const SpendModeCreditPanel = ({
       .join('. ')}
     accessibilityRole="button"
     className="active:opacity-80"
+    disabled={disabled}
     onPress={onViewDetails}
-    style={[styles.panel, styles.creditPanel]}
+    style={styles.panel}
   >
     <View style={styles.creditBorrowed}>
-      <BorrowedSummary {...borrowed} trackStyle={styles.creditTrack} />
-      {hasDebt ? (
-        <View style={[styles.riskChip, { backgroundColor: RISK_CHIP[risk].background }]}>
-          <Text className={`text-[14px] font-medium ${RISK_CHIP[risk].text}`}>
-            {RISK_CHIP[risk].label}
-          </Text>
-        </View>
-      ) : null}
+      <BorrowedSummary
+        {...borrowed}
+        trackStyle={styles.creditTrack}
+        status={
+          hasDebt ? (
+            <View style={[styles.riskChip, { backgroundColor: RISK_CHIP[risk].background }]}>
+              <Text className={`text-[14px] font-medium ${RISK_CHIP[risk].text}`}>
+                {RISK_CHIP[risk].label}
+              </Text>
+            </View>
+          ) : null
+        }
+      />
     </View>
     <View style={styles.divider} />
     <View style={styles.detailsLink}>
-      <Text className="text-[14px] text-white/50">View Credit details</Text>
+      <Text className="shrink text-center text-[14px] text-white/50">View Credit details</Text>
       <Image accessible={false} source={CREDIT_DETAILS_CHEVRON} style={styles.detailsChevron} />
     </View>
   </Pressable>
@@ -554,14 +513,15 @@ const styles = StyleSheet.create({
   panel: { backgroundColor: '#2B2B2B', borderRadius: 20, overflow: 'hidden' },
 
   // Figma 29120:9486: 23 above, 23 / 24 at the sides; rows below a full-bleed divider.
-  balancePanel: { paddingLeft: 23, paddingRight: 24, paddingTop: 23 },
+  balancePanel: { paddingBottom: 16, paddingLeft: 23, paddingRight: 24, paddingTop: 23 },
   balanceHeader: {
     alignItems: 'center',
     flexDirection: 'row',
-    height: 50,
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+    minHeight: 50,
   },
-  balanceText: { flex: 1, gap: 10 },
+  balanceText: { flexGrow: 1, flexShrink: 1, gap: 6 },
   // 27 tall with the line 20 down, running edge to edge past the panel's padding.
   balanceDivider: { height: 27 },
   balanceDividerLine: {
@@ -575,25 +535,31 @@ const styles = StyleSheet.create({
   assetsTitle: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 8,
-    height: 34,
-    paddingBottom: 8,
-    paddingTop: 6,
+    flexWrap: 'wrap',
+    gap: 4,
+    minHeight: 34,
   },
-  // Figma 30973:15374: the pill sits on the title row's right edge, 1 down from its top —
-  // taller than the row's padded content, so placed rather than laid out.
+  assetsTitleLabel: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: 8 },
   editOrder: {
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
     borderRadius: 100,
+    flexShrink: 1,
+    marginLeft: 'auto',
     paddingHorizontal: 12,
     paddingVertical: 6,
-    position: 'absolute',
-    right: 0,
-    top: 1,
   },
-  assetRow: { alignItems: 'center', flexDirection: 'row', gap: 12 },
-  assetLeft: { flex: 1, gap: 2 },
-  assetRight: { alignItems: 'flex-end', gap: 2 },
+  assetList: { height: MAX_ASSET_LIST_HEIGHT },
+  assetRow: {
+    alignItems: 'center',
+    columnGap: 12,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingVertical: 4,
+    rowGap: 2,
+  },
+  assetLeft: { alignItems: 'center', flexDirection: 'row', flexGrow: 1, flexShrink: 1, gap: 12 },
+  assetName: { flexShrink: 1, gap: 2 },
+  assetRight: { alignItems: 'flex-end', flexShrink: 1, gap: 2, marginLeft: 'auto' },
   tokenLogo: { height: 32, width: 32 },
   eurcLogo: { borderRadius: 16, height: 32, width: 32 },
   // 36.7pt in a 32pt slot: its ring overhangs by 2.35 on every side (inset -7.35%).
@@ -615,16 +581,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderRadius: 100,
-    height: 35,
+    flexShrink: 1,
     justifyContent: 'center',
+    marginLeft: 'auto',
+    minHeight: 35,
     paddingHorizontal: 13,
+    paddingVertical: 4,
   },
 
-  // 126pt tall: the title at 23, the figures 35 below it, the track 15 below those.
-  borrowedPanel: { height: BORROWED_PANEL_HEIGHT, paddingTop: 23 },
+  borrowedPanel: { minHeight: 126, paddingBottom: 16, paddingTop: 23 },
+  borrowedTitle: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingHorizontal: 20,
+  },
   borrowedRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
     marginTop: 17,
     paddingLeft: 20,
     paddingRight: 25,
@@ -640,24 +616,23 @@ const styles = StyleSheet.create({
   },
   fill: { backgroundColor: '#94F27F', borderRadius: 5, height: 10 },
 
-  creditPanel: { height: CREDIT_PANEL_HEIGHT },
-  creditBorrowed: { height: CREDIT_BORROWED_HEIGHT, paddingTop: 23 },
+  creditBorrowed: { minHeight: 119, paddingBottom: 12, paddingTop: 23 },
   creditTrack: { marginLeft: 18, marginRight: 20 },
-  // Figma 30396:14678: 19 down, its right edge on the figures' 365 of 385.
   riskChip: {
     borderRadius: 100,
+    flexShrink: 1,
+    marginLeft: 'auto',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    position: 'absolute',
-    right: 20,
-    top: 19,
   },
   detailsLink: {
     alignItems: 'center',
     flexDirection: 'row',
     gap: 6,
-    height: CREDIT_DETAILS_LINK_HEIGHT,
     justifyContent: 'center',
+    minHeight: 48,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
   },
   detailsChevron: { height: 16, width: 16 },
   divider: { backgroundColor: 'rgba(255, 255, 255, 0.08)', height: 1 },
@@ -690,5 +665,5 @@ const styles = StyleSheet.create({
     paddingRight: 16.5,
     paddingTop: 11,
   },
-  noticeBadge: { alignItems: 'center', height: 22, justifyContent: 'center', width: 22 },
+  noticeBadge: { alignItems: 'center', minHeight: 22, justifyContent: 'center', width: 22 },
 });

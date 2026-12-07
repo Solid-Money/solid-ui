@@ -5,9 +5,11 @@ import { Address, formatUnits } from 'viem';
 import { base } from 'viem/chains';
 
 import { useStockProducts } from '@/components/Earn/useStockProducts';
+import { yieldManagementPath } from '@/components/Earn/yieldProducts';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
 import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
+import YieldHowItWorksSheet from '@/components/Savings/NewSavings/YieldHowItWorksSheet';
 import SendModal from '@/components/Send/SendModal';
 import { Text } from '@/components/ui/text';
 import { STOCK_ABOUT } from '@/constants/stockAbout';
@@ -15,11 +17,13 @@ import { type StockVault } from '@/constants/stockVaults';
 import { useActivity } from '@/hooks/useActivity';
 import { useStockChart, useStockMarkets } from '@/hooks/useStockMarket';
 import { useStockPrices } from '@/hooks/useStockPrices';
+import { useStockVaultHoldings } from '@/hooks/useStockVaultHoldings';
 import { isVaultOffered, useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
 import { useStockVaultTransactions } from '@/hooks/useStockVaultTransactions';
 import useUser from '@/hooks/useUser';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
 import { openBuyStock, openSellStock } from '@/lib/buyStock';
+import { coinAssetPath } from '@/lib/portfolio';
 import { cn } from '@/lib/utils';
 
 import { formatCompactUsd, formatStockUsd } from './format';
@@ -27,10 +31,12 @@ import StartEarningSheet from './StartEarningSheet';
 import {
   StockAboutCard,
   StockActivityCard,
+  StockEarnBanner,
   StockHero,
+  StockHowItWorksCard,
   StockPositionCard,
   StockStatsCard,
-  StockYieldCard,
+  StockTokensCard,
 } from './StockCards';
 import {
   activityTimeMs,
@@ -46,20 +52,17 @@ const ACTIVITY_ROWS = 5;
 const YEAR_MS = 360 * 24 * 60 * 60 * 1000;
 
 /**
- * One stock, one page (Figma 32604:1123): the stock token (AAPLc) and its yield
- * (AAPL Yield) together. The price and its chart, Buy, Sell and Send, the position split into
- * what earns and what doesn't, the yield, stats, what the company does and recent
- * activity. A stock with no yield (Figma 32604:1724) drops the APY tag and the earning
- * row.
+ * Stock detail (Figma 32839:1672), including the position and the tokens that make it up.
  */
 export default function StockScreen({ stock }: { stock: StockVault }) {
-  const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [helpSheet, setHelpSheet] = useState<'stocks' | 'yield' | null>(null);
   const [isStartOpen, setIsStartOpen] = useState(false);
   const { user } = useUser();
   const { products, stockTokens, isLoading } = useStockProducts();
   const { data: quotes } = useStockPrices();
   const { data: markets } = useStockMarkets();
   const { data: yearPoints } = useStockChart(stock.ticker, '1Y');
+  const { data: vaultHoldings } = useStockVaultHoldings();
   const { data: transactions } = useStockVaultTransactions(
     user?.safeAddress as Address | undefined,
   );
@@ -70,6 +73,7 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
   const isOffered = isVaultOffered(stock.type, isStockVaultsEnabled);
 
   const product = products.find(candidate => candidate.type === stock.type);
+  const vaultHolding = vaultHoldings?.[stock.type];
   const token = stockTokens.find(candidate => candidate.stock.type === stock.type);
   const quote = quotes?.[stock.type];
   const market = markets?.[stock.ticker];
@@ -78,6 +82,11 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
     candidate =>
       candidate.chainId === base.id &&
       candidate.contractAddress.toLowerCase() === stock.stockToken.address.toLowerCase(),
+  );
+  const walletShareToken = walletTokens?.find(
+    candidate =>
+      candidate.chainId === base.id &&
+      candidate.contractAddress.toLowerCase() === stock.vault.toLowerCase(),
   );
 
   const notEarning = token ? Number(formatUnits(token.balance, token.decimals)) : 0;
@@ -89,6 +98,11 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
   // Its rate once known: 0 for a yield too new to have a rate history, which still reads
   // "0.0% APY" rather than "No yield".
   const apy = product && !product.isApyLoading ? (product.apy ?? 0) : undefined;
+  const canStart = isOffered && apy !== undefined && Number.isFinite(apy);
+  const shareAmount = product?.shareAmount ?? vaultHolding?.shares ?? 0;
+  const stockValueUsd = quote?.priceUsd === undefined ? undefined : notEarning * quote.priceUsd;
+  const shareValueUsd =
+    product?.valueUsd ?? (vaultHolding?.shares === shareAmount ? vaultHolding.valueUsd : undefined);
 
   const events = useMemo(() => activities ?? [], [activities]);
   const costBasis = useMemo(() => stockCostBasis(stock, events), [stock, events]);
@@ -117,8 +131,9 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
     stats.push({ label: 'Volume today', value: formatCompactUsd(market.volume24hUsd) });
   }
 
-  const openEarning = () =>
-    router.push({ pathname: '/savings', params: { vault: stock.type } } as Href);
+  const openEarning = () => router.push(yieldManagementPath(stock.type));
+  const openShares = () =>
+    walletShareToken ? router.push(coinAssetPath(walletShareToken) as Href) : openEarning();
   // Sell swaps the stock tokens in the wallet; shares earning are withdrawn from the
   // yield first, so with none in the wallet Sell opens the yield.
   const handleSell = () => (notEarning > 0 ? openSellStock(stock) : openEarning());
@@ -128,17 +143,24 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
       mobileTitle={null}
       mobileHeaderLeftAction="back"
       mobileHeaderRightAction="help"
-      onMobileHeaderHelpPress={() => setIsHelpOpen(true)}
+      onMobileHeaderHelpPress={() => setHelpSheet('stocks')}
       desktopHeaderRightAction={
         <HeaderHelpButton
           accessibilityLabel="How stocks work"
-          onPress={() => setIsHelpOpen(true)}
+          onPress={() => setHelpSheet('stocks')}
         />
       }
       additionalContent={
         <>
-          <SavingsHelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
-          {hasYield && apy !== undefined && isOffered ? (
+          <SavingsHelpModal isOpen={helpSheet === 'stocks'} onClose={() => setHelpSheet(null)} />
+          {helpSheet === 'yield' ? (
+            <YieldHowItWorksSheet
+              vaultType={stock.type}
+              isOpen
+              onClose={() => setHelpSheet(null)}
+            />
+          ) : null}
+          {canStart ? (
             <StartEarningSheet
               stock={stock}
               isOpen={isStartOpen}
@@ -211,6 +233,16 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
           )}
         </View>
 
+        {canStart && notEarning > 0 ? (
+          <StockEarnBanner
+            stock={stock}
+            apy={apy}
+            amount={notEarning}
+            priceUsd={quote?.priceUsd}
+            onPress={() => setIsStartOpen(true)}
+          />
+        ) : null}
+
         {!isLoading && total > 0 ? (
           <StockPositionCard
             stock={stock}
@@ -226,15 +258,24 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
           />
         ) : null}
 
-        <StockYieldCard
-          stock={stock}
-          apy={apy}
-          notEarning={notEarning}
-          canStart={isOffered}
-          showEarning={hasYield || earning > 0}
-          onStart={() => setIsStartOpen(true)}
-          onOpenEarning={openEarning}
-          onHowItWorks={() => setIsHelpOpen(true)}
+        {!isLoading ? (
+          <StockTokensCard
+            stock={stock}
+            stockAmount={notEarning}
+            stockValueUsd={stockValueUsd}
+            shareAmount={shareAmount}
+            shareValueUsd={shareValueUsd}
+            apy={apy}
+            exchangeRate={vaultHolding?.rate}
+            onOpenStock={
+              walletToken ? () => router.push(coinAssetPath(walletToken) as Href) : undefined
+            }
+            onOpenShares={openShares}
+          />
+        ) : null}
+
+        <StockHowItWorksCard
+          onPress={() => setHelpSheet(isOffered || shareAmount > 0 ? 'yield' : 'stocks')}
         />
 
         <StockStatsCard rows={stats} />

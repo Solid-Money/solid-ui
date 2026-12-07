@@ -1,29 +1,29 @@
 import React from 'react';
+import { TextInput } from 'react-native';
+import { router } from 'expo-router';
 
-import EarnStocksSection, {
-  matchesStock,
-  sortStockProducts,
-} from '@/components/Earn/EarnStocksSection';
+import EarnStocksSection from '@/components/Earn/EarnStocksSection';
 import { type EarnProduct } from '@/components/Earn/EarnView';
+import StocksScreen from '@/components/Earn/StocksScreen';
+import { useStockProducts } from '@/components/Earn/useStockProducts';
+import { stockPagePath } from '@/constants/path';
 import { getStockVault } from '@/constants/stockVaults';
+import { useStockPrices } from '@/hooks/useStockPrices';
 import { VaultType } from '@/lib/types';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/components/ui/skeleton', () => 'Skeleton');
 jest.mock('@/components/Earn/YieldIcon', () => 'YieldIcon');
-jest.mock('@/components/StockTickerIcon', () => 'StockTickerIcon');
-jest.mock('lucide-react-native', () => ({ ChevronRight: 'ChevronRight' }));
+jest.mock('@/components/Navbar/HeaderHelpButton', () => 'HeaderHelpButton');
+jest.mock('@/components/PageLayout', () => 'PageLayout');
+jest.mock('@/components/Savings/NewSavings/SavingsHelpModal', () => 'SavingsHelpModal');
+jest.mock('lucide-react-native', () => ({ ChevronRight: 'ChevronRight', Search: 'Search' }));
+jest.mock('expo-image', () => ({ Image: 'StockEarningDot' }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('@/lib/wagmi', () => ({}));
-jest.mock('@/components/Earn/EarnChips', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    ApyTag: ({ apy, emptyLabel }: { apy?: number; emptyLabel?: string }) =>
-      apy
-        ? createElement('Text', null, `${apy.toFixed(1)}% APY`)
-        : createElement('Text', null, emptyLabel),
-  };
-});
+jest.mock('@/components/Earn/useStockProducts', () => ({ useStockProducts: jest.fn() }));
+jest.mock('@/hooks/useStockPrices', () => ({ useStockPrices: jest.fn() }));
 jest.mock('@/lib/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
 }));
@@ -42,9 +42,26 @@ const all = [
   product(VaultType.NVDA),
   product(VaultType.AMZN),
   product(VaultType.MSFT),
-  product(VaultType.META, { valueUsd: 1283, shareAmount: 2, underlyingAmount: 2.0001 }),
+  product(VaultType.META),
   product(VaultType.TSLA),
 ];
+const quotes = {
+  [VaultType.AAPL]: { priceUsd: 271.4, changePercent: 1.24, changeUsd: 16.74 / 5.04 },
+  [VaultType.NVDA]: { priceUsd: 188.15, changePercent: 2.08, changeUsd: 15.33 / 4 },
+  [VaultType.AMZN]: { priceUsd: 226.7, changeUsd: -3.28 / 3 },
+  [VaultType.MSFT]: { priceUsd: 512.3, changePercent: -0.86 },
+};
+const token = (type: VaultType, units: bigint) => ({
+  stock: getStockVault(type)!,
+  balance: units * 100_000_000n,
+  decimals: 8,
+});
+const heldProducts = [
+  product(VaultType.AAPL, { valueUsd: 825.38, shareAmount: 3, underlyingAmount: 3.04 }),
+  product(VaultType.NVDA, { valueUsd: 752.6, shareAmount: 4, apy: 1.8 }),
+  product(VaultType.MSFT),
+];
+const heldTokens = [token(VaultType.AAPL, 2n), token(VaultType.AMZN, 3n)];
 
 let root: any;
 const onOpenProduct = jest.fn();
@@ -54,11 +71,8 @@ const render = (props: Partial<React.ComponentProps<typeof EarnStocksSection>> =
     root = create(
       <EarnStocksSection
         products={all}
-        quotes={{
-          [VaultType.AAPL]: { priceUsd: 271.4, changePercent: 1.24 },
-          [VaultType.NVDA]: { priceUsd: 188.15, changePercent: -0.86 },
-          [VaultType.AMZN]: { priceUsd: 226.7 },
-        }}
+        stockTokens={[]}
+        quotes={quotes}
         isLoading={false}
         onOpenProduct={onOpenProduct}
         onSeeAll={onSeeAll}
@@ -66,40 +80,60 @@ const render = (props: Partial<React.ComponentProps<typeof EarnStocksSection>> =
       />,
     );
   });
+const renderAllStocks = (products: EarnProduct[], stockTokens: typeof heldTokens) => {
+  jest.mocked(useStockPrices).mockReturnValue({ data: quotes, isLoading: false });
+  jest.mocked(useStockProducts).mockReturnValue({ products, stockTokens, isLoading: false });
+  act(() => {
+    root = create(<StocksScreen />);
+  });
+};
 const textContent = () =>
   root.root
     .findAllByType('Text')
     .map((node: any) => node.children.filter((item: any) => typeof item === 'string').join(''))
     .join(' | ');
+const getButton = (accessibilityLabel: string) =>
+  root.root.findAllByProps({ accessibilityLabel })[0];
+
 afterEach(() => {
   act(() => root?.unmount());
   jest.clearAllMocks();
 });
 
-it('lists four stocks, positions first, then See all (Figma 30349:14358)', () => {
+it('shows four picks with quotes and See all for someone without holdings', () => {
   render();
   const text = textContent();
-  expect(text.startsWith('Stocks | META Yield')).toBe(true);
-  expect(text).toContain('META Yield | 1.9% APY | $1,283.00 | 2.0001 METAc');
-  expect(text).toContain('AAPL Yield | 1.9% APY | $271.40 | +1.24% today');
-  expect(text).toContain('NVDA Yield | 1.9% APY | $188.15 | −0.86% today');
-  // No change known: the price alone.
-  expect(text).toContain('AMZN Yield | 1.9% APY | $226.70 | See all');
-  expect(text).not.toContain('MSFT Yield');
-  expect(text).not.toContain('TSLA Yield');
+  expect(text.startsWith('Stocks | Apple | 1.9% APY | $271.40 | +1.24% today')).toBe(true);
+  expect(text).toContain('NVIDIA | 1.9% APY | $188.15 | +2.08% today');
+  expect(text).toContain('Amazon | 1.9% APY | $226.70');
+  expect(text).toContain('Microsoft | 1.9% APY | $512.30 | −0.86% today | See all');
+  expect(text).not.toContain('Meta');
+  expect(text).not.toContain('Tesla');
 });
 
-it('opens a stock and the Stocks page', () => {
-  render();
-  act(() => root.root.findByProps({ accessibilityLabel: 'Open AAPL Yield' }).props.onPress());
+it('shows only owned stocks, with the value, daily dollar move and yield state', () => {
+  render({ products: heldProducts, stockTokens: heldTokens });
+  const text = textContent();
+  expect(
+    text.startsWith('Stocks | Apple | 1.9% APY | 2 not earning | $1,368.18 | +$16.74 today'),
+  ).toBe(true);
+  expect(text).toContain('NVIDIA | 1.8% APY | 4 shares | $752.60 | +$15.33 today');
+  expect(text).toContain('Amazon | No yield | 3 shares | $680.10 | −$3.28 today | See all');
+  expect(text).not.toContain('Microsoft');
+  expect(root.root.findAllByType('StockEarningDot')).toHaveLength(1);
+});
+
+it('opens a held stock and the Stocks page', () => {
+  render({ products: heldProducts, stockTokens: heldTokens });
+  act(() => getButton('Open Apple').props.onPress());
   expect(onOpenProduct).toHaveBeenCalledWith(VaultType.AAPL);
-  act(() => root.root.findByProps({ accessibilityLabel: 'See all stocks' }).props.onPress());
+  act(() => getButton('See all stocks').props.onPress());
   expect(onSeeAll).toHaveBeenCalled();
 });
 
-it('shows a dash for a stock with no price, never $0', () => {
+it('shows a dash for a stock with no price', () => {
   render({ quotes: undefined, products: [product(VaultType.TSLA)] });
-  expect(textContent()).toContain('TSLA Yield | 1.9% APY | —');
+  expect(textContent()).toContain('Tesla | 1.9% APY | —');
 });
 
 it('draws nothing with no stocks to offer', () => {
@@ -107,34 +141,49 @@ it('draws nothing with no stocks to offer', () => {
   expect(root.toJSON()).toBeNull();
 });
 
-it('sorts positions by value, keeping the catalog order otherwise', () => {
-  const sorted = sortStockProducts([
-    product(VaultType.AAPL),
-    product(VaultType.NVDA, { valueUsd: 10, shareAmount: 1 }),
-    product(VaultType.AMZN),
-    product(VaultType.MSFT, { valueUsd: 50, shareAmount: 1 }),
-  ]);
-  expect(sorted.map(item => item.type)).toEqual([
-    VaultType.MSFT,
-    VaultType.NVDA,
-    VaultType.AAPL,
-    VaultType.AMZN,
+it('caps the preview at the four largest holdings', () => {
+  render({
+    products: all.map((item, index) => ({ ...item, shareAmount: 1, valueUsd: 100 * (index + 1) })),
+  });
+  expect(textContent().match(/Tesla|Meta|Microsoft|Amazon|NVIDIA|Apple/g)).toEqual([
+    'Tesla',
+    'Meta',
+    'Microsoft',
+    'Amazon',
   ]);
 });
 
-it('matches a stock by ticker, company or token, ignoring case', () => {
-  const apple = getStockVault(VaultType.AAPL)!;
-  expect(matchesStock(apple, '')).toBe(true);
-  expect(matchesStock(apple, 'aapl')).toBe(true);
-  expect(matchesStock(apple, 'Apple')).toBe(true);
-  expect(matchesStock(apple, 'aaplc')).toBe(true);
-  // A held row can show its share symbol before the underlying amount is read.
-  expect(matchesStock(apple, 'soAAPL')).toBe(true);
-  expect(matchesStock(apple, 'tesla')).toBe(false);
+it('shows the wallet-only holding when no stock yields are offered', () => {
+  render({ products: [], stockTokens: [token(VaultType.AAPL, 1n)] });
+  expect(textContent()).toContain('Apple | No yield | 1 share | $271.40');
 });
 
-it('draws a stock yield with its ticker badge, not the company logo', () => {
+it('draws a stock yield with its ticker badge', () => {
   render({ products: [product(VaultType.AAPL)] });
   expect(root.root.findAllByType('YieldIcon')).toHaveLength(1);
-  expect(root.root.findAllByType('StockTickerIcon')).toHaveLength(0);
+});
+
+it('groups owned stocks once and keeps the portfolio total while searching', () => {
+  renderAllStocks(heldProducts, heldTokens);
+  expect(textContent()).toContain('Your stocks | $2,800.88 | Apple');
+  expect(textContent()).toContain('Earning yield | Microsoft');
+  expect(textContent().match(/Apple/g)).toHaveLength(1);
+
+  act(() => root.root.findByType(TextInput).props.onChangeText('soAAPL'));
+  expect(textContent()).toContain('Your stocks | $2,800.88 | Apple');
+  expect(textContent()).not.toMatch(/NVIDIA|Microsoft|Amazon/);
+  act(() => getButton('Open Apple').props.onPress());
+  expect(router.push).toHaveBeenCalledWith(stockPagePath('AAPL'));
+});
+
+it('hides the owned section when the wallet and vaults are empty', () => {
+  renderAllStocks(all, []);
+  expect(textContent()).not.toContain('Your stocks');
+  expect(textContent()).toContain('Earning yield | Apple');
+});
+
+it('shows an unknown total when any holding has no price', () => {
+  renderAllStocks(heldProducts, [...heldTokens, token(VaultType.TSLA, 1n)]);
+  expect(textContent()).toContain('Your stocks | — | Apple');
+  expect(textContent()).toContain('Tesla | No yield | 1 share | —');
 });

@@ -73,7 +73,7 @@ const TierHeadline = ({ tier, points, trial, onPressTier }: TierHeadlineProps) =
 };
 
 const styles = StyleSheet.create({
-  chevron: { width: 5.16667, height: 9.16667 },
+  chevron: { width: 5.16667, height: 9.16667, transform: [{ translateY: 2 }] },
 });
 
 export default TierHeadline;

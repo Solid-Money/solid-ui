@@ -18,7 +18,7 @@ import { byStockVaultType, getStockVault } from '@/constants/stockVaults';
 import { PendingWithdrawal } from '@/hooks/useBaseWithdrawRequests';
 import { formatApyPercent } from '@/lib/displayApy';
 import { formatTokenAmount, yieldEstimate } from '@/lib/portfolio';
-import { VaultType } from '@/lib/types';
+import { TokenBalance, VaultType } from '@/lib/types';
 import { getVaultCurrencySymbol, isEurVault } from '@/lib/vaultCurrency';
 
 import SavingsFundedActions from './SavingsFundedActions';
@@ -100,6 +100,7 @@ export interface YieldProductViewProps {
   exchangeRate: number | undefined;
   /** A stock vault only: the stock tokens the balance redeems for, shown under it. */
   underlyingAmount?: number;
+  sendToken?: TokenBalance;
   onOpenHelp: () => void;
   onOpenWallet?: () => void;
   onOpenCredit?: () => void;
@@ -132,6 +133,7 @@ export default function YieldProductView({
   debtUsd,
   exchangeRate,
   underlyingAmount,
+  sendToken,
   onOpenHelp,
   onOpenWallet,
   onOpenCredit,
@@ -218,7 +220,7 @@ export default function YieldProductView({
 
           {withdrawing}
 
-          <SavingsFundedActions vaultType={vaultType} />
+          <SavingsFundedActions vaultType={vaultType} sendToken={sendToken} />
 
           {/* A stock vault has no deposit history to work its interest out from yet. */}
           {stock ? null : (

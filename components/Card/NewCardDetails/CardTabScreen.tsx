@@ -22,6 +22,7 @@ import HomeSpendCashbackTiles from '@/components/Home/NewHome/HomeSpendCashbackT
 import PageLayout from '@/components/PageLayout';
 import {
   TAB_SUMMARY_ACTION_ROW,
+  TAB_SUMMARY_BALANCE_GAP,
   TAB_SUMMARY_LABEL,
   TabSummary,
   TabSummaryActionButton,
@@ -166,6 +167,7 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
     >
       <View className="w-full gap-6 pb-28">
         <TabSummary
+          className={TAB_SUMMARY_BALANCE_GAP}
           headline={
             <TabSummaryHeadline
               label={<Text className={TAB_SUMMARY_LABEL}>Spendable</Text>}
@@ -187,15 +189,14 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
                   <BalanceAmount balance={displayBalance} symbol={symbol} />
                 )
               }
-              badge={
-                !isBalanceLoading &&
-                displayBalance !== undefined && (
+              badgeRow={
+                !isBalanceLoading && displayBalance !== undefined ? (
                   <HomeBalancePills
                     canHaveCardCredit={false}
                     dailyYield={dailyYield === undefined ? undefined : toDisplayAmount(dailyYield)}
                     yieldSymbol={symbol}
                   />
-                )
+                ) : null
               }
             />
           }

@@ -1,9 +1,9 @@
 import { Pressable, View } from 'react-native';
-import { Href, router } from 'expo-router';
+import { router } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 
 import YieldIcon from '@/components/Earn/YieldIcon';
-import { openYieldProduct } from '@/components/Earn/yieldProducts';
+import { yieldManagementPath } from '@/components/Earn/yieldProducts';
 import { Text } from '@/components/ui/text';
 import { TokenVault } from '@/lib/vaults';
 
@@ -24,7 +24,7 @@ const CoinEarnLink = ({ shareVault }: CoinEarnLinkProps) => {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Open ${vault.vaultName}`}
-      onPress={() => router.push(openYieldProduct(vault.type) as Href)}
+      onPress={() => router.push(yieldManagementPath(vault.type))}
       className="flex-row items-center gap-[14px] rounded-[20px] bg-card p-4 active:opacity-80"
     >
       <YieldIcon vaultType={vault.type} />

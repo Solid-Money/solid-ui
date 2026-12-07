@@ -29,6 +29,7 @@ import {
 } from './earnPortfolio';
 import EarnStocksSection from './EarnStocksSection';
 import EarnView, { type EarnProduct } from './EarnView';
+import { useStockTokens } from './useStockProducts';
 import { useVaultDetailPrefetch } from './useVaultDetailPrefetch';
 import { openYieldProduct } from './yieldProducts';
 
@@ -61,6 +62,7 @@ export default function EarnScreen() {
   const pastApyOf = (type: YieldHolding['type']) =>
     pastThirtyDaysApy(apysByAsset?.[type] ?? undefined);
   const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
+  const stockTokens = useStockTokens(isStockVaultsEnabled);
   const { data: stockQuotes } = useStockPrices();
 
   const isLoading = portfolio.isLoading;
@@ -179,9 +181,10 @@ export default function EarnScreen() {
           products={products}
           onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
           stocks={
-            stockProducts.length > 0 ? (
+            stockProducts.length > 0 || stockTokens.length > 0 ? (
               <EarnStocksSection
                 products={stockProducts}
+                stockTokens={stockTokens}
                 quotes={stockQuotes}
                 isLoading={isLoading}
                 onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
@@ -189,13 +192,8 @@ export default function EarnScreen() {
               />
             ) : undefined
           }
-          boost={
-            <>
-              {/* Draws nothing unless the "Hold in Earn" tier route is staged to this user. */}
-              <EarnTierBalanceCard />
-              <EarnYieldBoostCard />
-            </>
-          }
+          tierBanner={<EarnTierBalanceCard />}
+          boost={<EarnYieldBoostCard embedded={uiRefresh} />}
         />
       </StocksTurnOnProvider>
     </PageLayout>

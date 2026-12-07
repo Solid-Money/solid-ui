@@ -22,6 +22,29 @@ export type HeldStockToken = {
   decimals: number;
 };
 
+/** Stock tokens in the wallet, including holdings whose yield is unavailable. */
+export const useStockTokens = (isEnabled: boolean): HeldStockToken[] => {
+  const { tokens } = useWalletTokens();
+  const held = new Map<StockVault['type'], HeldStockToken>();
+  for (const token of tokens ?? []) {
+    if (token.chainId !== base.id) continue;
+    const stock = getStockVaultByStockAddress(token.contractAddress);
+    if (!stock) continue;
+    let balance = 0n;
+    try {
+      balance = BigInt(token.balance || '0');
+    } catch {
+      // A malformed balance reads as none.
+    }
+    if (balance > 0n) held.set(stock.type, { stock, balance, decimals: token.contractDecimals });
+  }
+  return STOCK_VAULTS.filter(
+    stock => isVaultOffered(stock.type, isEnabled) || held.has(stock.type),
+  ).map(
+    stock => held.get(stock.type) ?? { stock, balance: 0n, decimals: stock.stockToken.decimals },
+  );
+};
+
 /**
  * What the Stocks page lists, apart: each stock token (AAPLc) with what the wallet holds
  * of it, and each stock yield (soAAPL…) as an Earn product. Both cover the stocks offered
@@ -31,7 +54,7 @@ export const useStockProducts = () => {
   const portfolio = usePortfolio();
   const rates = useMaxAPYs();
   const { isEnabled } = useStockVaultsAccess();
-  const { tokens } = useWalletTokens();
+  const stockTokens = useStockTokens(isEnabled);
 
   const products: EarnProduct[] = yieldHoldings(portfolio.earnAssets, portfolio.cashAssets)
     .filter(
@@ -49,25 +72,6 @@ export const useStockProducts = () => {
       apy: resolveVaultApy(holding.type, rates[holding.type].maxAPY),
       isApyLoading: rates[holding.type].isAPYsLoading,
     }));
-
-  const held = new Map<StockVault['type'], HeldStockToken>();
-  for (const token of tokens ?? []) {
-    if (token.chainId !== base.id) continue;
-    const stock = getStockVaultByStockAddress(token.contractAddress);
-    if (!stock) continue;
-    let balance = 0n;
-    try {
-      balance = BigInt(token.balance || '0');
-    } catch {
-      // A malformed balance reads as none.
-    }
-    if (balance > 0n) held.set(stock.type, { stock, balance, decimals: token.contractDecimals });
-  }
-  const stockTokens: HeldStockToken[] = STOCK_VAULTS.filter(
-    stock => isVaultOffered(stock.type, isEnabled) || held.has(stock.type),
-  ).map(
-    stock => held.get(stock.type) ?? { stock, balance: 0n, decimals: stock.stockToken.decimals },
-  );
 
   return { products, stockTokens, isLoading: portfolio.isLoading };
 };

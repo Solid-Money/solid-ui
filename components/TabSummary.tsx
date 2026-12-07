@@ -10,6 +10,10 @@ export const TAB_SUMMARY_BADGE = 'min-h-8 flex-row items-center gap-1.5 rounded-
 export const TAB_SUMMARY_BADGE_LABEL = 'text-[14px] font-medium leading-5';
 export const TAB_SUMMARY_ACTION_ROW = 'flex-row items-center gap-3 px-4';
 export const TAB_SUMMARY_ACTION_HEIGHT = 'h-14';
+// The balance line box adds about 4 px below its digits. A visible badge keeps
+// the usual 24 px between the badge row and the actions.
+export const TAB_SUMMARY_BALANCE_GAP = 'gap-[36px]';
+export const TAB_SUMMARY_BALANCE_BADGE_MARGIN = '-mb-3';
 
 export const useCompactTabSummaryActions = () => {
   const { width } = useWindowDimensions();
@@ -63,22 +67,52 @@ export const TabSummaryActionButton = ({
   );
 };
 
-export const TabSummary = ({ headline, actions }: { headline: ReactNode; actions: ReactNode }) => (
-  <View className="gap-6">
+export const TabSummary = ({
+  headline,
+  actions,
+  className,
+}: {
+  headline: ReactNode;
+  actions: ReactNode;
+  className?: string;
+}) => (
+  <View className={cn('gap-6', className)}>
     {headline}
     {actions}
   </View>
 );
 
+export const TabSummaryBadgeRow = ({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) => {
+  const { fontScale } = useWindowDimensions();
+
+  return (
+    <View
+      className={cn('w-full items-center justify-center', className)}
+      style={{ minHeight: Math.max(32, 20 * fontScale) }}
+    >
+      {children}
+    </View>
+  );
+};
+
 export const TabSummaryHeadline = ({
   label,
   value,
   badge,
+  badgeRow = <TabSummaryBadgeRow>{badge}</TabSummaryBadgeRow>,
   headingButton,
 }: {
   label: ReactNode;
   value: ReactNode;
   badge?: ReactNode;
+  /** Overrides the reserved badge row. Pass null to omit it. */
+  badgeRow?: ReactNode;
   headingButton?: {
     onPress: () => void;
     accessibilityLabel: string;
@@ -106,13 +140,7 @@ export const TabSummaryHeadline = ({
           {value}
         </View>
       </Heading>
-      {/* Keep the action row in place even when there is no badge. */}
-      <View
-        className="w-full items-center justify-center"
-        style={{ minHeight: Math.max(32, 20 * fontScale) }}
-      >
-        {badge}
-      </View>
+      {badgeRow}
     </View>
   );
 };

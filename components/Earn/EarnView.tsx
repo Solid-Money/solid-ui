@@ -188,11 +188,10 @@ export interface EarnViewProps {
   past30: number | undefined;
   products: EarnProduct[];
   onOpenProduct: (type: VaultType) => void;
-  /**
-   * The yield boost card and the "Hold in Earn" tier nudge; each renders nothing
-   * for a user without one.
-   */
+  /** The Yield boost row, embedded in the summary on the refreshed Earn tab. */
   boost?: ReactNode;
+  /** The "Hold in Earn" tier nudge. */
+  tierBanner?: ReactNode;
   /**
    * The Stocks section under Yields (Figma 30349:14358). Stock products passed in
    * `products` are left out of Yields either way: they are listed there.
@@ -215,6 +214,7 @@ export default function EarnView({
   products,
   onOpenProduct,
   boost,
+  tierBanner,
   stocks,
   uiRefresh = false,
 }: EarnViewProps) {
@@ -286,8 +286,9 @@ export default function EarnView({
                 <View className="w-px bg-white/10" />
                 <RefreshedStat value={past30Label} label="Last 30 days" />
               </View>
+              {boost}
             </GreenStatsCard>
-            {boost}
+            {tierBanner}
           </>
         ) : (
           <View className="gap-3">
@@ -328,7 +329,12 @@ export default function EarnView({
 
         {stocks}
 
-        {!uiRefresh && boost}
+        {!uiRefresh && (
+          <>
+            {tierBanner}
+            {boost}
+          </>
+        )}
 
         <Text className="px-4 text-center text-[13px] leading-[18px] text-white/40">
           APY is after fees and changes with the market. It is not guaranteed.

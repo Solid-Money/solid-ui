@@ -1165,7 +1165,7 @@ export function TierBenefitsPage({
   const standardOffers = tierOfferRows(offer, contracts, balance ? balanceTrack : undefined);
   // `plain` marks a row shown at its regular price during the sale, which is
   // drawn without the sale's gold.
-  const offers: (TierOfferRow & { earn?: boolean; plain?: boolean })[] = sale
+  const offers: (TierOfferRow & { plain?: boolean })[] = sale
     ? [
         {
           label: 'Annual membership',
@@ -1195,15 +1195,7 @@ export function TierBenefitsPage({
                   label: 'Or lock FUSE',
                   plain: !offerLockInviteDiscount(offer),
                 }))),
-        ...(sale.earnHoldUsd
-          ? [
-              {
-                label: 'Or hold in Earn',
-                value: formatPriceUsd(sale.earnHoldUsd),
-                earn: true,
-              },
-            ]
-          : standardOffers.filter(row => row.balanceTrack)),
+        ...standardOffers.filter(row => row.balanceTrack),
       ]
     : standardOffers;
   const showsOffers = tier !== RewardsTier.CORE && offers.length > 0;
@@ -1432,7 +1424,7 @@ export function TierBenefitsPage({
                     <ValuePill
                       value={row.value}
                       struckValue={row.listValue}
-                      gold={!!sale && !row.earn && !row.balanceTrack && !row.plain}
+                      gold={!!sale && !row.balanceTrack && !row.plain}
                       s={s}
                     />
                   </View>

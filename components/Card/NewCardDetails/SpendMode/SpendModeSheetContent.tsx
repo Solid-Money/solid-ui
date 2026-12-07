@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   FadeIn,
-  FadeInLeft,
-  FadeInRight,
   FadeOut,
-  FadeOutLeft,
-  FadeOutRight,
   interpolateColor,
   useAnimatedStyle,
   useSharedValue,
@@ -23,11 +19,6 @@ import SheetIconButton, {
   MODAL_CONTROL_SIZE,
 } from '@/components/Card/NewCardDetails/SpendMode/SheetIconButton';
 import {
-  balancePanelHasTitle,
-  balancePanelHeight,
-  BORROWED_PANEL_HEIGHT,
-  CREDIT_PANEL_HEIGHT,
-  SPEND_MODE_NOTICE_HEIGHT,
   SpendModeBalancePanel,
   SpendModeBorrowedPanel,
   SpendModeCreditPanel,
@@ -36,9 +27,7 @@ import {
 import {
   offeredSpendModes,
   SPEND_MODE_COPY,
-  SPEND_MODES,
   type SpendMode,
-  type SpendModePanel,
 } from '@/components/Card/NewCardDetails/SpendMode/spendModes';
 import SpendModeSegmentedControl from '@/components/Card/NewCardDetails/SpendMode/SpendModeSegmentedControl';
 import { Text } from '@/components/ui/text';
@@ -81,57 +70,6 @@ const PANEL_TO_ACTION = 34;
 export const SPEND_MODE_SHEET_TOP = 50;
 /** The sheet keeps this much below the button, before any safe-area inset. */
 export const SPEND_MODE_SHEET_BOTTOM = 57;
-
-/** A card in the stack: one of the mode's panels. */
-type SheetCard = SpendModePanel;
-
-/** The balance rows determine the size of their panel. */
-interface StackSizes {
-  balanceRows: readonly Pick<SpendableAssetRow, 'subtitle' | 'detail'>[];
-  /** The balance panel draws its title (rows, or "Edit order" with none). */
-  balanceHasTitle: boolean;
-}
-
-/** The cards a mode stacks under its caption. */
-const cardsFor = (mode: SpendMode): SheetCard[] => [...SPEND_MODE_COPY[mode].panels];
-
-/** A card's height. Only the balance panel grows with its rows. */
-const cardHeight = (card: SheetCard, sizes: StackSizes) =>
-  card === 'balance'
-    ? balancePanelHeight(sizes.balanceRows, sizes.balanceHasTitle)
-    : card === 'borrowed'
-      ? BORROWED_PANEL_HEIGHT
-      : CREDIT_PANEL_HEIGHT;
-
-/** Space from the caption to the first card's top, without any notice. */
-const captionToCard = (first: SheetCard | undefined) =>
-  first === 'credit' ? CAPTION_TO_CREDIT_PANEL : CAPTION_TO_BALANCE_PANEL;
-
-/** Space from the caption to the first card, through the notice when the mode has one. */
-const leadHeight = (mode: SpendMode, cards: readonly SheetCard[], noticeHeight: number) =>
-  SPEND_MODE_COPY[mode].notice
-    ? CAPTION_TO_NOTICE + noticeHeight + NOTICE_TO_PANEL
-    : captionToCard(cards[0]);
-
-/**
- * Room held below the caption for the tallest stack among the modes the picker offers.
- *
- * Without it the sheet changed height on every tap — the modes stack different cards — so
- * the drawer and its button jumped under the thumb that was browsing. Held at the tallest
- * offered, a shorter mode leaves space below its card and nothing else moves, and a hidden
- * mode reserves no space at all.
- */
-const panelsMinHeight = (modes: readonly SpendMode[], noticeHeight: number, sizes: StackSizes) =>
-  Math.max(
-    ...modes.map(mode => {
-      const cards = cardsFor(mode);
-      const heights = cards.reduce(
-        (sum, card, index) => sum + cardHeight(card, sizes) + (index > 0 ? PANEL_GAP : 0),
-        0,
-      );
-      return leadHeight(mode, cards, noticeHeight) + heights;
-    }),
-  );
 
 const SWAP_DURATION = 240;
 const ACTION_FADE_DURATION = 260;
@@ -227,30 +165,20 @@ const SpendModeSheetContent = ({
   topPadding = SPEND_MODE_SHEET_TOP,
   presentation = 'sheet',
 }: SpendModeSheetContentProps) => {
-  // The direction of travel is kept with the selection rather than derived on
-  // render, so the swap animation always matches the tap that caused it.
-  const [selection, setSelection] = useState({ mode: initialMode, isForward: true });
-  const { mode: selected, isForward } = selection;
+  const { fontScale } = useWindowDimensions();
+  const [selected, setSelected] = useState(initialMode);
   const modes = useMemo(() => offeredSpendModes(activeMode), [activeMode]);
-  // The notice's real height, which a narrow sheet raises by wrapping it to a third line.
-  // Measured rather than assumed, so the room held for Credit is the room it takes.
-  const [noticeHeight, setNoticeHeight] = useState(SPEND_MODE_NOTICE_HEIGHT);
-  const handleNoticeLayout = useCallback(
-    (event: LayoutChangeEvent) => setNoticeHeight(event.nativeEvent.layout.height),
-    [],
-  );
-  const sizes = useMemo<StackSizes>(
-    () => ({
-      balanceRows: balance.rows,
-      balanceHasTitle: balancePanelHasTitle(balance.rows.length, !!onEditOrder),
-    }),
-    [balance.rows, onEditOrder],
-  );
-  const panelsStyle = useMemo(
-    () => ({ minHeight: panelsMinHeight(modes, noticeHeight, sizes) }),
-    [modes, noticeHeight, sizes],
-  );
-  const cards = cardsFor(selected);
+  const selectedIndex = Math.max(0, modes.indexOf(selected));
+  const position = useSharedValue(selectedIndex);
+
+  useEffect(() => {
+    position.value = withTiming(selectedIndex, { duration: SWAP_DURATION, easing: EASE_OUT_QUINT });
+  }, [position, selectedIndex]);
+
+  const modeTrackStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: `${-100 * position.value}%` }],
+  }));
+
   // Cash keeps the figure the card screen and home tile show. It used to be the Fuse dollars
   // alone, on the rule that a euro balance only pays euro purchases; under Main currency a
   // dollar shop falls back to EURC, so the whole spendable balance is what Cash can draw on.
@@ -258,22 +186,9 @@ const SpendModeSheetContent = ({
     () => ({ ...figures.segmentValue, credit: credit.availableToBorrow }),
     [figures.segmentValue, credit.availableToBorrow],
   );
-  const notice = SPEND_MODE_COPY[selected].notice;
-
   useEffect(() => {
-    setSelection({ mode: initialMode, isForward: true });
+    setSelected(initialMode);
   }, [initialMode, session]);
-
-  const handleSelect = useCallback((next: SpendMode) => {
-    setSelection(current =>
-      current.mode === next
-        ? current
-        : {
-            mode: next,
-            isForward: SPEND_MODES.indexOf(next) > SPEND_MODES.indexOf(current.mode),
-          },
-    );
-  }, []);
 
   // Base kept its old mode after a switch that reached Fuse alone: the active mode is not
   // fully in force, so choosing it again sends Base the switch (`modeSwitchTargets` skips
@@ -322,9 +237,6 @@ const SpendModeSheetContent = ({
     opacity: 1 - busyProgress.value * BUSY_DIM,
   }));
 
-  const entering = (isForward ? FadeInRight : FadeInLeft).duration(SWAP_DURATION);
-  const exiting = (isForward ? FadeOutLeft : FadeOutRight).duration(SWAP_DURATION);
-
   // On the mode already in force the button dismisses; anywhere else it commits. Guarded
   // against a double press because the first one costs a signature and, on a migration,
   // four contract calls.
@@ -341,10 +253,17 @@ const SpendModeSheetContent = ({
     void onConfirm(selected);
   }, [isActiveSelected, isBaseFailed, isBusy, onConfirm, onDismiss, onRetryBase, selected]);
 
+  // A live Dynamic Type change needs fresh native text measurements across the sheet.
   return (
-    <View style={{ paddingHorizontal: sheetBodyInset(presentation), paddingTop: topPadding }}>
+    <View
+      key={fontScale}
+      style={{ paddingHorizontal: sheetBodyInset(presentation), paddingTop: topPadding }}
+    >
       <View style={styles.heading}>
-        <Text className="text-center text-[30px] font-medium leading-[36px] text-white">
+        <Text
+          className="text-center text-[30px] font-medium leading-[36px] text-white"
+          style={presentation === 'modal' ? styles.modalHeadingText : undefined}
+        >
           Spend mode
         </Text>
         {presentation === 'modal' ? (
@@ -368,7 +287,7 @@ const SpendModeSheetContent = ({
           modes={modes}
           selected={selected}
           segmentValue={segmentValue}
-          onSelect={handleSelect}
+          onSelect={setSelected}
           // Locked while committing, for the same reason the button is. `onConfirm`
           // captured the mode as it was at the press, so a segment tapped mid-switch
           // would leave the sheet describing one mode while another is being signed.
@@ -376,71 +295,87 @@ const SpendModeSheetContent = ({
         />
       </View>
 
-      {/* Keyed on the mode so the caption and the cards leave together, towards
-          the segment the user came from. */}
-      <Animated.View
-        key={`caption-${selected}`}
-        entering={entering}
-        exiting={exiting}
-        style={styles.caption}
-      >
-        <Text className="text-center text-[16px] font-normal leading-[18px] text-white/70">
-          {SPEND_MODE_COPY[selected].caption}
-        </Text>
-        <Pressable
-          accessibilityLabel="How spend mode works"
-          accessibilityRole="button"
-          className="active:opacity-80"
-          hitSlop={12}
-          onPress={onHelpPress}
-        >
-          <HelpBadge />
-        </Pressable>
-      </Animated.View>
+      {/* All offered modes participate in layout so the tallest one keeps the action in place. */}
+      <View style={styles.modeViewport}>
+        <Animated.View style={[styles.modeTrack, modeTrackStyle]}>
+          {modes.map(mode => {
+            const { caption, notice, panels } = SPEND_MODE_COPY[mode];
+            const isSelected = mode === selected;
+            return (
+              <View
+                key={mode}
+                style={styles.modePage}
+                aria-hidden={!isSelected}
+                accessibilityElementsHidden={!isSelected}
+                importantForAccessibility={isSelected ? 'auto' : 'no-hide-descendants'}
+                pointerEvents={isSelected ? 'auto' : 'none'}
+              >
+                <View style={styles.caption}>
+                  <Text className="shrink text-center text-[16px] font-normal leading-[18px] text-white/70">
+                    {caption}
+                  </Text>
+                  <Pressable
+                    accessibilityLabel="How spend mode works"
+                    accessibilityRole="button"
+                    className="active:opacity-80"
+                    disabled={!isSelected}
+                    hitSlop={12}
+                    onPress={onHelpPress}
+                  >
+                    <HelpBadge />
+                  </Pressable>
+                </View>
 
-      {/* Not keyed, so it holds its height while the keyed panels swap inside it. */}
-      <View style={panelsStyle}>
-        <Animated.View
-          key={`panels-${selected}`}
-          entering={entering}
-          exiting={exiting}
-          style={{ paddingTop: notice ? CAPTION_TO_NOTICE : captionToCard(cards[0]) }}
-        >
-          {notice ? (
-            <View style={styles.notice}>
-              <SpendModeNotice message={notice} onLayout={handleNoticeLayout} />
-            </View>
-          ) : null}
-          {cards.map((panel, index) => (
-            <View key={panel} style={index > 0 ? { marginTop: PANEL_GAP } : undefined}>
-              {panel === 'balance' ? (
-                <SpendModeBalancePanel
-                  balance={balance.total}
-                  rows={balance.rows}
-                  onAddFunds={onAddFunds}
-                  onHelpPress={onHelpPress}
-                  onEditOrder={onEditOrder}
-                />
-              ) : panel === 'credit' ? (
-                <SpendModeCreditPanel
-                  borrowed={credit.borrowed}
-                  creditLimit={credit.creditLimit}
-                  borrowApy={credit.borrowApy}
-                  borrowedProgress={credit.borrowedProgress}
-                  risk={credit.risk}
-                  hasDebt={credit.hasDebt}
-                  onViewDetails={onViewCreditDetails}
-                />
-              ) : (
-                <SpendModeBorrowedPanel
-                  borrowed={figures.borrowed}
-                  creditLimit={figures.creditLimit}
-                  borrowApy={figures.borrowApy}
-                  borrowedProgress={figures.borrowedProgress}
-                />
-              )}
-            </View>
-          ))}
+                <View
+                  style={{
+                    paddingTop: notice
+                      ? CAPTION_TO_NOTICE
+                      : panels[0] === 'credit'
+                        ? CAPTION_TO_CREDIT_PANEL
+                        : CAPTION_TO_BALANCE_PANEL,
+                  }}
+                >
+                  {notice ? (
+                    <View style={styles.notice}>
+                      <SpendModeNotice message={notice} />
+                    </View>
+                  ) : null}
+                  {panels.map((panel, index) => (
+                    <View key={panel} style={index > 0 ? styles.extraPanel : undefined}>
+                      {panel === 'balance' ? (
+                        <SpendModeBalancePanel
+                          balance={balance.total}
+                          disabled={!isSelected}
+                          rows={balance.rows}
+                          onAddFunds={onAddFunds}
+                          onHelpPress={onHelpPress}
+                          onEditOrder={onEditOrder}
+                        />
+                      ) : panel === 'credit' ? (
+                        <SpendModeCreditPanel
+                          borrowed={credit.borrowed}
+                          creditLimit={credit.creditLimit}
+                          borrowApy={credit.borrowApy}
+                          borrowedProgress={credit.borrowedProgress}
+                          risk={credit.risk}
+                          hasDebt={credit.hasDebt}
+                          disabled={!isSelected}
+                          onViewDetails={onViewCreditDetails}
+                        />
+                      ) : (
+                        <SpendModeBorrowedPanel
+                          borrowed={figures.borrowed}
+                          creditLimit={figures.creditLimit}
+                          borrowApy={figures.borrowApy}
+                          borrowedProgress={figures.borrowedProgress}
+                        />
+                      )}
+                    </View>
+                  ))}
+                </View>
+              </View>
+            );
+          })}
         </Animated.View>
       </View>
 
@@ -489,7 +424,7 @@ const SpendModeSheetContent = ({
             ) : null}
             <Text
               className={cn(
-                'text-[16px] font-semibold',
+                'shrink text-center text-[16px] font-semibold',
                 isActiveSelected ? 'text-white' : 'text-black',
               )}
             >
@@ -504,20 +439,30 @@ const SpendModeSheetContent = ({
 
 const styles = StyleSheet.create({
   // Hold enough room for the circular control so it stays inside the heading.
-  heading: { height: MODAL_CONTROL_SIZE, justifyContent: 'center' },
+  heading: { minHeight: MODAL_CONTROL_SIZE, justifyContent: 'center' },
+  modalHeadingText: { marginHorizontal: MODAL_CONTROL_SIZE + 8 },
   close: { position: 'absolute', right: 0, top: 0 },
   subtitle: { marginTop: HEADING_TO_SUBTITLE },
   control: { marginTop: SUBTITLE_TO_CONTROL },
+  modeViewport: { marginTop: CONTROL_TO_CAPTION, overflow: 'hidden' },
+  modeTrack: { flexDirection: 'row', width: '100%' },
+  modePage: { flexShrink: 0, width: '100%' },
   caption: {
     alignItems: 'center',
     flexDirection: 'row',
     gap: 7,
     justifyContent: 'center',
-    marginTop: CONTROL_TO_CAPTION,
   },
   notice: { marginBottom: NOTICE_TO_PANEL },
+  extraPanel: { marginTop: PANEL_GAP },
   action: { borderRadius: 100, marginTop: PANEL_TO_ACTION, overflow: 'hidden' },
-  actionPress: { alignItems: 'center', height: 50, justifyContent: 'center' },
+  actionPress: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 50,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
   actionContent: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'center' },
 });
 
