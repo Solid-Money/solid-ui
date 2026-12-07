@@ -346,8 +346,12 @@ describe('spendOrderForBackend', () => {
     expect(sent.excluded).toEqual(['ETH']);
   });
 
-  it('sends the preference whole without an answer to go by', () => {
-    expect(spendOrderForBackend(preference, undefined)).toBe(preference);
-    expect(spendOrderForBackend(preference, [])).toBe(preference);
+  it('leaves the stock keys out without an answer to go by, and keeps the rest', () => {
+    const baseline = DEFAULT_SPEND_ORDER.filter(key => !STOCK_SPEND_KEYS.includes(key as never));
+    for (const known of [undefined, []]) {
+      const sent = spendOrderForBackend(preference, known);
+      expect(sent.order).toEqual(baseline);
+      expect(sent.excluded).toEqual(['ETH']);
+    }
   });
 });

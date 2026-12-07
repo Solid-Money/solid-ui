@@ -563,17 +563,25 @@ export const useBaseCreditInstance = () => {
   // A Safe that moved to Base's v3 core is read and repaid there, through the v3 lens: the v2 lens
   // reverts for a Safe that left v2. Every other Safe keeps the v2 core and lens, as before v3.
   const core = useBaseCore();
-  const moduleAddress = (core.v3ModuleAddress ??
-    baseDeployment?.moduleAddress ??
-    BASE_SPEND_DEPLOYMENT.moduleAddress) as Address | undefined;
-  const lensAddress = (core.onV3 ? core.v3LensAddress : BASE_SPEND_DEPLOYMENT.spendLensAddress) as
-    | Address
-    | undefined;
+  // An enabled Base whose core is not known yet (loading, or a first read that failed) has no
+  // module and no lens: unknown is not v2, and a repay or a position read must not go to v2 for a
+  // Safe that may have left it.
+  const isCoreUnknown = baseDeployment?.enabled === true && core.isUnknown;
+  const moduleAddress = isCoreUnknown
+    ? undefined
+    : ((core.v3ModuleAddress ??
+        baseDeployment?.moduleAddress ??
+        BASE_SPEND_DEPLOYMENT.moduleAddress) as Address | undefined);
+  const lensAddress = isCoreUnknown
+    ? undefined
+    : ((core.onV3 ? core.v3LensAddress : BASE_SPEND_DEPLOYMENT.spendLensAddress) as
+        | Address
+        | undefined);
   // Not live while the core is unknown: the module above could still be v2 for a Safe on v3.
   const isLive =
     isSpendModeCohort &&
     baseDeployment?.enabled === true &&
-    !core.isPending &&
+    !isCoreUnknown &&
     !!moduleAddress &&
     !!lensAddress;
   const collateralPreview = useMemo<BaseCollateralPreview | undefined>(
@@ -594,12 +602,16 @@ export const useBaseCreditInstance = () => {
 
   // `isLive` reads false until both gates answer; this says whether that false is final yet.
   // A gate that failed leaves it false too, which is not a Safe with no Base loan.
-  const isError = isAccessError || (isSpendModeCohort && isDeploymentsError);
+  // The core lookup counts as a gate: a failed one leaves `isLive` false, which is not a Safe with
+  // no Base loan either.
+  const isCoreError = isSpendModeCohort && baseDeployment?.enabled === true && core.isError;
+  const isError = isAccessError || (isSpendModeCohort && isDeploymentsError) || isCoreError;
   // Failed with no earlier answer to fall back on. A refetch that failed keeps the last answer,
   // and `isLive` with it, so that false is still a known one.
   const isUnanswered =
     (isAccessError && !hasAccessAnswer) ||
-    (isSpendModeCohort && isDeploymentsError && spendDeployments === undefined);
+    (isSpendModeCohort && isDeploymentsError && spendDeployments === undefined) ||
+    (isCoreError && core.isUnanswered);
   return {
     isLive,
     collateralPreview,
@@ -610,11 +622,12 @@ export const useBaseCreditInstance = () => {
       (baseDeployment?.enabled === true && core.isPending),
     isError,
     isUnanswered,
-    /** Retries whichever gate failed. */
+    /** Retries whichever gate failed, the core lookup included. */
     refetchGate: () =>
       Promise.all([
         isAccessError ? refetchAccess() : undefined,
         isDeploymentsError ? refetchDeployments() : undefined,
+        isCoreError ? core.refetch() : undefined,
       ]),
     moduleAddress,
     lensAddress,

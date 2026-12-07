@@ -154,14 +154,19 @@ export const spendRank = (
  * `preference` with only the keys the backend named in its last answer (`known`, its full
  * `spendOrder`), for a save or a preview. The backend refuses a whole list with a key it does not
  * know (400), and this build can be ahead of it: the stock keys reached the app before every
- * backend accepts them. Without an answer to go by, the preference goes as it is.
+ * backend accepts them.
+ *
+ * Without an answer to go by (the read has not landed, failed, or came back without an order) the
+ * stock keys are left out: every backend that has a spend order knows the rest, so a preview still
+ * loads in the meantime, and nothing this build added is sent on a guess.
  */
 export const spendOrderForBackend = (
   preference: SpendOrderPreference,
   known: readonly string[] | undefined,
 ): SpendOrderPreference => {
-  if (!known?.length) return preference;
-  const accepted = (key: SpendAssetKey) => known.includes(key);
+  const accepted = known?.length
+    ? (key: SpendAssetKey) => known.includes(key)
+    : (key: SpendAssetKey) => !STOCK_SPEND_KEYS.includes(key as StockSpendAssetKey);
   return {
     order: preference.order.filter(accepted),
     excluded: preference.excluded.filter(accepted),

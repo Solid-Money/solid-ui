@@ -88,7 +88,9 @@ export const resolveBaseCore = async (
 
 /**
  * The Base core this cardholder's Safe is on. `onV3` is false while that is not known yet, so a
- * caller that must not guess (anything that writes) waits on `isPending`.
+ * caller that must not guess (anything that reads a position or writes) waits on `isUnknown`: no
+ * answer yet, or a first read that failed with none cached. Unknown is never v2. An answer already
+ * read stays in force when a later refetch fails.
  *
  * `v3SpendTokens` is what only v3 spends (the stocks), served by the backend: added to the Base
  * spend list only for a Safe on v3, so a v2 card never lists a stock it cannot spend.
@@ -106,7 +108,12 @@ export const useBaseCore = () => {
     onV3,
     /** Waiting on the answer: a Safe to ask about, and no answer yet. */
     isPending: !!safe && query.isPending,
+    /** A Safe to ask about and no answer at all, still loading or failed: neither core is known. */
+    isUnknown: !!safe && query.data === undefined,
+    /** The read failed with no answer to fall back on. Retry with `refetch`. */
+    isUnanswered: !!safe && query.isError && query.data === undefined,
     isError: query.isError,
+    refetch: query.refetch,
     v3ModuleAddress: onV3 ? v3.module : undefined,
     v3LensAddress: onV3 ? v3.lens : undefined,
     v3SpendTokens: (onV3 && deployment?.v3SpendTokens) || NO_TOKENS,

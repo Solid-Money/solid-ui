@@ -13,6 +13,7 @@ import {
   STOCKS_TERMS_VERSION,
 } from '@/constants/stocksCore';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { BASE_CORE_QUERY_KEY } from '@/hooks/useBaseCore';
 import { CARD_SPEND_DEPLOYMENTS_QUERY_KEY } from '@/hooks/useEuroSpendEnablement';
 import { useStocksAccess } from '@/hooks/useStocksAccess';
 import useUser from '@/hooks/useUser';
@@ -515,6 +516,11 @@ export const useStocksTurnOn = () => {
     },
     onSuccess: (outcome, session) => {
       if (!outcome || !safeAddress) return;
+      // Drop the pre-move answer about which Base core the Safe is on, rather than only marking it
+      // stale: a later read that fails falls back to the cached answer, and a cached "v2" would
+      // send a mode switch or repay to the core the Safe just left. Reset refetches it for the
+      // screens that are open, and until it answers the core reads as unknown, so nothing acts.
+      void queryClient.resetQueries({ queryKey: BASE_CORE_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: [STOCKS_CORE_QUERY_KEY] });
 
       if (outcome.kind === 'unconfirmed') {

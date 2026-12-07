@@ -14,6 +14,7 @@ import { useCardProvider } from '@/hooks/useCardProvider';
 import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
 import { useCardStatus } from '@/hooks/useCardStatus';
 import { eurcPriceUsdQuery } from '@/hooks/useEurcPriceUsd';
+import { useCardSpendDeployments } from '@/hooks/useEuroSpendEnablement';
 import { useNativePriceQuery } from '@/hooks/useNativePriceUsd';
 import { CreditModuleRef, usePortfolioCustody } from '@/hooks/usePortfolioCustody';
 import { useStockVaultHoldings } from '@/hooks/useStockVaultHoldings';
@@ -46,6 +47,17 @@ import { hasCard } from '@/lib/utils';
 import { cardHoldsBalance } from '@/lib/utils/cardHelpers';
 import { isEurVault, type UsdVaultType } from '@/lib/vaultCurrency';
 import { LIVE_VAULTS } from '@/lib/vaults';
+
+/** {@link CREDIT_MODULES} with `address` on Base added, unless it is already there or absent. */
+export const withCreditModule = (
+  address: Address | null | undefined,
+): readonly CreditModuleRef[] =>
+  !address ||
+  CREDIT_MODULES.some(
+    module => module.chainId === base.id && module.address.toLowerCase() === address.toLowerCase(),
+  )
+    ? CREDIT_MODULES
+    : [...CREDIT_MODULES, { chainId: base.id, address }];
 
 /**
  * The vaults this model values per vault: every live vault valued in USD, the stock vaults
@@ -120,6 +132,12 @@ export function usePortfolio() {
   // Each stock's USD price, for its holding's amount in stock tokens.
   const { data: stockHoldings } = useStockVaultHoldings();
   const btcApy = useMaxAPY(VaultType.BTC);
+  // The backend's v3 core wins over the build's, as for every core choice (`baseV3Addresses`):
+  // added when it names one this list does not, so a Safe on it is never valued at nothing owed.
+  const { data: spendDeployments } = useCardSpendDeployments();
+  const backendV3Module = spendDeployments?.deployments.find(entry => entry.chainId === base.id)
+    ?.moduleV3Address as Address | null | undefined;
+  const creditModules = useMemo(() => withCreditModule(backendV3Module), [backendV3Module]);
   const custody = usePortfolioCustody({
     userId: user?.userId,
     safeAddress: user?.safeAddress as Address | undefined,
@@ -129,7 +147,7 @@ export function usePortfolio() {
       ? ((membership.data.lock.lockAddress as Address | null) ?? null)
       : undefined,
     // Custody survives module revocation and does not depend on the spending feature flag.
-    creditModules: CREDIT_MODULES,
+    creditModules,
   });
   const lockedFuse = custody.locked.data;
   const credit = custody.credit.data;
