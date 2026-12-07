@@ -168,39 +168,6 @@ export const readSoBtcRate = (chainId: SoBtcChainId) =>
     args: [SOBTC_CHAINS[chainId].asset],
   });
 
-/** The WBTC the Ethereum vault holds right now, before any queued request is paid. */
-export const readSoBtcVaultBalance = () =>
-  readContract(publicClient(SOBTC_WITHDRAW.chainId), {
-    address: SOBTC_WITHDRAW.assetAddress,
-    abi: erc20Abi,
-    functionName: 'balanceOf',
-    args: [SOBTC_WITHDRAW.vault],
-  });
-
-/**
- * Shares in the Ethereum queue that the solver can still pay out of the Ethereum vault: every open
- * WBTC request that hasn't passed its deadline. Expired requests can't be solved (only cancelled),
- * so they hold no liquidity. The queue tracks requests on-chain, so one read covers them.
- */
-export const readSoBtcQueuedShares = async (): Promise<bigint> => {
-  const option = SOBTC_WITHDRAW;
-  const [, requests] = await readContract(publicClient(option.chainId), {
-    address: option.boringQueue,
-    abi: BoringQueue_ABI,
-    functionName: 'getWithdrawRequests',
-  });
-  const now = BigInt(Math.floor(Date.now() / 1000));
-  return requests.reduce((sum, request) => {
-    const deadline =
-      BigInt(request.creationTime) +
-      BigInt(request.secondsToMaturity) +
-      BigInt(request.secondsToDeadline);
-    const live =
-      request.assetOut.toLowerCase() === option.assetAddress.toLowerCase() && deadline >= now;
-    return live ? sum + BigInt(request.amountOfShares) : sum;
-  }, 0n);
-};
-
 /** The LayerZero fee, in native wei, for the `fromChainId` teller to send shares across. */
 export const readSoBtcBridgeFee = (
   fromChainId: SoBtcChainId,
