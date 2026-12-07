@@ -39,7 +39,20 @@ jest.mock('@/lib/cashbackAsset', () => ({
   readCashbackClaimError: async () => ({ status: null, code: null }),
 }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
-jest.mock('@/lib/utils', () => ({ withRefreshToken: (request: () => unknown) => request() }));
+// Like the real helper: a 401 refreshes the token, then the request is made
+// again. `mockOnRefresh` runs in between, where an account switch can land.
+let mockOnRefresh: (() => void) | undefined;
+jest.mock('@/lib/utils', () => ({
+  withRefreshToken: async (request: () => Promise<unknown>) => {
+    try {
+      return await request();
+    } catch (error) {
+      if ((error as { status?: number })?.status !== 401) throw error;
+      mockOnRefresh?.();
+      return request();
+    }
+  },
+}));
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -82,6 +95,7 @@ beforeEach(() => {
   onlineManager.setOnline(true);
   jest.mocked(chooseCashbackAsset).mockReset();
   jest.mocked(claimCashbackAssetRewards).mockReset();
+  mockOnRefresh = undefined;
 });
 
 afterAll(() => onlineManager.setOnline(true));
@@ -146,6 +160,52 @@ describe('cashback asset mutations bind the account the user submitted for', () 
 
     expect(client.getQueryData(cashbackAssetQueryKey('account-a'))).toEqual(pickerState('BTC'));
     expect(client.getQueryData(cashbackAssetQueryKey('account-b'))).toEqual(pickerState('FUSE'));
+    await unmount();
+  });
+
+  it('does not retry a change after a token refresh once the user has switched accounts', async () => {
+    jest.mocked(chooseCashbackAsset).mockRejectedValueOnce({ status: 401 });
+    mockOnRefresh = () => select('account-b');
+    const { client, current, unmount } = await mount(useChooseCashbackAsset);
+
+    await act(async () => {
+      current.value!.mutate({
+        asset: 'BTC' as never,
+        from: 'FUSE' as never,
+        firstPick: false,
+        source: 'settings' as never,
+      });
+      await flush();
+      await flush();
+    });
+
+    // The first attempt went out for account A; the retry, after the switch, did not.
+    expect(chooseCashbackAsset).toHaveBeenCalledTimes(1);
+    const [mutation] = client.getMutationCache().getAll();
+    expect(mutation.state.error).toBeInstanceOf(CashbackAssetAccountChangedError);
+    await unmount();
+  });
+
+  it('retries a change after a token refresh for the same account', async () => {
+    jest
+      .mocked(chooseCashbackAsset)
+      .mockRejectedValueOnce({ status: 401 })
+      .mockResolvedValueOnce(pickerState('BTC') as never);
+    const { client, current, unmount } = await mount(useChooseCashbackAsset);
+
+    await act(async () => {
+      current.value!.mutate({
+        asset: 'BTC' as never,
+        from: 'FUSE' as never,
+        firstPick: false,
+        source: 'settings' as never,
+      });
+      await flush();
+      await flush();
+    });
+
+    expect(chooseCashbackAsset).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(cashbackAssetQueryKey('account-a'))).toEqual(pickerState('BTC'));
     await unmount();
   });
 
