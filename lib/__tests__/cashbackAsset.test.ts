@@ -43,7 +43,7 @@ const copy: CashbackAssetCopy = {
   limitReachedLabel: 'You can change again on {date}',
   pickerFootnote: 'Applies to future cashback only. Referral rewards are always paid in FUSE.',
   onboardingFootnote:
-    'You can change this anytime in Rewards. Referral rewards are always paid in FUSE.',
+    'You can change this anytime in Settings. Referral rewards are always paid in FUSE.',
   unavailableBadge: 'Not available',
   unavailableReason: 'Not available in your country',
   unavailableTitle: 'Pick another asset',
