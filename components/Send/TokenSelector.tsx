@@ -4,18 +4,17 @@ import { formatUnits } from 'viem';
 import { fuse } from 'viem/chains';
 import { useShallow } from 'zustand/react/shallow';
 
-import RenderTokenIcon from '@/components/RenderTokenIcon';
+import SendTokenIcon from '@/components/Send/SendTokenIcon';
 import { Text } from '@/components/ui/text';
 import { getBridgeChain } from '@/constants/bridge';
 import { SEND_MODAL } from '@/constants/modals';
 import { isSameCoin } from '@/hooks/useCoinBreakdown';
 import { useCrossChainSendConfig } from '@/hooks/useCrossChainSendConfig';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
-import getTokenIcon from '@/lib/getTokenIcon';
 import { TokenBalance } from '@/lib/types';
 import { cn, formatNumber } from '@/lib/utils';
 import { getCrossChainSendToken, isCrossChainSendToken } from '@/lib/utils/cross-chain-send';
-import { getChain } from '@/lib/wagmi';
+import { sendNetworkName, sendTokenSubtitle, sendTokenSymbol } from '@/lib/utils/sendTokenDisplay';
 import { useSendStore } from '@/store/useSendStore';
 
 import ToInput from './ToInput';
@@ -193,19 +192,20 @@ const TokenSelector: React.FC = () => {
                   onPress={() => handleTokenSelect(token)}
                 >
                   <View className="flex-1 flex-row items-center gap-3">
-                    <RenderTokenIcon
-                      tokenIcon={getTokenIcon({
-                        logoUrl: token.logoUrl,
-                        tokenSymbol: token.contractTickerSymbol,
-                        size: 40,
-                      })}
-                      size={40}
-                    />
+                    <SendTokenIcon token={token} size={40} />
                     <View className="flex-1">
-                      <Text className="text-lg font-semibold">{token.contractTickerSymbol}</Text>
-                      <Text className="text-sm font-medium opacity-50">
-                        {token.contractTickerSymbol} on{' '}
-                        {getBridgeChain(token.chainId)?.name ?? getChain(token.chainId)?.name}
+                      <View className="flex-row flex-wrap items-center gap-2">
+                        <Text className="text-lg font-semibold">{sendTokenSymbol(token)}</Text>
+                        {/* The network as a chip, not grey small print: the same
+                            coin on two networks is two different choices. */}
+                        <View className="rounded-full bg-foreground/10 px-2 py-0.5">
+                          <Text className="text-xs font-semibold">
+                            {getBridgeChain(token.chainId)?.name ?? sendNetworkName(token.chainId)}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text className="text-sm font-medium opacity-50" numberOfLines={1}>
+                        {sendTokenSubtitle(token)}
                         {isCrossChain && !isCrossChainSendToken(token) ? ' · regular send' : ''}
                       </Text>
                     </View>
