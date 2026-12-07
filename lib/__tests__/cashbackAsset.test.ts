@@ -41,7 +41,7 @@ const copy: CashbackAssetCopy = {
   onboardingConfirmLabel: 'Continue',
   selectedLabel: 'You get cashback in {asset}',
   limitReachedLabel: 'You can change again on {date}',
-  pickerFootnote: 'Applies to future cashback only.',
+  pickerFootnote: 'Applies to future rewards only.',
   onboardingFootnote: 'You can change this anytime in Settings.',
   unavailableBadge: 'Not available',
   unavailableReason: 'Not available in your country',
