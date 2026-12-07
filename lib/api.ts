@@ -235,6 +235,7 @@ import { requireOrderArrays, requirePreviewLines } from './utils/orderPreview';
 import { decryptSecret, generateSessionId } from './utils/rainCardSecrets';
 import { revealWirexCardWithSession } from './utils/wirexCardReveal';
 
+import type { OtpCodeBody } from '@/lib/turnkeyOtp';
 import type { UserFeePromotionsResponse } from '@/lib/utils/feePromotion';
 
 // Helper function to get platform-specific headers
@@ -3340,6 +3341,14 @@ export const bridgeDepositTransactions = async (
   return response.json();
 };
 
+/**
+ * What every code request answers with. The code the user types is encrypted
+ * to `otpEncryptionTargetBundle` before it is sent back (`prepareOtpCode`). It
+ * is absent for the App Store reviewer account and from a backend that
+ * predates encrypted codes; the code then goes as typed.
+ */
+export type OtpChallenge = { otpId: string; otpEncryptionTargetBundle?: string };
+
 export const initGenericOtp = async (
   email: string,
   otpLength?: number,
@@ -3369,7 +3378,7 @@ export const initGenericOtp = async (
   );
   const data = await response.json();
   if (!response.ok) throw data;
-  return data;
+  return data as OtpChallenge;
 };
 
 export const createBridgeTransfer = async (params: {
@@ -3412,7 +3421,8 @@ export type VerifyGenericOtpResponse = {
 
 export const verifyGenericOtp = async (
   otpId: string,
-  otpCode: string,
+  /** The code from `prepareOtpCode`: encrypted to the challenge's target. */
+  code: OtpCodeBody,
   email: string,
 ): Promise<VerifyGenericOtpResponse> => {
   const jwt = getJWTToken();
@@ -3429,7 +3439,7 @@ export const verifyGenericOtp = async (
       credentials: 'include',
       body: JSON.stringify({
         otpId,
-        otpCode,
+        ...code,
         email,
         // This build finishes the change with a passkey (confirmEmailChange).
         // The backend refuses builds that don't, before the code is spent:
@@ -3948,7 +3958,7 @@ export const initSignupOtp = async (email: string) => {
   );
   const data = await response.json();
   if (!response.ok) throw data;
-  return data as { otpId: string };
+  return data as OtpChallenge;
 };
 
 /**
@@ -3958,12 +3968,13 @@ export const initSignupOtp = async (email: string) => {
  */
 export const verifySignupOtp = async (
   otpId: string,
-  otpCode: string,
+  /** The code from `prepareOtpCode`: encrypted to the challenge's target. */
+  code: OtpCodeBody,
   email: string,
   referralCode?: string,
   marketingConsent?: boolean,
 ) => {
-  const body: Record<string, any> = { otpId, otpCode, email };
+  const body: Record<string, any> = { otpId, ...code, email };
   if (referralCode) body.referralCode = referralCode;
   if (marketingConsent !== undefined) body.marketingConsent = marketingConsent;
 
@@ -5636,25 +5647,6 @@ export const fetchHistoricalAPY = async (
 };
 
 /**
- * @deprecated Use initRecoveryOtp instead (new OTP-based flow)
- */
-export const startPasskeyRecovery = async (username: string, targetPublicKey: string) => {
-  const response = await axios.post(
-    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/init-user-email-recovery`,
-    {
-      username,
-      targetPublicKey,
-    },
-    { headers: await getBotProtectionHeaders() },
-  );
-  return response.data;
-};
-
-/**
- * Step 1: Initiate OTP for passkey recovery (public - no auth required)
- * Sends OTP to user's registered email
- */
-/**
  * Step 1: Ask for a recovery code.
  *
  * `identifier` is an email or a username. `email` is sent alongside it only
@@ -5663,14 +5655,15 @@ export const startPasskeyRecovery = async (username: string, targetPublicKey: st
  */
 export const initRecoveryOtp = async (
   identifier: string,
-): Promise<{
-  otpId: string;
-  /**
-   * Masked address the code went to, e.g. `o•••••@gmail.com`. Absent from an
-   * older backend; the caller falls back to what the user typed.
-   */
-  emailHint?: string;
-}> => {
+): Promise<
+  OtpChallenge & {
+    /**
+     * Masked address the code went to, e.g. `o•••••@gmail.com`. Absent from an
+     * older backend; the caller falls back to what the user typed.
+     */
+    emailHint?: string;
+  }
+> => {
   const trimmed = identifier.trim();
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/init-recovery-otp`,
@@ -5692,21 +5685,8 @@ export const initRecoveryOtp = async (
   return data;
 };
 
-/**
- * Step 2: Verify OTP for passkey recovery (public - no auth required)
- * Backend verifies OTP and calls otpLogin, returns credentialBundle for SDK session
- */
-export const verifyRecoveryOtp = async (
-  otpId: string,
-  otpCode: string,
-  /**
-   * The address the code went to, when this recovery started from one. Omitted
-   * for a username recovery, which never learns it — the backend resolves the
-   * account from the address the challenge was issued against instead.
-   */
-  email: string | undefined,
-  publicKey: string,
-): Promise<{
+/** The session a recovery opens, ready for `storeSession`. */
+export type RecoverySession = {
   credentialBundle: string;
   userId: string;
   organizationId: string;
@@ -5716,7 +5696,40 @@ export const verifyRecoveryOtp = async (
    * than offering a retry that cannot succeed.
    */
   expiresAt?: number;
-}> => {
+};
+
+/**
+ * The code checked out, and the login waits for this device's signature:
+ * sign `loginMessage` with the key the code was encrypted with
+ * (`signRecoveryLogin`) and send it to {@link completeRecoveryLogin}
+ * before `loginExpiresAt` (epoch ms).
+ */
+export type RecoveryLoginRequired = {
+  loginRequired: true;
+  loginMessage: string;
+  loginExpiresAt: number;
+};
+
+/**
+ * Step 2: Verify the recovery code (public, no auth).
+ *
+ * The backend answers with the login for this device to sign. A backend that
+ * predates encrypted codes (or the code going as typed) answers with the
+ * session directly.
+ */
+export const verifyRecoveryOtp = async (
+  otpId: string,
+  /** The code from `prepareOtpCode`: encrypted to the challenge's target. */
+  code: OtpCodeBody,
+  /**
+   * The address the code went to, when this recovery started from one. Omitted
+   * for a username recovery, which never learns it — the backend resolves the
+   * account from the address the challenge was issued against instead.
+   */
+  email: string | undefined,
+  /** The session key the recovered session is opened for (`createApiKeyPair`). */
+  publicKey: string,
+): Promise<RecoverySession | RecoveryLoginRequired> => {
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/verify-recovery-otp`,
     {
@@ -5725,7 +5738,33 @@ export const verifyRecoveryOtp = async (
         'Content-Type': 'application/json',
         ...getPlatformHeaders(),
       },
-      body: JSON.stringify({ otpId, otpCode, ...(email && { email }), publicKey }),
+      body: JSON.stringify({ otpId, ...code, ...(email && { email }), publicKey }),
+    },
+  );
+  const data = await response.json();
+  if (!response.ok) throw data;
+  return data;
+};
+
+/**
+ * Step 3: Open the recovered session (public, no auth) with this device's
+ * signature over the login message step 2 returned. A wrong signature is
+ * refused without spending the login, so a retry can still succeed.
+ */
+export const completeRecoveryLogin = async (
+  otpId: string,
+  /** Hex r||s over the login message, from `signRecoveryLogin`. */
+  signature: string,
+): Promise<RecoverySession> => {
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/complete-recovery-login`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+      },
+      body: JSON.stringify({ otpId, signature }),
     },
   );
   const data = await response.json();
