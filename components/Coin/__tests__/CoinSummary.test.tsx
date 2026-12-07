@@ -1,11 +1,12 @@
 import React from 'react';
 import { router } from 'expo-router';
-import { fuse } from 'viem/chains';
+import { base, fuse } from 'viem/chains';
 
 import CoinEarnLink from '@/components/Coin/CoinEarnLink';
 import CoinSummary from '@/components/Coin/CoinSummary';
+import { getStockVault } from '@/constants/stockVaults';
 import { PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
-import { TokenBalance } from '@/lib/types';
+import { TokenBalance, VaultType } from '@/lib/types';
 import { getEarningTokenVault } from '@/lib/vaults';
 
 const { act, create } = jest.requireActual('react-test-renderer');
@@ -21,6 +22,8 @@ jest.mock('@/components/ui/skeleton', () => 'Skeleton');
 jest.mock('@/components/RenderTokenIcon', () => 'TokenIcon');
 jest.mock('@/components/Coin/CoinBackButton', () => 'CoinBackButton');
 jest.mock('@/components/Earn/YieldIcon', () => 'YieldIcon');
+jest.mock('@/constants/stockLogos', () => ({ stockLogo: jest.fn() }));
+jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/lib/utils', () => ({
   formatBalanceUSD: (value: number) => `$${value.toFixed(2)}`,
   formatNumber: (value: number, max = 2, min = 0) =>
@@ -109,4 +112,29 @@ it('gives a plain coin no APY and no product link', () => {
   expect(textContent()).toContain('USD Coin');
   expect(textContent()).not.toContain('APY');
   expect(textContent()).not.toContain('Part of');
+});
+
+it('opens stock yield management from the share token', () => {
+  const stock = getStockVault(VaultType.AAPL)!;
+  render(
+    token({
+      chainId: base.id,
+      contractAddress: stock.vault,
+      contractTickerSymbol: stock.shareSymbol,
+      contractName: stock.shareName,
+    }),
+  );
+
+  const actions = new Set<() => void>(
+    root.root
+      .findAllByProps({ accessibilityLabel: 'Open AAPL Yield' })
+      .map(({ props }: { props: { onPress?: () => void } }) => props.onPress)
+      .filter(Boolean),
+  );
+  expect(actions.size).toBe(2);
+  for (const action of actions) act(() => action());
+  expect((router.push as jest.Mock).mock.calls).toEqual([
+    [{ pathname: '/savings', params: { vault: stock.type } }],
+    [{ pathname: '/savings', params: { vault: stock.type } }],
+  ]);
 });

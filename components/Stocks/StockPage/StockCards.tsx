@@ -1,20 +1,16 @@
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronRight,
-  Info,
-  Minus,
-  Plus,
-  TrendingUp,
-} from 'lucide-react-native';
+import { Image } from 'expo-image';
+import { ArrowDown, ArrowUp, Minus, Plus, TrendingUp } from 'lucide-react-native';
 
+import EarnBanner from '@/components/Coin/EarnBanner';
 import { ApyTag } from '@/components/Earn/EarnChips';
+import { formatShareRate, formatYieldUsd, yieldProductName } from '@/components/Earn/yieldProducts';
 import StockTickerIcon from '@/components/StockTickerIcon';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { type StockVault } from '@/constants/stockVaults';
+import { formatApyPercent } from '@/lib/displayApy';
 import { cn } from '@/lib/utils';
 
 import {
@@ -45,7 +41,7 @@ export const SectionTitle = ({ children }: { children: string }) => (
 
 /**
  * Figma 32604:1135: the stock's ticker badge and name (with its APY when it has a yield), its
- * price large with the cents dimmed, and the last 24 hours' change.
+ * price, and the last 24 hours' change.
  */
 export const StockHero = ({
   stock,
@@ -66,7 +62,7 @@ export const StockHero = ({
   apy: number | undefined;
   isApyLoading: boolean;
 }) => {
-  const [whole, cents] = formatStockUsd(priceUsd).split('.');
+  const priceLabel = formatStockUsd(priceUsd);
   const down = (changePercent ?? 0) < 0;
   return (
     <View className="items-center gap-2 py-1">
@@ -80,12 +76,9 @@ export const StockHero = ({
       ) : (
         <Text
           className="text-[45px] font-semibold leading-[54px] text-white"
-          accessibilityLabel={formatStockUsd(priceUsd)}
+          accessibilityLabel={priceLabel}
         >
-          {whole}
-          {cents !== undefined ? (
-            <Text className="text-[45px] font-semibold text-white/35">.{cents}</Text>
-          ) : null}
+          {priceLabel}
         </Text>
       )}
       {changePercent !== undefined && changeUsd !== undefined ? (
@@ -144,14 +137,13 @@ export type StockPositionFigures = {
   yieldEarned: number | undefined;
   /** The average price of the buys paid in dollars, and how many there were. */
   costBasis: { averagePrice: number; units: number; buys: number } | undefined;
-  /** Whether the stock has a yield, for the earning split. */
+  /** Whether the stock has a yield. */
   hasYield: boolean;
 };
 
 /**
- * Figma 32604:1173, "Your position": how much of the stock the user has, split into
- * what earns and what doesn't when the stock has a yield, then its value and, where
- * they can be worked out, the return, the yield earned and the average price.
+ * Figma 32839:1721, "Your position": the total shares, with a breakdown when the user
+ * holds both earning and non-earning shares, followed by value and available stats.
  */
 export const StockPositionCard = ({
   stock,
@@ -203,7 +195,7 @@ export const StockPositionCard = ({
   const rows: Stat[][] = [];
   for (let i = 0; i < stats.length; i += 2) rows.push(stats.slice(i, i + 2));
 
-  const showSplit = hasYield && total > 0;
+  const showSplit = hasYield && earning > 0 && notEarning > 0;
   return (
     <View className="overflow-hidden rounded-[20px] bg-[#1C1C1C]">
       <View className="flex-row items-center justify-between px-4 py-[18px]">
@@ -215,12 +207,14 @@ export const StockPositionCard = ({
         <>
           <View className="gap-[10px] px-4 pb-4 pt-[14px]">
             <View className="h-[6px] flex-row gap-[3px]">
-              {earning > 0 ? (
-                <View className="h-full rounded-[3px] bg-[#94F27F]" style={{ flex: earning }} />
-              ) : null}
-              {notEarning > 0 ? (
-                <View className="h-full rounded-[3px] bg-white/20" style={{ flex: notEarning }} />
-              ) : null}
+              <View
+                className="h-full rounded-[3px] bg-[#94F27F]"
+                style={{ flex: earning / total }}
+              />
+              <View
+                className="h-full rounded-[3px] bg-white/20"
+                style={{ flex: notEarning / total }}
+              />
             </View>
             <View className="flex-row flex-wrap gap-x-[18px] gap-y-1">
               <LegendItem color={GREEN} label={`Earning ${formatShares(earning)} ${unit}`} />
@@ -260,151 +254,190 @@ const LegendItem = ({ color, label }: { color: string; label: string }) => (
   </View>
 );
 
-/* ----------------------------------------------------------------- Yield */
+/* ----------------------------------------------------------- Yield & tokens */
 
-const RowIcon = ({
-  tone = 'neutral',
-  children,
-}: {
-  tone?: 'positive' | 'neutral';
-  children: ReactNode;
-}) => (
-  <View
-    className={cn(
-      'h-10 w-10 items-center justify-center rounded-full',
-      tone === 'positive' ? 'bg-[#94F27F]/[0.14]' : 'bg-white/10',
-    )}
-  >
-    {children}
-  </View>
-);
+const liveDot = require('@/assets/images/stock-detail/live-dot.svg');
+const yieldChevron = require('@/assets/images/stock-detail/yield-chevron.svg');
+const stockChevron = require('@/assets/images/stock-detail/stock-chevron.svg');
+const helpChevron = require('@/assets/images/stock-detail/help-chevron.svg');
 
-const CardRow = ({
-  icon,
-  title,
-  subtitle,
-  trailing,
-  onPress,
-  accessibilityLabel,
-}: {
-  icon: ReactNode;
-  title: string;
-  subtitle: string;
-  trailing?: ReactNode;
-  onPress?: () => void;
-  accessibilityLabel?: string;
-}) => (
-  <Pressable
-    disabled={!onPress}
-    accessibilityRole={onPress ? 'button' : undefined}
-    accessibilityLabel={accessibilityLabel ?? title}
-    onPress={onPress}
-    className="flex-row items-center gap-3 p-4 active:bg-white/5"
-  >
-    {icon}
-    <View className="min-w-0 flex-1 gap-[3px]">
-      <Text className="text-[16px] font-semibold leading-5 text-white" numberOfLines={1}>
-        {title}
-      </Text>
-      <Text className="text-[14px] leading-[18px] text-white/60">{subtitle}</Text>
-    </View>
-    {trailing ?? (onPress ? <ChevronRight size={16} strokeWidth={1.8} color="#8A8A8A" /> : null)}
-  </Pressable>
-);
+const formatHeldShares = (amount: number) =>
+  amount.toLocaleString('en-US', { maximumFractionDigits: amount < 0.0001 ? 8 : 4 });
 
-/**
- * Figma 32604:1199, the yield card: a row to start earning on the shares that don't
- * yet, the earning row (into the yield, to withdraw), and How it works. A stock with no
- * yield (Figma 32604:1724) keeps only How it works.
- */
-export const StockYieldCard = ({
+/** Figma 32839:1870. The annual dollar estimate uses the current price and APY. */
+export const StockEarnBanner = ({
   stock,
   apy,
-  notEarning,
-  canStart,
-  showEarning,
-  onStart,
-  onOpenEarning,
-  onHowItWorks,
+  amount,
+  priceUsd,
+  onPress,
 }: {
   stock: StockVault;
-  /** Undefined for a stock with no yield. */
-  apy: number | undefined;
-  notEarning: number;
-  /** Whether the yield is offered to this user, so more can go into it. */
-  canStart: boolean;
-  /** The earning row: for a stock with a yield, or shares still in one. */
-  showEarning: boolean;
-  onStart: () => void;
-  onOpenEarning: () => void;
-  onHowItWorks: () => void;
+  apy: number;
+  amount: number;
+  priceUsd: number | undefined;
+  onPress: () => void;
 }) => {
-  // No rate to quote (none yet, or the yield pays nothing): no number at all, never 0.0%.
-  const rate = apy !== undefined ? `${apy.toFixed(1)}% APY` : undefined;
-  const rows: ReactNode[] = [];
-  if (rate && notEarning > 0 && canStart) {
-    rows.push(
-      <CardRow
-        key="start"
-        icon={
-          <RowIcon>
-            <TrendingUp size={20} strokeWidth={1.8} color={GREEN} />
-          </RowIcon>
-        }
-        title={`${formatShares(notEarning)} ${stock.ticker} isn't earning`}
-        subtitle={`Start earning ${rate} on it`}
-        trailing={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Start earning on ${formatShares(notEarning)} ${stock.ticker}`}
-            onPress={onStart}
-            className="rounded-full bg-[#94F27F] px-[14px] py-[7px] active:opacity-80"
-          >
-            <Text className="text-[14px] font-semibold leading-[18px] text-[#121212]">Start</Text>
-          </Pressable>
-        }
-      />,
-    );
-  }
-  if (showEarning) {
-    rows.push(
-      <CardRow
-        key="earning"
-        icon={
-          <RowIcon tone="positive">
-            <TrendingUp size={20} strokeWidth={1.8} color={GREEN} />
-          </RowIcon>
-        }
-        title={rate ? `Earning ${rate}` : 'Earning'}
-        subtitle={`Paid in ${stock.ticker} and added to your shares`}
-        onPress={onOpenEarning}
-      />,
-    );
-  }
-  rows.push(
-    <CardRow
-      key="how"
-      icon={
-        <RowIcon>
-          <Info size={20} strokeWidth={1.8} color="white" />
-        </RowIcon>
-      }
-      title="How it works"
-      subtitle="Yield, fees, selling and FAQ"
-      onPress={onHowItWorks}
-    />,
-  );
+  const name = yieldProductName(stock.type);
+  const annualUsd = ((priceUsd ?? 0) * amount * apy) / 100;
+  const estimate =
+    Number.isFinite(annualUsd) && annualUsd >= 1
+      ? ` · about ${annualUsd.toLocaleString('en-US', {
+          style: 'currency',
+          currency: 'USD',
+          maximumFractionDigits: 0,
+        })} a year`
+      : '';
+
   return (
-    <View className="overflow-hidden rounded-[20px] bg-[#1C1C1C]">
-      {rows.map((row, index) => (
-        <View key={index}>
-          {index > 0 ? <CardDivider /> : null}
-          {row}
-        </View>
-      ))}
+    <EarnBanner
+      rate={apy > 0 ? `${formatApyPercent(apy)} APY` : undefined}
+      subject={`on your ${formatHeldShares(amount)} ${stock.stockToken.symbol}`}
+      subtitle={`Move it to ${name}${estimate}`}
+      accessibilityHint="Opens the Start earning sheet"
+      onPress={onPress}
+    />
+  );
+};
+
+const TokenHoldingRow = ({
+  ticker,
+  symbol,
+  amount,
+  valueUsd,
+  status,
+  isYieldShare = false,
+  onPress,
+}: {
+  ticker: string;
+  symbol: string;
+  amount: number;
+  valueUsd: number | undefined;
+  status: string;
+  isYieldShare?: boolean;
+  onPress?: () => void;
+}) => {
+  const quantity = `${formatHeldShares(amount)} ${symbol}`;
+  const value = formatYieldUsd(valueUsd);
+  return (
+    <Pressable
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={`${symbol}, ${quantity}, ${value}, ${status}`}
+      onPress={onPress}
+      className="flex-row items-center gap-3 px-4 py-[14px] active:bg-white/5"
+    >
+      <View className="h-10 w-10 shrink-0">
+        <StockTickerIcon
+          ticker={ticker}
+          size={40}
+          labelStyle={{ fontSize: 10, fontWeight: '600', letterSpacing: 0 }}
+        />
+        {isYieldShare ? (
+          <Image
+            accessible={false}
+            source={liveDot}
+            style={{ position: 'absolute', right: -2, bottom: -2, width: 16, height: 16 }}
+          />
+        ) : null}
+      </View>
+      <View className="min-w-0 flex-1 gap-[3px]">
+        <Text className="text-[16px] font-semibold leading-[23px] text-white">{symbol}</Text>
+        <Text className="text-[14px] leading-5 text-white/60">{quantity}</Text>
+      </View>
+      <View className="max-w-[48%] shrink-0 items-end gap-[3px]">
+        <Text className="text-right text-[16px] font-semibold leading-[23px] text-white">
+          {value}
+        </Text>
+        <Text className="text-right text-[14px] leading-5 text-white/60">{status}</Text>
+      </View>
+      {onPress ? (
+        <Image
+          accessible={false}
+          source={isYieldShare ? yieldChevron : stockChevron}
+          style={{ width: 16, height: 16 }}
+        />
+      ) : null}
+    </Pressable>
+  );
+};
+
+/** Figma 32839:1759. Show the actual token balances separately from the stock position. */
+export const StockTokensCard = ({
+  stock,
+  stockAmount,
+  stockValueUsd,
+  shareAmount,
+  shareValueUsd,
+  apy,
+  exchangeRate,
+  onOpenStock,
+  onOpenShares,
+}: {
+  stock: StockVault;
+  stockAmount: number;
+  stockValueUsd: number | undefined;
+  shareAmount: number;
+  shareValueUsd: number | undefined;
+  apy: number | undefined;
+  exchangeRate: number | undefined;
+  onOpenStock?: () => void;
+  onOpenShares: () => void;
+}) => {
+  const holdsStock = stockAmount > 0;
+  const holdsShares = shareAmount > 0;
+  if (!holdsStock && !holdsShares) return null;
+
+  const { ticker, shareSymbol, stockToken } = stock;
+  const rate = formatShareRate(stock.type, exchangeRate);
+  return (
+    <View className="gap-3">
+      <Text className="text-[16px] leading-[23px] text-white/50">Your tokens</Text>
+      <View className="overflow-hidden rounded-[20px] bg-[#1C1C1C]">
+        {holdsShares ? (
+          <TokenHoldingRow
+            ticker={ticker}
+            symbol={shareSymbol}
+            amount={shareAmount}
+            valueUsd={shareValueUsd}
+            status={apy === undefined ? 'Earning' : `Earning ${formatApyPercent(apy)} APY`}
+            isYieldShare
+            onPress={onOpenShares}
+          />
+        ) : null}
+        {holdsShares && holdsStock ? <View className="h-px bg-[#2A2A2A]" /> : null}
+        {holdsStock ? (
+          <TokenHoldingRow
+            ticker={ticker}
+            symbol={stockToken.symbol}
+            amount={stockAmount}
+            valueUsd={stockValueUsd}
+            status="Not earning"
+            onPress={onOpenStock}
+          />
+        ) : null}
+      </View>
+      {holdsShares ? (
+        <Text className="text-[13px] leading-[18px] text-white/[0.45]">
+          {`${shareSymbol} is the token you hold for ${yieldProductName(stock.type)}. The number of ${shareSymbol} stays the same. Each one becomes worth more ${stockToken.symbol} as yield is added.`}
+          {rate ? ` ${rate}.` : ''}
+        </Text>
+      ) : null}
     </View>
   );
 };
+
+/** Figma 32839:1790. */
+export const StockHowItWorksCard = ({ onPress }: { onPress: () => void }) => (
+  <Pressable
+    accessibilityRole="button"
+    onPress={onPress}
+    className="flex-row items-center justify-between rounded-[20px] bg-[#1C1C1C] p-4 active:bg-white/5"
+  >
+    <Text className="text-[15px] leading-[21px] text-white">How it works</Text>
+    <Image accessible={false} source={helpChevron} style={{ width: 16, height: 16 }} />
+  </Pressable>
+);
 
 /* ----------------------------------------------------------------- Stats */
 
@@ -513,9 +546,9 @@ export const StockActivityCard = ({
                 onPress={() => onOpen(row)}
                 className="flex-row items-center gap-3 px-4 py-[14px] active:bg-white/5"
               >
-                <RowIcon>
+                <View className="h-10 w-10 items-center justify-center rounded-full bg-white/10">
                   <Icon size={20} strokeWidth={1.8} color="white" />
-                </RowIcon>
+                </View>
                 <View className="min-w-0 flex-1 gap-1">
                   <Text className="text-[16px] font-semibold leading-5 text-white">{title}</Text>
                   <Text className="text-[13px] leading-[17px] text-white/60" numberOfLines={1}>

@@ -256,11 +256,7 @@ export function AssetsOverview({
               </Text>
             </View>
           ) : (
-            <BalanceHeadline
-              balance={portfolio.totalAssets}
-              label="Total assets"
-              mutedDecimals={false}
-            />
+            <BalanceHeadline balance={portfolio.totalAssets} label="Total assets" />
           )}
           {!portfolio.isLoading && estimate && (
             <View className="pt-[6px]">

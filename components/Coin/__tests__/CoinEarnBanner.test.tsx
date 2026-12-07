@@ -19,6 +19,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
 jest.mock('@/hooks/useAnalytics', () => ({ useMaxAPY: jest.fn() }));
 jest.mock('@/hooks/useSavingsVaults', () => ({ useSavingsVaults: jest.fn() }));
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
+jest.mock('@/constants/stockLogos', () => ({ stockLogo: jest.fn() }));
 jest.mock('@/lib/utils', () => ({
   cn: (...classes: string[]) => classes.filter(Boolean).join(' '),
 }));

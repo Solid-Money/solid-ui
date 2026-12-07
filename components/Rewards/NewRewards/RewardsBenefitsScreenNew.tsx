@@ -117,8 +117,7 @@ const PremiumUpgradeFooter = ({
   // The last membership response can still contain the sale quote after the deadline.
   const awaitingCurrentPrice = purchaseAction && saleExpired && !!quoteSaleEndsAt;
   const canRetryPrice = awaitingCurrentPrice && quoteRefreshFailed;
-  const canPress =
-    canRetryPrice || (enabled && !(purchaseAction && sale?.preview) && !awaitingCurrentPrice);
+  const canPress = canRetryPrice || (enabled && !awaitingCurrentPrice);
 
   useEffect(() => {
     if (awaitingCurrentPrice) void onSaleExpired();

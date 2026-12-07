@@ -1,12 +1,14 @@
 import { type ReactNode } from 'react';
 import { View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { Image } from 'expo-image';
 
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
 const GREEN = '#94F27F';
+const earningDot = require('@/assets/images/stock-earning-dot.svg');
 
 export const CheckDot = ({ size = 12 }: { size?: number }) => (
   <Svg width={size} height={size} viewBox="0 0 12 12" fill="none">
@@ -93,23 +95,35 @@ export const ApyTag = ({
   apy,
   isLoading,
   emptyLabel,
+  isEarning = false,
 }: {
   apy: number | undefined;
   isLoading?: boolean;
   emptyLabel?: string;
+  isEarning?: boolean;
 }) => {
   if (isLoading) return <Skeleton className="h-[18px] w-[60px] rounded-[6px] bg-white/10" />;
-  if (apy === undefined || !Number.isFinite(apy) || apy <= 0) {
-    return emptyLabel ? (
-      <View className="rounded-[6px] bg-white/10 px-[6px] py-[1px]">
-        <Text className="text-[12px] font-medium leading-[16px] text-white/60">{emptyLabel}</Text>
-      </View>
-    ) : null;
-  }
+  const hasRate = apy !== undefined && Number.isFinite(apy) && apy > 0;
+  const label = hasRate ? `${apy.toFixed(1)}% APY` : emptyLabel;
+  if (!label) return null;
+
   return (
-    <View className="rounded-[6px] bg-[#94F27F]/15 px-[6px] py-[1px]">
-      <Text className="text-[12px] font-medium leading-[16px] text-[#94F27F]">
-        {apy.toFixed(1)}% APY
+    <View
+      className={cn(
+        'flex-row items-center gap-[5px] rounded-[6px] px-[6px] py-[1px]',
+        hasRate ? 'bg-[#94F27F]/15' : 'bg-white/10',
+      )}
+    >
+      {isEarning && (
+        <Image accessible={false} source={earningDot} style={{ width: 6, height: 6 }} />
+      )}
+      <Text
+        className={cn(
+          'text-[12px] font-medium leading-[16px]',
+          hasRate ? 'text-[#94F27F]' : 'text-white/60',
+        )}
+      >
+        {label}
       </Text>
     </View>
   );

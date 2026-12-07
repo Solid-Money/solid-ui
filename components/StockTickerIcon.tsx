@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { type StyleProp, type TextStyle, View } from 'react-native';
 import { Image } from 'expo-image';
 
 import { Text } from '@/components/ui/text';
@@ -15,6 +15,7 @@ const StockTickerIcon = ({
   size = 24,
   width = size,
   logo: showLogo = false,
+  labelStyle,
 }: {
   ticker: string;
   /** The company logo, for the stock token (AAPLc). The yields keep the ticker. */
@@ -22,6 +23,7 @@ const StockTickerIcon = ({
   size?: number;
   /** YieldIcon's canvas is a touch wider than it is tall. */
   width?: number;
+  labelStyle?: StyleProp<TextStyle>;
 }) => {
   const logo = showLogo ? stockLogo(ticker) : undefined;
   return (
@@ -41,13 +43,16 @@ const StockTickerIcon = ({
       ) : (
         <Text
           numberOfLines={1}
-          style={{
-            color: '#ffffff',
-            fontWeight: '700',
-            // Five letters (GOOGL) still fit inside the circle.
-            fontSize: size * (ticker.length > 4 ? 0.22 : 0.26),
-            letterSpacing: -0.2,
-          }}
+          style={[
+            {
+              color: '#ffffff',
+              fontWeight: '700',
+              // Five letters (GOOGL) still fit inside the circle.
+              fontSize: size * (ticker.length > 4 ? 0.22 : 0.26),
+              letterSpacing: -0.2,
+            },
+            labelStyle,
+          ]}
         >
           {ticker}
         </Text>

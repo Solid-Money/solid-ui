@@ -127,7 +127,12 @@ const SwappedView = ({ receipt }: { receipt: SwapReceipt }) => {
         <Pressable onPress={handleActivity} className="items-center py-2">
           <Text className="text-base font-medium text-brand">View in Activity</Text>
         </Pressable>
-        <Button variant="secondary" className="h-12 rounded-full" size="lg" onPress={close}>
+        <Button
+          variant="secondary"
+          className="h-12 rounded-full border-0"
+          size="lg"
+          onPress={close}
+        >
           <Text className="text-base font-bold text-white">Done</Text>
         </Button>
       </View>
@@ -250,7 +255,7 @@ const LifiOnItsWay: React.FC = () => {
         <Text className="text-center text-sm text-white/60">{trackerFootnote(failed)}</Text>
       </View>
 
-      <Button variant="secondary" className="h-12 rounded-full" size="lg" onPress={close}>
+      <Button variant="secondary" className="h-12 rounded-full border-0" size="lg" onPress={close}>
         <Text className="text-base font-bold text-white">Done</Text>
       </Button>
     </View>
@@ -373,7 +378,7 @@ const BridgeOnItsWay = ({
         <Text className="text-center text-sm text-white/60">{trackerFootnote(failed)}</Text>
       </View>
 
-      <Button variant="secondary" className="h-12 rounded-full" size="lg" onPress={close}>
+      <Button variant="secondary" className="h-12 rounded-full border-0" size="lg" onPress={close}>
         <Text className="text-base font-bold text-white">Done</Text>
       </Button>
     </View>

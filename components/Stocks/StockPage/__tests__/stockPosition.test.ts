@@ -27,6 +27,13 @@ const buy = (input: string, inputAmount: string, outputAmount: string, timestamp
     metadata: { inputToken: input, outputToken: 'AAPLc', inputAmount, outputAmount },
   });
 
+const settledLifiBuy = {
+  lifiStatus: 'DONE',
+  lifiSubstatus: 'COMPLETED',
+  outputToken: 'NVDAc',
+  outputAmount: '0.08',
+};
+
 describe('stockCostBasis', () => {
   it('averages the buys paid in dollars', () => {
     const basis = stockCostBasis(AAPL, [
@@ -41,6 +48,43 @@ describe('stockCostBasis', () => {
   it('has none without a buy in dollars', () => {
     expect(stockCostBasis(AAPL, [buy('ETH', '0.2', '2')])).toBeUndefined();
     expect(stockCostBasis(AAPL, [])).toBeUndefined();
+  });
+
+  it('recovers the debit from a settled LI.FI buy whose input metadata was overwritten', () => {
+    const swap = event({ symbol: 'USDT', amount: '11.20', metadata: settledLifiBuy });
+
+    expect(stockCostBasis(NVDA, [swap])).toEqual({ averagePrice: 140, units: 0.08, buys: 1 });
+    expect(stockActivityRows(NVDA, [swap])[0]).toMatchObject({ units: 0.08, paidUsd: 11.2 });
+  });
+
+  it('uses the recorded swap input when settlement retained it', () => {
+    const swap = event({
+      symbol: 'USDT',
+      amount: '11.20',
+      metadata: { ...settledLifiBuy, inputToken: 'USDT', inputAmount: '12' },
+    });
+
+    expect(stockCostBasis(NVDA, [swap])?.averagePrice).toBe(150);
+  });
+
+  it.each(['REFUNDED', 'PARTIAL', undefined])(
+    'requires confirmed completion to recover a missing debit (%s)',
+    lifiSubstatus => {
+      const swap = event({
+        symbol: 'USDT',
+        amount: '11.20',
+        metadata: { ...settledLifiBuy, lifiSubstatus },
+      });
+
+      expect(stockCostBasis(NVDA, [swap])).toBeUndefined();
+    },
+  );
+
+  it('requires a dollar coin and positive debit when recovering a settled buy', () => {
+    const nonDollarBuy = event({ symbol: 'ETH', amount: '0.004', metadata: settledLifiBuy });
+    const noDebit = event({ symbol: 'USDT', amount: '0', metadata: settledLifiBuy });
+
+    expect(stockCostBasis(NVDA, [nonDollarBuy, noDebit])).toBeUndefined();
   });
 
   it('ignores failed swaps and other stocks', () => {

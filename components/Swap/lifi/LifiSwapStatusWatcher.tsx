@@ -90,6 +90,8 @@ const LifiSwapStatusWatcher = () => {
           updateActivity(swap.clientTxId, {
             status: activityStatus,
             metadata: {
+              inputToken: swap.fromSymbol,
+              inputAmount: swap.fromAmount,
               lifiStatus: status.status,
               lifiSubstatus: status.substatus,
               destinationTxHash: status.receivingTxHash,

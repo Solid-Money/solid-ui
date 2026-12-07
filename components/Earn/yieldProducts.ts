@@ -47,15 +47,19 @@ export const YIELD_ASSET_NOUN: Record<VaultType, string> = {
   ...byStockVaultType(stock => `${stock.ticker} shares`),
 };
 
+/** The dedicated yield page, where withdrawals and other yield actions live. */
+export const yieldManagementPath = (type: VaultType): Href => ({
+  pathname: '/savings',
+  params: { vault: type },
+});
+
 /**
  * Where a product opens: its savings page, or for a stock vault the stock's own page,
  * which holds the stock token and its yield together (Figma 32604:1123).
  */
 export const openYieldProduct = (type: VaultType): Href => {
   const stock = getStockVault(type);
-  return stock
-    ? stockPagePath(stock.ticker)
-    : ({ pathname: '/savings', params: { vault: type } } as Href);
+  return stock ? stockPagePath(stock.ticker) : yieldManagementPath(type);
 };
 
 /** The share token's exchange rate, in what the product is worth in. */
