@@ -98,6 +98,7 @@ const copy: CashbackAssetCopy = {
   claimNote: 'Goes to your Solid account.',
   claimPendingNote:
     "Goes to your Solid account. The {pending} still pending stays here until it's ready.",
+  claimChangedNote: 'More became ready since you opened this. Check the new total and claim again.',
   claimConfirmLabel: 'Claim {amount}',
   cancelLabel: 'Cancel',
   successTitle: 'Rewards claimed',

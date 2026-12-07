@@ -231,13 +231,16 @@ export const useClaimCashbackAssetRewards = () => {
         (query.queryKey[2] === 'rewards' || query.queryKey[2] === 'history'),
     });
   return useMutation({
+    // `usd`, the total the user confirmed, caps the claim on the server: if
+    // more turned ready since, nothing is claimed and the error says so.
     mutationFn: ({
       assets,
+      usd,
     }: {
       assets: CashbackAssetKey[] | undefined;
       scope: 'all' | 'asset';
       usd: number;
-    }) => sendForStartingAccount(() => claimCashbackAssetRewards(assets)),
+    }) => sendForStartingAccount(() => claimCashbackAssetRewards(assets, usd)),
     onMutate: ({ assets, scope, usd }) => {
       track(TRACKING_EVENTS.CASHBACK_ASSET_CLAIM_STARTED, { scope, assets, usd });
       return { userId };

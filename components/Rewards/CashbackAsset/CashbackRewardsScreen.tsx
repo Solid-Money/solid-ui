@@ -34,7 +34,9 @@ import {
   formatTokenAmount,
   isCashbackRewardsEmpty,
   joinNames,
+  readCashbackClaimError,
 } from '@/lib/cashbackAsset';
+import { CASHBACK_ASSET_ERROR_CODES } from '@/lib/types/cashback-asset';
 import { cn } from '@/lib/utils';
 
 import CashbackAssetIcon from './CashbackAssetIcon';
@@ -55,7 +57,8 @@ const CLAIM_LIST_MAX_SHARE = 0.4;
 
 type Claim = { scope: 'all' | 'asset'; asset?: CashbackAssetKey };
 type ClaimStage =
-  | { stage: 'confirm'; plan: CashbackClaimPlan }
+  /** `changed`: shown again because more turned ready than the user confirmed. */
+  | { stage: 'confirm'; plan: CashbackClaimPlan; changed?: boolean }
   | { stage: 'success'; result: CashbackAssetClaimResult }
   | { stage: 'failure'; plan: CashbackClaimPlan };
 
@@ -226,9 +229,13 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
   // The asset row always says what new cashback is paid in; it opens the
   // picker only once the picker's own answer says the user has it.
   const { available: canPick } = useCashbackAsset();
+  const { refetch: refetchRewards } = useCashbackAssetRewards();
   const claimMutation = useClaimCashbackAssetRewards();
   const [claim, setClaim] = useState<Claim | null>(null);
   const [sheet, setSheet] = useState<ClaimStage | null>(null);
+  // Reading what is ready now, after a claim refused for asking for less.
+  const [rechecking, setRechecking] = useState(false);
+  const busy = claimMutation.isPending || rechecking;
   const [pendingInfo, setPendingInfo] = useState<CashbackAssetPendingGroup | null>(null);
 
   const all = cashbackClaimPlan(rewards);
@@ -238,8 +245,29 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
     setClaim(next);
     setSheet({ stage: 'confirm', plan });
   };
+  /**
+   * More turned ready than the confirmed total, so the server claimed nothing:
+   * read what is ready now and confirm again with the new total, or show the
+   * failure when it cannot be read or can no longer be claimed.
+   */
+  const confirmAgain = async (current: Claim, plan: CashbackClaimPlan) => {
+    setRechecking(true);
+    try {
+      const fresh = await refetchRewards();
+      const view = !fresh.isError && fresh.data?.available ? fresh.data : undefined;
+      const next = view ? cashbackClaimPlan(view, current.asset) : undefined;
+      setSheet(
+        next && !next.blocked
+          ? { stage: 'confirm', plan: next, changed: true }
+          : { stage: 'failure', plan },
+      );
+    } finally {
+      setRechecking(false);
+    }
+  };
   const runClaim = (plan: CashbackClaimPlan) => {
-    if (!claim || claimMutation.isPending) return;
+    if (!claim || busy) return;
+    const current = claim;
     claimMutation.mutate(
       {
         // Exactly the assets the confirmation showed: one that turns ready
@@ -257,12 +285,19 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
               ? { stage: 'success', result }
               : { stage: 'failure', plan },
           ),
-        onError: () => setSheet({ stage: 'failure', plan }),
+        onError: async error => {
+          const reason = await readCashbackClaimError(error);
+          if (reason.code === CASHBACK_ASSET_ERROR_CODES.CLAIM_CHANGED) {
+            await confirmAgain(current, plan);
+          } else {
+            setSheet({ stage: 'failure', plan });
+          }
+        },
       },
     );
   };
   const closeSheet = () => {
-    if (claimMutation.isPending) return;
+    if (busy) return;
     setSheet(null);
     setClaim(null);
   };
@@ -485,7 +520,7 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
           rewards={rewards}
           claim={claim}
           sheet={sheet}
-          pending={claimMutation.isPending}
+          pending={busy}
           onConfirm={runClaim}
           onClose={closeSheet}
         />
@@ -808,11 +843,13 @@ function ClaimSheet({
           className="text-center text-[13px] leading-[18px] text-white/60"
           style={styles.regular}
         >
-          {rewards.pendingUsd > 0
-            ? fillCashbackAssetCopy(copy.claimPendingNote, {
-                pending: formatRewardUsd(rewards.pendingUsd),
-              })
-            : copy.claimNote}
+          {sheet.changed
+            ? copy.claimChangedNote
+            : rewards.pendingUsd > 0
+              ? fillCashbackAssetCopy(copy.claimPendingNote, {
+                  pending: formatRewardUsd(rewards.pendingUsd),
+                })
+              : copy.claimNote}
         </Text>
         <Button
           variant="brand"

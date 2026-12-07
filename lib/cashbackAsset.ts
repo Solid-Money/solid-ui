@@ -512,6 +512,7 @@ const COPY_LINES: Record<keyof CashbackAssetCopy, true> = {
   totalLabel: true,
   claimNote: true,
   claimPendingNote: true,
+  claimChangedNote: true,
   claimConfirmLabel: true,
   cancelLabel: true,
   successTitle: true,

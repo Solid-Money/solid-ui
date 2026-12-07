@@ -105,14 +105,23 @@ export const fetchCashbackAssetHistory = async ({
  * Throws the Response on a refusal: 400 below the minimum or with nothing to
  * claim, 403 while claims are off, 502 when nothing could be sent.
  */
+/**
+ * Claim every ready asset, or `assets`. With `expectedUsd`, the total the user
+ * confirmed, the server refuses (409, `CASHBACK_ASSET_CLAIM_CHANGED`) rather
+ * than claim more than that, when more turned ready since it was shown.
+ */
 export const claimCashbackAssetRewards = async (
   assets?: CashbackAssetKey[],
+  expectedUsd?: number,
 ): Promise<CashbackAssetClaimResult> => {
   const response = await fetch(`${ENDPOINT}/rewards/claim`, {
     method: 'POST',
     headers: headers(),
     credentials: 'include',
-    body: JSON.stringify(assets ? { assets } : {}),
+    body: JSON.stringify({
+      ...(assets ? { assets } : {}),
+      ...(expectedUsd !== undefined ? { expectedUsd } : {}),
+    }),
   });
   if (!response.ok) throw response;
   return readChecked(response, isCashbackAssetClaimResult, 'claim');

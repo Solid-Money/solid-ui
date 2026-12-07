@@ -92,6 +92,8 @@ export interface CashbackAssetCopy {
   totalLabel: string;
   claimNote: string;
   claimPendingNote: string;
+  /** On the confirmation shown again because more turned ready meanwhile. */
+  claimChangedNote: string;
   claimConfirmLabel: string;
   cancelLabel: string;
   successTitle: string;
@@ -159,6 +161,8 @@ export type CashbackAssetPickerSource = 'settings' | 'onboarding';
 export const CASHBACK_ASSET_ERROR_CODES = {
   LIMIT_REACHED: 'CASHBACK_ASSET_CHANGE_LIMIT_REACHED',
   NOT_AVAILABLE: 'CASHBACK_ASSET_NOT_AVAILABLE',
+  /** More turned ready than the total the user confirmed; nothing was claimed. */
+  CLAIM_CHANGED: 'CASHBACK_ASSET_CLAIM_CHANGED',
 } as const;
 
 // --- Rewards (T-506) --------------------------------------------------------
