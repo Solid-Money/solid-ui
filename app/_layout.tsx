@@ -57,6 +57,7 @@ import { useTrackingTransparency } from '@/hooks/useTrackingTransparency';
 import { useTrackUserPlatform } from '@/hooks/useTrackUserPlatform';
 import { useWhatsNew } from '@/hooks/useWhatsNew';
 import { initAnalytics, track, trackScreen } from '@/lib/analytics';
+import { startBotProtection } from '@/lib/botProtection';
 import {
   EXPO_PUBLIC_ENVIRONMENT,
   EXPO_PUBLIC_SENTRY_DSN,
@@ -311,6 +312,10 @@ installHomeLoadTiming(queryClient);
 // Start renewing an expired session now, while the bundle finishes loading, so
 // the first requests go out with a valid token instead of failing with 401.
 void ensureFreshAccessToken();
+
+// Start App Check now (native only; no token is fetched), so its App Attest /
+// Play Integrity provider is in place before sign-up or recovery asks for one.
+startBotProtection();
 
 function RootLayout() {
   const [appIsReady, setAppIsReady] = useState(false);
