@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
-import { Redirect, router } from 'expo-router';
+import { AppState, Pressable, ScrollView, View } from 'react-native';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 
 import CardCreditSheet from '@/components/CardCredit/CardCreditSheet';
 import PageLayout from '@/components/PageLayout';
@@ -28,6 +28,7 @@ import {
   REVERSED_REASON,
 } from '@/lib/referral/referralV4';
 import { cn } from '@/lib/utils';
+import { usePointsStore } from '@/store/usePointsStore';
 
 import ReferAllRewardsSheet from './ReferAllRewardsSheet';
 import ReferRewardSheet from './ReferRewardSheet';
@@ -234,12 +235,35 @@ export default function ReferScreen() {
 
   // New users without a referrer can still add one for a few days. Hidden
   // while the referrer is being read, so it never shows to someone who has one.
-  const hasReferrer = !!points.userRefferer || !!summary?.asFriend;
+  const referrerAdded = usePointsStore(state => state.referrerAdded);
+  const hasReferrer = referrerAdded || !!points.userRefferer || !!summary?.asFriend;
+  // The time the window is checked against. It moves when the window ends and
+  // when the screen or the app comes back, so the entry goes away on time.
+  const [checkedAt, setCheckedAt] = useState(() => Date.now());
   const addReferrerBy = useMemo(
     () =>
-      isPointsLoading ? null : addReferrerDeadline({ createdAt: user?.createdAt, hasReferrer }),
-    [isPointsLoading, user?.createdAt, hasReferrer],
+      isPointsLoading
+        ? null
+        : addReferrerDeadline({ createdAt: user?.createdAt, hasReferrer }, checkedAt),
+    [isPointsLoading, user?.createdAt, hasReferrer, checkedAt],
   );
+  const addReferrerByMs = addReferrerBy?.getTime() ?? null;
+
+  useFocusEffect(useCallback(() => setCheckedAt(Date.now()), []));
+
+  useEffect(() => {
+    if (addReferrerByMs === null) return;
+    const recheck = () => setCheckedAt(Date.now());
+    const timer = setTimeout(recheck, Math.max(0, addReferrerByMs - Date.now()));
+    // Timers do not run while the app is in the background.
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') recheck();
+    });
+    return () => {
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [addReferrerByMs]);
 
   useEffect(() => {
     if (!isLive || hasTrackedView.current) return;

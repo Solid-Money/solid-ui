@@ -594,8 +594,8 @@ describe('addReferrerDeadline', () => {
   });
 
   it('words the caption with the last day', () => {
-    // Midday UTC is the same calendar day from UTC-11 to UTC+11, wherever CI runs.
-    expect(addReferrerCaption(new Date('2026-11-01T12:00:00Z'))).toBe(
+    // Local midday on 1 Nov is 1 Nov in every time zone.
+    expect(addReferrerCaption(new Date(2026, 10, 1, 12))).toBe(
       'Invited by a friend? Enter their code by 1 Nov.',
     );
   });

@@ -14,6 +14,12 @@ interface PointsState {
   isLoading: boolean;
   error: string | null;
   lastFetchTime: number | null;
+  /**
+   * This user added a referrer on this device. Kept apart from `points` so it
+   * holds whether or not the next points read works, and no read can clear it.
+   */
+  referrerAdded: boolean;
+  markReferrerAdded: () => void;
   setPoints: (points: Points) => void;
   fetchPoints: (options?: { force?: boolean }) => Promise<void>;
   reset: () => void;
@@ -34,6 +40,9 @@ const INITIAL_POINTS: Points = {
   leaderboardPosition: 0,
 };
 
+// The points read that is running now, so a forced refresh can wait for it.
+let activeFetch: Promise<void> | null = null;
+
 export const usePointsStore = create<PointsState>()(
   persist(
     (set, get) => ({
@@ -41,6 +50,9 @@ export const usePointsStore = create<PointsState>()(
       isLoading: false,
       error: null,
       lastFetchTime: null,
+      referrerAdded: false,
+
+      markReferrerAdded: () => set({ referrerAdded: true }),
 
       setPoints: (points: Points) => {
         set(
@@ -60,6 +72,7 @@ export const usePointsStore = create<PointsState>()(
           isLoading: false,
           error: null,
           lastFetchTime: null,
+          referrerAdded: false,
         });
       },
 
@@ -67,8 +80,14 @@ export const usePointsStore = create<PointsState>()(
         const { lastFetchTime, isLoading } = get();
         const now = Date.now();
 
-        // Skip if already loading
-        if (isLoading) return;
+        // Skip if already loading. A forced refresh is not dropped: the read
+        // that is running may have started before the change it is for, so it
+        // runs again once that read ends.
+        if (isLoading) {
+          if (!options?.force || !activeFetch) return;
+          await activeFetch;
+          return get().fetchPoints({ force: true });
+        }
 
         // Skip if data was fetched recently (unless forced)
         if (!options?.force && lastFetchTime && now - lastFetchTime < CACHE_DURATION_MS) {
@@ -82,31 +101,39 @@ export const usePointsStore = create<PointsState>()(
           }),
         );
 
+        const run = (async () => {
+          try {
+            const points = await withRefreshToken(() => fetchPoints());
+            set(
+              produce(state => {
+                state.points = points;
+                state.isLoading = false;
+                state.lastFetchTime = Date.now();
+              }),
+            );
+          } catch (error: any) {
+            console.error('Failed to fetch points:', error);
+            Sentry.captureException(error, {
+              tags: {
+                type: 'points_fetch_store_error',
+              },
+              extra: {
+                errorMessage: error.message,
+              },
+            });
+            set(
+              produce(state => {
+                state.error = error.message || 'Failed to fetch points';
+                state.isLoading = false;
+              }),
+            );
+          }
+        })();
+        activeFetch = run;
         try {
-          const points = await withRefreshToken(() => fetchPoints());
-          set(
-            produce(state => {
-              state.points = points;
-              state.isLoading = false;
-              state.lastFetchTime = Date.now();
-            }),
-          );
-        } catch (error: any) {
-          console.error('Failed to fetch points:', error);
-          Sentry.captureException(error, {
-            tags: {
-              type: 'points_fetch_store_error',
-            },
-            extra: {
-              errorMessage: error.message,
-            },
-          });
-          set(
-            produce(state => {
-              state.error = error.message || 'Failed to fetch points';
-              state.isLoading = false;
-            }),
-          );
+          await run;
+        } finally {
+          if (activeFetch === run) activeFetch = null;
         }
       },
     }),
@@ -115,6 +142,7 @@ export const usePointsStore = create<PointsState>()(
       storage: createJSONStorage(() => mmkvStorage(USER.pointsStorageKey)),
       partialize: state => ({
         points: state.points,
+        referrerAdded: state.referrerAdded,
         // Don't persist lastFetchTime - we want fresh data on app restart
       }),
     },

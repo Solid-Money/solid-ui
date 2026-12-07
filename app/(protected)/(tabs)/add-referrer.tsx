@@ -41,7 +41,9 @@ export default function AddReferrer() {
     setError('');
     try {
       await addReferrer(code);
-      // So the "Add a referrer" entry on Invite friends goes away at once.
+      // So the "Add a referrer" entry on Invite friends goes away at once, and
+      // stays away even if the points refresh below fails.
+      usePointsStore.getState().markReferrerAdded();
       void usePointsStore.getState().fetchPoints({ force: true });
       router.push(path.REWARDS);
     } catch (error: any) {
