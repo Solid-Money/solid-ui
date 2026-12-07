@@ -24,11 +24,14 @@ export default function CashbackAssetIcon({
   asset,
   size = 40,
   dimmed = false,
+  bare = false,
   className,
 }: {
   asset: CashbackAssetKey | string;
   size?: number;
   dimmed?: boolean;
+  /** The mark alone, for a row that draws its own circle (Settings). */
+  bare?: boolean;
   className?: string;
 }) {
   const color = dimmed ? 'rgba(255,255,255,0.4)' : '#FFFFFF';
@@ -67,8 +70,16 @@ export default function CashbackAssetIcon({
   }
   return (
     <View
-      className={cn('items-center justify-center rounded-full border border-white/10', className)}
-      style={{ width: size, height: size, backgroundColor: 'rgba(255,255,255,0.1)' }}
+      className={cn(
+        'items-center justify-center rounded-full',
+        !bare && 'border border-white/10',
+        className,
+      )}
+      style={{
+        width: size,
+        height: size,
+        backgroundColor: bare ? 'transparent' : 'rgba(255,255,255,0.1)',
+      }}
       accessible={false}
     >
       {mark}

@@ -52,6 +52,7 @@ export interface CashbackAssetCopy {
   entryTitle: string;
   entrySubtitle: string;
   entryButton: string;
+  settingsRowTitle: string;
   rewardsTitle: string;
   readyLabel: string;
   pendingPill: string;

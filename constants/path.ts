@@ -124,6 +124,8 @@ type Path = {
   CASHBACK_REWARDS_HISTORY: Href;
   /** The cashback asset picker, once, in card onboarding. */
   CARD_CASHBACK_ASSET: Href;
+  /** The cashback asset picker, from its row in Settings. */
+  SETTINGS_CASHBACK_ASSET: Href;
   OVERVIEW: Href;
   /**
    * @deprecated Same story as `CARD` — `/card-onboard` served the standalone card
@@ -210,6 +212,7 @@ export const path: Path = {
   CASHBACK_REWARDS: '/rewards/cashback-rewards' as Href,
   CASHBACK_REWARDS_HISTORY: '/rewards/cashback-rewards-history' as Href,
   CARD_CASHBACK_ASSET: '/card/cashback-asset' as Href,
+  SETTINGS_CASHBACK_ASSET: '/settings/cashback-asset' as Href,
   OVERVIEW: '/overview',
   CARD_WAITLIST: '/card-onboard',
   CARD_WAITLIST_SUCCESS: '/card-onboard/success',

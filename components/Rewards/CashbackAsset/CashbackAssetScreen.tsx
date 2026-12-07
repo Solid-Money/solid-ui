@@ -49,12 +49,19 @@ const haptic = (kind: 'select' | 'success') => {
 
 interface CashbackAssetScreenProps {
   /**
-   * `settings`: from Your rewards' Change; a change shows a toast and goes back.
+   * `settings`: from Settings or Your rewards' Change; a change shows a toast
+   * and goes back.
    * `onboarding`: once in card onboarding; Continue saves the card in view and
    * moves on to `onDone`, as does the back button (the pick can wait).
    */
   variant?: CashbackAssetPickerVariant;
   onDone?: () => void;
+  /**
+   * Where back goes with no history (a page opened directly on the web), and
+   * where a user without the picker is sent. Your rewards and Rewards by
+   * default; Settings for the picker opened from there.
+   */
+  exitHref?: Href;
 }
 
 /**
@@ -70,14 +77,15 @@ interface CashbackAssetScreenProps {
 export default function CashbackAssetScreen({
   variant = 'settings',
   onDone,
+  exitHref,
 }: CashbackAssetScreenProps) {
   const { state, data, isLoading, isError, refetch } = useCashbackAsset();
   const viewed = useRef(false);
   const leave = useCallback(() => {
     if (onDone) onDone();
     else if (router.canGoBack()) router.back();
-    else router.replace(path.CASHBACK_REWARDS);
-  }, [onDone]);
+    else router.replace(exitHref ?? path.CASHBACK_REWARDS);
+  }, [onDone, exitHref]);
 
   // Once per visit, when the picker first loads.
   useEffect(() => {
@@ -101,7 +109,11 @@ export default function CashbackAssetScreen({
   if (isError && !data) {
     return (
       <PageLayout desktopOnly scrollable={false}>
-        <Header title="" onBack={variant === 'onboarding' ? leave : undefined} />
+        <Header
+          title=""
+          backHref={exitHref}
+          onBack={variant === 'onboarding' ? leave : undefined}
+        />
         <View className="flex-1 items-center justify-center gap-4 px-8">
           <Text className="text-center text-base text-white/70">
             Your cashback asset could not be loaded.
@@ -118,7 +130,7 @@ export default function CashbackAssetScreen({
     if (variant === 'onboarding' && onDone) {
       return <OnboardingSkip onDone={onDone} />;
     }
-    return <Redirect href={path.REWARDS} />;
+    return <Redirect href={exitHref ?? path.REWARDS} />;
   }
 
   return (
@@ -126,6 +138,7 @@ export default function CashbackAssetScreen({
       <View className="mx-auto w-full max-w-lg flex-1">
         <Header
           title={variant === 'onboarding' ? state.copy.onboardingTitle : state.copy.pickerTitle}
+          backHref={exitHref}
           onBack={variant === 'onboarding' ? leave : undefined}
         />
         <CashbackAssetPicker state={state} variant={variant} onDone={leave} />
@@ -146,12 +159,20 @@ function OnboardingSkip({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Header({ title, onBack }: { title: string; onBack?: () => void }) {
+function Header({
+  title,
+  backHref,
+  onBack,
+}: {
+  title: string;
+  backHref?: Href;
+  onBack?: () => void;
+}) {
   return (
     <View className="min-h-[64px] flex-row items-center px-4">
       <BackButton
         variant="header"
-        fallbackHref={path.CASHBACK_REWARDS as string}
+        fallbackHref={(backHref ?? path.CASHBACK_REWARDS) as string}
         onPress={onBack}
       />
       <Text

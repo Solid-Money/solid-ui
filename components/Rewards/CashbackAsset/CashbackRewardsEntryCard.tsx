@@ -20,6 +20,7 @@ export default function CashbackRewardsEntryCard() {
 
   const open = () => {
     track(TRACKING_EVENTS.CASHBACK_ASSET_ENTRY_PRESSED, {
+      entry: 'rewards_card',
       current: rewards.current.asset,
       ready_usd: rewards.readyUsd,
       pending_usd: rewards.pendingUsd,

@@ -52,6 +52,7 @@ const copy: CashbackAssetCopy = {
   entryTitle: 'Rewards to claim',
   entrySubtitle: '{ready} ready · {pending} pending',
   entryButton: 'Claim',
+  settingsRowTitle: 'Cashback asset',
   rewardsTitle: 'Your rewards',
   readyLabel: 'Ready to claim',
   pendingPill: '{amount} pending',
