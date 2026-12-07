@@ -24,6 +24,11 @@ jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/components/Earn/useStockProducts', () => ({ useStockProducts: jest.fn() }));
 jest.mock('@/hooks/useStockPrices', () => ({ useStockPrices: jest.fn() }));
+// The Turn on Stocks gate, for a Safe already on v3: a row's press goes straight through.
+// Mocked so the sheet and its chain reads stay out of this spec.
+jest.mock('@/components/Stocks/TurnOn/StocksTurnOnProvider', () => ({
+  useRequireStocks: () => (intent: { action: () => void }) => intent.action(),
+}));
 jest.mock('@/lib/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
 }));

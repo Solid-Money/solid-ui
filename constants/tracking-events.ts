@@ -497,8 +497,9 @@ export const TRACKING_EVENTS = {
   CARD_EURO_SPEND_ENABLE_FAILED: 'card_euro_spend_enable_failed',
   CARD_EURO_SPEND_ENABLE_CANCELLED: 'card_euro_spend_enable_cancelled',
   // Turning on Stocks: the consent that moves a Base card from the capped v2 core to v3.
-  // Prompted is the sheet opening on a first stock tap (source: stock_yield_row |
-  // stock_row | see_all); blocked carries the reason (credit | pending | paused).
+  // Prompted is the sheet opening on a first stock tap, or as a stock's page opens (source:
+  // stock_yield_row | stock_row | see_all | stock_page); blocked carries the reason
+  // (credit | pending | paused).
   STOCKS_TURN_ON_PROMPTED: 'stocks_turn_on_prompted',
   STOCKS_TURN_ON_DISMISSED: 'stocks_turn_on_dismissed',
   STOCKS_TURN_ON_BLOCKED: 'stocks_turn_on_blocked',

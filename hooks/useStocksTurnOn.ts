@@ -563,6 +563,11 @@ export const useStocksTurnOn = () => {
     isConfigured,
     status,
     isLoading: isConfigured && !!safeAddress && query.isLoading,
+    /**
+     * A read of the two cores is in flight, so `status` may be a cached answer it is about to
+     * replace: right after a move, the invalidated pre-move snapshot still reads `needs-move`.
+     */
+    isRefreshing: isConfigured && !!safeAddress && query.isFetching,
     phase,
     blocker,
     error,

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { InteractionManager } from 'react-native';
 
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useStocksTurnOn } from '@/hooks/useStocksTurnOn';
@@ -15,8 +16,11 @@ import { track } from '@/lib/analytics';
 
 import StocksTurnOnSheet from './StocksTurnOnSheet';
 
-/** Where the first stock tap came from, for the funnel. */
-export type StocksGateSource = 'stock_yield_row' | 'stock_row' | 'see_all';
+/**
+ * Where the prompt came from, for the funnel: a tap on a stock entry point, or `stock_page` for
+ * the stock's own page, which asks as it opens and again on Buy.
+ */
+export type StocksGateSource = 'stock_yield_row' | 'stock_row' | 'see_all' | 'stock_page';
 
 export interface StocksGateIntent {
   source: StocksGateSource;
@@ -26,9 +30,14 @@ export interface StocksGateIntent {
   action: () => void;
 }
 
+/** The prompt a screen shows as it opens. Nothing was tapped, so success just closes the sheet. */
+export type StocksOpenPrompt = Omit<StocksGateIntent, 'action'>;
+
 type RequireStocks = (intent: StocksGateIntent) => void;
 
 const StocksGateContext = createContext<RequireStocks | null>(null);
+
+const noop = () => {};
 
 /**
  * Hosts the Turn on Stocks sheet for a screen, and hands its stock entry points
@@ -37,14 +46,25 @@ const StocksGateContext = createContext<RequireStocks | null>(null);
  * A tap goes straight through when Stocks are already on, or when this build has no v3 core to
  * move to. Otherwise the sheet opens, and what was tapped opens from its success screen. "Not now"
  * changes nothing, and the next stock tap asks again.
+ *
+ * With `promptOnOpen`, the sheet also opens once by itself when the screen mounts, as soon as the
+ * status says the Safe still has to turn Stocks on. It waits for the status: a Safe already on v3,
+ * a build without the v3 core, a user outside the cohort, or a status read that failed never sees
+ * it. "Not now" leaves the user on the screen.
  */
-export const StocksTurnOnProvider = ({ children }: { children: ReactNode }) => {
+export const StocksTurnOnProvider = ({
+  children,
+  promptOnOpen,
+}: {
+  children: ReactNode;
+  promptOnOpen?: StocksOpenPrompt;
+}) => {
   const turnOn = useStocksTurnOn();
   const [intent, setIntent] = useState<StocksGateIntent | null>(null);
   const intentRef = useRef<StocksGateIntent | null>(null);
   intentRef.current = intent;
 
-  const { status, reset } = turnOn;
+  const { status, isRefreshing, reset } = turnOn;
 
   const requireStocks = useCallback<RequireStocks>(
     next => {
@@ -83,6 +103,33 @@ export const StocksTurnOnProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     if (intent && status === 'on' && turnOn.phase === 'idle') continueToIntent();
   }, [intent, status, turnOn.phase, continueToIntent]);
+
+  // The open prompt, decided once per mount by the first status that answers with no read in
+  // flight: a screen opened from a move's success button mounts on the invalidated pre-move
+  // snapshot, and must wait for the refetch rather than ask again. It is held until the
+  // navigation into the screen has settled: from a cached status it could otherwise present the
+  // sheet mid-transition.
+  const openPromptRef = useRef(promptOnOpen);
+  openPromptRef.current = promptOnOpen;
+  const openPromptDecidedRef = useRef(false);
+  const hasOpenPrompt = promptOnOpen !== undefined;
+  useEffect(() => {
+    if (!hasOpenPrompt || openPromptDecidedRef.current || status === undefined || isRefreshing)
+      return;
+    if (status === 'on') {
+      openPromptDecidedRef.current = true;
+      return;
+    }
+    const task = InteractionManager.runAfterInteractions(() => {
+      const prompt = openPromptRef.current;
+      if (openPromptDecidedRef.current || !prompt) return;
+      openPromptDecidedRef.current = true;
+      // A tap that already opened the sheet (Buy while the status loaded) has asked.
+      if (intentRef.current) return;
+      requireStocks({ ...prompt, action: noop });
+    });
+    return () => task.cancel();
+  }, [hasOpenPrompt, status, isRefreshing, requireStocks]);
 
   const value = useMemo(() => requireStocks, [requireStocks]);
 
