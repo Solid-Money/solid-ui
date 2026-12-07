@@ -104,7 +104,7 @@ export default function ActivateMobile() {
           />
         );
       case 'creating':
-        return <WirexCreatingCard />;
+        return <WirexCreatingCard onGoHome={goHome} />;
       // `approved` is redirected to the Approved screen by the hook and never renders here.
     }
   }
@@ -149,9 +149,10 @@ export default function ActivateMobile() {
 /**
  * The card is ordered and the issuer has not opened it yet: both approvals are behind the
  * applicant, so the Activating checklist shows them done and the card in progress. The screen
- * polls `/cards/status` and moves to the card the moment it opens.
+ * polls `/cards/status` and moves to the card the moment it opens. That is normally seconds, but
+ * it can last, and the tab bar is hidden here, so the screen carries its own way back to Home.
  */
-function WirexCreatingCard() {
+function WirexCreatingCard({ onGoHome }: { onGoHome: () => void }) {
   const { data } = useCardSpendDeployments();
   const euroOn =
     data?.deployments.find(deployment => deployment.chainId === BASE_SPEND_DEPLOYMENT.chainId)
@@ -159,6 +160,7 @@ function WirexCreatingCard() {
 
   return (
     <WirexActivating
+      onGoHome={onGoHome}
       items={[
         { label: 'Card turned on', state: 'done' },
         ...(euroOn ? [{ label: 'Euro payments turned on', state: 'done' as const }] : []),
