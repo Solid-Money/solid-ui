@@ -379,7 +379,7 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
               const plan = cashbackClaimPlan(rewards, group.asset);
               return (
                 <RewardRow
-                  key={group.asset}
+                  key={`${group.asset}-${group.payoutToken}`}
                   divider={row > 0}
                   group={group}
                   apyTag={
@@ -420,7 +420,7 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
               const marketClosed = group.reason === 'market_closed';
               return (
                 <Pressable
-                  key={`pending-${group.asset}`}
+                  key={`pending-${group.asset}-${group.payoutToken}`}
                   className={cn('active:opacity-80', row > 0 && 'border-t border-white/5')}
                   onPress={() => {
                     track(TRACKING_EVENTS.CASHBACK_ASSET_PENDING_INFO_OPENED, {
@@ -473,7 +473,7 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
               );
             })}
             {rewards.processing.map((group, row) => (
-              <View key={`processing-${group.asset}`}>
+              <View key={`processing-${group.asset}-${group.payoutToken}`}>
                 <RewardRow
                   divider={row > 0 || rewards.pending.length > 0}
                   group={group}
@@ -658,7 +658,10 @@ function ClaimList({
       bounces={false}
     >
       {rows.map(row => (
-        <View key={row.asset} className="flex-row items-center gap-3 px-4 py-3">
+        <View
+          key={`${row.asset}-${row.payoutToken}`}
+          className="flex-row items-center gap-3 px-4 py-3"
+        >
           <CashbackAssetIcon asset={row.asset} size={36} />
           <Text
             className="flex-1 text-[16px] font-semibold text-white"

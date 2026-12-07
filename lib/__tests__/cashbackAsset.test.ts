@@ -46,7 +46,7 @@ const copy: CashbackAssetCopy = {
   selectedLabel: 'You get cashback in {asset}',
   limitReachedLabel: 'You can change again on {date}',
   pickerFootnote: 'Applies to future rewards only.',
-  onboardingFootnote: 'You can change this anytime in Settings.',
+  onboardingFootnote: 'You can change this in Settings.',
   unavailableBadge: 'Not available',
   unavailableReason: 'Not available in your country',
   unavailableTitle: 'Pick another asset',
@@ -78,7 +78,7 @@ const copy: CashbackAssetCopy = {
     'Rewards arrive in their yield version (like soUSD), so they keep earning until you claim. APY changes with the market and is not guaranteed.',
   emptyTitle: 'No rewards yet',
   emptyBody:
-    'Pick the asset you want your cashback in, then spend with your card. Invite friends to earn FUSE too.',
+    'Pick the asset you want your cashback in, then spend with your card. Invite friends to earn rewards too.',
   emptyPickButton: 'Pick your cashback asset',
   emptyInviteButton: 'Invite friends',
   historyTitle: 'Rewards history',
