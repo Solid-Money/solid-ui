@@ -1,5 +1,6 @@
 import React from 'react';
 
+import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
 import { useBaseSpendMode } from '@/hooks/useCardCreditPositions';
 
 const { act, create } = jest.requireActual('react-test-renderer');
@@ -79,6 +80,40 @@ it('keeps a known "no Base" when only a refresh of the gate fails', async () => 
   await baseMode.refetch();
   expect(mockAccess.refetch).toHaveBeenCalledTimes(1);
   expect(mockModeQuery.refetch).not.toHaveBeenCalled();
+});
+
+it('reads the mode again after retrying a gate that failed with its last answer kept', async () => {
+  const lens = jest.replaceProperty(
+    BASE_SPEND_DEPLOYMENT,
+    'spendLensAddress',
+    '0x00000000000000000000000000000000000000cc',
+  );
+  mockAccess.isEnabled = true;
+  mockDeployments = {
+    ...mockDeployments,
+    data: {
+      cohortEnabled: true,
+      deployments: [
+        {
+          chainId: 8453,
+          enabled: true,
+          available: true,
+          moduleAddress: '0x00000000000000000000000000000000000000bb',
+        },
+      ],
+    },
+    isError: true,
+  };
+  mockModeQuery = { ...mockModeQuery, data: { live: true, mode: 'cash' }, isPending: false };
+
+  const baseMode = readBaseMode();
+
+  expect(baseMode).toMatchObject({ mode: 'cash', isError: false });
+  await baseMode.refetch();
+  expect(mockDeployments.refetch).toHaveBeenCalledTimes(1);
+  expect(mockAccess.refetch).not.toHaveBeenCalled();
+  expect(mockModeQuery.refetch).toHaveBeenCalledTimes(1);
+  lens.restore();
 });
 
 it('is unreadable when the gate failed before it ever answered', () => {

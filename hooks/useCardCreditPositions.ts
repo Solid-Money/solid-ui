@@ -660,6 +660,14 @@ export const useBaseSpendMode = ({
   mode: SpendMode | null;
   isLoading: boolean;
   isError: boolean;
+  /** This Safe's Base mode read is in flight, a background refetch included. */
+  isFetching: boolean;
+  /** This Safe's Base mode read is waiting for the network to come back (offline). */
+  isReadPaused: boolean;
+  /** When the Base mode last arrived, 0 before it ever did. */
+  updatedAt: number;
+  /** The Base module the mode is read from: the backend's, which can change while the app is open. */
+  moduleAddress: Address | undefined;
   refetch: () => Promise<unknown>;
 } => {
   const { user } = useUser();
@@ -692,9 +700,16 @@ export const useBaseSpendMode = ({
     // A gate whose refetch failed keeps its last answer, so "no Base" is still a known one;
     // only a gate that never answered leaves Base unreadable.
     isError: enabled && !hasAnswer && (isGateUnanswered || (canRead && query.isError)),
-    // Only what failed: a manual refetch ignores `enabled` and would read without an address.
-    refetch: () =>
-      isGateError ? refetchGate() : canRead ? query.refetch() : Promise.resolve(undefined),
+    isFetching: query.isFetching,
+    isReadPaused: query.fetchStatus === 'paused',
+    updatedAt: query.dataUpdatedAt,
+    moduleAddress,
+    // A failed gate is retried first; one that kept its last answer leaves the mode readable, and
+    // that is read again too. Never without an address: a manual refetch ignores `enabled`.
+    refetch: async () => {
+      if (isGateError) await refetchGate();
+      return canRead ? query.refetch() : undefined;
+    },
   };
 };
 

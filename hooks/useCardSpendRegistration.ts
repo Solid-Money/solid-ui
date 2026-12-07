@@ -2009,6 +2009,12 @@ export function useCardSpendRegistration({
     carriedLimit: registration?.carriedLimit ?? null,
 
     isLoading: query.isLoading,
+    /** This account's registration read is in flight, a background refetch included. */
+    isFetching: query.isFetching,
+    /** This account's registration read is waiting for the network to come back (offline). */
+    isReadPaused: query.fetchStatus === 'paused',
+    /** When the registration last arrived, 0 before it ever did. */
+    updatedAt: query.dataUpdatedAt,
     readError: query.error,
     // v1 can answer even when the configured v2 contract read did not.
     isV2ReadUnavailable: isEnabled && preferV2 && registration?.v2Available === false,
