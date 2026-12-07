@@ -136,12 +136,16 @@ export const useChooseCashbackAsset = () => {
       firstPick: boolean;
       source: CashbackAssetPickerSource;
     }) => sendForStartingAccount(() => chooseCashbackAsset(asset)),
-    onSuccess: async (next, { asset, from, firstPick, source }) => {
+    // The account the change is for, as it was when it started: the hook's
+    // `userId` follows a later account switch.
+    onMutate: () => ({ userId }),
+    onSuccess: async (next, { asset, from, firstPick, source }, context) => {
+      const key = cashbackAssetQueryKey(context.userId);
       // A picker read that started before the change must not land after it.
-      await queryClient.cancelQueries({ queryKey: cashbackAssetQueryKey(userId), exact: true });
-      queryClient.setQueryData(cashbackAssetQueryKey(userId), next);
+      await queryClient.cancelQueries({ queryKey: key, exact: true });
+      queryClient.setQueryData(key, next);
       // The rewards screen names the current asset and its share.
-      void queryClient.invalidateQueries({ queryKey: cashbackRewardsQueryKey(userId) });
+      void queryClient.invalidateQueries({ queryKey: cashbackRewardsQueryKey(context.userId) });
       track(
         firstPick
           ? TRACKING_EVENTS.CASHBACK_ASSET_PICKED
@@ -149,7 +153,7 @@ export const useChooseCashbackAsset = () => {
         { asset, from, source },
       );
     },
-    onError: async (error, { asset, from, source }) => {
+    onError: async (error, { asset, from, source }, context) => {
       const reason = await readCashbackAssetError(error);
       track(TRACKING_EVENTS.CASHBACK_ASSET_CHANGE_FAILED, {
         asset,
@@ -158,10 +162,14 @@ export const useChooseCashbackAsset = () => {
         status: reason.status,
         code: reason.code,
       });
-      // A refusal means what the screen shows is out of date (the month's
-      // change was used elsewhere, an asset was switched off): read it again.
-      if (reason.status !== null) {
-        void queryClient.invalidateQueries({ queryKey: cashbackAssetQueryKey(userId) });
+      // Read the picker again: a refusal means what it shows is out of date
+      // (the month's change was used elsewhere, an asset was switched off),
+      // and a lost or unreadable answer may hide a change that was saved.
+      // Only an account switch before sending proves nothing was sent.
+      if (!(error instanceof CashbackAssetAccountChangedError)) {
+        void queryClient.invalidateQueries({
+          queryKey: cashbackAssetQueryKey(context?.userId ?? userId),
+        });
       }
     },
   });
@@ -214,11 +222,12 @@ export const useCashbackAssetHistory = (source: CashbackAssetHistoryFilter) => {
 export const useClaimCashbackAssetRewards = () => {
   const queryClient = useQueryClient();
   const userId = useSelectedUserId();
-  const refresh = () =>
+  // The account the claim was for, not whichever is selected when it ends.
+  const refresh = (claimedFor: string | undefined) =>
     queryClient.invalidateQueries({
       predicate: query =>
         query.queryKey[0] === 'cashback-asset' &&
-        query.queryKey[1] === userId &&
+        query.queryKey[1] === claimedFor &&
         (query.queryKey[2] === 'rewards' || query.queryKey[2] === 'history'),
     });
   return useMutation({
@@ -231,6 +240,7 @@ export const useClaimCashbackAssetRewards = () => {
     }) => sendForStartingAccount(() => claimCashbackAssetRewards(assets)),
     onMutate: ({ assets, scope, usd }) => {
       track(TRACKING_EVENTS.CASHBACK_ASSET_CLAIM_STARTED, { scope, assets, usd });
+      return { userId };
     },
     onSuccess: (result, { scope }) => {
       track(TRACKING_EVENTS.CASHBACK_ASSET_CLAIM_COMPLETED, {
@@ -251,8 +261,8 @@ export const useClaimCashbackAssetRewards = () => {
         code: reason.code,
       });
     },
-    onSettled: () => {
-      void refresh();
+    onSettled: (_result, _error, _variables, context) => {
+      void refresh(context?.userId ?? userId);
     },
   });
 };

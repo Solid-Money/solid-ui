@@ -125,8 +125,9 @@ export default function CashbackAssetScreen({
       </PageLayout>
     );
   }
-  if (!state) {
-    // Onboarding carries on without the picker; elsewhere there is nothing here.
+  if (!state || state.assets.length === 0) {
+    // Onboarding carries on without the picker (or with nothing to pick from);
+    // elsewhere there is nothing here.
     if (variant === 'onboarding' && onDone) {
       return <OnboardingSkip onDone={onDone} />;
     }
@@ -199,9 +200,16 @@ function CashbackAssetPicker({
   const choose = useChooseCashbackAsset();
   const [width, setWidth] = useState(0);
   const startIndex = useMemo(() => initialCashbackAssetIndex(state), [state]);
-  const [index, setIndex] = useState(startIndex);
+  // The card in view is kept as its asset, not its place: when a refresh
+  // changes the list under the open picker (an asset switched off, say), it
+  // stays on that asset, or goes back to the starting one if it is gone, and
+  // never points past the end.
+  const [inViewKey, setInViewKey] = useState(state.assets[startIndex]?.key);
+  const found = state.assets.findIndex(entry => entry.key === inViewKey);
+  const index = found === -1 ? startIndex : found;
+  const listKey = state.assets.map(entry => entry.key).join(',');
   const progress = useSharedValue(startIndex);
-  const lastSettled = useRef(startIndex);
+  const lastSettled = useRef(inViewKey);
   const carousel = useRef<ICarouselInstance>(null);
 
   const cardWidth = Math.min(Math.round(width * CARD_SHARE), CARD_MAX);
@@ -233,9 +241,11 @@ function CashbackAssetPicker({
   );
 
   const onSettle = (next: number) => {
-    setIndex(next);
-    if (next === lastSettled.current) return;
-    lastSettled.current = next;
+    const key = state.assets[next]?.key;
+    if (!key) return;
+    setInViewKey(key);
+    if (key === lastSettled.current) return;
+    lastSettled.current = key;
     haptic('select');
   };
 
@@ -286,13 +296,14 @@ function CashbackAssetPicker({
       <View className="flex-1 justify-center">
         {width > 0 ? (
           <Carousel
-            key={`cashback-asset-${width}`}
+            key={`cashback-asset-${width}-${listKey}`}
             ref={carousel}
             width={width}
             height={stageHeight}
             data={state.assets}
-            // Remounted on a width change: open on the card in view, so what
-            // is shown and what Confirm saves stay the same asset.
+            // Remounted on a width change or a changed list: open on the card
+            // in view, so what is shown and what Confirm saves stay the same
+            // asset.
             defaultIndex={index}
             loop={false}
             pagingEnabled

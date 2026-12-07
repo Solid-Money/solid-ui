@@ -168,7 +168,8 @@ export type CashbackAssetButton =
  *   ("You get cashback in FUSE"), the month's changes used ("You can change
  *   again on…"), or an asset blocked where they live.
  * - Onboarding: "Continue", which takes the card in view, even the current
- *   one (a first pick is free); dimmed only on a blocked asset.
+ *   one (a first pick is free); dimmed on a blocked asset, and for a user who
+ *   picked before, on a different asset once the month's changes are used.
  */
 export const cashbackAssetButton = (
   state: AvailableCashbackAssetState,
@@ -184,8 +185,21 @@ export const cashbackAssetButton = (
       disabled: true,
     };
   }
+  const limitReached: CashbackAssetButton = {
+    kind: 'limit',
+    label: fillCashbackAssetCopy(copy.limitReachedLabel, {
+      date: formatResetDate(state.change.resetsAt),
+    }),
+    disabled: true,
+  };
   if (variant === 'onboarding') {
-    return { kind: 'continue', label: copy.onboardingConfirmLabel, disabled: false };
+    // Another asset for a user who picked before is a change, and the server
+    // refuses it once the month's changes are used.
+    const isChange =
+      !!inView && state.current.chosenAt !== null && inView.key !== state.current.asset;
+    return isChange && !state.change.allowed
+      ? limitReached
+      : { kind: 'continue', label: copy.onboardingConfirmLabel, disabled: false };
   }
   if (!inView || inView.key === state.current.asset) {
     return {
@@ -194,15 +208,7 @@ export const cashbackAssetButton = (
       disabled: true,
     };
   }
-  if (!state.change.allowed) {
-    return {
-      kind: 'limit',
-      label: fillCashbackAssetCopy(copy.limitReachedLabel, {
-        date: formatResetDate(state.change.resetsAt),
-      }),
-      disabled: true,
-    };
-  }
+  if (!state.change.allowed) return limitReached;
   return {
     kind: 'confirm',
     label: fillCashbackAssetCopy(copy.confirmLabel, { asset }),

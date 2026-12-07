@@ -288,6 +288,26 @@ describe('cashback asset picker', () => {
     expect(cashbackAssetButton(state(), nvda, 'onboarding').disabled).toBe(true);
   });
 
+  it("holds a later pick of another asset in onboarding once the month's changes are used", () => {
+    const [fuse, btc] = state().assets;
+    const change = {
+      allowed: false,
+      remaining: 0,
+      limit: 1,
+      resetsAt: '2027-04-01T00:00:00.000Z',
+    };
+    const used = state({ change });
+    expect(cashbackAssetButton(used, fuse, 'onboarding')).toEqual({
+      kind: 'limit',
+      label: 'You can change again on Apr 1',
+      disabled: true,
+    });
+    // Their current asset needs no save, and a first pick is free.
+    expect(cashbackAssetButton(used, btc, 'onboarding').kind).toBe('continue');
+    const never = state({ change, current: { ...state().current, chosenAt: null } });
+    expect(cashbackAssetButton(never, fuse, 'onboarding').kind).toBe('continue');
+  });
+
   it('saves a first pick even of the current asset, later only a different one', () => {
     const never = state({ current: { ...state().current, chosenAt: null } });
     expect(onboardingNeedsSave(never, 'BTC')).toBe(true);

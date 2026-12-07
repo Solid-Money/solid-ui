@@ -165,7 +165,9 @@ function ReadyTotal({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
 }
 
 function EmptyRewards({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
-  const { state } = useCashbackAsset();
+  // The pick button needs the picker's own answer: hidden while it loads, if
+  // it could not be read, or if it says the user does not have it.
+  const { state, available: canPick } = useCashbackAsset();
   const copy = rewards.copy;
   // The marks of the first assets the user can pick, as in Eli's empty state.
   const marks = (state?.assets ?? []).filter(entry => entry.available).slice(0, 4);
@@ -195,14 +197,16 @@ function EmptyRewards({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
       </View>
       <View className="flex-1" />
       <View className="gap-3 pb-6">
-        <Button
-          className="h-14 rounded-full bg-white"
-          onPress={() => router.push(path.CASHBACK_ASSET)}
-        >
-          <Text className="text-base font-semibold text-black" style={styles.semibold}>
-            {copy.emptyPickButton}
-          </Text>
-        </Button>
+        {canPick ? (
+          <Button
+            className="h-14 rounded-full bg-white"
+            onPress={() => router.push(path.CASHBACK_ASSET)}
+          >
+            <Text className="text-base font-semibold text-black" style={styles.semibold}>
+              {copy.emptyPickButton}
+            </Text>
+          </Button>
+        ) : null}
         <Button
           variant="secondary"
           className="h-14 rounded-full border-0 bg-card"
@@ -219,6 +223,9 @@ function EmptyRewards({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
 
 function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
   const copy = rewards.copy;
+  // The asset row always says what new cashback is paid in; it opens the
+  // picker only once the picker's own answer says the user has it.
+  const { available: canPick } = useCashbackAsset();
   const claimMutation = useClaimCashbackAssetRewards();
   const [claim, setClaim] = useState<Claim | null>(null);
   const [sheet, setSheet] = useState<ClaimStage | null>(null);
@@ -235,7 +242,9 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
     if (!claim || claimMutation.isPending) return;
     claimMutation.mutate(
       {
-        assets: claim.scope === 'asset' && claim.asset ? [claim.asset] : undefined,
+        // Exactly the assets the confirmation showed: one that turns ready
+        // while the sheet is open is not claimed without being shown.
+        assets: plan.groups.map(group => group.asset),
         scope: claim.scope,
         usd: plan.usd,
       },
@@ -298,7 +307,8 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
 
         <Pressable
           onPress={() => router.push(path.CASHBACK_ASSET)}
-          accessibilityRole="button"
+          disabled={!canPick}
+          accessibilityRole={canPick ? 'button' : undefined}
           className="mt-3 flex-row items-center gap-3 rounded-[20px] bg-card px-4 py-4 active:opacity-80"
         >
           <CashbackAssetIcon asset={rewards.current.asset} size={40} />
@@ -318,10 +328,14 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
                   })}
             </Text>
           </View>
-          <Text className="text-[15px] font-medium text-white/80" style={styles.medium}>
-            {copy.changeLabel}
-          </Text>
-          <ChevronRight size={18} color="rgba(255,255,255,0.8)" />
+          {canPick ? (
+            <>
+              <Text className="text-[15px] font-medium text-white/80" style={styles.medium}>
+                {copy.changeLabel}
+              </Text>
+              <ChevronRight size={18} color="rgba(255,255,255,0.8)" />
+            </>
+          ) : null}
         </Pressable>
 
         {rewards.claimable.length > 0 ? (
