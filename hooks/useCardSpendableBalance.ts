@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { CardSpendableAsset } from '@/constants/cardSpendableAssets';
 import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
 import { useBalances } from '@/hooks/useBalances';
+import { useBaseCore } from '@/hooks/useBaseCore';
 import { useCardSpendDeployments } from '@/hooks/useEuroSpendEnablement';
 import { useMainCurrency } from '@/hooks/useMainCurrency';
 import { useSpendOrder } from '@/hooks/useSpendOrder';
@@ -25,8 +26,13 @@ import {
  */
 export const useAllCardSpendableAssets = (): CardSpendableAsset[] => {
   const { data } = useCardSpendDeployments();
+  // The stocks only for a Safe on Base's v3 core; a v2 card never lists what it cannot spend.
+  const { v3SpendTokens } = useBaseCore();
 
-  return useMemo(() => cardSpendableAssetsFor(data?.deployments), [data?.deployments]);
+  return useMemo(
+    () => cardSpendableAssetsFor(data?.deployments, v3SpendTokens),
+    [data?.deployments, v3SpendTokens],
+  );
 };
 
 /**

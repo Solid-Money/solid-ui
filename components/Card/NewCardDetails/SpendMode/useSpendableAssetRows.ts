@@ -3,6 +3,7 @@ import { formatUnits } from 'viem';
 import { base } from 'viem/chains';
 
 import { CardSpendableAsset } from '@/constants/cardSpendableAssets';
+import { getStockVaultByShareSymbol, getStockVaultByStockSymbol } from '@/constants/stockVaults';
 import { useBalances } from '@/hooks/useBalances';
 import { useCardCredit } from '@/hooks/useCardCredit';
 import { useAllCardSpendableAssets, useCardSpendableAssets } from '@/hooks/useCardSpendableBalance';
@@ -18,6 +19,7 @@ import {
   spendAssetKeyOf,
   spendRank,
 } from '@/lib/utils/spendOrder';
+import { isStockAssetIcon, type StockAssetIcon, stockAssetIcon } from '@/lib/utils/stockAssetIcon';
 
 /**
  * Which logo a "Spendable assets" row draws: card credit, then the stables, the yield shares
@@ -37,7 +39,8 @@ export type SpendableAssetIcon =
   | 'weth'
   | 'sol'
   | 'aave'
-  | 'zec';
+  | 'zec'
+  | StockAssetIcon;
 
 /** One "Spendable assets" row (Figma 29144:9473, 29144:9483, 29144:9495). */
 export interface SpendableAssetRow {
@@ -108,6 +111,16 @@ const ICON_BY_SYMBOL: Record<string, SpendableAssetIcon> = {
   cbZEC: 'zec',
 };
 
+/** A row's icon by ticker: {@link ICON_BY_SYMBOL}, then the stocks and their shares. */
+const iconOfSymbol = (symbol: string): SpendableAssetIcon | undefined => {
+  const named = ICON_BY_SYMBOL[symbol];
+  if (named) return named;
+  const share = getStockVaultByShareSymbol(symbol);
+  if (share) return stockAssetIcon(share.ticker, true);
+  const stock = getStockVaultByStockSymbol(symbol);
+  return stock ? stockAssetIcon(stock.ticker, false) : undefined;
+};
+
 /** The crypto Base can sell, by name under its ticker. */
 const CRYPTO_NAME: Record<string, string> = {
   cbBTC: 'Bitcoin',
@@ -147,7 +160,7 @@ export const buildSpendableAssetRows = (
   const soEurUsd = soEurUsdPerShare(held, soEurRate, usdPerEur);
 
   const rows = assets.flatMap((asset, index): SpendableAssetRow[] => {
-    const icon = asset.symbol ? ICON_BY_SYMBOL[asset.symbol] : undefined;
+    const icon = asset.symbol ? iconOfSymbol(asset.symbol) : undefined;
     const matching = held.filter(token => matchesAsset(token, asset));
     const amount = matching.reduce((sum, token) => sum + units(token), 0);
     if (!icon || amount <= 0) return [];
@@ -155,6 +168,28 @@ export const buildSpendableAssetRows = (
     const key = `${asset.symbol}:${index}`;
     const spendKey = spendAssetKeyOf(asset.symbol);
     const usdOf = (token: TokenBalance) => units(token) * (token.quoteRate ?? 0);
+
+    if (isStockAssetIcon(icon)) {
+      // A stock (AAPLc) or its Stock Yield share (soAAPL): only listed for a Safe on v3. Priced
+      // by `useBalances`, the stock at its Chainlink feed and the share at its rate times that.
+      const usd = matching.reduce((sum, token) => sum + usdOf(token), 0);
+      const share = getStockVaultByShareSymbol(asset.symbol);
+      const stock = share ?? getStockVaultByStockSymbol(asset.symbol);
+      return [
+        {
+          key,
+          spendKey,
+          icon,
+          amount,
+          name: asset.symbol!,
+          subtitle: share ? `${share.ticker} Yield` : stock?.displayName,
+          value: money(usd, 'USD'),
+          detail: `${coinAmount(amount)} ${asset.symbol}`,
+          usd,
+          isDollar: false,
+        },
+      ];
+    }
 
     switch (icon) {
       // Not a token: its row comes from `cardCreditAssetRow`.

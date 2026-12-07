@@ -16,8 +16,11 @@ import {
   sameSpendOrder,
   type SpendAssetKey,
   spendAssetKeyOf,
+  spendOrderForBackend,
   spendOrderPreferenceOf,
+  STOCK_SPEND_KEYS,
 } from '@/lib/utils/spendOrder';
+import { stockOfIcon } from '@/lib/utils/stockAssetIcon';
 
 import type { SpendableAssetRow } from '@/components/Card/NewCardDetails/SpendMode/useSpendableAssetRows';
 
@@ -286,5 +289,65 @@ describe('withoutExcludedAssets', () => {
     );
     expect(symbols).not.toContain('soUSD');
     expect(symbols).toContain('USDC');
+  });
+});
+
+describe('stock keys (Base v3 core only)', () => {
+  it('ranks each stock, then its Stock Yield share, after every other asset', () => {
+    const zec = DEFAULT_SPEND_ORDER.indexOf('ZEC');
+    expect(DEFAULT_SPEND_ORDER.slice(zec + 1)).toEqual(STOCK_SPEND_KEYS);
+    expect(STOCK_SPEND_KEYS.slice(0, 2)).toEqual(['AAPL', 'AAPL_YIELD']);
+    expect(STOCK_SPEND_KEYS).toHaveLength(18);
+  });
+
+  it('maps the stock token and the vault share by their tickers', () => {
+    expect(spendAssetKeyOf('AAPLc')).toBe('AAPL');
+    expect(spendAssetKeyOf('soAAPL')).toBe('AAPL_YIELD');
+    expect(spendAssetKeyOf('ANTc')).toBe('ANT');
+  });
+
+  it('keeps an order saved before the stocks existed, with them at the end', () => {
+    const before = DEFAULT_SPEND_ORDER.filter(key => !STOCK_SPEND_KEYS.includes(key as never));
+    const { order } = normalizeSpendOrder(['ZEC', ...before.filter(key => key !== 'ZEC')], []);
+    expect(order[0]).toBe('ZEC');
+    expect(order.slice(-STOCK_SPEND_KEYS.length)).toEqual(STOCK_SPEND_KEYS);
+  });
+
+  it('lists a stock row only when the card can spend it', () => {
+    const rows = buildSpendOrderRows(CARD_SPENDABLE_ASSETS, []);
+    expect(rows.has('AAPL')).toBe(false);
+
+    const withStock = buildSpendOrderRows(
+      [...CARD_SPENDABLE_ASSETS, { symbol: 'soAAPL', addresses: ['0xbfe0'] }],
+      [],
+    );
+    expect(withStock.get('AAPL_YIELD')).toMatchObject({
+      name: 'AAPL Yield',
+      subtitle: 'Earning until it’s needed',
+      value: '$0.00',
+    });
+    expect(stockOfIcon(withStock.get('AAPL_YIELD')!.icon)).toEqual({
+      ticker: 'AAPL',
+      isStock: false,
+    });
+  });
+});
+
+describe('spendOrderForBackend', () => {
+  const preference = {
+    order: [...DEFAULT_SPEND_ORDER],
+    excluded: ['ETH', 'AAPL'] as SpendAssetKey[],
+  };
+
+  it('sends only the keys the backend named, so an older one does not refuse the list', () => {
+    const known = DEFAULT_SPEND_ORDER.filter(key => !STOCK_SPEND_KEYS.includes(key as never));
+    const sent = spendOrderForBackend(preference, known);
+    expect(sent.order).toEqual(known);
+    expect(sent.excluded).toEqual(['ETH']);
+  });
+
+  it('sends the preference whole without an answer to go by', () => {
+    expect(spendOrderForBackend(preference, undefined)).toBe(preference);
+    expect(spendOrderForBackend(preference, [])).toBe(preference);
   });
 });

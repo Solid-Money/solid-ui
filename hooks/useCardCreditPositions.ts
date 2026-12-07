@@ -16,6 +16,7 @@ import {
   BASE_SPEND_DEPLOYMENT,
   isSpendDeploymentConfigured,
 } from '@/constants/spendModuleDeployments';
+import { useBaseCore } from '@/hooks/useBaseCore';
 import { useCardSpendModeAccess } from '@/hooks/useCardSpendModeAccess';
 import {
   CARD_SPEND_REGISTRATION_QUERY_KEY,
@@ -37,6 +38,14 @@ const LENS_MODULE_ABI = [
   {
     type: 'function',
     name: 'v2',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'address' }],
+  },
+  // `SolidSpendLensV3` only, which answers for both Base cores. Reverts on a v2 lens.
+  {
+    type: 'function',
+    name: 'v3',
     stateMutability: 'view',
     inputs: [],
     outputs: [{ name: '', type: 'address' }],
@@ -289,6 +298,7 @@ export const readCreditInstance = async (
 
   const [
     pairedModule,
+    pairedV3Module,
     availability,
     params,
     totalDebtUsd,
@@ -303,6 +313,7 @@ export const readCreditInstance = async (
     blockNumber,
     contracts: [
       { address: lensAddress, abi: LENS_MODULE_ABI, functionName: 'v2' },
+      { address: lensAddress, abi: LENS_MODULE_ABI, functionName: 'v3' },
       {
         address: lensAddress,
         abi: SolidSpendLens_ABI,
@@ -321,6 +332,7 @@ export const readCreditInstance = async (
   });
   throwUnansweredFailure([
     pairedModule,
+    pairedV3Module,
     availability,
     params,
     totalDebtUsd,
@@ -332,23 +344,40 @@ export const readCreditInstance = async (
     liquidationsPaused,
   ]);
 
+  // Which core `moduleAddress` is to this lens: its v2, or (a `SolidSpendLensV3`) its v3. A Safe on
+  // Base's v3 core is read from v3 through the v3 lens, and must answer as a v3 Safe.
+  const isV3Core =
+    pairedV3Module.status === 'success' && isAddressEqual(pairedV3Module.result, moduleAddress);
+  const isV2Core =
+    pairedModule.status === 'success' && isAddressEqual(pairedModule.result, moduleAddress);
   if (
-    pairedModule.status !== 'success' ||
     params.status !== 'success' ||
     totalDebtUsd.status !== 'success' ||
     borrowApyPerSecond.status !== 'success' ||
     healthFactor.status !== 'success' ||
-    !isAddressEqual(pairedModule.result, moduleAddress)
+    !(isV2Core || isV3Core)
   ) {
     return null;
   }
 
   const lens = availability.status === 'success' ? availability.result : undefined;
   const credit = lensCredit(availability);
-  if (!lens || !credit || Number(lens.cohort) !== SpendCohort.V2) return null;
+  const expectedCohort = isV3Core ? SpendCohort.V3 : SpendCohort.V2;
+  if (!lens || !credit || Number(lens.cohort) !== expectedCohort) return null;
 
   const loose = lens.debit.perToken as readonly TokenAvailability[];
-  const escrowed = lens.credit.perCollateral as readonly TokenAvailability[];
+  const perCollateral = lens.credit.perCollateral as readonly TokenAvailability[];
+  // v2's lens names every token in `perCollateral`; v3's names only what the Safe has escrowed (its
+  // list has no cap, so the read stays bounded). On v3 the loose list, which covers every token v3
+  // lists, fills in the rest at nothing escrowed, so both cores list the same set.
+  const escrowed: readonly TokenAvailability[] = isV3Core
+    ? [
+        ...perCollateral,
+        ...loose
+          .filter(entry => !perCollateral.some(held => isAddressEqual(held.token, entry.token)))
+          .map(entry => ({ ...entry, amount: 0n })),
+      ]
+    : perCollateral;
   const tokens = escrowed.map(entry => entry.token);
 
   const details = await client.multicall({
@@ -531,12 +560,22 @@ export const useBaseCreditInstance = () => {
   const baseDeployment = spendDeployments?.deployments.find(
     deployment => deployment.chainId === baseChain.id,
   );
-  const moduleAddress = (baseDeployment?.moduleAddress ?? BASE_SPEND_DEPLOYMENT.moduleAddress) as
+  // A Safe that moved to Base's v3 core is read and repaid there, through the v3 lens: the v2 lens
+  // reverts for a Safe that left v2. Every other Safe keeps the v2 core and lens, as before v3.
+  const core = useBaseCore();
+  const moduleAddress = (core.v3ModuleAddress ??
+    baseDeployment?.moduleAddress ??
+    BASE_SPEND_DEPLOYMENT.moduleAddress) as Address | undefined;
+  const lensAddress = (core.onV3 ? core.v3LensAddress : BASE_SPEND_DEPLOYMENT.spendLensAddress) as
     | Address
     | undefined;
-  const lensAddress = BASE_SPEND_DEPLOYMENT.spendLensAddress as Address | undefined;
+  // Not live while the core is unknown: the module above could still be v2 for a Safe on v3.
   const isLive =
-    isSpendModeCohort && baseDeployment?.enabled === true && !!moduleAddress && !!lensAddress;
+    isSpendModeCohort &&
+    baseDeployment?.enabled === true &&
+    !core.isPending &&
+    !!moduleAddress &&
+    !!lensAddress;
   const collateralPreview = useMemo<BaseCollateralPreview | undefined>(
     () =>
       !isLive &&
@@ -564,7 +603,11 @@ export const useBaseCreditInstance = () => {
   return {
     isLive,
     collateralPreview,
-    isLoading: isAccessLoading || isDeploymentsLoading,
+    // Until the core is known the module above may be the wrong one, so nothing may act on it.
+    isLoading:
+      isAccessLoading ||
+      isDeploymentsLoading ||
+      (baseDeployment?.enabled === true && core.isPending),
     isError,
     isUnanswered,
     /** Retries whichever gate failed. */

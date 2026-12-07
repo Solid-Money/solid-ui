@@ -4,6 +4,7 @@ import { Address, formatUnits, parseUnits, zeroAddress } from 'viem';
 import { base, fuse, mainnet } from 'viem/chains';
 
 import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
+import { BASE_V3_DEPLOYED, STOCKS_CORE_MODULE_ADDRESS } from '@/constants/stocksCore';
 import { getStockVault } from '@/constants/stockVaults';
 import { useMaxAPY, useMaxAPYs } from '@/hooks/useAnalytics';
 import { usePendingBaseWithdrawals } from '@/hooks/useBaseWithdrawRequests';
@@ -68,6 +69,8 @@ export const CREDIT_MODULES: readonly CreditModuleRef[] = [
   ...(BASE_SPEND_DEPLOYMENT.moduleAddress
     ? [{ chainId: base.id, address: BASE_SPEND_DEPLOYMENT.moduleAddress }]
     : []),
+  // Base's v3 core: a Safe that turned on Stocks owes and escrows there, and nothing on v2.
+  { chainId: base.id, address: STOCKS_CORE_MODULE_ADDRESS ?? BASE_V3_DEPLOYED.module },
 ].filter(
   (module, index, all) =>
     all.findIndex(

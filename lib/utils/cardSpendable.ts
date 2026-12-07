@@ -124,15 +124,24 @@ export const isCardSpendable = (token: TokenBalance, assets: CardSpendableAsset[
  */
 export const cardSpendableAssetsFor = (
   deployments: CardSpendDeployment[] | undefined,
+  /**
+   * What only Base's v3 core spends (the stocks), for a Safe on v3: drawn after the v2 list. Empty
+   * for every other Safe, which can never spend them.
+   */
+  v3SpendTokens: readonly string[] = [],
 ): CardSpendableAsset[] => {
   const baseDeployment = deployments?.find(
     deployment => deployment.chainId === BASE_SPEND_DEPLOYMENT.chainId,
   );
   if (!baseDeployment?.enabled || !baseDeployment.available) return CARD_SPENDABLE_ASSETS;
 
-  const addresses =
-    baseDeployment.spendTokens ??
-    (BASE_SPEND_DEPLOYMENT.spendTokenAddress ? [BASE_SPEND_DEPLOYMENT.spendTokenAddress] : []);
+  const addresses = [
+    ...new Set([
+      ...(baseDeployment.spendTokens ??
+        (BASE_SPEND_DEPLOYMENT.spendTokenAddress ? [BASE_SPEND_DEPLOYMENT.spendTokenAddress] : [])),
+      ...v3SpendTokens.map(address => address.toLowerCase()),
+    ]),
+  ];
   if (!addresses.length) return CARD_SPENDABLE_ASSETS;
 
   return [...CARD_SPENDABLE_ASSETS, ...baseSpendableAssets(addresses)];
