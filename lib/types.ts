@@ -1552,8 +1552,20 @@ export interface CardSpendDeployment {
   enabledAt: string | null;
   enableTxHash: string | null;
   safeAddress: string | null;
-  /** Assets this instance may draw from, lowercased, in draw order. */
+  /** Assets this instance may draw from, lowercased, in draw order. The v2 core's list on Base. */
   spendTokens: string[];
+  /**
+   * Base's v3 core and its lens, beside `moduleAddress` (which stays the v2 core). Null until the
+   * backend configures v3; absent on an older backend.
+   */
+  moduleV3Address?: string | null;
+  spendLensV3Address?: string | null;
+  /**
+   * What only the v3 core spends (the stocks and Stock Yield shares), drawn after `spendTokens` by
+   * a Safe on v3 and never by one on v2. Empty until v3 lists priced stocks; absent on an older
+   * backend.
+   */
+  v3SpendTokens?: string[];
 }
 
 export interface CardSpendDeploymentsResponse {

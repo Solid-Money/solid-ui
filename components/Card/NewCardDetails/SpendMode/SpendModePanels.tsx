@@ -3,8 +3,10 @@ import { ScrollView } from 'react-native-gesture-handler';
 import { Image } from 'expo-image';
 
 import HelpBadge from '@/components/Card/NewCardDetails/SpendMode/HelpBadge';
+import StockTickerIcon from '@/components/StockTickerIcon';
 import { Text } from '@/components/ui/text';
 import { getAsset } from '@/lib/assets';
+import { isStockAssetIcon, stockOfIcon } from '@/lib/utils/stockAssetIcon';
 
 import type {
   CollateralRowFigures,
@@ -103,12 +105,24 @@ const BTC_YIELD_GLYPH = {
 /** The card mark the "How you earn" sheet gives card credit, drawn at the rows' 32pt. */
 const CARD_CREDIT_LOGO = getAsset('images/referral-v4/card-40.svg');
 
+/** A stock (its company logo) or its Stock Yield share (its ticker), at the rows' 32pt. */
+const StockLogo = ({ icon }: { icon: string }) => {
+  const stock = stockOfIcon(icon);
+  if (!stock) return null;
+  return (
+    <View accessible={false} style={styles.tokenLogo}>
+      <StockTickerIcon size={32} ticker={stock.ticker} logo={stock.isStock} />
+    </View>
+  );
+};
+
 /**
  * A spendable asset's 32pt logo. The stablecoins use their token logos (USDT's is drawn 36.7pt
  * with its ring overhanging, as in Figma); a yield share is the yield icon with the dot badge
  * (Figma "so-token / soUSD / badge dot").
  */
 export const AssetLogo = ({ icon }: { icon: SpendableAssetIcon }) => {
+  if (isStockAssetIcon(icon)) return <StockLogo icon={icon} />;
   if (icon === 'cardCredit') {
     return <Image accessible={false} source={CARD_CREDIT_LOGO} style={styles.tokenLogo} />;
   }
@@ -180,6 +194,7 @@ export const AssetLogo = ({ icon }: { icon: SpendableAssetIcon }) => {
  * coin `getTokenIcon` gives it, round at 32 like the other token logos.
  */
 export const CollateralLogo = ({ icon }: { icon: CollateralRowFigures['icon'] }) => {
+  if (isStockAssetIcon(icon)) return <StockLogo icon={icon} />;
   if (icon === 'sobtc') {
     return (
       <View accessible={false} style={styles.collateralIcon}>

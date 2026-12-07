@@ -1,6 +1,11 @@
 import { base } from 'viem/chains';
 
-import type { SpendAssetKey } from '@/lib/utils/spendOrder';
+import { STOCK_VAULTS } from '@/constants/stockVaults';
+import {
+  type SpendAssetKey,
+  STOCK_SPEND_KEYS,
+  type StockSpendAssetKey,
+} from '@/lib/utils/spendOrder';
 
 /**
  * The order a Wirex card locks collateral in when it borrows (Credit mode).
@@ -30,11 +35,13 @@ export type CollateralAssetKey = Extract<
   | 'SOL'
   | 'AAVE'
   | 'ZEC'
+  | StockSpendAssetKey
 >;
 
 /**
  * The configured Base lock order (`CASH_BASE_CREDIT_COLLATERAL_PRIORITY`), and what a cardholder
- * who never opens the Collateral order screen keeps. Fuse locks soUSD only.
+ * who never opens the Collateral order screen keeps. Fuse locks soUSD only. The stocks and Stock
+ * Yield shares come last: only the v3 core takes them, after everything v2 locks.
  */
 export const DEFAULT_COLLATERAL_ORDER: readonly CollateralAssetKey[] = [
   'USD_YIELD',
@@ -50,6 +57,7 @@ export const DEFAULT_COLLATERAL_ORDER: readonly CollateralAssetKey[] = [
   'SOL',
   'AAVE',
   'ZEC',
+  ...STOCK_SPEND_KEYS,
 ];
 
 const KEY_BY_SYMBOL: Readonly<Record<string, CollateralAssetKey>> = {
@@ -67,13 +75,25 @@ const KEY_BY_SYMBOL: Readonly<Record<string, CollateralAssetKey>> = {
   SOL: 'SOL',
   AAVE: 'AAVE',
   cbZEC: 'ZEC',
+  // The stocks (AAPLc) and their Stock Yield shares (soAAPL): v3 collateral only, on Base.
+  ...Object.fromEntries(
+    STOCK_VAULTS.flatMap(({ ticker, stockToken, shareSymbol }) => [
+      [stockToken.symbol, ticker],
+      [shareSymbol, `${ticker}_YIELD`],
+    ]),
+  ),
 };
 
 /**
- * The stables, which only the Base instance takes as collateral. Fuse's USDT shares the ticker, so
- * a token on any other chain never maps to these.
+ * The stables and the stocks, which only the Base instance takes as collateral. Fuse's USDT shares
+ * the ticker, so a token on any other chain never maps to these.
  */
-const BASE_ONLY_KEYS: ReadonlySet<CollateralAssetKey> = new Set(['USDC', 'USDT', 'EURC']);
+const BASE_ONLY_KEYS: ReadonlySet<CollateralAssetKey> = new Set([
+  'USDC',
+  'USDT',
+  'EURC',
+  ...STOCK_SPEND_KEYS,
+]);
 
 /**
  * The collateral key for a token's symbol ("cbBTC" → `BTC`), or undefined for any other. With a

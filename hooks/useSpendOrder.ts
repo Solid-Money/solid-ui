@@ -8,7 +8,11 @@ import useUser from '@/hooks/useUser';
 import { getCardSpendOrder, getCardSpendOrderPreview, setCardSpendOrder } from '@/lib/api';
 import { CardProvider, CardSpendOrder } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
-import { type SpendOrderPreference, spendOrderPreferenceOf } from '@/lib/utils/spendOrder';
+import {
+  spendOrderForBackend,
+  type SpendOrderPreference,
+  spendOrderPreferenceOf,
+} from '@/lib/utils/spendOrder';
 
 export const CARD_SPEND_ORDER_QUERY_KEY = 'cardSpendOrder';
 export const CARD_SPEND_ORDER_PREVIEW_QUERY_KEY = 'cardSpendOrderPreview';
@@ -41,8 +45,13 @@ export const useSpendOrder = () => {
   );
 
   const mutation = useMutation({
-    mutationFn: (next: SpendOrderPreference) =>
-      withRefreshToken(() => setCardSpendOrder({ order: next.order, excluded: next.excluded })),
+    mutationFn: (next: SpendOrderPreference) => {
+      // Only keys this backend knows: it refuses the whole list over one it does not.
+      const sent = spendOrderForBackend(next, query.data?.spendOrder);
+      return withRefreshToken(() =>
+        setCardSpendOrder({ order: sent.order, excluded: sent.excluded }),
+      );
+    },
     onSuccess: saved => {
       // Written into the cached read at once, so the sheet and every Spendable figure follow the
       // press; the refetches then bring the backend's own figures. A save answer without
@@ -110,7 +119,13 @@ export const SPEND_ORDER_PREVIEW_PURCHASE: Record<
 export const useSpendOrderPreview = (draft: SpendOrderPreference, shop: SpendOrderPreviewShop) => {
   const { user } = useUser();
   const { provider } = useCardProvider();
-  const debounced = useDebounce(draft, 300);
+  const queryClient = useQueryClient();
+  const known = queryClient.getQueryData<CardSpendOrder>([
+    CARD_SPEND_ORDER_QUERY_KEY,
+    user?.userId,
+  ])?.spendOrder;
+  // Only keys this backend knows, as on save: it refuses the whole list over one it does not.
+  const debounced = spendOrderForBackend(useDebounce(draft, 300), known);
   const purchase = SPEND_ORDER_PREVIEW_PURCHASE[shop];
 
   return useQuery({

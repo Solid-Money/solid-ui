@@ -21,6 +21,7 @@ import {
 } from '@/constants/cardSpendV2';
 import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { resolveBaseCore } from '@/hooks/useBaseCore';
 import { useCardProvider } from '@/hooks/useCardProvider';
 import { CARD_SPEND_MODE_ACCESS_QUERY_KEY } from '@/hooks/useCardSpendModeAccess';
 import { CARD_SPEND_DEPLOYMENTS_QUERY_KEY } from '@/hooks/useEuroSpendEnablement';
@@ -627,6 +628,7 @@ export const readBaseModeState = async (
 const resolveBaseModeModule = async (
   queryClient: QueryClient,
   userId: string,
+  safeAddress: string | undefined,
 ): Promise<Address | undefined> => {
   const fetchOrCached = async <T>(queryKey: unknown[], queryFn: () => Promise<T>): Promise<T> => {
     try {
@@ -650,6 +652,14 @@ const resolveBaseModeModule = async (
     getCardSpendModeAccess,
   );
   if (access?.enabled !== true) return undefined;
+
+  // A Safe on Base's v3 core switches mode there: v2 would refuse a Safe that left it.
+  const core = await resolveBaseCore(
+    queryClient,
+    deployment,
+    (deployment.safeAddress ?? safeAddress) as Address | undefined,
+  );
+  if (core.onV3 && core.module) return core.module;
 
   // Both gates are open, so Base should follow. Without an address it cannot, and that has to
   // reach the cardholder as Base not following rather than as a Fuse-only switch that succeeded.
@@ -1571,7 +1581,7 @@ export function useCardSpendRegistration({
       let baseModuleAddress: Address | undefined;
       let isBaseUnreadable = false;
       try {
-        baseModuleAddress = await resolveBaseModeModule(queryClient, user.userId);
+        baseModuleAddress = await resolveBaseModeModule(queryClient, user.userId, safeAddress);
         if (baseModuleAddress) {
           baseState = await readBaseModeState(safeAddress, baseModuleAddress);
         }
