@@ -105,7 +105,7 @@ const modelPricesAtBlend = (model: AiApiPricedModel) => {
   };
 };
 
-export const percentBelowOfficial = (price: number, official: number | null): number | null => {
+const percentBelowOfficial = (price: number, official: number | null): number | null => {
   if (official == null || official <= 0) return null;
   // The epsilon keeps a float like 0.9399999 from reading as 93%.
   const percent = Math.floor((1 - price / official) * 100 + 1e-9);

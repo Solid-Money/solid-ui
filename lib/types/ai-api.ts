@@ -106,41 +106,6 @@ export interface AiApiModel {
    * Null when too few requests were seen; missing on an older backend.
    */
   timeToFirstTokenMs?: number | null;
-  /**
-   * How many AntSeed sellers served it at the last read, for "Served by 2
-   * sellers on AntSeed". Null when unknown; missing on an older backend.
-   */
-  sellers?: number | null;
-}
-
-/**
- * One company on the Models card, as the admin dashboard set it. Matched to
- * the models' provider whatever its case.
- */
-export interface AiApiCompany {
-  name: string;
-  /** Uploaded from the admin dashboard; unset, its first model's logo stands in. */
-  logoUrl?: string;
-  /** `#D97757`: behind the initials when there is no logo. */
-  color?: string;
-  /** One or two characters, shown when there is no logo: `Mi`. */
-  initials?: string;
-}
-
-/** The request savings are priced on, in million tokens. */
-export interface AiApiSavingsBasis {
-  inputMTok: number;
-  outputMTok: number;
-}
-
-/** How the Models card groups and orders the models, from the admin dashboard. */
-export interface AiApiModelList {
-  companies: AiApiCompany[];
-  /** Companies first on the Paid tab, in this order; the rest follow, most used first. */
-  paidOrder: string[];
-  /** The same for the Free tab. */
-  freeOrder: string[];
-  savingsBasis: AiApiSavingsBasis;
 }
 
 /** One tier's AI cashback terms. */
@@ -172,8 +137,6 @@ export interface AiApiOverview {
   maxKeys: number;
   /** The models a key can call, most used across all users first. */
   models: AiApiModel[];
-  /** How the Models card lays them out. Missing on an older backend. */
-  modelList?: AiApiModelList;
   /** The model the setup guide suggests. */
   defaultModel: string | null;
   month: {

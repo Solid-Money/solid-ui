@@ -15,16 +15,9 @@ export const AI_API_DANGER = '#FF6B6B';
 /** Lucide at the stroke the design's new icons were drawn with. */
 export const AI_API_ICON_STROKE = 1.75;
 
-export const AiApiIntroChevron = ({
-  expanded,
-  size = 24,
-}: {
-  expanded: boolean;
-  /** 24 on the intro's sections, 20 on the Models card's companies and models. */
-  size?: number;
-}) => {
+export const AiApiIntroChevron = ({ expanded }: { expanded: boolean }) => {
   const Icon = expanded ? ChevronUp : ChevronDown;
-  return <Icon size={size} color="rgba(255, 255, 255, 0.5)" strokeWidth={AI_API_ICON_STROKE} />;
+  return <Icon size={24} color="rgba(255, 255, 255, 0.5)" strokeWidth={AI_API_ICON_STROKE} />;
 };
 
 const COPIED_FEEDBACK_MS = 1600;
