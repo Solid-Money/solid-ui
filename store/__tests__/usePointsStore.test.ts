@@ -97,7 +97,7 @@ describe('points store', () => {
   });
 
   it('keeps an added referrer when the refresh fails or an older read answers', async () => {
-    usePointsStore.getState().markReferrerAdded();
+    expect(usePointsStore.getState().startReferrerAdd()()).toBe(true);
 
     mockFetchPoints.mockRejectedValueOnce(new Error('offline'));
     await usePointsStore.getState().fetchPoints({ force: true });
@@ -110,8 +110,46 @@ describe('points store', () => {
   });
 
   it('forgets the added referrer when the account changes', () => {
-    usePointsStore.getState().markReferrerAdded();
+    usePointsStore.getState().startReferrerAdd()();
     usePointsStore.getState().reset();
     expect(usePointsStore.getState().referrerAdded).toBe(false);
+  });
+
+  it('does not mark the next account when the code request answers after a switch', async () => {
+    // Account A sends its code; the answer is slow.
+    const request = openRead();
+    const recordReferrerAdded = usePointsStore.getState().startReferrerAdd();
+
+    // The user switches to account B before it answers.
+    usePointsStore.getState().reset();
+
+    request.answer(pointsWith(''));
+    await request.promise;
+    expect(recordReferrerAdded()).toBe(false);
+    expect(usePointsStore.getState().referrerAdded).toBe(false);
+
+    // B can still add its own referrer.
+    expect(usePointsStore.getState().startReferrerAdd()()).toBe(true);
+    expect(usePointsStore.getState().referrerAdded).toBe(true);
+  });
+
+  it('drops a points read that answers after the account changed', async () => {
+    const readA = openRead();
+    const readB = openRead();
+    mockFetchPoints.mockReturnValueOnce(readA.promise).mockReturnValueOnce(readB.promise);
+
+    const runningA = usePointsStore.getState().fetchPoints();
+    usePointsStore.getState().reset();
+    const runningB = usePointsStore.getState().fetchPoints();
+
+    readA.answer(pointsWith('friend of A'));
+    await runningA;
+    expect(usePointsStore.getState().points.userRefferer).toBe('');
+    expect(usePointsStore.getState().isLoading).toBe(true);
+
+    readB.answer(pointsWith(''));
+    await runningB;
+    expect(usePointsStore.getState().points.userRefferer).toBe('');
+    expect(usePointsStore.getState().isLoading).toBe(false);
   });
 });

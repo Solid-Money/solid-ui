@@ -19,7 +19,13 @@ interface PointsState {
    * holds whether or not the next points read works, and no read can clear it.
    */
   referrerAdded: boolean;
-  markReferrerAdded: () => void;
+  /**
+   * Call before sending the referral code. The function it returns records the
+   * added referrer and returns true, unless the account changed (`reset`) while
+   * the request was open: then it records nothing and returns false, so a late
+   * answer for one account never marks the next one.
+   */
+  startReferrerAdd: () => () => boolean;
   setPoints: (points: Points) => void;
   fetchPoints: (options?: { force?: boolean }) => Promise<void>;
   reset: () => void;
@@ -43,6 +49,10 @@ const INITIAL_POINTS: Points = {
 // The points read that is running now, so a forced refresh can wait for it.
 let activeFetch: Promise<void> | null = null;
 
+// Goes up on every reset (logout / account switch). Work started under an
+// older value belongs to the previous account and must not write to the store.
+let session = 0;
+
 export const usePointsStore = create<PointsState>()(
   persist(
     (set, get) => ({
@@ -52,7 +62,14 @@ export const usePointsStore = create<PointsState>()(
       lastFetchTime: null,
       referrerAdded: false,
 
-      markReferrerAdded: () => set({ referrerAdded: true }),
+      startReferrerAdd: () => {
+        const startedIn = session;
+        return () => {
+          if (session !== startedIn) return false;
+          set({ referrerAdded: true });
+          return true;
+        };
+      },
 
       setPoints: (points: Points) => {
         set(
@@ -67,6 +84,7 @@ export const usePointsStore = create<PointsState>()(
       // sees the previous user's points. Clearing lastFetchTime also disables
       // the 5-minute fetch-skip so the next fetchPoints() actually runs.
       reset: () => {
+        session += 1;
         set({
           points: INITIAL_POINTS,
           isLoading: false,
@@ -101,9 +119,12 @@ export const usePointsStore = create<PointsState>()(
           }),
         );
 
+        const startedIn = session;
         const run = (async () => {
           try {
             const points = await withRefreshToken(() => fetchPoints());
+            // The account changed while this read was open: drop its answer.
+            if (session !== startedIn) return;
             set(
               produce(state => {
                 state.points = points;
@@ -121,6 +142,7 @@ export const usePointsStore = create<PointsState>()(
                 errorMessage: error.message,
               },
             });
+            if (session !== startedIn) return;
             set(
               produce(state => {
                 state.error = error.message || 'Failed to fetch points';

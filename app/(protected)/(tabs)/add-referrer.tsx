@@ -40,10 +40,13 @@ export default function AddReferrer() {
     setLoading(true);
     setError('');
     try {
+      // Taken before the request, so an answer that arrives after a logout or
+      // an account switch is not recorded on the account that is active then.
+      const recordReferrerAdded = usePointsStore.getState().startReferrerAdd();
       await addReferrer(code);
       // So the "Add a referrer" entry on Invite friends goes away at once, and
       // stays away even if the points refresh below fails.
-      usePointsStore.getState().markReferrerAdded();
+      if (!recordReferrerAdded()) return;
       void usePointsStore.getState().fetchPoints({ force: true });
       router.push(path.REWARDS);
     } catch (error: any) {
