@@ -1,6 +1,13 @@
 import { useCallback } from 'react';
 import { type Href } from 'expo-router';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type MutateOptions,
+  useInfiniteQuery,
+  useMutation,
+  type UseMutationResult,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
@@ -48,19 +55,42 @@ export class CashbackAssetAccountChangedError extends Error {
 }
 
 /**
- * `request`, sent only while the account that started it is still the
- * selected one. Request headers carry the selected account's token at the
- * moment each attempt goes out, so a retry after a token refresh must not
- * pair this account's change or claim with another account's credentials.
+ * `request`, sent only while `account`, the one selected when the user
+ * submitted, is still the selected one. Request headers carry the selected
+ * account's token at the moment each attempt goes out, so a retry after a
+ * token refresh must not pair this account's change or claim with another
+ * account's credentials.
  */
-const sendForStartingAccount = <T>(request: () => Promise<T>): Promise<T> => {
-  const startedFor = selectedUserIdNow();
-  return withRefreshToken(() =>
-    startedFor && selectedUserIdNow() === startedFor
+const sendForAccount = <T>(account: string | undefined, request: () => Promise<T>): Promise<T> =>
+  withRefreshToken(() =>
+    account && selectedUserIdNow() === account
       ? request()
       : Promise.reject(new CashbackAssetAccountChangedError()),
   );
-};
+
+/** A mutation's variables, with the account selected when it was submitted. */
+type ForAccount<T> = T & { account: string | undefined };
+
+/**
+ * `mutation`, with the selected account bound into its variables when the
+ * user submits. A mutation started offline is paused after `onMutate` and its
+ * request sent once the app is back online: read then, the account could be
+ * one the user switched to meanwhile. Bound here, the request guard and every
+ * cache update afterwards name the account the user submitted for.
+ */
+const bindAccount = <TData, TVariables, TContext>(
+  mutation: UseMutationResult<TData, Error, ForAccount<TVariables>, TContext>,
+) => ({
+  ...mutation,
+  mutate: (
+    variables: TVariables,
+    options?: MutateOptions<TData, Error, ForAccount<TVariables>, TContext>,
+  ) => mutation.mutate({ ...variables, account: selectedUserIdNow() }, options),
+  mutateAsync: (
+    variables: TVariables,
+    options?: MutateOptions<TData, Error, ForAccount<TVariables>, TContext>,
+  ) => mutation.mutateAsync({ ...variables, account: selectedUserIdNow() }, options),
+});
 
 /**
  * The cashback asset picker (T-505): which assets the user may take their
@@ -125,27 +155,26 @@ export const useCardOnboardingCashbackStep = ({ enabled = true }: { enabled?: bo
  */
 export const useChooseCashbackAsset = () => {
   const queryClient = useQueryClient();
-  const userId = useSelectedUserId();
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: ({
       asset,
-    }: {
+      account,
+    }: ForAccount<{
       asset: CashbackAssetKey;
       from: CashbackAssetKey;
       /** The user had never picked: this is their first pick. */
       firstPick: boolean;
       source: CashbackAssetPickerSource;
-    }) => sendForStartingAccount(() => chooseCashbackAsset(asset)),
-    // The account the change is for, as it was when it started: the hook's
-    // `userId` follows a later account switch.
-    onMutate: () => ({ userId }),
-    onSuccess: async (next, { asset, from, firstPick, source }, context) => {
-      const key = cashbackAssetQueryKey(context.userId);
+    }>) => sendForAccount(account, () => chooseCashbackAsset(asset)),
+    // `account` is the one the change was submitted for, whichever is
+    // selected by the time it answers.
+    onSuccess: async (next, { asset, from, firstPick, source, account }) => {
+      const key = cashbackAssetQueryKey(account);
       // A picker read that started before the change must not land after it.
       await queryClient.cancelQueries({ queryKey: key, exact: true });
       queryClient.setQueryData(key, next);
       // The rewards screen names the current asset and its share.
-      void queryClient.invalidateQueries({ queryKey: cashbackRewardsQueryKey(context.userId) });
+      void queryClient.invalidateQueries({ queryKey: cashbackRewardsQueryKey(account) });
       track(
         firstPick
           ? TRACKING_EVENTS.CASHBACK_ASSET_PICKED
@@ -153,7 +182,7 @@ export const useChooseCashbackAsset = () => {
         { asset, from, source },
       );
     },
-    onError: async (error, { asset, from, source }, context) => {
+    onError: async (error, { asset, from, source, account }) => {
       const reason = await readCashbackAssetError(error);
       track(TRACKING_EVENTS.CASHBACK_ASSET_CHANGE_FAILED, {
         asset,
@@ -167,12 +196,11 @@ export const useChooseCashbackAsset = () => {
       // and a lost or unreadable answer may hide a change that was saved.
       // Only an account switch before sending proves nothing was sent.
       if (!(error instanceof CashbackAssetAccountChangedError)) {
-        void queryClient.invalidateQueries({
-          queryKey: cashbackAssetQueryKey(context?.userId ?? userId),
-        });
+        void queryClient.invalidateQueries({ queryKey: cashbackAssetQueryKey(account) });
       }
     },
   });
+  return bindAccount(mutation);
 };
 
 /**
@@ -221,7 +249,6 @@ export const useCashbackAssetHistory = (source: CashbackAssetHistoryFilter) => {
  */
 export const useClaimCashbackAssetRewards = () => {
   const queryClient = useQueryClient();
-  const userId = useSelectedUserId();
   // The account the claim was for, not whichever is selected when it ends.
   const refresh = (claimedFor: string | undefined) =>
     queryClient.invalidateQueries({
@@ -230,20 +257,20 @@ export const useClaimCashbackAssetRewards = () => {
         query.queryKey[1] === claimedFor &&
         (query.queryKey[2] === 'rewards' || query.queryKey[2] === 'history'),
     });
-  return useMutation({
+  const mutation = useMutation({
     // `usd`, the total the user confirmed, caps the claim on the server: if
     // more turned ready since, nothing is claimed and the error says so.
     mutationFn: ({
       assets,
       usd,
-    }: {
+      account,
+    }: ForAccount<{
       assets: CashbackAssetKey[] | undefined;
       scope: 'all' | 'asset';
       usd: number;
-    }) => sendForStartingAccount(() => claimCashbackAssetRewards(assets, usd)),
+    }>) => sendForAccount(account, () => claimCashbackAssetRewards(assets, usd)),
     onMutate: ({ assets, scope, usd }) => {
       track(TRACKING_EVENTS.CASHBACK_ASSET_CLAIM_STARTED, { scope, assets, usd });
-      return { userId };
     },
     onSuccess: (result, { scope }) => {
       track(TRACKING_EVENTS.CASHBACK_ASSET_CLAIM_COMPLETED, {
@@ -264,8 +291,9 @@ export const useClaimCashbackAssetRewards = () => {
         code: reason.code,
       });
     },
-    onSettled: (_result, _error, _variables, context) => {
-      void refresh(context?.userId ?? userId);
+    onSettled: (_result, _error, { account }) => {
+      void refresh(account);
     },
   });
+  return bindAccount(mutation);
 };
