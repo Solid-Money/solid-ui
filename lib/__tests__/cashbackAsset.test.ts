@@ -12,6 +12,10 @@ import {
   formatTokenAmount,
   groupCashbackHistory,
   initialCashbackAssetIndex,
+  isCashbackAssetClaimResult,
+  isCashbackAssetHistoryPage,
+  isCashbackAssetRewardsView,
+  isCashbackAssetState,
   isCashbackRewardsEmpty,
   mixHex,
   onboardingNeedsSave,
@@ -101,6 +105,7 @@ const copy: CashbackAssetCopy = {
   viewTransactionLabel: 'View transaction',
   successButton: 'Done',
   processingNote: 'Some of it is still being confirmed and shows in your account once it lands.',
+  claimPartialNote: "{amount} in {assets} couldn't be sent. It's back in Ready to claim.",
   failureTitle: "Claim didn't go through",
   failureBody: 'Nothing was claimed and your rewards are safe. Try again in a moment.',
   retryLabel: 'Try again',
@@ -393,6 +398,8 @@ describe('cashback formatting', () => {
       'FUSE cashback — FUSE',
     );
     expect(fillCashbackAssetCopy('Claim {amount}', {})).toBe('Claim ');
+    // A line an older server leaves out reads as empty instead of throwing.
+    expect(fillCashbackAssetCopy(undefined as unknown as string, { amount: '$1' })).toBe('');
   });
 
   it('formats money, percentages, token amounts and dates', () => {
@@ -443,5 +450,72 @@ describe('cashback formatting', () => {
     const other = await readCashbackAssetError(new Error('offline'));
     expect(other.limitReached).toBe(false);
     expect(other.message).toMatch(/could not be changed/);
+  });
+});
+
+describe('cashback responses', () => {
+  it('reads a refused answer whose body is not an object', async () => {
+    for (const body of ['null', '"oops"', '[1]', 'not json']) {
+      expect(await readCashbackClaimError(new Response(body, { status: 500 }))).toEqual({
+        status: 500,
+        code: null,
+        message: null,
+      });
+      const change = await readCashbackAssetError(new Response(body, { status: 500 }));
+      expect(change).toMatchObject({ status: 500, limitReached: false, resetsAt: null });
+    }
+  });
+
+  it('accepts what the server sends', () => {
+    expect(isCashbackAssetState(state())).toBe(true);
+    expect(isCashbackAssetState({ available: false, reason: 'not-tagged' })).toBe(true);
+    expect(isCashbackAssetRewardsView(rewards())).toBe(true);
+    expect(isCashbackAssetRewardsView({ available: false })).toBe(true);
+    const entry: CashbackAssetHistoryItem = {
+      id: 'a',
+      source: 'referral',
+      asset: 'BTC',
+      label: 'Bitcoin',
+      payoutToken: 'soBTC',
+      usd: 1,
+      tokenAmount: null,
+      status: 'pending',
+      pendingReason: 'converting',
+      earnedAt: '2027-12-20T12:00:00.000Z',
+      claimedAt: null,
+      txHash: null,
+      chainId: null,
+    };
+    expect(isCashbackAssetHistoryPage({ entries: [entry], nextCursor: 'b' })).toBe(true);
+    expect(
+      isCashbackAssetClaimResult({
+        claimId: 'c1',
+        claimedUsd: 37.32,
+        processingUsd: 0,
+        failedUsd: 10,
+        results: [
+          {
+            asset: 'USD',
+            label: 'USD',
+            payoutToken: 'soUSD',
+            tokenAmount: '37.32',
+            usd: 37.32,
+            status: 'claimed',
+            txHash: '0xabc',
+            chainId: 8453,
+          },
+        ],
+      }),
+    ).toBe(true);
+  });
+
+  it('refuses an answer missing what the screens read', () => {
+    expect(isCashbackAssetState(null)).toBe(false);
+    expect(isCashbackAssetState({ ...state(), assets: undefined })).toBe(false);
+    expect(isCashbackAssetState({ ...state(), copy: { pickerTitle: 3 } })).toBe(false);
+    expect(isCashbackAssetRewardsView({ ...rewards(), readyUsd: '47.32' })).toBe(false);
+    expect(isCashbackAssetRewardsView({ ...rewards(), claimable: [{ asset: 'USD' }] })).toBe(false);
+    expect(isCashbackAssetHistoryPage({ entries: null, nextCursor: null })).toBe(false);
+    expect(isCashbackAssetClaimResult({ claimId: 'c1', claimedUsd: 1 })).toBe(false);
   });
 });

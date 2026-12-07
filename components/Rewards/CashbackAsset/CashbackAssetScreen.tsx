@@ -7,7 +7,7 @@ import {
   View,
 } from 'react-native';
 import { Extrapolation, interpolate, useSharedValue } from 'react-native-reanimated';
-import Carousel from 'react-native-reanimated-carousel';
+import Carousel, { type ICarouselInstance } from 'react-native-reanimated-carousel';
 import Toast from 'react-native-toast-message';
 import * as Haptics from 'expo-haptics';
 import { type Href, Redirect, router } from 'expo-router';
@@ -202,6 +202,7 @@ function CashbackAssetPicker({
   const [index, setIndex] = useState(startIndex);
   const progress = useSharedValue(startIndex);
   const lastSettled = useRef(startIndex);
+  const carousel = useRef<ICarouselInstance>(null);
 
   const cardWidth = Math.min(Math.round(width * CARD_SHARE), CARD_MAX);
   const cardHeight = cashbackAssetCardHeight(cardWidth);
@@ -236,6 +237,12 @@ function CashbackAssetPicker({
     if (next === lastSettled.current) return;
     lastSettled.current = next;
     haptic('select');
+  };
+
+  // A dot pressed (or picked by keyboard): bring its card into view.
+  const showAsset = (next: number) => {
+    carousel.current?.scrollTo({ index: next, animated: true });
+    onSettle(next);
   };
 
   const confirm = () => {
@@ -280,10 +287,13 @@ function CashbackAssetPicker({
         {width > 0 ? (
           <Carousel
             key={`cashback-asset-${width}`}
+            ref={carousel}
             width={width}
             height={stageHeight}
             data={state.assets}
-            defaultIndex={startIndex}
+            // Remounted on a width change: open on the card in view, so what
+            // is shown and what Confirm saves stay the same asset.
+            defaultIndex={index}
             loop={false}
             pagingEnabled
             windowSize={5}
@@ -315,7 +325,11 @@ function CashbackAssetPicker({
           />
         ) : null}
         <View className="mt-4">
-          <CashbackAssetPagination count={state.assets.length} progress={progress} />
+          <CashbackAssetPagination
+            labels={state.assets.map(entry => entry.label)}
+            progress={progress}
+            onSelect={showAsset}
+          />
         </View>
       </View>
 

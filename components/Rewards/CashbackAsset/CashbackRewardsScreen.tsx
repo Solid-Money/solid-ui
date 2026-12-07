@@ -1,5 +1,13 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Redirect, router } from 'expo-router';
 import { ArrowUpRight, Check, ChevronRight, Clock } from 'lucide-react-native';
@@ -25,6 +33,7 @@ import {
   formatRewardUsd,
   formatTokenAmount,
   isCashbackRewardsEmpty,
+  joinNames,
 } from '@/lib/cashbackAsset';
 import { cn } from '@/lib/utils';
 
@@ -41,6 +50,8 @@ import type {
 
 const BRAND = '#94F27F';
 const AMBER = '#FFD151';
+/** The claim sheets' asset list takes at most this share of the window, then scrolls. */
+const CLAIM_LIST_MAX_SHARE = 0.4;
 
 type Claim = { scope: 'all' | 'asset'; asset?: CashbackAssetKey };
 type ClaimStage =
@@ -229,7 +240,14 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
         usd: plan.usd,
       },
       {
-        onSuccess: result => setSheet({ stage: 'success', result }),
+        // Nothing sent at all reads as the failure it is, with its retry;
+        // a partial failure shows what was sent and what is claimable again.
+        onSuccess: result =>
+          setSheet(
+            result.claimedUsd + result.processingUsd > 0
+              ? { stage: 'success', result }
+              : { stage: 'failure', plan },
+          ),
         onError: () => setSheet({ stage: 'failure', plan }),
       },
     );
@@ -566,7 +584,11 @@ function RewardRow({
   );
 }
 
-/** The assets in a claim, with their token amounts: rows only (no rules, as Eli's sheets), the caller frames them. */
+/**
+ * The assets in a claim, with their token amounts: rows only (no rules, as
+ * Eli's sheets), the caller frames them. A claim of many assets scrolls inside
+ * a capped height, so the total and the buttons below stay on screen.
+ */
 function ClaimList({
   rows,
 }: {
@@ -578,8 +600,14 @@ function ClaimList({
     usd: number;
   }[];
 }) {
+  const { height } = useWindowDimensions();
   return (
-    <>
+    <ScrollView
+      style={{ maxHeight: Math.round(height * CLAIM_LIST_MAX_SHARE) }}
+      showsVerticalScrollIndicator={false}
+      nestedScrollEnabled
+      bounces={false}
+    >
       {rows.map(row => (
         <View key={row.asset} className="flex-row items-center gap-3 px-4 py-3">
           <CashbackAssetIcon asset={row.asset} size={36} />
@@ -600,7 +628,7 @@ function ClaimList({
           </View>
         </View>
       ))}
-    </>
+    </ScrollView>
   );
 }
 
@@ -625,6 +653,7 @@ function ClaimSheet({
   if (sheet.stage === 'success') {
     const { result } = sheet;
     const sent = result.results.filter(entry => entry.status !== 'failed');
+    const failed = result.results.filter(entry => entry.status === 'failed');
     const amount = formatRewardUsd(result.claimedUsd + result.processingUsd);
     const transfer = sent.find(entry => entry.txHash && entry.chainId);
     const link = cashbackTxUrl(transfer?.chainId, transfer?.txHash);
@@ -651,6 +680,17 @@ function ClaimSheet({
               style={styles.regular}
             >
               {copy.processingNote}
+            </Text>
+          ) : null}
+          {result.failedUsd > 0 ? (
+            <Text
+              className="text-center text-[13px] leading-[18px] text-white/60"
+              style={styles.regular}
+            >
+              {fillCashbackAssetCopy(copy.claimPartialNote, {
+                amount: formatRewardUsd(result.failedUsd),
+                assets: joinNames(failed.map(entry => entry.label)),
+              })}
             </Text>
           ) : null}
           {link ? (

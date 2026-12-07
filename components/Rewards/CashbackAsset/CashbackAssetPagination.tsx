@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -27,23 +27,32 @@ function Segment({ index, progress }: { index: number; progress: SharedValue<num
 
 /**
  * The picker's dots: one per asset, the card in view's stretched and bright.
- * Follows the swipe as it happens, not only on settle.
+ * Follows the swipe as it happens, not only on settle. Each dot is also a
+ * button that brings its asset into view, so the picker works without a
+ * swipe: by keyboard on the web, and with a screen reader.
  */
 export default function CashbackAssetPagination({
-  count,
+  labels,
   progress,
+  onSelect,
 }: {
-  count: number;
+  /** One per asset, in the carousel's order: what each dot's button says. */
+  labels: string[];
   progress: SharedValue<number>;
+  onSelect: (index: number) => void;
 }) {
   return (
-    <View
-      className="flex-row items-center justify-center gap-1.5"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
-      {Array.from({ length: count }).map((_, index) => (
-        <Segment key={index} index={index} progress={progress} />
+    <View className="flex-row items-center justify-center gap-1.5">
+      {labels.map((label, index) => (
+        <Pressable
+          key={index}
+          onPress={() => onSelect(index)}
+          hitSlop={{ top: 12, bottom: 12, left: 3, right: 3 }}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+        >
+          <Segment index={index} progress={progress} />
+        </Pressable>
       ))}
     </View>
   );

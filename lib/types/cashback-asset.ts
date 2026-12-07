@@ -99,6 +99,7 @@ export interface CashbackAssetCopy {
   viewTransactionLabel: string;
   successButton: string;
   processingNote: string;
+  claimPartialNote: string;
   failureTitle: string;
   failureBody: string;
   retryLabel: string;

@@ -5,10 +5,14 @@ import {
   type AvailableCashbackAssetRewards,
   type AvailableCashbackAssetState,
   CASHBACK_ASSET_ERROR_CODES,
+  type CashbackAssetClaimResult,
   type CashbackAssetHistoryItem,
+  type CashbackAssetHistoryPage,
   type CashbackAssetKey,
   type CashbackAssetOption,
   type CashbackAssetRewardGroup,
+  type CashbackAssetRewardsView,
+  type CashbackAssetState,
 } from '@/lib/types/cashback-asset';
 
 /**
@@ -51,7 +55,12 @@ export const withAlpha = (hex: string, alpha: number): string =>
 export const fillCashbackAssetCopy = (
   template: string,
   values: Record<string, string | undefined>,
-): string => template.replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? '');
+): string =>
+  // A line the server left out reads as empty rather than throwing.
+  (typeof template === 'string' ? template : '').replace(
+    /\{(\w+)\}/g,
+    (_, name: string) => values[name] ?? '',
+  );
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -219,18 +228,27 @@ export interface CashbackAssetError {
   limitReached: boolean;
 }
 
+/**
+ * A failed response's JSON body, when it is an object. Anything else — not
+ * JSON, or JSON `null`, a string, a list — reads as no fields, leaving the
+ * status alone to go on.
+ */
+const readErrorBody = async (response: Response): Promise<Record<string, unknown>> => {
+  try {
+    const body: unknown = await response.clone().json();
+    return isRecord(body) ? body : {};
+  } catch {
+    return {};
+  }
+};
+
 /** Reads a thrown Response (or anything else) into what the screen can say. */
 export const readCashbackAssetError = async (error: unknown): Promise<CashbackAssetError> => {
   const fallback = 'Your cashback asset could not be changed. Please try again.';
   if (typeof Response === 'undefined' || !(error instanceof Response)) {
     return { status: null, code: null, message: fallback, resetsAt: null, limitReached: false };
   }
-  let body: { message?: unknown; code?: unknown; resetsAt?: unknown } = {};
-  try {
-    body = await error.clone().json();
-  } catch {
-    // Not JSON: the status alone.
-  }
+  const body = await readErrorBody(error);
   const code = typeof body.code === 'string' ? body.code : null;
   const message = typeof body.message === 'string' && body.message.trim() ? body.message : fallback;
   return {
@@ -386,15 +404,139 @@ export const readCashbackClaimError = async (error: unknown): Promise<CashbackCl
   if (typeof Response === 'undefined' || !(error instanceof Response)) {
     return { status: null, code: null, message: null };
   }
-  let body: { message?: unknown; code?: unknown } = {};
-  try {
-    body = await error.clone().json();
-  } catch {
-    // Not JSON: the status alone.
-  }
+  const body = await readErrorBody(error);
   return {
     status: error.status,
     code: typeof body.code === 'string' ? body.code : null,
     message: typeof body.message === 'string' && body.message.trim() ? body.message : null,
   };
 };
+
+// --- Response checks --------------------------------------------------------
+//
+// What the server sends is checked before the screens read it: a payload
+// missing a field they rely on fails the request (and shows its error state)
+// instead of throwing while rendering.
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): value is string => typeof value === 'string';
+const isAmount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+const isFlag = (value: unknown): value is boolean => typeof value === 'boolean';
+const isTextOrNull = (value: unknown) => value === null || isText(value);
+const isAmountOrNull = (value: unknown) => value === null || isAmount(value);
+const isListOf = (value: unknown, check: (entry: Record<string, unknown>) => boolean) =>
+  Array.isArray(value) && value.every(entry => isRecord(entry) && check(entry));
+const isCopy = (value: unknown) => isRecord(value) && Object.values(value).every(isText);
+
+const isOption = (entry: Record<string, unknown>) =>
+  isText(entry.key) &&
+  isText(entry.label) &&
+  isText(entry.description) &&
+  isText(entry.payoutToken) &&
+  isText(entry.color) &&
+  isAmountOrNull(entry.apyPercent) &&
+  isFlag(entry.feeFree) &&
+  isFlag(entry.available);
+
+export const isCashbackAssetState = (value: unknown): value is CashbackAssetState => {
+  if (!isRecord(value) || !isFlag(value.available)) return false;
+  if (!value.available) return true;
+  const { current, change, rules } = value;
+  return (
+    isRecord(current) &&
+    isText(current.asset) &&
+    isText(current.label) &&
+    isFlag(current.isDefault) &&
+    isTextOrNull(current.chosenAt) &&
+    isListOf(value.assets, isOption) &&
+    isCopy(value.copy) &&
+    isRecord(change) &&
+    isFlag(change.allowed) &&
+    isAmountOrNull(change.remaining) &&
+    isTextOrNull(change.resetsAt) &&
+    isRecord(rules) &&
+    isAmount(rules.fuseShare) &&
+    isAmount(rules.exampleUsd)
+  );
+};
+
+const isGroup = (entry: Record<string, unknown>) =>
+  isText(entry.asset) &&
+  isText(entry.label) &&
+  isText(entry.payoutToken) &&
+  isText(entry.tokenAmount) &&
+  isAmount(entry.usd) &&
+  isAmount(entry.count);
+
+export const isCashbackAssetRewardsView = (value: unknown): value is CashbackAssetRewardsView => {
+  if (!isRecord(value) || !isFlag(value.available)) return false;
+  if (!value.available) return true;
+  const { current } = value;
+  return (
+    isFlag(value.claimEnabled) &&
+    isAmount(value.minClaimUsd) &&
+    isAmount(value.maxClaimUsd) &&
+    isAmount(value.readyUsd) &&
+    isAmount(value.pendingUsd) &&
+    isAmount(value.processingUsd) &&
+    isRecord(current) &&
+    isText(current.asset) &&
+    isText(current.label) &&
+    isFlag(current.feeFree) &&
+    isAmount(current.userPercent) &&
+    isListOf(value.claimable, entry => isGroup(entry) && isFlag(entry.claimable)) &&
+    isListOf(
+      value.pending,
+      entry =>
+        isText(entry.asset) &&
+        isText(entry.label) &&
+        isText(entry.payoutToken) &&
+        isAmount(entry.usd) &&
+        isText(entry.reason) &&
+        isAmount(entry.count),
+    ) &&
+    isListOf(value.processing, isGroup) &&
+    isFlag(value.hasHistory) &&
+    isCopy(value.copy)
+  );
+};
+
+export const isCashbackAssetHistoryPage = (value: unknown): value is CashbackAssetHistoryPage =>
+  isRecord(value) &&
+  isTextOrNull(value.nextCursor) &&
+  isListOf(
+    value.entries,
+    entry =>
+      isText(entry.id) &&
+      isText(entry.source) &&
+      isText(entry.asset) &&
+      isText(entry.label) &&
+      isText(entry.payoutToken) &&
+      isAmount(entry.usd) &&
+      isTextOrNull(entry.tokenAmount) &&
+      isText(entry.status) &&
+      isText(entry.earnedAt) &&
+      isTextOrNull(entry.txHash) &&
+      isAmountOrNull(entry.chainId),
+  );
+
+export const isCashbackAssetClaimResult = (value: unknown): value is CashbackAssetClaimResult =>
+  isRecord(value) &&
+  isText(value.claimId) &&
+  isAmount(value.claimedUsd) &&
+  isAmount(value.processingUsd) &&
+  isAmount(value.failedUsd) &&
+  isListOf(
+    value.results,
+    entry =>
+      isText(entry.asset) &&
+      isText(entry.label) &&
+      isText(entry.payoutToken) &&
+      isText(entry.tokenAmount) &&
+      isAmount(entry.usd) &&
+      isText(entry.status) &&
+      isTextOrNull(entry.txHash) &&
+      isAmountOrNull(entry.chainId),
+  );

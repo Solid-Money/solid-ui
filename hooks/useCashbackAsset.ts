@@ -36,6 +36,32 @@ const HISTORY_PAGE = 30;
 const useSelectedUserId = () =>
   useUserStore(state => state.users.find(user => user.selected)?.userId);
 
+/** The account selected right now, read outside React. */
+const selectedUserIdNow = () => useUserStore.getState().users.find(user => user.selected)?.userId;
+
+/** The user switched accounts while a change or claim was being sent. */
+export class CashbackAssetAccountChangedError extends Error {
+  constructor() {
+    super('The account changed before the request was sent');
+    this.name = 'CashbackAssetAccountChangedError';
+  }
+}
+
+/**
+ * `request`, sent only while the account that started it is still the
+ * selected one. Request headers carry the selected account's token at the
+ * moment each attempt goes out, so a retry after a token refresh must not
+ * pair this account's change or claim with another account's credentials.
+ */
+const sendForStartingAccount = <T>(request: () => Promise<T>): Promise<T> => {
+  const startedFor = selectedUserIdNow();
+  return withRefreshToken(() =>
+    startedFor && selectedUserIdNow() === startedFor
+      ? request()
+      : Promise.reject(new CashbackAssetAccountChangedError()),
+  );
+};
+
 /**
  * The cashback asset picker (T-505): which assets the user may take their
  * cashback and referral rewards in, their current one, the month's change
@@ -69,15 +95,26 @@ export const useCashbackAsset = ({ enabled = true }: { enabled?: boolean } = {})
  * user who has it and has never picked, carrying where to go after it;
  * everyone else goes straight on. While the picker's state is still loading,
  * or could not be read, the step is skipped rather than holding up the card.
+ *
+ * The state is read from the cache when the card is created, not when the
+ * button was pressed: a picker read that lands while the card is being made
+ * still counts.
  */
 export const useCardOnboardingCashbackStep = ({ enabled = true }: { enabled?: boolean } = {}) => {
-  const { state } = useCashbackAsset({ enabled });
+  const queryClient = useQueryClient();
+  const userId = useSelectedUserId();
+  // Keeps the picker's read running so it is in the cache by then.
+  useCashbackAsset({ enabled });
   return useCallback(
-    (next: 'card' | 'activate', fallback: Href): Href =>
-      enabled && state && state.current.chosenAt === null
+    (next: 'card' | 'activate', fallback: Href): Href => {
+      if (!enabled) return fallback;
+      const read = queryClient.getQueryState<CashbackAssetState>(cashbackAssetQueryKey(userId));
+      const state = read?.status === 'success' ? read.data : undefined;
+      return state?.available && state.current.chosenAt === null
         ? ({ pathname: path.CARD_CASHBACK_ASSET as string, params: { next } } as Href)
-        : fallback,
-    [enabled, state],
+        : fallback;
+    },
+    [enabled, queryClient, userId],
   );
 };
 
@@ -98,8 +135,10 @@ export const useChooseCashbackAsset = () => {
       /** The user had never picked: this is their first pick. */
       firstPick: boolean;
       source: CashbackAssetPickerSource;
-    }) => withRefreshToken(() => chooseCashbackAsset(asset)),
-    onSuccess: (next, { asset, from, firstPick, source }) => {
+    }) => sendForStartingAccount(() => chooseCashbackAsset(asset)),
+    onSuccess: async (next, { asset, from, firstPick, source }) => {
+      // A picker read that started before the change must not land after it.
+      await queryClient.cancelQueries({ queryKey: cashbackAssetQueryKey(userId), exact: true });
       queryClient.setQueryData(cashbackAssetQueryKey(userId), next);
       // The rewards screen names the current asset and its share.
       void queryClient.invalidateQueries({ queryKey: cashbackRewardsQueryKey(userId) });
@@ -189,7 +228,7 @@ export const useClaimCashbackAssetRewards = () => {
       assets: CashbackAssetKey[] | undefined;
       scope: 'all' | 'asset';
       usd: number;
-    }) => withRefreshToken(() => claimCashbackAssetRewards(assets)),
+    }) => sendForStartingAccount(() => claimCashbackAssetRewards(assets)),
     onMutate: ({ assets, scope, usd }) => {
       track(TRACKING_EVENTS.CASHBACK_ASSET_CLAIM_STARTED, { scope, assets, usd });
     },

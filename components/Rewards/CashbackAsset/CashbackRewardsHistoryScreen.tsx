@@ -134,26 +134,34 @@ function History({ copy }: { copy: CashbackAssetCopy }) {
           const active = entry === filter;
           return (
             <Pressable
-              // Keyed by state: on web a changed class can keep the old one beside it.
-              key={`${entry}-${active ? 'on' : 'off'}`}
+              // A stable key: the control a keyboard user just pressed keeps focus.
+              key={entry}
               onPress={() => setFilter(entry)}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
-              className={cn(
-                'h-9 justify-center rounded-full px-4',
-                active ? 'bg-white' : 'bg-white/10 active:opacity-80',
-              )}
+              className="rounded-full active:opacity-80"
             >
-              <Text
+              {/* Its look is keyed by state instead: on web a changed class can
+                  keep the old one beside it. */}
+              <View
+                key={active ? 'on' : 'off'}
                 className={
                   active
-                    ? 'text-[14px] font-medium text-black'
-                    : 'text-[14px] font-medium text-white'
+                    ? 'h-9 justify-center rounded-full bg-white px-4'
+                    : 'h-9 justify-center rounded-full bg-white/10 px-4'
                 }
-                style={styles.medium}
               >
-                {filterLabel[entry]}
-              </Text>
+                <Text
+                  className={
+                    active
+                      ? 'text-[14px] font-medium text-black'
+                      : 'text-[14px] font-medium text-white'
+                  }
+                  style={styles.medium}
+                >
+                  {filterLabel[entry]}
+                </Text>
+              </View>
             </Pressable>
           );
         })}
@@ -216,6 +224,20 @@ function History({ copy }: { copy: CashbackAssetCopy }) {
             history.isFetchingNextPage ? (
               <View className="py-6">
                 <ActivityIndicator color="#FFFFFF" />
+              </View>
+            ) : history.isFetchNextPageError ? (
+              // The rows already loaded stay; older ones failed, and say so.
+              <View className="items-center gap-3 py-6">
+                <Text className="text-center text-[14px] text-white/60" style={styles.regular}>
+                  Older rewards could not be loaded.
+                </Text>
+                <Button
+                  variant="secondary"
+                  className="rounded-[30px] px-6"
+                  onPress={() => void history.fetchNextPage()}
+                >
+                  <Text>Try again</Text>
+                </Button>
               </View>
             ) : null
           }
