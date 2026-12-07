@@ -17,6 +17,7 @@ import {
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { getStockVault, isStockVaultType } from '@/constants/stockVaults';
+import { ACCESSIBILITY_TEXT_SCALE } from '@/lib/dynamicType';
 import { formatTokenAmount } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
 import { cn, formatNumber } from '@/lib/utils';
@@ -47,46 +48,48 @@ const Stat = ({
   value,
   label,
   positive,
+  stacked,
 }: {
   /** Undefined while it loads. */
   value: string | undefined;
   label: string;
   positive?: boolean;
+  stacked: boolean;
 }) => (
-  <View className="flex-1 items-center gap-[3px] px-1">
+  <View className={cn('items-center gap-[3px] px-2', stacked ? 'py-3' : 'flex-1')}>
     {value === undefined ? (
       <Skeleton className="h-[22px] w-16 rounded-md bg-white/10" />
     ) : (
       <Text
         className={cn(
-          'text-[17px] font-semibold leading-[22px]',
+          'w-full text-center text-[17px] font-semibold leading-[22px]',
           positive ? 'text-[#94F27F]' : 'text-white',
         )}
         numberOfLines={1}
+        adjustsFontSizeToFit
       >
         {value}
       </Text>
     )}
-    <Text className="text-[13px] leading-[17px] text-white/50" numberOfLines={1}>
-      {label}
-    </Text>
+    <Text className="text-center text-[13px] leading-[17px] text-white/50">{label}</Text>
   </View>
 );
-
-const StatDivider = () => <View className="h-9 w-px bg-[#2A2A2A]" />;
 
 const RefreshedStat = ({
   value,
   label,
+  stacked,
 }: {
   /** Undefined while it loads. */
   value: string | undefined;
   label: string;
+  stacked: boolean;
 }) => (
-  <View className="min-w-0 flex-1 items-center justify-center gap-2.5 px-2">
+  <View
+    className={cn('min-w-0 items-center justify-center gap-2.5 px-2 py-2', !stacked && 'flex-1')}
+  >
     <Text
       className="max-w-full text-center text-[16px] font-normal leading-5 text-white/70"
-      numberOfLines={1}
       style={styles.statLabel}
     >
       {label}
@@ -97,6 +100,7 @@ const RefreshedStat = ({
       <Text
         className="max-w-full text-center text-[26px] font-semibold leading-8 text-white web:[font-synthesis:none]"
         numberOfLines={1}
+        adjustsFontSizeToFit
         style={styles.statValue}
       >
         {value}
@@ -114,10 +118,12 @@ const ProductRow = ({
   product,
   isLoading,
   onPress,
+  stacked,
 }: {
   product: EarnProduct;
   isLoading: boolean;
   onPress: () => void;
+  stacked: boolean;
 }) => {
   const name = yieldProductName(product.type);
   const token = yieldVault(product.type).vaultToken;
@@ -141,11 +147,17 @@ const ProductRow = ({
       accessibilityRole="button"
       accessibilityLabel={`Open ${name}`}
       onPress={onPress}
-      className="flex-row items-center gap-3 px-4 py-[14px] active:bg-white/5"
+      className={cn(
+        'gap-3 px-4 py-[14px] active:bg-white/5',
+        stacked ? 'items-start' : 'flex-row items-center',
+      )}
     >
       <YieldIcon vaultType={product.type} />
-      <View className="min-w-0 flex-1 items-start gap-[5px]">
-        <Text className="text-[16px] font-semibold leading-5 text-white" numberOfLines={1}>
+      <View className={cn('min-w-0 items-start gap-[5px]', !stacked && 'flex-1')}>
+        <Text
+          className="text-[16px] font-semibold leading-5 text-white"
+          numberOfLines={stacked ? undefined : 1}
+        >
           {name}
         </Text>
         <ApyTag
@@ -157,13 +169,17 @@ const ProductRow = ({
       {isLoading ? (
         <Skeleton className="h-5 w-20 rounded-md bg-white/10" />
       ) : funded ? (
-        <View className="shrink-0 items-end gap-[5px]">
-          <Text className="text-[16px] font-semibold leading-5 text-white">
+        <View className={cn('gap-[5px]', stacked ? 'w-full items-start' : 'shrink-0 items-end')}>
+          <Text
+            className={cn('text-[16px] font-semibold leading-5 text-white', stacked && 'w-full')}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
             {formatYieldAmount((value ?? 0) > 0 ? value : undefined, product.type)}
           </Text>
           <View className="flex-row items-center gap-1">
             {locked ? <LockIcon /> : null}
-            <Text className="text-[13px] leading-[17px] text-white/50" numberOfLines={1}>
+            <Text className="shrink text-[13px] leading-[17px] text-white/50">
               {locked ? `${formatNumber(product.lockedFuse ?? 0, 0)} FUSE locked` : holding}
             </Text>
           </View>
@@ -220,6 +236,8 @@ export default function EarnView({
 }: EarnViewProps) {
   const yields = products.filter(product => !isStockVaultType(product.type));
   const { fontScale } = useWindowDimensions();
+  const stacked = fontScale >= ACCESSIBILITY_TEXT_SCALE;
+  const statDivider = stacked ? 'h-px w-full' : 'w-px';
   const isFunded = !isLoading && (total ?? 0) > 0;
   const showStartEarning = !isLoading && !isFunded;
   const totalEarnedLabel = !isFunded
@@ -277,14 +295,17 @@ export default function EarnView({
         }
       />
 
-      <View className="mx-auto mt-6 w-full max-w-[419px] gap-6 px-4 pb-[140px] web:md:max-w-[40rem]">
+      <View
+        key={fontScale}
+        className="mx-auto mt-6 w-full max-w-[419px] gap-6 px-4 pb-[140px] web:md:max-w-[40rem]"
+      >
         {uiRefresh ? (
           <>
             <GreenStatsCard>
-              <View className="min-h-24 flex-row">
-                <RefreshedStat value={totalEarnedLabel} label="Total earned" />
-                <View className="w-px bg-white/10" />
-                <RefreshedStat value={past30Label} label="Last 30 days" />
+              <View className={cn('min-h-24', !stacked && 'flex-row')}>
+                <RefreshedStat value={totalEarnedLabel} label="Total earned" stacked={stacked} />
+                <View className={cn(statDivider, 'bg-white/10')} />
+                <RefreshedStat value={past30Label} label="Last 30 days" stacked={stacked} />
               </View>
               {boost}
             </GreenStatsCard>
@@ -293,20 +314,27 @@ export default function EarnView({
         ) : (
           <View className="gap-3">
             <Text className="text-[16px] leading-5 text-white/50">Balances</Text>
-            <View className="flex-row items-center rounded-[20px] bg-[#1C1C1C] py-4">
+            <View
+              className={cn(
+                'rounded-[20px] bg-[#1C1C1C] py-4',
+                !stacked && 'flex-row items-center',
+              )}
+            >
               <Stat
                 value={totalEarnedLabel}
                 label="Total earned"
                 positive={isFunded && (totalEarned ?? 0) > 0}
+                stacked={stacked}
               />
-              <StatDivider />
+              <View className={cn(statDivider, 'bg-[#2A2A2A]', !stacked && 'h-9')} />
               <Stat
                 value={past30Label}
                 label="Last 30 days"
                 positive={isFunded && (past30 ?? 0) > 0}
+                stacked={stacked}
               />
-              <StatDivider />
-              <Stat value="Daily" label="Interest added" />
+              <View className={cn(statDivider, 'bg-[#2A2A2A]', !stacked && 'h-9')} />
+              <Stat value="Daily" label="Interest added" stacked={stacked} />
             </View>
           </View>
         )}
@@ -320,6 +348,7 @@ export default function EarnView({
                 <ProductRow
                   product={product}
                   isLoading={isLoading}
+                  stacked={stacked}
                   onPress={() => onOpenProduct(product.type)}
                 />
               </Fragment>

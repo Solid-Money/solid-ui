@@ -1,5 +1,5 @@
 import { Fragment, ReactNode, useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Platform, Pressable, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Href, router } from 'expo-router';
@@ -107,6 +107,7 @@ export function AssetsOverview({
   /** Each stock's price and day, for the Stocks group's "+1.24% today". */
   stockQuotes?: Partial<Record<StockVaultType, StockQuote>>;
 }) {
+  const { fontScale } = useWindowDimensions();
   const [expanded, setExpanded] = useState<Record<HoldingKind, boolean>>({
     stable: false,
     crypto: false,
@@ -227,8 +228,11 @@ export function AssetsOverview({
       onRefresh={Platform.OS === 'web' ? undefined : refetchAll}
       refreshing={isRefreshing}
     >
-      <View className="mx-auto w-full max-w-[419px] gap-[24px] px-[16px] pb-[140px] pt-[24px] web:md:max-w-[40rem]">
-        <View className="h-[50px] flex-row items-center justify-between px-[2px]">
+      <View
+        key={fontScale}
+        className="mx-auto w-full max-w-[419px] gap-[24px] px-[16px] pb-[140px] pt-[24px] web:md:max-w-[40rem]"
+      >
+        <View className="min-h-[50px] flex-row items-center justify-between px-[2px]">
           <Pressable
             onPress={goBack}
             accessibilityRole="button"
@@ -241,7 +245,7 @@ export function AssetsOverview({
               contentFit="contain"
             />
           </Pressable>
-          <Text className="text-[18px] font-semibold text-white">Assets</Text>
+          <Text className="shrink text-center text-[18px] font-semibold text-white">Assets</Text>
           <View className="h-[50px] w-[50px] shrink-0" />
         </View>
 

@@ -1,8 +1,9 @@
 import { ReactNode } from 'react';
-import { Pressable, PressableProps, StyleSheet, View } from 'react-native';
+import { Pressable, PressableProps, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Text } from '@/components/ui/text';
-import { formatBalanceUSD } from '@/lib/utils';
+import { ACCESSIBILITY_TEXT_SCALE } from '@/lib/dynamicType';
+import { cn, formatBalanceUSD } from '@/lib/utils';
 
 export const HIDDEN_AMOUNT = '••••';
 export const assetAmountLabel = (amount: number | undefined, hidden = false) =>
@@ -43,16 +44,21 @@ export default function AssetRow({
   accessibilityLabel?: string;
   accessibilityState?: PressableProps['accessibilityState'];
 }) {
+  const { fontScale } = useWindowDimensions();
+  const stacked = fontScale >= ACCESSIBILITY_TEXT_SCALE;
   const titleClassName = `text-[16px] font-semibold text-white${summary ? ' web:[font-synthesis:none]' : ''}`;
-  const rowClassName = 'flex-row items-center gap-[12px] px-[16px] py-[14px]';
+  const rowClassName = cn(
+    'gap-[12px] px-[16px] py-[14px]',
+    stacked ? 'items-start' : 'flex-row items-center',
+  );
   const content = (
     <>
       {icon}
-      <View className="min-w-0 flex-1 gap-[3px]">
+      <View className={cn('min-w-0 gap-[3px]', stacked ? 'w-full' : 'flex-1')}>
         <View className="flex-row flex-wrap items-center gap-x-[6px] gap-y-[2px]">
           <Text
             className={titleClassName}
-            numberOfLines={1}
+            numberOfLines={stacked ? undefined : 1}
             style={summary ? styles.summaryTitle : undefined}
           >
             {title}
@@ -68,7 +74,7 @@ export default function AssetRow({
         {subtitle && (
           <Text
             className="text-[14px] font-normal text-white/60"
-            numberOfLines={summary ? 1 : undefined}
+            numberOfLines={summary && !stacked ? 1 : undefined}
             style={summary ? styles.summarySubtitle : undefined}
           >
             {subtitle}
@@ -76,7 +82,7 @@ export default function AssetRow({
         )}
       </View>
       {trailing ?? (
-        <View className="shrink-0 items-end gap-[3px]">
+        <View className={cn('gap-[3px]', stacked ? 'w-full items-start' : 'shrink-0 items-end')}>
           <Text className={titleClassName} style={summary ? styles.summaryTitle : undefined}>
             {assetAmountLabel(value, hidden)}
           </Text>

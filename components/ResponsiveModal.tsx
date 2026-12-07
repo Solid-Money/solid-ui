@@ -147,7 +147,7 @@ const ResponsiveModal = ({
   mobileTopOffset,
 }: ResponsiveModalProps) => {
   const { isScreenMedium } = useDimension();
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isNativeSmall = Platform.OS !== 'web' && !isScreenMedium;
   const showGradientHeader = gradientHeader && !isScreenMedium;
@@ -309,7 +309,9 @@ const ResponsiveModal = ({
                   >
                     {titleIcon}
                     <DialogTitle
+                      key={Platform.OS === 'ios' ? fontScale : undefined}
                       numberOfLines={1}
+                      adjustsFontSizeToFit={fontScale > 1}
                       className={cn(
                         'native:text-2xl shrink text-center text-xl font-semibold',
                         compactHeader && 'native:text-xl',

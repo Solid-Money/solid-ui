@@ -19,6 +19,7 @@ jest.mock('expo-router', () => ({
 jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/lib/assets', () => ({ getAsset: (path: string) => path }));
 jest.mock('@/hooks/usePortfolio', () => ({ usePortfolio: jest.fn() }));
+jest.mock('@/hooks/useStockPrices', () => ({ useStockPrices: jest.fn() }));
 jest.mock('@/hooks/useActivityRefresh', () => ({ useActivityRefresh: jest.fn() }));
 jest.mock('@/hooks/useWirexBankAccounts', () => ({ useWirexUnifiedBalances: jest.fn() }));
 jest.mock('@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures', () => ({

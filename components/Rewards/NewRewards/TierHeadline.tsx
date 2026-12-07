@@ -47,12 +47,17 @@ const TierHeadline = ({ tier, points, trial, onPressTier }: TierHeadlineProps) =
         </View>
       }
       value={
-        <Text className="font-semibold" style={BALANCE_VALUE_STYLE}>
+        <Text
+          className="w-full text-center font-semibold"
+          style={BALANCE_VALUE_STYLE}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+        >
           {tierName}
         </Text>
       }
       badge={
-        <View className="max-w-full flex-row items-stretch justify-center gap-2">
+        <View className="max-w-full flex-row flex-wrap items-stretch justify-center gap-2">
           {activeTrial && <TierTrialPill trial={activeTrial} variant="paired" />}
           <View
             className={cn(

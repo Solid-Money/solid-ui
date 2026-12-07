@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
@@ -14,6 +14,7 @@ import { useCashbackDetails } from '@/hooks/useCashbackDetails';
 import { useRewardsUserData } from '@/hooks/useRewards';
 import { useUnfinishedSpendModeSwitch } from '@/hooks/useUnfinishedSpendModeSwitch';
 import { CASHBACK_EARNED_COLOR } from '@/lib/cashbackProgress';
+import { ACCESSIBILITY_TEXT_SCALE, LARGE_TEXT_SCALE } from '@/lib/dynamicType';
 import { resolveUserCashbackRate, TIER_CASHBACK_RATES } from '@/lib/tierCashback';
 import { RewardsTier } from '@/lib/types';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
@@ -44,6 +45,9 @@ const HomeSpendCashbackTiles = ({
   variant = 'home',
 }: HomeSpendCashbackTilesProps) => {
   const isCardTab = variant === 'card';
+  const { fontScale } = useWindowDimensions();
+  const largeText = fontScale >= LARGE_TEXT_SCALE;
+  const stacked = fontScale >= ACCESSIBILITY_TEXT_SCALE;
   const [tileWidth, setTileWidth] = useState(TILE_ARTWORK_WIDTH);
   const tilePadding = tileWidth < 160 ? 12 : tileWidth < 180 ? 16 : 20;
   // Web Text truncates instead of auto-fitting. Keep the full captions visible
@@ -77,8 +81,11 @@ const HomeSpendCashbackTiles = ({
   const modeLabel = spendLabel ?? `${SPEND_MODE_COPY[figures.mode].label} mode`;
 
   return (
-    <View style={styles.row}>
-      <View style={styles.slot} onLayout={event => setTileWidth(event.nativeEvent.layout.width)}>
+    <View key={fontScale} style={[styles.row, stacked && styles.stackedRow]}>
+      <View
+        style={!stacked && styles.slot}
+        onLayout={event => setTileWidth(event.nativeEvent.layout.width)}
+      >
         <Pressable
           accessibilityRole={figures.canChangeMode ? 'button' : undefined}
           accessibilityLabel={`${modeLabel}. ${behindLabel ? `The change did not finish: part of your balance is still on ${behindLabel}. Open to finish it. ` : ''}Available to spend: ${figures.isLoading ? 'Loading' : available}`}
@@ -106,7 +113,7 @@ const HomeSpendCashbackTiles = ({
           </View>
           <View style={[styles.modeChip, isCardTab && styles.plainChip]}>
             <Text
-              numberOfLines={1}
+              numberOfLines={largeText ? undefined : 1}
               style={[
                 styles.chipText,
                 isCardTab && styles.plainChipText,
@@ -124,19 +131,13 @@ const HomeSpendCashbackTiles = ({
             {figures.isLoading ? (
               <Skeleton style={styles.amountSkeleton} />
             ) : (
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.7}
-                style={styles.amount}
-              >
+              <Text numberOfLines={1} adjustsFontSizeToFit style={styles.amount}>
                 {available}
               </Text>
             )}
             <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
+              numberOfLines={largeText ? undefined : 1}
+              adjustsFontSizeToFit={!largeText}
               style={captionStyle}
             >
               Available to spend
@@ -144,7 +145,7 @@ const HomeSpendCashbackTiles = ({
           </View>
         </Pressable>
       </View>
-      <View style={styles.slot}>
+      <View style={!stacked && styles.slot}>
         <CashbackDetailsSheet
           triggerContainerClassName=""
           cashbackRate={rate}
@@ -176,7 +177,7 @@ const HomeSpendCashbackTiles = ({
               </View>
               <View style={[styles.cashbackChip, isCardTab && styles.plainChip]}>
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={largeText ? undefined : 1}
                   style={[
                     styles.chipText,
                     isCardTab && styles.plainChipText,
@@ -188,17 +189,15 @@ const HomeSpendCashbackTiles = ({
               </View>
               <View>
                 <Text
-                  numberOfLines={2}
+                  numberOfLines={1}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.7}
                   style={[styles.amount, styles.cashbackAmount]}
                 >
                   {monthlyCashbackLabel === undefined ? '—' : `+${monthlyCashbackLabel}`}
                 </Text>
                 <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.8}
+                  numberOfLines={largeText ? undefined : 1}
+                  adjustsFontSizeToFit={!largeText}
                   style={captionStyle}
                 >
                   Cashback this month
@@ -214,11 +213,13 @@ const HomeSpendCashbackTiles = ({
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 20, paddingHorizontal: 18 },
+  stackedRow: { flexDirection: 'column', gap: 12 },
   slot: { flex: 1, minWidth: 0 },
   tile: {
     borderRadius: 20,
-    height: 160,
+    gap: 8,
     justifyContent: 'space-between',
+    minHeight: 160,
     minWidth: 0,
     overflow: 'hidden',
     padding: 20,
@@ -238,6 +239,7 @@ const styles = StyleSheet.create({
     borderRadius: 100,
     flexDirection: 'row',
     gap: 4,
+    maxWidth: '100%',
     paddingLeft: 12,
     paddingRight: 8,
     paddingVertical: 5,
@@ -246,6 +248,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     backgroundColor: 'rgba(255,255,255,0.1)',
     borderRadius: 100,
+    maxWidth: '100%',
     paddingLeft: 12,
     paddingRight: 11,
     paddingVertical: 5,
@@ -256,7 +259,13 @@ const styles = StyleSheet.create({
     paddingRight: 0,
     paddingVertical: 0,
   },
-  chipText: { color: '#FFFFFF', fontFamily: 'MonaSans_500Medium', fontSize: 14, lineHeight: 20 },
+  chipText: {
+    color: '#FFFFFF',
+    flexShrink: 1,
+    fontFamily: 'MonaSans_500Medium',
+    fontSize: 14,
+    lineHeight: 20,
+  },
   plainChipText: { fontSize: 16, lineHeight: 22 },
   compactChipText: { fontSize: 12 },
   unfinishedChipText: { color: '#E8A33D' },
