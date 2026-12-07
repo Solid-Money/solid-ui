@@ -1,4 +1,7 @@
 import {
+  ADD_REFERRER_WINDOW_DAYS,
+  addReferrerCaption,
+  addReferrerDeadline,
   asFriendProgressLine,
   asFriendReversedLine,
   bigSpenderStepLine,
@@ -555,5 +558,45 @@ describe('debtLine', () => {
   it('never shows a date', () => {
     const line = debtLine({ remainingUsd: 10, reversedCount: 1 }) ?? '';
     expect(line).not.toMatch(/\d{4}|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|day/);
+  });
+});
+
+describe('addReferrerDeadline', () => {
+  const signedUp = '2026-10-25T12:00:00Z';
+  const at = (days: number) => Date.parse(signedUp) + days * 24 * 60 * 60 * 1000;
+
+  it('gives the end of the window to a new user without a referrer', () => {
+    const deadline = addReferrerDeadline({ createdAt: signedUp, hasReferrer: false }, at(3));
+    expect(deadline?.toISOString()).toBe('2026-11-01T12:00:00.000Z');
+    expect(ADD_REFERRER_WINDOW_DAYS).toBe(7);
+  });
+
+  it('is open until the last moment of the window and closed from then on', () => {
+    const input = { createdAt: signedUp, hasReferrer: false };
+    expect(addReferrerDeadline(input, at(7) - 1)).not.toBeNull();
+    expect(addReferrerDeadline(input, at(7))).toBeNull();
+    expect(addReferrerDeadline(input, at(30))).toBeNull();
+  });
+
+  it('is closed to someone who already has a referrer', () => {
+    expect(addReferrerDeadline({ createdAt: signedUp, hasReferrer: true }, at(1))).toBeNull();
+  });
+
+  it('is closed when the sign-up date is missing or unreadable', () => {
+    expect(addReferrerDeadline({ createdAt: undefined, hasReferrer: false }, at(1))).toBeNull();
+    expect(addReferrerDeadline({ createdAt: null, hasReferrer: false }, at(1))).toBeNull();
+    expect(addReferrerDeadline({ createdAt: 'not a date', hasReferrer: false }, at(1))).toBeNull();
+  });
+
+  it('accepts a Date as the sign-up date', () => {
+    const input = { createdAt: new Date(signedUp), hasReferrer: false };
+    expect(addReferrerDeadline(input, at(6))).not.toBeNull();
+  });
+
+  it('words the caption with the last day', () => {
+    // Midday UTC is the same calendar day from UTC-11 to UTC+11, wherever CI runs.
+    expect(addReferrerCaption(new Date('2026-11-01T12:00:00Z'))).toBe(
+      'Invited by a friend? Enter their code by 1 Nov.',
+    );
   });
 });

@@ -10,6 +10,7 @@ import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { addReferrer, fetchPoints } from '@/lib/api';
 import { isSafeServerMessage, normalizeErrorAsync } from '@/lib/errors';
+import { usePointsStore } from '@/store/usePointsStore';
 
 export default function AddReferrer() {
   const [code, setCode] = useState('');
@@ -40,6 +41,8 @@ export default function AddReferrer() {
     setError('');
     try {
       await addReferrer(code);
+      // So the "Add a referrer" entry on Invite friends goes away at once.
+      void usePointsStore.getState().fetchPoints({ force: true });
       router.push(path.REWARDS);
     } catch (error: any) {
       console.error(error);
