@@ -568,6 +568,11 @@ export const useStocksTurnOn = () => {
      * replace: right after a move, the invalidated pre-move snapshot still reads `needs-move`.
      */
     isRefreshing: isConfigured && !!safeAddress && query.isFetching,
+    /**
+     * The latest read of the two cores failed. `status` may then be the snapshot it failed to
+     * replace, so nothing should act on it unasked.
+     */
+    hasStatusError: isConfigured && !!safeAddress && query.isError,
     phase,
     blocker,
     error,

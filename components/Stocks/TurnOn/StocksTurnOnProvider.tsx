@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { InteractionManager } from 'react-native';
 
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useStocksTurnOn } from '@/hooks/useStocksTurnOn';
@@ -47,10 +46,11 @@ const noop = () => {};
  * move to. Otherwise the sheet opens, and what was tapped opens from its success screen. "Not now"
  * changes nothing, and the next stock tap asks again.
  *
- * With `promptOnOpen`, the sheet also opens once by itself when the screen mounts, as soon as the
- * status says the Safe still has to turn Stocks on. It waits for the status: a Safe already on v3,
- * a build without the v3 core, a user outside the cohort, or a status read that failed never sees
- * it. "Not now" leaves the user on the screen.
+ * With `promptOnOpen`, the sheet also opens once by itself while the screen is open, as soon as
+ * the status says the Safe still has to turn Stocks on. It waits for the status: a Safe already on
+ * v3, a build without the v3 core, a user outside the cohort, or a status read that failed never
+ * sees it. "Not now" leaves the user on the screen. The screen passes `promptOnOpen` only while it
+ * may present (focused, its transition over); until then the prompt waits.
  */
 export const StocksTurnOnProvider = ({
   children,
@@ -64,7 +64,11 @@ export const StocksTurnOnProvider = ({
   const intentRef = useRef<StocksGateIntent | null>(null);
   intentRef.current = intent;
 
-  const { status, isRefreshing, reset } = turnOn;
+  const { status, isRefreshing, hasStatusError, reset } = turnOn;
+
+  // Whether the sheet has opened on this mount, for the open prompt: once a tap has asked, it
+  // never asks by itself, even after that sheet was dismissed.
+  const hasPromptedRef = useRef(false);
 
   const requireStocks = useCallback<RequireStocks>(
     next => {
@@ -72,6 +76,7 @@ export const StocksTurnOnProvider = ({
         next.action();
         return;
       }
+      hasPromptedRef.current = true;
       reset();
       setIntent(next);
       track(TRACKING_EVENTS.STOCKS_TURN_ON_PROMPTED, { source: next.source, status });
@@ -105,31 +110,22 @@ export const StocksTurnOnProvider = ({
   }, [intent, status, turnOn.phase, continueToIntent]);
 
   // The open prompt, decided once per mount by the first status that answers with no read in
-  // flight: a screen opened from a move's success button mounts on the invalidated pre-move
-  // snapshot, and must wait for the refetch rather than ask again. It is held until the
-  // navigation into the screen has settled: from a cached status it could otherwise present the
-  // sheet mid-transition.
+  // flight and none failed: a screen opened from a move's success button mounts on the
+  // invalidated pre-move snapshot, and a refetch that fails keeps it, so neither may ask. Buy
+  // still asks from such a status, and can be tried again.
   const openPromptRef = useRef(promptOnOpen);
   openPromptRef.current = promptOnOpen;
   const openPromptDecidedRef = useRef(false);
   const hasOpenPrompt = promptOnOpen !== undefined;
   useEffect(() => {
-    if (!hasOpenPrompt || openPromptDecidedRef.current || status === undefined || isRefreshing)
-      return;
-    if (status === 'on') {
-      openPromptDecidedRef.current = true;
-      return;
-    }
-    const task = InteractionManager.runAfterInteractions(() => {
-      const prompt = openPromptRef.current;
-      if (openPromptDecidedRef.current || !prompt) return;
-      openPromptDecidedRef.current = true;
-      // A tap that already opened the sheet (Buy while the status loaded) has asked.
-      if (intentRef.current) return;
-      requireStocks({ ...prompt, action: noop });
-    });
-    return () => task.cancel();
-  }, [hasOpenPrompt, status, isRefreshing, requireStocks]);
+    const prompt = openPromptRef.current;
+    if (!prompt || openPromptDecidedRef.current) return;
+    if (status === undefined || isRefreshing || hasStatusError) return;
+    openPromptDecidedRef.current = true;
+    // On already, or a tap has asked on this mount (Buy while the status loaded).
+    if (status === 'on' || hasPromptedRef.current) return;
+    requireStocks({ ...prompt, action: noop });
+  }, [hasOpenPrompt, status, isRefreshing, hasStatusError, requireStocks]);
 
   const value = useMemo(() => requireStocks, [requireStocks]);
 
