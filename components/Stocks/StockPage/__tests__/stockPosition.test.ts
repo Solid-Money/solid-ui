@@ -119,6 +119,31 @@ describe('stockCostBasis', () => {
     expect(stockUnrealizedReturn(basis, 5, 300)).toEqual({ gainUsd: 100, gainPercent: 20 });
   });
 
+  it('counts duplicate activity records for the same purchase and sale once', () => {
+    const purchase = { ...buy('USDC', '600', '3', '100'), hash: '0x123' };
+    const sale = event({
+      hash: '0x456',
+      timestamp: '200',
+      metadata: { inputToken: 'AAPLc', inputAmount: '1', outputToken: 'USDC' },
+    });
+    const saleTransfer = event({
+      hash: sale.hash,
+      timestamp: '200',
+      type: TransactionType.SEND,
+      symbol: 'AAPLc',
+      amount: '1',
+    });
+
+    const basis = stockCostBasis(AAPL, [
+      saleTransfer,
+      sale,
+      purchase,
+      { ...purchase, clientTxId: 'duplicate-purchase' },
+    ]);
+
+    expect(basis).toEqual({ averagePrice: 200, units: 2, buys: 1 });
+  });
+
   it('keeps a closed position closed when tokens are received later', () => {
     const send = event({
       timestamp: '200',

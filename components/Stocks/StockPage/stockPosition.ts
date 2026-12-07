@@ -3,6 +3,7 @@ import { formatUnits } from 'viem';
 import { type StockVault } from '@/constants/stockVaults';
 import { isStockVaultRow, type StockVaultTransactions } from '@/graphql/queries/stockVaults';
 import { type ActivityEvent, TransactionStatus, TransactionType } from '@/lib/types';
+import { deduplicateTransactions } from '@/lib/utils/deduplicateTransactions';
 
 /** Coins whose amount is dollars, for working out what a stock cost. */
 const DOLLAR_COINS = new Set(['USDC', 'USDCE', 'USDC.E', 'USDBC', 'USDT', 'USDT0', 'USD₮0']);
@@ -97,8 +98,9 @@ export const stockCostBasis = (
   let units = 0;
   let buys = 0;
   const token = stock.stockToken.symbol;
-  const history = events
-    .filter(
+  // The activity feed can include both swap tracking and wallet transfers for one trade.
+  const history = deduplicateTransactions(
+    events.filter(
       event =>
         !event.deleted &&
         event.status === TransactionStatus.SUCCESS &&
@@ -106,8 +108,8 @@ export const stockCostBasis = (
           isStockSwap(event, token, 'out') ||
           (event.type === TransactionType.SEND &&
             (event.symbol === token || event.symbol === stock.shareSymbol))),
-    )
-    .sort((a, b) => activityTimeMs(a) - activityTimeMs(b));
+    ),
+  ).sort((a, b) => activityTimeMs(a) - activityTimeMs(b));
 
   for (const event of history) {
     if (isStockSwap(event, token, 'in')) {
