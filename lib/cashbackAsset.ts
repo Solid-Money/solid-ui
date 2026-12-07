@@ -6,6 +6,7 @@ import {
   type AvailableCashbackAssetState,
   CASHBACK_ASSET_ERROR_CODES,
   type CashbackAssetClaimResult,
+  type CashbackAssetCopy,
   type CashbackAssetHistoryItem,
   type CashbackAssetHistoryPage,
   type CashbackAssetKey,
@@ -428,7 +429,104 @@ const isTextOrNull = (value: unknown) => value === null || isText(value);
 const isAmountOrNull = (value: unknown) => value === null || isAmount(value);
 const isListOf = (value: unknown, check: (entry: Record<string, unknown>) => boolean) =>
   Array.isArray(value) && value.every(entry => isRecord(entry) && check(entry));
-const isCopy = (value: unknown) => isRecord(value) && Object.values(value).every(isText);
+const isOneOf =
+  <T extends string>(...allowed: T[]) =>
+  (value: unknown): value is T =>
+    typeof value === 'string' && (allowed as string[]).includes(value);
+const isOneOfOrNull =
+  <T extends string>(...allowed: T[]) =>
+  (value: unknown): value is T | null =>
+    value === null || isOneOf(...allowed)(value);
+
+/**
+ * Every line of copy the screens read. Typed as a record of the interface's
+ * keys, so adding a line to `CashbackAssetCopy` without listing it here fails
+ * to compile. The server fills a line an admin never set with its default, so
+ * it always sends all of them.
+ */
+const COPY_LINES: Record<keyof CashbackAssetCopy, true> = {
+  pickerTitle: true,
+  onboardingTitle: true,
+  exampleLead: true,
+  exampleResult: true,
+  feeFreeNote: true,
+  poolNote: true,
+  feeFreeBadge: true,
+  confirmLabel: true,
+  onboardingConfirmLabel: true,
+  selectedLabel: true,
+  limitReachedLabel: true,
+  pickerFootnote: true,
+  onboardingFootnote: true,
+  unavailableBadge: true,
+  unavailableReason: true,
+  unavailableTitle: true,
+  unavailableNote: true,
+  changedToast: true,
+  entryTitle: true,
+  entrySubtitle: true,
+  entryButton: true,
+  settingsRowTitle: true,
+  rewardsTitle: true,
+  readyLabel: true,
+  pendingPill: true,
+  claimAllLabel: true,
+  minClaimNote: true,
+  assetRowTitle: true,
+  assetRowFeeFree: true,
+  assetRowPartial: true,
+  changeLabel: true,
+  pendingSection: true,
+  claimLabel: true,
+  pendingStatus: true,
+  apyTag: true,
+  marketClosedTag: true,
+  convertingTag: true,
+  marketClosedNote: true,
+  convertingNote: true,
+  historyLink: true,
+  rewardsFootnote: true,
+  emptyTitle: true,
+  emptyBody: true,
+  emptyPickButton: true,
+  emptyInviteButton: true,
+  historyTitle: true,
+  filterAll: true,
+  filterCard: true,
+  filterReferral: true,
+  sourceCard: true,
+  sourceReferral: true,
+  statusReady: true,
+  statusClaimed: true,
+  statusProcessing: true,
+  historyEmpty: true,
+  claimTitle: true,
+  claimAllSubtitle: true,
+  claimOneSubtitle: true,
+  totalLabel: true,
+  claimNote: true,
+  claimPendingNote: true,
+  claimConfirmLabel: true,
+  cancelLabel: true,
+  successTitle: true,
+  successSubtitle: true,
+  viewTransactionLabel: true,
+  successButton: true,
+  processingNote: true,
+  claimPartialNote: true,
+  failureTitle: true,
+  failureBody: true,
+  retryLabel: true,
+  closeLabel: true,
+  pendingSheetTitle: true,
+  marketClosedBody: true,
+  convertingBody: true,
+  gotItLabel: true,
+};
+const isCopy = (value: unknown) =>
+  isRecord(value) && Object.keys(COPY_LINES).every(line => isText(value[line]));
+
+const isPendingReason = isOneOf('converting', 'market_closed');
 
 const isOption = (entry: Record<string, unknown>) =>
   isText(entry.key) &&
@@ -438,23 +536,27 @@ const isOption = (entry: Record<string, unknown>) =>
   isText(entry.color) &&
   isAmountOrNull(entry.apyPercent) &&
   isFlag(entry.feeFree) &&
-  isFlag(entry.available);
+  isFlag(entry.available) &&
+  isOneOfOrNull('country')(entry.unavailableReason);
 
 export const isCashbackAssetState = (value: unknown): value is CashbackAssetState => {
   if (!isRecord(value) || !isFlag(value.available)) return false;
-  if (!value.available) return true;
+  if (!value.available) return isOneOf('not-tagged', 'disabled')(value.reason);
   const { current, change, rules } = value;
   return (
+    isOneOf('team', 'everyone')(value.reason) &&
     isRecord(current) &&
     isText(current.asset) &&
     isText(current.label) &&
     isFlag(current.isDefault) &&
     isTextOrNull(current.chosenAt) &&
+    isTextOrNull(current.unavailablePick) &&
     isListOf(value.assets, isOption) &&
     isCopy(value.copy) &&
     isRecord(change) &&
     isFlag(change.allowed) &&
     isAmountOrNull(change.remaining) &&
+    isAmount(change.limit) &&
     isTextOrNull(change.resetsAt) &&
     isRecord(rules) &&
     isAmount(rules.fuseShare) &&
@@ -468,6 +570,7 @@ const isGroup = (entry: Record<string, unknown>) =>
   isText(entry.payoutToken) &&
   isText(entry.tokenAmount) &&
   isAmount(entry.usd) &&
+  isAmountOrNull(entry.apyPercent) &&
   isAmount(entry.count);
 
 export const isCashbackAssetRewardsView = (value: unknown): value is CashbackAssetRewardsView => {
@@ -494,7 +597,7 @@ export const isCashbackAssetRewardsView = (value: unknown): value is CashbackAss
         isText(entry.label) &&
         isText(entry.payoutToken) &&
         isAmount(entry.usd) &&
-        isText(entry.reason) &&
+        isPendingReason(entry.reason) &&
         isAmount(entry.count),
     ) &&
     isListOf(value.processing, isGroup) &&
@@ -510,14 +613,16 @@ export const isCashbackAssetHistoryPage = (value: unknown): value is CashbackAss
     value.entries,
     entry =>
       isText(entry.id) &&
-      isText(entry.source) &&
+      isOneOf('card_cashback', 'referral')(entry.source) &&
       isText(entry.asset) &&
       isText(entry.label) &&
       isText(entry.payoutToken) &&
       isAmount(entry.usd) &&
       isTextOrNull(entry.tokenAmount) &&
-      isText(entry.status) &&
+      isOneOf('pending', 'ready', 'processing', 'claimed')(entry.status) &&
+      (entry.pendingReason === null || isPendingReason(entry.pendingReason)) &&
       isText(entry.earnedAt) &&
+      isTextOrNull(entry.claimedAt) &&
       isTextOrNull(entry.txHash) &&
       isAmountOrNull(entry.chainId),
   );
@@ -536,7 +641,7 @@ export const isCashbackAssetClaimResult = (value: unknown): value is CashbackAss
       isText(entry.payoutToken) &&
       isText(entry.tokenAmount) &&
       isAmount(entry.usd) &&
-      isText(entry.status) &&
+      isOneOf('claimed', 'processing', 'failed')(entry.status) &&
       isTextOrNull(entry.txHash) &&
       isAmountOrNull(entry.chainId),
   );

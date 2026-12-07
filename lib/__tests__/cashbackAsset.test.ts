@@ -518,4 +518,42 @@ describe('cashback responses', () => {
     expect(isCashbackAssetHistoryPage({ entries: null, nextCursor: null })).toBe(false);
     expect(isCashbackAssetClaimResult({ claimId: 'c1', claimedUsd: 1 })).toBe(false);
   });
+
+  it('refuses copy without every line, so the screens never show blanks', () => {
+    expect(isCashbackAssetState({ ...state(), copy: {} })).toBe(false);
+    const { claimPartialNote: _left, ...withoutOne } = copy;
+    expect(isCashbackAssetRewardsView({ ...rewards(), copy: withoutOne })).toBe(false);
+    expect(
+      isCashbackAssetRewardsView({ ...rewards(), copy: { ...copy, rewardsTitle: null } }),
+    ).toBe(false);
+  });
+
+  it('refuses amounts and statuses the screens cannot show', () => {
+    const [first, ...rest] = rewards().claimable;
+    const { apyPercent: _apy, ...noApy } = first;
+    expect(isCashbackAssetRewardsView({ ...rewards(), claimable: [noApy, ...rest] })).toBe(false);
+    expect(
+      isCashbackAssetRewardsView({
+        ...rewards(),
+        pending: [{ ...rewards().pending[0], reason: 'holiday' }],
+      }),
+    ).toBe(false);
+    const row = {
+      asset: 'USD',
+      label: 'USD',
+      payoutToken: 'soUSD',
+      tokenAmount: '1',
+      usd: 1,
+      status: 'claimed',
+      txHash: null,
+      chainId: null,
+    };
+    const claim = { claimId: 'c1', claimedUsd: 1, processingUsd: 0, failedUsd: 0 };
+    expect(isCashbackAssetClaimResult({ ...claim, results: [row] })).toBe(true);
+    expect(isCashbackAssetClaimResult({ ...claim, results: [{ ...row, status: 'sent' }] })).toBe(
+      false,
+    );
+    expect(isCashbackAssetState({ ...state(), reason: 'someone' })).toBe(false);
+    expect(isCashbackAssetState({ available: false })).toBe(false);
+  });
 });
