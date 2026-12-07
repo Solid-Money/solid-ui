@@ -103,7 +103,11 @@ export const usePointsStore = create<PointsState>()(
         // runs again once that read ends.
         if (isLoading) {
           if (!options?.force || !activeFetch) return;
+          const waitingIn = session;
           await activeFetch;
+          // The account changed while waiting: this refresh was for the
+          // previous account, so it must not start a read for the next one.
+          if (session !== waitingIn) return;
           return get().fetchPoints({ force: true });
         }
 

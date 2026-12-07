@@ -152,4 +152,22 @@ describe('points store', () => {
     expect(usePointsStore.getState().points.userRefferer).toBe('');
     expect(usePointsStore.getState().isLoading).toBe(false);
   });
+
+  it('does not start a waiting forced refresh after the account changed', async () => {
+    const readA = openRead();
+    mockFetchPoints.mockReturnValueOnce(readA.promise);
+
+    const runningA = usePointsStore.getState().fetchPoints();
+    const forcedA = usePointsStore.getState().fetchPoints({ force: true });
+
+    // Logout before the running read answers; nobody is signed in after it.
+    usePointsStore.getState().reset();
+    readA.answer(pointsWith('friend of A'));
+    await Promise.all([runningA, forcedA]);
+
+    expect(mockFetchPoints).toHaveBeenCalledTimes(1);
+    expect(usePointsStore.getState().points.userRefferer).toBe('');
+    expect(usePointsStore.getState().isLoading).toBe(false);
+    expect(usePointsStore.getState().error).toBeNull();
+  });
 });
