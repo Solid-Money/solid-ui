@@ -25,14 +25,14 @@ import { useSwapState } from '@/store/swapStore';
 import { selectedRewardsUserId, useRewardsUpgradeStore } from '@/store/useRewardsUpgradeStore';
 import { useUserState } from '@/store/userStore';
 
-import type { LifiSwapPurpose } from '@/lib/types/lifi-swap';
+import type { TrackedLifiSwapPurpose } from '@/store/lifiSwapStore';
 
 const LifiSwapButton = ({
   purpose,
   isConfirming = false,
   onConfirmingChange,
 }: {
-  purpose?: LifiSwapPurpose;
+  purpose?: TrackedLifiSwapPurpose;
   isConfirming?: boolean;
   onConfirmingChange?: (busy: boolean) => void;
 }) => {

@@ -10,13 +10,15 @@ import { recordLifiSwapFee } from '@/lib/api/lifi-swap';
 import { UserCopyError } from '@/lib/errors/UserCopyError';
 import { executeTransactions, USER_CANCELLED_TRANSACTION } from '@/lib/execute';
 import { TransactionType } from '@/lib/types';
-import { LifiSwapPurpose, LifiSwapQuote } from '@/lib/types/lifi-swap';
+import { LifiSwapQuote } from '@/lib/types/lifi-swap';
 import { withRefreshToken } from '@/lib/utils';
 import { generateId } from '@/lib/utils/generate-id';
 import { buildSponsoredLifiCalls } from '@/lib/utils/swap/sponsoredLifiCalls';
 import { getChain, publicClient } from '@/lib/wagmi';
 import { useLifiSwapStore } from '@/store/lifiSwapStore';
 import { selectedRewardsUserId, useRewardsUpgradeStore } from '@/store/useRewardsUpgradeStore';
+
+import type { TrackedLifiSwapPurpose } from '@/store/lifiSwapStore';
 
 /** Retries for booking the fee: the receipt can lag the bundler's on a fast chain. */
 const FEE_RECORD_ATTEMPTS = 4;
@@ -54,7 +56,7 @@ export function useLifiSwapCallback() {
          * Carried onto the tracked swap, so whatever it was for can find it
          * again once it lands — a membership waiting on the USDC it brings.
          */
-        purpose?: LifiSwapPurpose;
+        purpose?: TrackedLifiSwapPurpose;
       } = {},
     ): Promise<LifiSwapResult> => {
       if (!user?.safeAddress || !user.suborgId || !user.signWith)
