@@ -1,5 +1,6 @@
 import React from 'react';
 
+import { BalanceAmount } from '@/components/BalanceHeadline';
 import TierHeadline from '@/components/Rewards/NewRewards/TierHeadline';
 import { RewardsTier, type TierTrial } from '@/lib/types';
 
@@ -7,7 +8,10 @@ import { RewardsTier, type TierTrial } from '@/lib/types';
 const { act, create } = require('react-test-renderer');
 
 jest.mock('expo-image', () => ({ Image: 'Image' }));
-jest.mock('@/components/BalanceHeadline', () => ({ BALANCE_VALUE_STYLE: {} }));
+jest.mock('@/components/BalanceHeadline', () => ({
+  BALANCE_VALUE_STYLE: {},
+  BalanceAmount: jest.fn(() => null),
+}));
 jest.mock('@/components/ui/dialog', () => ({ Dialog: 'Dialog', DialogContent: 'DialogContent' }));
 jest.mock('@/components/ui/skeleton', () => 'Skeleton');
 jest.mock('@/lib/assets', () => ({ getAsset: jest.fn() }));
@@ -39,6 +43,7 @@ it('shows total rewards and keeps active trial details accessible', () => {
   });
 
   try {
+    expect(renderer!.root.findByType(BalanceAmount).props.balance).toBe(56.32);
     expect(
       renderer!.root.findAllByProps({ accessibilityLabel: 'Total rewards, $56.32' }).length,
     ).toBeGreaterThan(0);

@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 
-import { BALANCE_VALUE_STYLE } from '@/components/BalanceHeadline';
+import { BALANCE_VALUE_STYLE, BalanceAmount } from '@/components/BalanceHeadline';
 import {
   TAB_SUMMARY_BADGE,
   TAB_SUMMARY_BADGE_LABEL,
@@ -32,11 +32,10 @@ const TierHeadline = ({ tier, points, trial, onPressTier, claim }: TierHeadlineP
   const tierName = getTierDisplayName(tier);
   const formattedPoints = formatNumber(points, 2, 0);
   const activeTrial = trial?.status === 'active' ? trial : undefined;
-  const claimAmount = claim && formatRewardUsd(claim.totalUsd);
   const headingButton = claim
     ? {
         onPress: claim.onPress,
-        accessibilityLabel: `${TOTAL_REWARDS_LABEL}, ${claimAmount}`,
+        accessibilityLabel: `${TOTAL_REWARDS_LABEL}, ${formatRewardUsd(claim.totalUsd)}`,
         accessibilityHint: 'Opens the rewards breakdown',
       }
     : onPressTier && {
@@ -55,28 +54,30 @@ const TierHeadline = ({ tier, points, trial, onPressTier, claim }: TierHeadlineP
     <TabSummaryHeadline
       headingButton={headingButton}
       label={
-        <View className="flex-row items-center gap-1">
-          <Text className={claim ? 'text-base text-white/70' : TAB_SUMMARY_LABEL}>
-            {claim ? TOTAL_REWARDS_LABEL : 'Your tier'}
-          </Text>
-          <View className="size-4 items-center justify-center">
-            <Image
-              source={tierChevron}
-              alt=""
-              style={[styles.chevron, !claim && styles.tierOffset]}
-            />
+        claim ? (
+          <Text className={TAB_SUMMARY_LABEL}>{TOTAL_REWARDS_LABEL}</Text>
+        ) : (
+          <View className="flex-row items-center gap-1">
+            <Text className={TAB_SUMMARY_LABEL}>Your tier</Text>
+            <View className="size-4 items-center justify-center">
+              <Image source={tierChevron} alt="" style={[styles.chevron, styles.tierOffset]} />
+            </View>
           </View>
-        </View>
+        )
       }
       value={
-        <Text
-          className="max-w-full font-semibold"
-          style={BALANCE_VALUE_STYLE}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-        >
-          {claimAmount ?? tierName}
-        </Text>
+        claim ? (
+          <BalanceAmount balance={claim.totalUsd} />
+        ) : (
+          <Text
+            className="max-w-full font-semibold"
+            style={BALANCE_VALUE_STYLE}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {tierName}
+          </Text>
+        )
       }
       badge={
         <View
