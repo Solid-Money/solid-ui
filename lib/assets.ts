@@ -2244,6 +2244,34 @@ export const ASSETS = {
     module: require('@/assets/images/virtual-account-settlement.svg'),
     hash: '39517475',
   },
+  'images/visa-platinum/core-back.webp': {
+    module: require('@/assets/images/visa-platinum/core-back.webp'),
+    hash: '7bd5e97e',
+  },
+  'images/visa-platinum/core.webp': {
+    module: require('@/assets/images/visa-platinum/core.webp'),
+    hash: 'bcc6fc07',
+  },
+  'images/visa-platinum/mask-dots.svg': {
+    module: require('@/assets/images/visa-platinum/mask-dots.svg'),
+    hash: '0bbcb668',
+  },
+  'images/visa-platinum/prime-back.webp': {
+    module: require('@/assets/images/visa-platinum/prime-back.webp'),
+    hash: 'b0c15f3e',
+  },
+  'images/visa-platinum/prime.webp': {
+    module: require('@/assets/images/visa-platinum/prime.webp'),
+    hash: '7012d172',
+  },
+  'images/visa-platinum/ultra-back.webp': {
+    module: require('@/assets/images/visa-platinum/ultra-back.webp'),
+    hash: '0c7e8155',
+  },
+  'images/visa-platinum/ultra.webp': {
+    module: require('@/assets/images/visa-platinum/ultra.webp'),
+    hash: '57dda9cc',
+  },
   'images/visa-platinum-card.png': {
     module: require('@/assets/images/visa-platinum-card.png'),
     hash: 'ef91cb7a',

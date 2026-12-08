@@ -2,7 +2,7 @@ import {
   cashbackAssetButton,
   cashbackAssetCardText,
   cashbackClaimPlan,
-  cashbackRewardsEntrySubtitle,
+  cashbackRewardsTotalUsd,
   cashbackTxUrl,
   fillCashbackAssetCopy,
   formatExampleUsd,
@@ -351,8 +351,10 @@ describe('cashback rewards', () => {
     ).toBe(false);
   });
 
-  it("writes the Rewards tab card's line", () => {
-    expect(cashbackRewardsEntrySubtitle(rewards())).toBe('$47.32 ready · $9.00 pending');
+  it('totals ready and pending rewards, excluding transfers already claimed', () => {
+    const view = rewards({ processingUsd: 5 });
+    expect(cashbackRewardsTotalUsd(view)).toBe(56.32);
+    expect(cashbackClaimPlan(view).usd).toBe(47.32);
   });
 
   it('groups the history by month, with the year for another year', () => {

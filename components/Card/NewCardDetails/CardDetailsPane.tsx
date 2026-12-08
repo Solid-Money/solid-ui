@@ -62,7 +62,7 @@ import useRainRealTimeFunding from '@/hooks/useRainRealTimeFunding';
 import { useRainSunset } from '@/hooks/useRainSunset';
 import useUser from '@/hooks/useUser';
 import { freezeCard, unfreezeCard } from '@/lib/api';
-import { CardProvider, CardStatus } from '@/lib/types';
+import { CardProvider, CardStatus, type RewardsTier } from '@/lib/types';
 import {
   canAddFundsToCard,
   canToggleCardFreeze,
@@ -93,7 +93,13 @@ const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
  * these sections animate in, both over the one app background, which is exactly
  * what the design's timeline describes.
  */
-const CardDetailsPane = ({ uiRefresh = false }: { uiRefresh?: boolean }) => {
+const CardDetailsPane = ({
+  uiRefresh = false,
+  tier,
+}: {
+  uiRefresh?: boolean;
+  tier: RewardsTier;
+}) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   // On desktop this pane is a column beside the sidebar, not the whole window.
@@ -307,10 +313,11 @@ const CardDetailsPane = ({ uiRefresh = false }: { uiRefresh?: boolean }) => {
         }),
         originRect,
         cardDetails?.card_details?.last_4 ?? '',
+        tier,
       );
     }
     closePane();
-  }, [originRect, startFlight, windowWidth, pageLeft, insets.top, cardDetails, closePane]);
+  }, [originRect, startFlight, windowWidth, pageLeft, insets.top, cardDetails, tier, closePane]);
 
   // Android's hardware back closes the pane, matching what the header's back button
   // does — without this it would leave the wallet screen entirely.
@@ -377,6 +384,7 @@ const CardDetailsPane = ({ uiRefresh = false }: { uiRefresh?: boolean }) => {
           <CardRevealSection
             uiRefresh={uiRefresh}
             last4={cardDetails?.card_details?.last_4}
+            tier={tier}
             cardholderName={cardDetails?.cardholder_name}
             provider={provider}
             onRequireSpendSetup={openSpendSheetFromReveal}

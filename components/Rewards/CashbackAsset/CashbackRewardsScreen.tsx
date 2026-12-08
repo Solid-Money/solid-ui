@@ -10,8 +10,10 @@ import {
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Redirect, router } from 'expo-router';
-import { ArrowUpRight, Check, ChevronRight, Clock } from 'lucide-react-native';
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock } from 'lucide-react-native';
 
+import { BALANCE_VALUE_STYLE } from '@/components/BalanceHeadline';
+import GreenStatsCard from '@/components/GreenStatsCard';
 import PageLayout from '@/components/PageLayout';
 import { BackButton } from '@/components/ui/back-button';
 import { Button } from '@/components/ui/button';
@@ -27,6 +29,7 @@ import { track } from '@/lib/analytics';
 import {
   type CashbackClaimPlan,
   cashbackClaimPlan,
+  cashbackRewardsTotalUsd,
   cashbackTxUrl,
   fillCashbackAssetCopy,
   formatPercent,
@@ -63,16 +66,14 @@ type ClaimStage =
   | { stage: 'failure'; plan: CashbackClaimPlan };
 
 /**
- * Your rewards (T-506, Eli's design), opened from the Rewards tab's "Rewards
- * to claim" card: what is ready to claim in total and per asset, each with its
+ * Your rewards, opened from the Rewards tab: what is ready in total and per asset, each with its
  * APY; what is pending and why (converting, or the stock market is closed);
  * the asset new cashback is paid in, with a way to change it; and the claim
  * itself — confirm, then the amount claimed with a link to the transfer, or
  * a retry when it did not go through.
  *
- * Below the minimum claim the button is disabled and says so. With nothing
- * earned yet the screen asks the user to pick an asset and invite friends.
- * Every number, rule and line of text comes from the API.
+ * The breakdown is also shown before the user earns their first reward.
+ * Amounts and claim rules come from the API.
  */
 export default function CashbackRewardsScreen() {
   const { rewards, data, isLoading, isError, refetch } = useCashbackAssetRewards();
@@ -118,11 +119,7 @@ export default function CashbackRewardsScreen() {
     <PageLayout desktopOnly scrollable={false}>
       <View className="mx-auto w-full max-w-lg flex-1">
         <Header title={rewards.copy.rewardsTitle} />
-        {isCashbackRewardsEmpty(rewards) ? (
-          <EmptyRewards rewards={rewards} />
-        ) : (
-          <RewardsBody rewards={rewards} />
-        )}
+        <RewardsBody rewards={rewards} />
       </View>
     </PageLayout>
   );
@@ -130,8 +127,12 @@ export default function CashbackRewardsScreen() {
 
 function Header({ title }: { title: string }) {
   return (
-    <View className="min-h-[64px] flex-row items-center px-4">
-      <BackButton variant="header" fallbackHref={path.REWARDS as string} />
+    <View className="mt-6 min-h-11 flex-row items-center px-4">
+      <BackButton
+        variant="header"
+        fallbackHref={path.REWARDS}
+        icon={<ChevronLeft size={20} color="#FFFFFF" />}
+      />
       <Text
         className="flex-1 pr-11 text-center text-[17px] font-semibold leading-6 text-white"
         style={styles.semibold}
@@ -144,83 +145,56 @@ function Header({ title }: { title: string }) {
   );
 }
 
-function ReadyTotal({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
+function RewardsTotal({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
   return (
-    <View className="items-center gap-1 pt-4">
-      <Text className="text-[16px] leading-6 text-white/60" style={styles.regular}>
-        {rewards.copy.readyLabel}
+    <View className="items-center gap-1 py-1">
+      <Text className="text-base text-white/70" style={styles.regular}>
+        Total rewards
       </Text>
-      <Text className="text-[44px] font-semibold leading-[52px] text-white" style={styles.semibold}>
-        {formatRewardUsd(rewards.readyUsd)}
+      <Text
+        className="max-w-full font-semibold leading-[54px]"
+        style={BALANCE_VALUE_STYLE}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+      >
+        {formatRewardUsd(cashbackRewardsTotalUsd(rewards))}
       </Text>
-      {rewards.pendingUsd > 0 ? (
-        <View className="mt-1 flex-row items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5">
-          <View className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: AMBER }} />
-          <Text className="text-[13px] font-medium leading-4 text-white/80" style={styles.medium}>
-            {fillCashbackAssetCopy(rewards.copy.pendingPill, {
-              amount: formatRewardUsd(rewards.pendingUsd),
-            })}
-          </Text>
-        </View>
-      ) : null}
     </View>
   );
 }
 
-function EmptyRewards({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
-  // The pick button needs the picker's own answer: hidden while it loads, if
-  // it could not be read, or if it says the user does not have it.
-  const { state, available: canPick } = useCashbackAsset();
-  const copy = rewards.copy;
-  // The marks of the first assets the user can pick, as in Eli's empty state.
-  const marks = (state?.assets ?? []).filter(entry => entry.available).slice(0, 4);
+function RewardAmounts({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
+  const amounts = [
+    { label: rewards.copy.readyLabel, usd: rewards.readyUsd },
+    { label: rewards.copy.pendingSection, usd: rewards.pendingUsd },
+  ];
+
   return (
-    <View className="flex-1 px-4">
-      <ReadyTotal rewards={rewards} />
-      <View className="mt-8 items-center gap-3 rounded-[20px] bg-card px-6 py-7">
-        {marks.length > 0 ? (
-          <View className="flex-row gap-2">
-            {marks.map(entry => (
-              <CashbackAssetIcon key={entry.key} asset={entry.key} size={40} />
-            ))}
-          </View>
-        ) : null}
-        <Text
-          className="text-center text-[20px] font-semibold leading-7 text-white"
-          style={styles.semibold}
-        >
-          {copy.emptyTitle}
-        </Text>
-        <Text
-          className="text-center text-[15px] leading-[22px] text-white/60"
-          style={styles.regular}
-        >
-          {copy.emptyBody}
-        </Text>
-      </View>
-      <View className="flex-1" />
-      <View className="gap-3 pb-6">
-        {canPick ? (
-          <Button
-            className="h-14 rounded-full bg-white"
-            onPress={() => router.push(path.CASHBACK_ASSET)}
+    <GreenStatsCard>
+      <View className="min-h-24 flex-row">
+        {amounts.map(({ label, usd }, index) => (
+          <View
+            key={index}
+            className={cn(
+              'min-w-0 flex-1 items-center justify-center gap-2.5 px-2 py-3',
+              index > 0 && 'border-l border-white/10',
+            )}
           >
-            <Text className="text-base font-semibold text-black" style={styles.semibold}>
-              {copy.emptyPickButton}
+            <Text className="text-center text-base leading-5 text-white/70" style={styles.regular}>
+              {label}
             </Text>
-          </Button>
-        ) : null}
-        <Button
-          variant="secondary"
-          className="h-14 rounded-full border-0 bg-card"
-          onPress={() => router.navigate(path.REFERRAL_PROGRAM)}
-        >
-          <Text className="text-base font-semibold text-white" style={styles.semibold}>
-            {copy.emptyInviteButton}
-          </Text>
-        </Button>
+            <Text
+              className="max-w-full text-center text-[26px] font-semibold leading-8 text-white"
+              style={styles.semibold}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {formatRewardUsd(usd)}
+            </Text>
+          </View>
+        ))}
       </View>
-    </View>
+    </GreenStatsCard>
   );
 }
 
@@ -239,6 +213,10 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
   const [pendingInfo, setPendingInfo] = useState<CashbackAssetPendingGroup | null>(null);
 
   const all = cashbackClaimPlan(rewards);
+  const claimAllLabel =
+    all.usd > 0
+      ? fillCashbackAssetCopy(copy.claimConfirmLabel, { amount: formatRewardUsd(all.usd) })
+      : 'No rewards to claim';
   const openClaim = (next: Claim) => {
     const plan = cashbackClaimPlan(rewards, next.asset);
     if (plan.blocked) return;
@@ -304,28 +282,29 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
 
   return (
     <>
-      <ScrollView contentContainerClassName="gap-3 px-4 pb-8" showsVerticalScrollIndicator={false}>
-        <ReadyTotal rewards={rewards} />
+      <ScrollView
+        contentContainerClassName="gap-5 px-4 pb-8 pt-5"
+        showsVerticalScrollIndicator={false}
+      >
+        <RewardsTotal rewards={rewards} />
+        <RewardAmounts rewards={rewards} />
 
         {/* Keyed by state: on web a changed class can keep the old one beside it. */}
         <Button
           key={all.blocked ? 'claim-all-off' : 'claim-all-on'}
-          className={
-            all.blocked ? 'mt-4 h-14 rounded-full bg-white/10' : 'mt-4 h-14 rounded-full bg-white'
-          }
+          size="lg"
+          className={cn(
+            'h-14 w-full rounded-full opacity-100',
+            all.blocked ? 'bg-white/70' : 'bg-white',
+          )}
           disabled={!!all.blocked}
           onPress={() => openClaim({ scope: 'all' })}
-          accessibilityLabel={copy.claimAllLabel}
+          accessibilityLabel={claimAllLabel}
         >
           <Text
-            className={
-              all.blocked
-                ? 'text-base font-semibold text-white/40'
-                : 'text-base font-semibold text-black'
-            }
-            style={styles.semibold}
+            className={cn('text-lg font-semibold', all.blocked ? 'text-black/60' : 'text-black')}
           >
-            {copy.claimAllLabel}
+            {claimAllLabel}
           </Text>
         </Button>
         {all.blocked === 'below_minimum' ? (
@@ -344,12 +323,12 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
           onPress={() => router.push(path.CASHBACK_ASSET)}
           disabled={!canPick}
           accessibilityRole={canPick ? 'button' : undefined}
-          className="mt-3 flex-row items-center gap-3 rounded-[20px] bg-card px-4 py-4 active:opacity-80"
+          className="flex-row items-center gap-3 rounded-[20px] bg-card px-4 py-4 active:opacity-80"
         >
-          <CashbackAssetIcon asset={rewards.current.asset} size={40} />
+          <CashbackAssetIcon asset={rewards.current.asset} size={40} showStockLogo />
           <View className="min-w-0 flex-1">
             <Text
-              className="text-[15px] font-semibold leading-[22px] text-white"
+              className="text-base font-semibold leading-[22px] text-white"
               style={styles.semibold}
               numberOfLines={2}
             >
@@ -365,10 +344,10 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
           </View>
           {canPick ? (
             <>
-              <Text className="text-[15px] font-medium text-white/80" style={styles.medium}>
+              <Text className="text-sm font-medium text-white/70" style={styles.medium}>
                 {copy.changeLabel}
               </Text>
-              <ChevronRight size={18} color="rgba(255,255,255,0.8)" />
+              <ChevronRight size={18} color="rgba(255,255,255,0.6)" />
             </>
           ) : null}
         </Pressable>
@@ -396,7 +375,7 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
                       accessibilityRole="button"
                       accessibilityLabel={`${copy.claimLabel} ${group.label}`}
                       className={cn(
-                        'rounded-full bg-white/10 px-4 py-2',
+                        'rounded-full bg-white/[0.12] px-3.5 py-2',
                         plan.blocked ? 'opacity-40' : 'active:opacity-70',
                       )}
                     >
@@ -431,11 +410,11 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
                   }}
                   accessibilityRole="button"
                 >
-                  <View className="flex-row items-center gap-3 px-4 py-4">
+                  <View className="flex-row items-center gap-3 px-4 py-3.5">
                     <CashbackAssetIcon asset={group.asset} size={40} />
                     <View className="min-w-0 flex-1 items-start gap-1">
                       <Text
-                        className="text-[16px] font-semibold leading-6 text-white"
+                        className="text-base font-semibold leading-5 text-white"
                         style={styles.semibold}
                       >
                         {group.label}
@@ -446,17 +425,17 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
                     </View>
                     <View className="items-end gap-1">
                       <Text
-                        className="text-[16px] font-semibold leading-6 text-white"
+                        className="text-base font-semibold leading-5 text-white"
                         style={styles.semibold}
                       >
                         {formatRewardUsd(group.usd)}
                       </Text>
-                      <Text className="text-[13px] leading-4 text-white/50" style={styles.regular}>
+                      <Text className="text-[13px] leading-4 text-white/60" style={styles.regular}>
                         {copy.pendingStatus}
                       </Text>
                     </View>
                   </View>
-                  <View className="mx-4 border-t border-white/5 pb-4 pt-3">
+                  <View className="border-t border-white/5 px-4 pb-3.5 pt-3">
                     <Text
                       className="text-[13px] leading-[18px] text-white/60"
                       style={styles.regular}
@@ -491,24 +470,22 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
           </Section>
         ) : null}
 
-        {rewards.hasHistory ? (
-          <Pressable
-            onPress={() => router.push(path.CASHBACK_REWARDS_HISTORY)}
-            accessibilityRole="button"
-            className="mt-3 flex-row items-center rounded-[20px] bg-card px-4 py-5 active:opacity-80"
+        <Pressable
+          onPress={() => router.push(path.CASHBACK_REWARDS_HISTORY)}
+          accessibilityRole="button"
+          className="flex-row items-center rounded-[20px] bg-card px-4 py-[18px] active:opacity-80"
+        >
+          <Text
+            className="flex-1 text-[16px] font-semibold leading-6 text-white"
+            style={styles.semibold}
           >
-            <Text
-              className="flex-1 text-[16px] font-semibold leading-6 text-white"
-              style={styles.semibold}
-            >
-              {copy.historyLink}
-            </Text>
-            <ChevronRight size={18} color="rgba(255,255,255,0.8)" />
-          </Pressable>
-        ) : null}
+            {copy.historyLink}
+          </Text>
+          <ChevronRight size={18} color="rgba(255,255,255,0.6)" />
+        </Pressable>
 
         <Text
-          className="mt-6 px-2 text-center text-[12px] leading-[18px] text-white/40"
+          className="mt-5 text-center text-[13px] leading-[18px] text-white/40"
           style={styles.regular}
         >
           {copy.rewardsFootnote}
@@ -558,8 +535,8 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <View className="mt-5 gap-3">
-      <Text className="px-1 text-[16px] leading-6 text-white/60" style={styles.regular}>
+    <View className="gap-3">
+      <Text className="text-base text-white/50" style={styles.regular}>
         {title}
       </Text>
       <View className="overflow-hidden rounded-[20px] bg-card">{children}</View>
@@ -571,7 +548,7 @@ function Tag({ children, tone }: { children: React.ReactNode; tone: 'green' | 'a
   return (
     <View
       className={cn(
-        'rounded-md px-2 py-0.5',
+        'rounded-md px-1.5 py-0.5',
         tone === 'green' && 'bg-brand/15',
         tone === 'amber' && 'bg-[#FFD151]/15',
         tone === 'muted' && 'bg-white/10',
@@ -606,12 +583,15 @@ function RewardRow({
 }) {
   return (
     <View
-      className={cn('flex-row items-center gap-3 px-4 py-4', divider && 'border-t border-white/5')}
+      className={cn(
+        'flex-row items-center gap-3 px-4 py-3.5',
+        divider && 'border-t border-white/5',
+      )}
     >
       <CashbackAssetIcon asset={group.asset} size={40} />
       <View className="min-w-0 flex-1 items-start gap-1">
         <Text
-          className="text-[16px] font-semibold leading-6 text-white"
+          className="text-base font-semibold leading-5 text-white"
           style={styles.semibold}
           numberOfLines={1}
         >
@@ -621,10 +601,10 @@ function RewardRow({
         {statusTag ? <Tag tone="muted">{statusTag}</Tag> : null}
       </View>
       <View className="items-end gap-1">
-        <Text className="text-[16px] font-semibold leading-6 text-white" style={styles.semibold}>
+        <Text className="text-base font-semibold leading-5 text-white" style={styles.semibold}>
           {formatRewardUsd(group.usd)}
         </Text>
-        <Text className="text-[13px] leading-4 text-white/50" style={styles.regular}>
+        <Text className="text-[13px] leading-4 text-white/60" style={styles.regular}>
           {formatTokenAmount(group.tokenAmount, group.payoutToken)}
         </Text>
       </View>

@@ -56,6 +56,7 @@ import { useHomePrompt } from '@/hooks/useHomePrompt';
 import { useCardDisplayCurrency } from '@/hooks/useMainCurrency';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { MONITORED_COMPONENTS, useRenderMonitor } from '@/hooks/useRenderMonitor';
+import { useRewardsUserData } from '@/hooks/useRewards';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
 import useUser from '@/hooks/useUser';
 import { useVaultBalance } from '@/hooks/useVault';
@@ -63,7 +64,7 @@ import { useWalletTokens } from '@/hooks/useWalletTokens';
 import { readHomeSnapshot, saveHomeSnapshot } from '@/lib/homeSnapshot';
 import { useIntercom } from '@/lib/intercom';
 import { markStartup, reportHomeContentReady } from '@/lib/startupTiming';
-import { CardProvider } from '@/lib/types';
+import { CardProvider, RewardsTier } from '@/lib/types';
 import { formatBalance, hasCard } from '@/lib/utils';
 import { cardHoldsBalance } from '@/lib/utils/cardHelpers';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
@@ -103,10 +104,12 @@ export default function HomeScreenNew() {
   const cardStatusQuery = useCardStatus();
   const { data: cardStatus, isLoading: isCardStatusLoading } = cardStatusQuery;
   const { data: cardDetails, isLoading: isCardDetailsLoading } = useCardDetails();
+  const { data: rewardsData } = useRewardsUserData();
   const { provider: cardProvider } = useCardProvider();
   const { symbol: displaySymbol, toDisplayAmount } = useCardDisplayCurrency();
 
   const userHasCard = hasCard(cardStatus);
+  const cardTier = rewardsData?.currentTier ?? RewardsTier.CORE;
   const showWirexTiles = userHasCard && cardProvider === CardProvider.WIREX;
   // Wirex mode and availability use the same figures as the card's mode picker.
   const spendModeFigures = useSpendModeFigures();
@@ -395,7 +398,7 @@ export default function HomeScreenNew() {
       animateCardHeroExit
       additionalContent={
         <>
-          <CardDetailsPane uiRefresh={uiRefresh} />
+          <CardDetailsPane uiRefresh={uiRefresh} tier={cardTier} />
           {(!uiRefresh || isFocused) && <SpendModeModals figures={spendModeFigures} />}
           <IncidentNoticeSheet />
           {/* Rain sunset: opened from the Home banner and the card notice alike. */}
@@ -493,6 +496,7 @@ export default function HomeScreenNew() {
             <HomeWalletCard
               hasCard={userHasCard}
               last4={cardDetails?.card_details?.last_4}
+              tier={cardTier}
               depositCompleted={depositCompleted}
               hasCtaBanner={isPromptReady}
               spendMode={homeSpendMode}

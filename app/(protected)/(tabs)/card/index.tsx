@@ -8,7 +8,8 @@ import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { useCardStatus } from '@/hooks/useCardStatus';
 import { useUiRefreshAccess } from '@/hooks/useFeatureAccess';
-import { CardProvider, type CardStatusResponse } from '@/lib/types';
+import { useRewardsUserData } from '@/hooks/useRewards';
+import { CardProvider, type CardStatusResponse, RewardsTier } from '@/lib/types';
 import {
   canReplaceClosedCard,
   getActiveCardRoute,
@@ -47,6 +48,8 @@ export default function Card() {
   const { legacyEntry } = useLocalSearchParams<{ legacyEntry?: string }>();
 
   const showCardTab = hasFeature && legacyEntry !== '1';
+  const { data: rewardsData } = useRewardsUserData({ enabled: showCardTab });
+  const tier = rewardsData?.currentTier ?? RewardsTier.CORE;
 
   if (isLoading || (!ready && legacyEntry !== '1') || (showCardTab && isPending)) {
     return <PageLayout isLoading>{null}</PageLayout>;
@@ -79,13 +82,13 @@ export default function Card() {
   }
 
   if (cardStatus && hasCard(cardStatus) && !routesToNewCard(cardStatus)) {
-    return <CardTabScreen key={userId} cardStatus={cardStatus} />;
+    return <CardTabScreen key={userId} cardStatus={cardStatus} tier={tier} />;
   }
 
   return (
     <PageLayout mobileTitle={null}>
       <View className="items-center gap-6 px-5 pb-28 pt-8">
-        <NewCardArt />
+        <NewCardArt tier={tier} />
         <Pressable
           accessibilityRole="button"
           className="h-[50px] w-full max-w-[344px] items-center justify-center rounded-full bg-white active:opacity-80"

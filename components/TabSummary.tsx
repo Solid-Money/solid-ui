@@ -27,12 +27,14 @@ export const TabSummaryActionButton = ({
   icon,
   trailing,
   className,
+  labelClassName,
   ...props
 }: ComponentProps<typeof Pressable> & {
   label: string;
   primary?: boolean;
   icon?: ReactNode;
   trailing?: ReactNode;
+  labelClassName?: string;
 }) => {
   const compact = useCompactTabSummaryActions();
 
@@ -58,6 +60,7 @@ export const TabSummaryActionButton = ({
           'native:min-w-0 native:shrink font-semibold',
           compact ? 'text-[14px] leading-5' : 'text-[16px] leading-6',
           primary ? 'text-black' : 'text-white',
+          labelClassName,
         )}
       >
         {label}

@@ -1,6 +1,7 @@
 import React from 'react';
 
 import CardHeroOverlay from '@/components/Card/NewCardDetails/CardHeroOverlay';
+import { RewardsTier } from '@/lib/types';
 import { useCardHeroStore } from '@/store/useCardHeroStore';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -77,7 +78,7 @@ it('keeps equal-width opening and back flights visible for the full movement', (
     [details, wallet],
     [wallet, details],
   ]) {
-    act(() => useCardHeroStore.getState().start(from, to, ''));
+    act(() => useCardHeroStore.getState().start(from, to, '', RewardsTier.CORE));
     expect(useCardHeroStore.getState().active).toBe(true);
     act(() => jest.advanceTimersByTime(619));
     expect(useCardHeroStore.getState().active).toBe(true);
@@ -87,9 +88,14 @@ it('keeps equal-width opening and back flights visible for the full movement', (
 });
 
 it('does not let an interrupted opening end the return flight early', () => {
-  act(() => useCardHeroStore.getState().start(wallet, details, ''));
+  act(() => useCardHeroStore.getState().start(wallet, details, '6483', RewardsTier.PRIME));
+  expect(root.root.findByType('CardArt').props).toMatchObject({
+    last4: '6483',
+    tier: RewardsTier.PRIME,
+    measuredWidth: wallet.width,
+  });
   act(() => jest.advanceTimersByTime(200));
-  act(() => useCardHeroStore.getState().start(details, wallet, ''));
+  act(() => useCardHeroStore.getState().start(details, wallet, '6483', RewardsTier.PRIME));
   act(() => jest.advanceTimersByTime(420));
   expect(useCardHeroStore.getState().active).toBe(true);
   act(() => jest.advanceTimersByTime(200));

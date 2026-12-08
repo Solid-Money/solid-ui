@@ -328,12 +328,10 @@ export const isCashbackRewardsEmpty = (view: AvailableCashbackAssetRewards): boo
   view.processing.length === 0 &&
   !view.hasHistory;
 
-/** The Rewards tab card's subtitle: "$47.32 ready · $9.00 pending". */
-export const cashbackRewardsEntrySubtitle = (view: AvailableCashbackAssetRewards): string =>
-  fillCashbackAssetCopy(view.copy.entrySubtitle, {
-    ready: formatRewardUsd(view.readyUsd),
-    pending: formatRewardUsd(view.pendingUsd),
-  });
+/** Rewards still owed to the user. Processing transfers have already been claimed. */
+export const cashbackRewardsTotalUsd = (
+  view: Pick<AvailableCashbackAssetRewards, 'readyUsd' | 'pendingUsd'>,
+): number => roundUsd(view.readyUsd + view.pendingUsd);
 
 const MONTH_NAMES = [
   'January',

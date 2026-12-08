@@ -43,7 +43,7 @@ import { useCardDisplayCurrency } from '@/hooks/useMainCurrency';
 import { useOpenDepositFlow } from '@/hooks/useOpenDepositFlow';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { useWirexThreeDs } from '@/hooks/useWirexThreeDs';
-import { CardProvider, CardStatus, type CardStatusResponse } from '@/lib/types';
+import { CardProvider, CardStatus, type CardStatusResponse, type RewardsTier } from '@/lib/types';
 import { formatBalance } from '@/lib/utils';
 import {
   canAddFundsToCard,
@@ -53,7 +53,13 @@ import {
 } from '@/lib/utils/cardHelpers';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
 
-export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusResponse }) {
+export default function CardTabScreen({
+  cardStatus,
+  tier,
+}: {
+  cardStatus: CardStatusResponse;
+  tier: RewardsTier;
+}) {
   const isFocused = useIsFocused();
   const {
     data: cardDetails,
@@ -242,6 +248,7 @@ export default function CardTabScreen({ cardStatus }: { cardStatus: CardStatusRe
           <CardRevealSection
             inline
             last4={cardDetails?.card_details?.last_4}
+            tier={tier}
             cardholderName={cardDetails?.cardholder_name}
             provider={provider}
             issuingCountryCode={cardDetails?.issuing_country ?? cardStatus.country}
