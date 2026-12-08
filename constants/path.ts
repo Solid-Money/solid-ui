@@ -116,6 +116,16 @@ type Path = {
   AI_API: Href;
   AI_API_KEY: Href;
   AI_API_SETUP: Href;
+  /** The cashback asset picker (T-505), for users the server gives it to. */
+  CASHBACK_ASSET: Href;
+  /** Your rewards (T-506): what is ready to claim, per asset, and what is pending. */
+  CASHBACK_REWARDS: Href;
+  /** Every cashback and referral reward, with its status. */
+  CASHBACK_REWARDS_HISTORY: Href;
+  /** The cashback asset picker, once, in card onboarding. */
+  CARD_CASHBACK_ASSET: Href;
+  /** The cashback asset picker, from its row in Settings. */
+  SETTINGS_CASHBACK_ASSET: Href;
   OVERVIEW: Href;
   /**
    * @deprecated Same story as `CARD` — `/card-onboard` served the standalone card
@@ -197,6 +207,12 @@ export const path: Path = {
   // The new key, shown once. Never carries the key itself — see useAiApiRevealStore.
   AI_API_KEY: '/rewards/ai-api-key' as Href,
   AI_API_SETUP: '/rewards/ai-api-setup' as Href,
+  // The cashback asset picker (T-505), for users the server gives it to.
+  CASHBACK_ASSET: '/rewards/cashback-asset' as Href,
+  CASHBACK_REWARDS: '/rewards/cashback-rewards' as Href,
+  CASHBACK_REWARDS_HISTORY: '/rewards/cashback-rewards-history' as Href,
+  CARD_CASHBACK_ASSET: '/card/cashback-asset' as Href,
+  SETTINGS_CASHBACK_ASSET: '/settings/cashback-asset' as Href,
   OVERVIEW: '/overview',
   CARD_WAITLIST: '/card-onboard',
   CARD_WAITLIST_SUCCESS: '/card-onboard/success',

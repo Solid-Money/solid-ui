@@ -97,6 +97,9 @@ const HIDDEN_TAB_ROUTES = new Set(['settings', 'sumsub-kyc']);
  * - `ai-api`, `ai-api-key`, `ai-api-setup`: the AI API screens end in their own
  *   full-width buttons, which the bar would sit on.
  * - `refer/*`: the referral v4 screens pin their share bar to the bottom edge.
+ * - `cashback-asset`, `cashback-rewards`, `cashback-rewards-history`: the cashback asset
+ *   picker (from Rewards and in card onboarding) ends in its own button, and Your rewards
+ *   and its history in their own buttons and long lists.
  */
 const HIDDEN_NESTED_ROUTES = new Set([
   'benefits',
@@ -113,6 +116,9 @@ const HIDDEN_NESTED_ROUTES = new Set([
   'refer/index',
   'refer/invites',
   'refer/[friendId]',
+  'cashback-asset',
+  'cashback-rewards',
+  'cashback-rewards-history',
 ]);
 
 type TabLayout = { x: number; y: number; width: number; height: number };

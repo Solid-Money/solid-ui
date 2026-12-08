@@ -715,6 +715,24 @@ export const TRACKING_EVENTS = {
   AI_API_KEY_RENAMED: 'ai_api_key_renamed',
   AI_API_ADD_FUNDS_PRESSED: 'ai_api_add_funds_pressed',
 
+  // Cashback asset (T-505): the asset cashback and referral rewards are paid
+  // in, picked from the Rewards tab or Settings. `asset` / `from` are the
+  // asset keys; `entry_pressed` carries `entry`: `rewards_card` or `settings`.
+  CASHBACK_ASSET_ENTRY_PRESSED: 'cashback_asset_entry_pressed',
+  CASHBACK_ASSET_SCREEN_VIEWED: 'cashback_asset_screen_viewed',
+  CASHBACK_ASSET_CHANGE_COMPLETED: 'cashback_asset_change_completed',
+  CASHBACK_ASSET_CHANGE_FAILED: 'cashback_asset_change_failed',
+  // T-506. A first pick (the user had never picked) is `picked`; any later one
+  // is `change_completed`. `source` is `settings` or `onboarding`.
+  CASHBACK_ASSET_PICKED: 'cashback_asset_picked',
+  CASHBACK_ASSET_REWARDS_VIEWED: 'cashback_asset_rewards_viewed',
+  CASHBACK_ASSET_PENDING_INFO_OPENED: 'cashback_asset_pending_info_opened',
+  CASHBACK_ASSET_HISTORY_VIEWED: 'cashback_asset_history_viewed',
+  // `scope` is `all` or `asset`; `assets` the keys claimed; `usd` the total.
+  CASHBACK_ASSET_CLAIM_STARTED: 'cashback_asset_claim_started',
+  CASHBACK_ASSET_CLAIM_COMPLETED: 'cashback_asset_claim_completed',
+  CASHBACK_ASSET_CLAIM_FAILED: 'cashback_asset_claim_failed',
+
   // Referral program v4: invite bonuses paid as card credit, plus a share of what
   // friends spend. The referrer's side first, then card credit itself, then the
   // invited friend's side — the invite page and the code reaching signup, by

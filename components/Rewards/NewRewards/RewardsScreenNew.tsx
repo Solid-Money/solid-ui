@@ -8,6 +8,7 @@ import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
 import BlackFridayPromotion from '@/components/Promotions/BlackFridayPromotion';
 import ReferralProgramModalNew from '@/components/Referral/ReferralProgramModalNew';
+import CashbackRewardsEntryCard from '@/components/Rewards/CashbackAsset/CashbackRewardsEntryCard';
 import RewardsWelcomePopup from '@/components/Rewards/RewardsWelcomePopup';
 import {
   TAB_SUMMARY_ACTION_ROW,
@@ -348,6 +349,10 @@ export default function RewardsScreenNew() {
           onGetMoreCashback={() => router.push(path.REWARDS_BENEFITS)}
           onReferralsPress={openReferral}
         />
+
+        {/* Cashback and referral rewards to claim (T-505, T-506): only for
+            users the server gives cashback assets to. */}
+        <CashbackRewardsEntryCard />
 
         <View className="mt-8">
           <TierBenefitsGrid
