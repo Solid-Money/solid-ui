@@ -6,11 +6,10 @@ import { useIsFocused } from '@react-navigation/native';
 import SpendModeHelpModal from '@/components/Card/NewCardDetails/SpendMode/SpendModeHelpModal';
 import SpendModeSheet from '@/components/Card/NewCardDetails/SpendMode/SpendModeSheet';
 import WirexCardFundModal from '@/components/Card/WirexCardFundModal';
-import { CREDIT_SOURCE_SPEND_MODE, path } from '@/constants/path';
+import { CREDIT_SOURCE_SPEND_MODE } from '@/constants/path';
 import { useCardDetails } from '@/hooks/useCardDetails';
 import { useCardProvider } from '@/hooks/useCardProvider';
 import { useCustomer } from '@/hooks/useCustomer';
-import { useSpendOrder } from '@/hooks/useSpendOrder';
 import { CardStatus } from '@/lib/types';
 import {
   canAddFundsToCard,
@@ -21,6 +20,7 @@ import { useCardPaneStore } from '@/store/useCardPaneStore';
 import { useSpendModeHelpStore } from '@/store/useSpendModeHelpStore';
 import { useUserStore } from '@/store/useUserStore';
 
+import type { CardAssetsMode } from '@/components/Card/CardAssets/cardAssetLists';
 import type { SpendModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
 
 /** Shared selector and its follow-up flows, presented above Home or card details. */
@@ -33,6 +33,8 @@ const SpendModeModals = ({
   const isFocused = useIsFocused();
   const openSpendMode = useCardPaneStore(state => state.openSpendMode);
   const closeSpendMode = useCardPaneStore(state => state.closeSpendMode);
+  const previewToRestore = useCardPaneStore(state => state.spendModePreview);
+  const setPreviewToRestore = useCardPaneStore(state => state.setSpendModePreview);
   const selectedUserId = useUserStore(state => state.users.find(user => user.selected)?.userId);
   const hasShownHelp = useSpendModeHelpStore(
     state => !selectedUserId || Boolean(state.shownByUserId[selectedUserId]),
@@ -40,7 +42,6 @@ const SpendModeModals = ({
   const markHelpShown = useSpendModeHelpStore(state => state.markShown);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isFundOpen, setIsFundOpen] = useState(false);
-  const [restoreCreditPreview, setRestoreCreditPreview] = useState(false);
   const { data: cardDetails } = useCardDetails();
   const { data: customer } = useCustomer();
   const { provider } = useCardProvider();
@@ -54,7 +55,6 @@ const SpendModeModals = ({
   useEffect(() => {
     if (!isOpen || !figures.canChangeMode) {
       setIsHelpOpen(false);
-      setRestoreCreditPreview(false);
       if (isOpen) closeSpendMode();
       return;
     }
@@ -87,18 +87,17 @@ const SpendModeModals = ({
     setIsFundOpen(true);
   }, [closeSpendMode]);
   const openCreditDetails = useCallback(() => {
-    setRestoreCreditPreview(true);
+    setPreviewToRestore('credit');
     router.push({ pathname: '/card/credit', params: { source: CREDIT_SOURCE_SPEND_MODE } });
-  }, []);
+  }, [setPreviewToRestore]);
 
-  // The backend's `canEdit` gates the Spend order entry.
-  const { canEdit: canEditSpendOrder } = useSpendOrder();
-
-  const openSpendOrder = useCallback(() => {
-    // Closed first, like funding, so backing out of the screen lands on the card, not the sheet.
-    closeSpendMode();
-    router.push(path.CARD_SPEND_ORDER);
-  }, [closeSpendMode]);
+  const openCardAssets = useCallback(
+    (mode: CardAssetsMode) => {
+      setPreviewToRestore(mode);
+      router.push({ pathname: '/card/assets', params: { mode } });
+    },
+    [setPreviewToRestore],
+  );
 
   return (
     <>
@@ -107,11 +106,11 @@ const SpendModeModals = ({
         isSuspended={!isFocused}
         onOpenChange={onOpenChange}
         activeMode={figures.mode}
-        initialMode={restoreCreditPreview ? 'credit' : figures.mode}
+        initialMode={previewToRestore ?? figures.mode}
         onHelpPress={() => setIsHelpOpen(true)}
         onViewCreditDetails={openCreditDetails}
         onAddFunds={canAddFunds ? openFunds : undefined}
-        onEditOrder={canEditSpendOrder ? openSpendOrder : undefined}
+        onViewCardAssets={openCardAssets}
       />
       <SpendModeHelpModal
         isOpen={isOpen && isFocused && isHelpOpen}

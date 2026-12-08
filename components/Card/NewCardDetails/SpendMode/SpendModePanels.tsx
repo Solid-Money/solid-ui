@@ -247,10 +247,8 @@ interface BalancePanelProps {
    * nothing behind it, and a button that ignores the tap reads as broken.
    */
   onAddFunds?: () => void;
-  /** The "?" beside "Spends in this order". */
+  /** The help button beside the list in Smart mode. */
   onHelpPress?: () => void;
-  /** "Edit order": opens the Spend order screen. Without one the pill is not drawn. */
-  onEditOrder?: () => void;
   /** Disables the buttons while another mode is selected. */
   disabled?: boolean;
 }
@@ -266,11 +264,8 @@ export const SpendModeBalancePanel = ({
   rows,
   onAddFunds,
   onHelpPress,
-  onEditOrder,
   disabled = false,
 }: BalancePanelProps) => {
-  // Editing can restore assets to an empty order.
-  const hasTitle = rows.length > 0 || !!onEditOrder;
   const { fontScale } = useWindowDimensions();
   // At larger text sizes, let the sheet scroll through the entire list and down to its action.
   const scrollWithinPanel =
@@ -322,7 +317,7 @@ export const SpendModeBalancePanel = ({
           </Pressable>
         ) : null}
       </View>
-      {hasTitle ? (
+      {rows.length > 0 ? (
         <>
           <View style={styles.balanceDivider}>
             <View style={styles.balanceDividerLine} />
@@ -330,13 +325,11 @@ export const SpendModeBalancePanel = ({
           <View style={styles.assetsTitle}>
             <View style={styles.assetsTitleLabel}>
               <Text className="shrink text-[18px] font-medium leading-[18px] text-white">
-                {onEditOrder ? 'Spends in this order' : 'Spendable assets'}
+                Spendable assets
               </Text>
               {onHelpPress ? (
                 <Pressable
-                  accessibilityLabel={
-                    onEditOrder ? 'How spend order works' : 'How spendable assets work'
-                  }
+                  accessibilityLabel="How spendable assets work"
                   accessibilityRole="button"
                   className="active:opacity-80"
                   disabled={disabled}
@@ -349,19 +342,6 @@ export const SpendModeBalancePanel = ({
                 <HelpBadge />
               )}
             </View>
-            {onEditOrder ? (
-              <Pressable
-                accessibilityLabel="Edit spend order"
-                accessibilityRole="button"
-                className="transition-all active:scale-95 active:opacity-80"
-                disabled={disabled}
-                hitSlop={8}
-                onPress={onEditOrder}
-                style={styles.editOrder}
-              >
-                <Text className="text-center text-[14px] font-semibold text-white">Edit order</Text>
-              </Pressable>
-            ) : null}
           </View>
           {scrollWithinPanel ? (
             <ScrollView
@@ -555,14 +535,6 @@ const styles = StyleSheet.create({
     minHeight: 34,
   },
   assetsTitleLabel: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: 8 },
-  editOrder: {
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderRadius: 100,
-    flexShrink: 1,
-    marginLeft: 'auto',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
   assetList: { height: MAX_ASSET_LIST_HEIGHT },
   assetRow: {
     alignItems: 'center',

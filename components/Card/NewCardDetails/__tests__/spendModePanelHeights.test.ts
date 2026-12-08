@@ -43,17 +43,16 @@ afterEach(() => {
 });
 
 describe('balance panel', () => {
-  it('keeps Edit order reachable with an empty order and lets it wrap below the title', () => {
-    const onEditOrder = jest.fn();
+  it('keeps add funds reachable in the compact balance card', () => {
+    const onAddFunds = jest.fn();
     act(() => {
-      tree = create(createElement(SpendModeBalancePanel, { balance: '$0', rows: [], onEditOrder }));
+      tree = create(createElement(SpendModeBalancePanel, { balance: '$0', rows: [], onAddFunds }));
     });
 
-    const editOrder = tree.root.findAllByProps({ accessibilityLabel: 'Edit spend order' })[0];
-    expect(StyleSheet.flatten(editOrder.props.style).position).toBeUndefined();
-    expect(StyleSheet.flatten(editOrder.parent.props.style)).toMatchObject({ flexWrap: 'wrap' });
-    act(() => editOrder.props.onPress());
-    expect(onEditOrder).toHaveBeenCalledTimes(1);
+    expect(tree.root.findAllByProps({ nestedScrollEnabled: true })).toHaveLength(0);
+    const addFunds = tree.root.findAllByProps({ accessibilityLabel: 'Add funds' })[0];
+    act(() => addFunds.props.onPress());
+    expect(onAddFunds).toHaveBeenCalledTimes(1);
   });
 
   it('uses the sheet scroll for long lists when text is enlarged', () => {

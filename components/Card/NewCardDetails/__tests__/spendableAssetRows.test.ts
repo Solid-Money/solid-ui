@@ -1,5 +1,7 @@
-import { base, fuse } from 'viem/chains';
+import { zeroAddress } from 'viem';
+import { base, fuse, mainnet } from 'viem/chains';
 
+import { buildCardAssetLists, CARD_ETH_ON_BASE } from '@/components/Card/CardAssets/cardAssetLists';
 import {
   buildSpendableAssetRows,
   cardCreditAssetRow,
@@ -10,6 +12,9 @@ import { baseSpendableAssets, CARD_SPENDABLE_ASSETS } from '@/constants/cardSpen
 import { ADDRESSES } from '@/lib/config';
 import { SOBTC_ADDRESSES, WBTC_BASE } from '@/lib/soBtc';
 import { CardCreditSummary, TokenBalance, TokenType } from '@/lib/types';
+import { withoutExcludedAssets } from '@/lib/utils/cardSpendable';
+
+import type { CreditCollateralAsset } from '@/hooks/useCardCreditPositions';
 
 jest.mock('@/hooks/useBalances', () => ({ useBalances: jest.fn() }));
 jest.mock('@/hooks/useCardSpendableBalance', () => ({
@@ -20,6 +25,11 @@ jest.mock('@/hooks/useVaultExchangeRate', () => ({ useVaultExchangeRate: jest.fn
 jest.mock('@/hooks/useMainCurrency', () => ({ useMainCurrency: jest.fn() }));
 jest.mock('@/hooks/useCardCredit', () => ({ useCardCredit: jest.fn() }));
 jest.mock('@/hooks/useSpendOrder', () => ({ useSpendOrder: jest.fn() }));
+jest.mock('@/hooks/useCardCreditPositions', () => ({}));
+jest.mock('@/hooks/useCardSpendRegistration', () => ({}));
+jest.mock('@/hooks/useCollateralOrder', () => ({}));
+jest.mock('@/lib/assets', () => ({ getAsset: jest.fn() }));
+jest.mock('@/lib/wagmi', () => ({}));
 // A test build has no Base soUSD or soETH vault configured; give it production's, as a
 // production build names them.
 jest.mock('@/lib/config', () => {
@@ -344,6 +354,7 @@ describe('buildSpendableAssetRows', () => {
         subtitle: 'Used first',
         value: '$12.50',
         usd: 0,
+        separateValueUsd: 12.5,
         amount: 0,
         isDollar: false,
       });
@@ -368,5 +379,237 @@ describe('buildSpendableAssetRows', () => {
       expect(withCredit.totalUsd).toBe(breakdown.totalUsd);
       expect(withCredit.dollarUsd).toBe(breakdown.dollarUsd);
     });
+  });
+});
+
+describe('card asset eligibility', () => {
+  const ethereum = token({
+    chainId: mainnet.id,
+    contractTickerSymbol: 'ETH',
+    contractAddress: zeroAddress,
+    contractDecimals: 18,
+    type: TokenType.NATIVE,
+    balance: '12000000000000000',
+    quoteRate: 4500,
+  });
+  const fakeWeth = token({
+    ...ethereum,
+    chainId: base.id,
+    contractTickerSymbol: 'WETH',
+    contractAddress: '0x0000000000000000000000000000000000000001',
+    type: TokenType.ERC20,
+  });
+  const wethCollateral: CreditCollateralAsset = {
+    chainId: base.id,
+    token: WETH,
+    symbol: 'WETH',
+    decimals: 18,
+    amount: 0n,
+    valueUsd: 0n,
+    priceUsable: true,
+    ltvWad: 600_000_000_000_000_000n,
+    priceUsd: 4_500_000_000n,
+    priceInBand: true,
+    escrowed: 0n,
+    loose: 0n,
+    escrowedValueUsd: 0n,
+    ltWad: 750_000_000_000_000_000n,
+    liquidationBonusBps: 0,
+    repayFeeBps: 0,
+    listedAsCollateral: true,
+    countsTowardPower: true,
+  };
+
+  it('offers a move only for native ETH and only where canonical Base WETH is usable', () => {
+    const tokens = [HOLDINGS[0], ethereum, fakeWeth];
+    const allCash = [...CARD_SPENDABLE_ASSETS, ...baseSpendableAssets([WETH])];
+    expect(CARD_ETH_ON_BASE).toEqual({ address: WETH, chainId: base.id });
+    const lists = buildCardAssetLists({
+      tokens,
+      spendable: buildSpendableAssetRows(tokens, allCash, undefined),
+      allCash,
+      activeCash: allCash,
+      collateral: [{ ...wethCollateral, countsTowardPower: false }],
+      baseSpendingOff: false,
+      canMove: true,
+    });
+
+    expect(lists.cash).toMatchObject({ usableCount: 1, heldCount: 3, totalUsd: 100 });
+    expect(lists.cash.unavailable).toMatchObject([
+      { name: 'Ethereum', moveFrom: { address: zeroAddress, chainId: mainnet.id } },
+      { name: 'WETH', moveFrom: undefined },
+    ]);
+    expect(lists.cash.suggestions.map(asset => asset.key)).toEqual(['USDT', 'USD_YIELD', 'ETH']);
+    expect(lists.cash.suggestions.at(-1)?.deposit).toEqual({
+      chainId: base.id,
+      token: WETH,
+      symbol: 'WETH',
+    });
+    expect(lists.credit.suggestions).toHaveLength(0);
+    expect(lists.credit.unavailable).toMatchObject([
+      { name: 'USDC', subtitle: 'Cash only' },
+      { name: 'Ethereum', moveFrom: undefined },
+      { name: 'WETH', moveFrom: undefined },
+    ]);
+  });
+
+  it('counts locked collateral only in Credit and honors Cash exclusions and euro activation', () => {
+    const tokens = [HOLDINGS[0], HOLDINGS[3], ethereum];
+    const activeCash = withoutExcludedAssets(CARD_SPENDABLE_ASSETS, ['USDC']);
+    const locked = {
+      ...wethCollateral,
+      amount: 10n ** 17n,
+      escrowed: 10n ** 17n,
+      valueUsd: 450_000_000n,
+    };
+    const lists = buildCardAssetLists({
+      tokens,
+      spendable: buildSpendableAssetRows(tokens, activeCash, undefined),
+      allCash: CARD_SPENDABLE_ASSETS,
+      activeCash,
+      collateral: [locked],
+      baseSpendingOff: true,
+      canMove: true,
+    });
+
+    expect(lists.cash).toMatchObject({ usableCount: 0, heldCount: 4, totalUsd: 0 });
+    expect(lists.cash.unavailable).toMatchObject([
+      { name: 'Ethereum', subtitle: 'Locked as collateral' },
+      { name: 'USDC', subtitle: 'Excluded from spend order' },
+      { name: 'EURC', subtitle: 'Euro spending is off' },
+      { name: 'Ethereum', moveFrom: undefined },
+    ]);
+    expect(lists.credit).toMatchObject({ usableCount: 1, heldCount: 4, totalUsd: 450 });
+    expect(lists.credit.usable).toMatchObject([
+      { name: 'Ethereum', subtitle: 'LTV 60%', detail: '0.1 WETH' },
+    ]);
+    expect(lists.cash.suggestions.map(asset => asset.key)).toEqual(['USDT', 'USD_YIELD']);
+    expect(lists.credit.suggestions).toHaveLength(0);
+    expect(lists.credit.unavailable.find(row => row.symbol === 'ETH')?.moveFrom).toEqual({
+      address: zeroAddress,
+      chainId: mainnet.id,
+    });
+  });
+
+  it('keeps token amounts compact while retaining a tiny holding and its value', () => {
+    const dust = token({ ...ethereum, chainId: base.id, balance: '1' });
+    const tokens = [dust, HOLDINGS[2], HOLDINGS[0]];
+    const lists = buildCardAssetLists({
+      tokens,
+      spendable: buildSpendableAssetRows(tokens, CARD_SPENDABLE_ASSETS, undefined),
+      allCash: CARD_SPENDABLE_ASSETS,
+      activeCash: CARD_SPENDABLE_ASSETS,
+      collateral: [],
+      baseSpendingOff: false,
+      canMove: false,
+    });
+
+    expect(lists.cash.heldCount).toBe(3);
+    expect(lists.cash.usable).toMatchObject([
+      { name: 'USDC', detail: '100 USDC', valueUsd: 100 },
+      { name: 'USD Yield', detail: '18.47 soUSD' },
+    ]);
+    expect(lists.cash.unavailable).toMatchObject([
+      { name: 'Ethereum', subtitle: 'Base · unsupported', detail: '<0.000001 ETH' },
+    ]);
+    expect(lists.cash.unavailable[0].valueUsd).toBeGreaterThan(0);
+  });
+
+  it.each([
+    [1e-13, 100],
+    [1.5e-12, 1500],
+    [1e21, 1e36],
+  ])('values a wallet holding at a quote of %s', (quoteRate, valueUsd) => {
+    const lists = buildCardAssetLists({
+      tokens: [token({ ...ethereum, balance: (10n ** 33n).toString(), quoteRate })],
+      spendable: { rows: [], totalUsd: 0 },
+      allCash: [],
+      activeCash: [],
+      collateral: [],
+      baseSpendingOff: false,
+      canMove: false,
+    });
+
+    expect(lists.cash.unavailable).toMatchObject([{ valueUsd }]);
+    expect(lists.credit.unavailable).toMatchObject([{ valueUsd }]);
+  });
+
+  it('uses the contract collateral rules for a stablecoin that can back Credit', () => {
+    const tokens = [HOLDINGS[0]];
+    const lists = buildCardAssetLists({
+      tokens,
+      spendable: buildSpendableAssetRows(tokens, CARD_SPENDABLE_ASSETS, undefined),
+      allCash: CARD_SPENDABLE_ASSETS,
+      activeCash: CARD_SPENDABLE_ASSETS,
+      collateral: [
+        {
+          ...wethCollateral,
+          chainId: fuse.id,
+          token: USDC_STARGATE,
+          symbol: 'USDC',
+          amount: 100_000_000n,
+          valueUsd: 100_000_000n,
+          decimals: 6,
+          ltvWad: 800_000_000_000_000_000n,
+        },
+      ],
+      baseSpendingOff: false,
+      canMove: true,
+    });
+
+    expect(lists.credit.usable).toMatchObject([{ name: 'USDC', subtitle: 'LTV 80%' }]);
+    expect(lists.credit.unavailable).toHaveLength(0);
+  });
+
+  it('updates Credit suggestions when a wallet deposit arrives before the collateral read', () => {
+    const baseEth = token({ ...fakeWeth, contractAddress: WETH });
+    const allCash = [...CARD_SPENDABLE_ASSETS, ...baseSpendableAssets([WETH])];
+    const listsFor = (tokens: TokenBalance[]) =>
+      buildCardAssetLists({
+        tokens,
+        spendable: buildSpendableAssetRows(tokens, allCash, undefined),
+        allCash,
+        activeCash: allCash,
+        collateral: [wethCollateral],
+        baseSpendingOff: false,
+        canMove: true,
+      });
+
+    expect(listsFor([ethereum]).credit.suggestions).toMatchObject([
+      {
+        name: 'Ethereum',
+        subtitle: 'LTV 60% · on Base',
+        deposit: { chainId: base.id, token: WETH },
+      },
+    ]);
+    const lists = listsFor([ethereum, baseEth]);
+    expect(lists.credit.suggestions).toHaveLength(0);
+    expect(lists.credit.usable).toMatchObject([{ name: 'Ethereum', value: '$54.00' }]);
+    expect(lists.cash.suggestions.map(asset => asset.key)).not.toContain('ETH');
+  });
+
+  it('shows paused collateral that the lens reports before the wallet does', () => {
+    const lists = buildCardAssetLists({
+      tokens: [],
+      spendable: { rows: [], totalUsd: 0 },
+      allCash: [],
+      activeCash: [],
+      collateral: [
+        {
+          ...wethCollateral,
+          amount: 10n ** 17n,
+          loose: 10n ** 17n,
+          valueUsd: 450_000_000n,
+          countsTowardPower: false,
+        },
+      ],
+      baseSpendingOff: false,
+      canMove: true,
+    });
+
+    expect(lists.credit).toMatchObject({ heldCount: 1, usableCount: 0, usable: [] });
+    expect(lists.credit.unavailable).toMatchObject([
+      { name: 'Ethereum', subtitle: 'Collateral paused', valueUsd: 450 },
+    ]);
   });
 });

@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { formatUnits } from 'viem';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useActivityActions } from '@/hooks/useActivityActions';
+import { CARD_SPEND_REGISTRATION_QUERY_KEY } from '@/hooks/useCardSpendRegistration';
 import useUser from '@/hooks/useUser';
 import { fetchLifiSwapStatus } from '@/lib/api/lifi-swap';
 import { TransactionStatus } from '@/lib/types';
@@ -28,6 +30,7 @@ function toActivityStatus(status: LifiSwapStatus): TransactionStatus | undefined
  * restart from the persisted list.
  */
 const LifiSwapStatusWatcher = () => {
+  const queryClient = useQueryClient();
   const { user } = useUser();
   const userId = user?.userId;
   const { updateActivity } = useActivityActions();
@@ -87,6 +90,11 @@ const LifiSwapStatusWatcher = () => {
 
         const activityStatus = toActivityStatus(status);
         if (activityStatus) {
+          if (swap.purpose === 'card_assets') {
+            void queryClient.invalidateQueries({ queryKey: ['tokenBalances'] });
+            void queryClient.invalidateQueries({ queryKey: ['balance'] });
+            void queryClient.invalidateQueries({ queryKey: [CARD_SPEND_REGISTRATION_QUERY_KEY] });
+          }
           updateActivity(swap.clientTxId, {
             status: activityStatus,
             metadata: {
@@ -121,7 +129,7 @@ const LifiSwapStatusWatcher = () => {
     tick();
     const interval = setInterval(tick, POLL_MS);
     return () => clearInterval(interval);
-  }, [pendingKey, userId, update, updateActivity]);
+  }, [pendingKey, userId, update, updateActivity, queryClient]);
 
   return null;
 };

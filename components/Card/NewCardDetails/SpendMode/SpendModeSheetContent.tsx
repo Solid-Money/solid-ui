@@ -9,6 +9,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import CardAssetsSummary from '@/components/Card/CardAssets/CardAssetsSummary';
 import { EASE_OUT_QUINT } from '@/components/Card/NewCardDetails/heroMotion';
 import {
   type CardSheetPresentation,
@@ -33,6 +34,7 @@ import SpendModeSegmentedControl from '@/components/Card/NewCardDetails/SpendMod
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
+import type { CardAssetList, CardAssetsMode } from '@/components/Card/CardAssets/cardAssetLists';
 import type { CreditModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useCreditModeFigures';
 import type { SpendableAssetRow } from '@/components/Card/NewCardDetails/SpendMode/useSpendableAssetRows';
 import type { SpendModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
@@ -124,8 +126,12 @@ interface SpendModeSheetContentProps {
   /** "View Credit details" at the foot of the Credit panel: the borrow position. */
   onViewCreditDetails: () => void;
   onAddFunds?: () => void;
-  /** "Edit order" on the Cash panel: the Spend order screen. */
-  onEditOrder?: () => void;
+  onViewCardAssets: (mode: CardAssetsMode) => void;
+  assetLists: Record<CardAssetsMode, CardAssetList>;
+  isAssetLoading: boolean;
+  isCreditAssetLoading: boolean;
+  cashAssetsUnread: boolean;
+  creditAssetsUnread: boolean;
   /** Space above the heading; sheets and the desktop modal clear different chrome. */
   topPadding?: number;
   /** The desktop modal adds a close button to the heading row and drops the side inset. */
@@ -161,7 +167,12 @@ const SpendModeSheetContent = ({
   onHelpPress,
   onViewCreditDetails,
   onAddFunds,
-  onEditOrder,
+  onViewCardAssets,
+  assetLists,
+  isAssetLoading,
+  isCreditAssetLoading,
+  cashAssetsUnread,
+  creditAssetsUnread,
   topPadding = SPEND_MODE_SHEET_TOP,
   presentation = 'sheet',
 }: SpendModeSheetContentProps) => {
@@ -295,7 +306,6 @@ const SpendModeSheetContent = ({
         />
       </View>
 
-      {/* All offered modes participate in layout so the tallest one keeps the action in place. */}
       <View style={styles.modeViewport}>
         <Animated.View style={[styles.modeTrack, modeTrackStyle]}>
           {modes.map(mode => {
@@ -304,7 +314,7 @@ const SpendModeSheetContent = ({
             return (
               <View
                 key={mode}
-                style={styles.modePage}
+                style={[styles.modePage, !isSelected && styles.inactivePage]}
                 aria-hidden={!isSelected}
                 accessibilityElementsHidden={!isSelected}
                 importantForAccessibility={isSelected ? 'auto' : 'no-hide-descendants'}
@@ -346,10 +356,9 @@ const SpendModeSheetContent = ({
                         <SpendModeBalancePanel
                           balance={balance.total}
                           disabled={!isSelected}
-                          rows={balance.rows}
+                          rows={mode === 'smart' ? balance.rows : []}
                           onAddFunds={onAddFunds}
                           onHelpPress={onHelpPress}
-                          onEditOrder={onEditOrder}
                         />
                       ) : panel === 'credit' ? (
                         <SpendModeCreditPanel
@@ -372,6 +381,23 @@ const SpendModeSheetContent = ({
                       )}
                     </View>
                   ))}
+                  {mode !== 'smart' ? (
+                    <View style={styles.extraPanel}>
+                      <CardAssetsSummary
+                        mode={mode}
+                        list={assetLists[mode]}
+                        status={
+                          isAssetLoading || (mode === 'credit' && isCreditAssetLoading)
+                            ? 'Loading assets…'
+                            : (mode === 'cash' ? cashAssetsUnread : creditAssetsUnread)
+                              ? 'View available information'
+                              : undefined
+                        }
+                        disabled={!isSelected || isSwitching}
+                        onPress={() => onViewCardAssets(mode)}
+                      />
+                    </View>
+                  ) : null}
                 </View>
               </View>
             );
@@ -447,6 +473,7 @@ const styles = StyleSheet.create({
   modeViewport: { marginTop: CONTROL_TO_CAPTION, overflow: 'hidden' },
   modeTrack: { flexDirection: 'row', width: '100%' },
   modePage: { flexShrink: 0, width: '100%' },
+  inactivePage: { height: 0 },
   caption: {
     alignItems: 'center',
     flexDirection: 'row',

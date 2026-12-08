@@ -445,6 +445,10 @@ export const SWAP_MODAL = {
     name: 'open_buy_fuse',
     number: 1,
   },
+  OPEN_MOVE_TO_BASE: {
+    name: 'open_move_to_base',
+    number: 1,
+  },
   OPEN_TRANSACTION_STATUS: {
     name: 'open_transaction_status',
     number: 2,

@@ -65,7 +65,7 @@ export const isSwapPairOpen = (fromChainId: number, toChainId: number) =>
 export const isLifiRoute = (inputChainId: number, outputChainId: number) =>
   inputChainId !== fuse.id || outputChainId !== fuse.id;
 
-export const swapAssetKey = (asset: Pick<SwapAsset, 'chainId' | 'address'>) =>
+export const swapAssetKey = (asset: { chainId: number; address: string }) =>
   `${asset.chainId}:${asset.address.toLowerCase()}`;
 
 /** The pickers' sections. Euro coins are stablecoins too. */
