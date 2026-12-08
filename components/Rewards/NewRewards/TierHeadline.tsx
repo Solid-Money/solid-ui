@@ -17,6 +17,7 @@ import { cn, formatNumber } from '@/lib/utils';
 import TierTrialPill from './TierTrialPill';
 
 const tierChevron = require('@/assets/images/rewards-tiers/tier-headline-chevron.svg');
+const TOTAL_REWARDS_LABEL = 'Total rewards';
 
 interface TierHeadlineProps {
   tier: RewardsTier;
@@ -30,12 +31,12 @@ interface TierHeadlineProps {
 const TierHeadline = ({ tier, points, trial, onPressTier, claim }: TierHeadlineProps) => {
   const tierName = getTierDisplayName(tier);
   const formattedPoints = formatNumber(points, 2, 0);
-  const activeTrial = !claim && trial?.status === 'active' ? trial : undefined;
+  const activeTrial = trial?.status === 'active' ? trial : undefined;
   const claimAmount = claim && formatRewardUsd(claim.totalUsd);
   const headingButton = claim
     ? {
         onPress: claim.onPress,
-        accessibilityLabel: `Claimable rewards, ${claimAmount}`,
+        accessibilityLabel: `${TOTAL_REWARDS_LABEL}, ${claimAmount}`,
         accessibilityHint: 'Opens the rewards breakdown',
       }
     : onPressTier && {
@@ -56,7 +57,7 @@ const TierHeadline = ({ tier, points, trial, onPressTier, claim }: TierHeadlineP
       label={
         <View className="flex-row items-center gap-1">
           <Text className={claim ? 'text-base text-white/70' : TAB_SUMMARY_LABEL}>
-            {claim ? 'Claimable rewards' : 'Your tier'}
+            {claim ? TOTAL_REWARDS_LABEL : 'Your tier'}
           </Text>
           <View className="size-4 items-center justify-center">
             <Image
