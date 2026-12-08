@@ -85,6 +85,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       // the app if the SDK asks for location without this key.
       NSLocationWhenInUseUsageDescription:
         'Solid uses your location during identity verification to confirm the country you are applying from. It is only requested while you complete verification and is never used to track you.',
+      // App Check starts with auto-refresh off. Without this, the first launch
+      // after install creates App Check with it on, and its immediate refresh
+      // runs through the debug provider before the App Attest one is installed
+      // (see lib/botProtection.ts).
+      FirebaseAppCheckTokenAutoRefreshEnabled: false,
     },
     privacyManifests: {
       NSPrivacyTracking: true,
