@@ -1,4 +1,4 @@
-import { formatUnits, zeroAddress } from 'viem';
+import { formatUnits, parseUnits, zeroAddress } from 'viem';
 import { base, mainnet } from 'viem/chains';
 
 import {
@@ -12,7 +12,7 @@ import {
 } from '@/components/Card/NewCardDetails/SpendMode/useCreditModeFigures';
 import {
   assetMoney,
-  heldTokenUnits,
+  heldTokenBalance,
   spendableIconOf,
 } from '@/components/Card/NewCardDetails/SpendMode/useSpendableAssetRows';
 import { buildSpendOrderRows } from '@/components/Card/SpendOrder/spendOrderRows';
@@ -23,7 +23,7 @@ import { ADDRESSES } from '@/lib/config';
 import { TokenType } from '@/lib/types';
 import { matchesAsset } from '@/lib/utils/cardSpendable';
 import { spendAssetKeyOf } from '@/lib/utils/spendOrder';
-import { formatSwapAmount } from '@/lib/utils/swap/format';
+import { formatSwapAmount, formatSwapTokenAmount } from '@/lib/utils/swap/format';
 
 import type { CardAssetDeposit } from '@/components/Card/CardAssetAddButton';
 import type {
@@ -73,6 +73,19 @@ export const CARD_ASSETS_LABEL: Record<CardAssetsMode, string> = {
 
 export const CARD_ETH_ON_BASE = { chainId: base.id, address: ADDRESSES.base.weth };
 
+const QUOTE_DECIMALS = 12;
+
+const walletValueUsd = (raw: bigint, decimals: number, quoteRate = 0): number | undefined => {
+  if (!Number.isFinite(quoteRate) || quoteRate <= 0) return undefined;
+  try {
+    const price = parseUnits(quoteRate.toFixed(QUOTE_DECIMALS), QUOTE_DECIMALS);
+    const usd = Number(formatUnits(raw * price, decimals + QUOTE_DECIMALS));
+    return Number.isFinite(usd) && usd > 0 ? usd : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const tokenSide = (token: TokenBalance): SwapSide => ({
   chainId: token.chainId,
   address: token.type === TokenType.NATIVE ? zeroAddress : token.contractAddress,
@@ -117,9 +130,10 @@ const cashAssetRow = (row: SpendableAssetRow): CardAssetRow => {
 };
 
 const collateralAssetRow = (asset: CreditCollateralAsset): CardAssetRow => {
-  const amount = Number(formatUnits(asset.amount, asset.decimals));
-  const units = `${formatSwapAmount(amount)} ${asset.symbol}`;
-  const usd = Number(formatUnits(asset.valueUsd, 6));
+  const units = `${formatSwapTokenAmount({ raw: asset.amount, decimals: asset.decimals })} ${asset.symbol}`;
+  const usd = asset.valueUsd
+    ? Number(formatUnits(asset.valueUsd, 6))
+    : Number(formatUnits(asset.amount * asset.priceUsd, asset.decimals + 6));
   return {
     key: collateralKey(asset),
     name: collateralName(asset),
@@ -130,9 +144,7 @@ const collateralAssetRow = (asset: CreditCollateralAsset): CardAssetRow => {
         ? assetMoney(usd, 'USD')
         : assetMoney(Number(formatUnits(asset.valueEur, 6)), 'EUR')
       : units,
-    valueUsd: asset.priceUsable
-      ? usd || amount * Number(formatUnits(asset.priceUsd, 6))
-      : undefined,
+    valueUsd: asset.priceUsable ? usd : undefined,
     detail: asset.priceUsable ? units : undefined,
     subtitle: creditSubtitle(asset),
   };
@@ -140,10 +152,10 @@ const collateralAssetRow = (asset: CreditCollateralAsset): CardAssetRow => {
 
 const walletAssetRow = (token: TokenBalance): CardAssetRow => {
   const symbol = token.contractTickerSymbol;
-  const amount = heldTokenUnits(token);
-  const units = `${formatSwapAmount(amount)} ${symbol}`;
-  const quote = amount * (token.quoteRate ?? 0);
-  const valueUsd = Number.isFinite(quote) && quote > 0 ? quote : undefined;
+  const raw = heldTokenBalance(token);
+  const decimals = token.contractDecimals;
+  const units = `${formatSwapTokenAmount({ raw, decimals })} ${symbol}`;
+  const valueUsd = walletValueUsd(raw, decimals, token.quoteRate);
   const euro = symbol === 'EURC';
   const name =
     symbol === 'ETH' ? 'Ethereum' : isYield(symbol) ? COLLATERAL_LABEL[symbol]?.label : symbol;
@@ -154,7 +166,7 @@ const walletAssetRow = (token: TokenBalance): CardAssetRow => {
     icon: spendableIconOf(symbol),
     logoUrl: symbol === 'ETH' ? undefined : token.logoUrl,
     value: euro
-      ? assetMoney(amount, 'EUR')
+      ? assetMoney(Number(formatUnits(raw, decimals)), 'EUR')
       : valueUsd === undefined
         ? units
         : assetMoney(valueUsd, 'USD'),
@@ -234,7 +246,7 @@ export function buildCardAssetLists({
 }): Record<CardAssetsMode, CardAssetList> {
   const wallet = new Map(
     tokens
-      .filter(token => heldTokenUnits(token) > 0)
+      .filter(token => heldTokenBalance(token) > 0n)
       .map(token => [swapAssetKey(tokenSide(token)), token]),
   );
   const supportedCredit = collateral.filter(worksAsCollateral);
@@ -273,14 +285,15 @@ export function buildCardAssetLists({
     // The wallet can observe a delivery before the credit lens refreshes its balance.
     const token = wallet.get(collateralKey(asset));
     if (!token) return [];
+    const row = walletAssetRow(token);
     return [
       {
         row: {
-          ...walletAssetRow(token),
+          ...row,
           name: collateralName(asset),
           subtitle: creditSubtitle(asset),
         },
-        usd: heldTokenUnits(token) * (token.quoteRate ?? 0),
+        usd: row.valueUsd ?? 0,
       },
     ];
   });
@@ -343,6 +356,14 @@ export function buildCardAssetLists({
             ? 'Cash only'
             : unavailableReason(token);
         credit.unavailable.push(unavailableToken(token, reason, creditMove && sourceEth(token)));
+      } else if (recorded && recorded.amount > 0n) {
+        credit.unavailable.push({
+          ...collateralAssetRow(recorded),
+          subtitle:
+            recorded.listedAsCollateral && !recorded.countsTowardPower
+              ? 'Collateral paused'
+              : 'Unavailable for Credit',
+        });
       }
     }
   }

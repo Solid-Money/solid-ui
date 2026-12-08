@@ -33,6 +33,8 @@ const SpendModeModals = ({
   const isFocused = useIsFocused();
   const openSpendMode = useCardPaneStore(state => state.openSpendMode);
   const closeSpendMode = useCardPaneStore(state => state.closeSpendMode);
+  const previewToRestore = useCardPaneStore(state => state.spendModePreview);
+  const setPreviewToRestore = useCardPaneStore(state => state.setSpendModePreview);
   const selectedUserId = useUserStore(state => state.users.find(user => user.selected)?.userId);
   const hasShownHelp = useSpendModeHelpStore(
     state => !selectedUserId || Boolean(state.shownByUserId[selectedUserId]),
@@ -40,7 +42,6 @@ const SpendModeModals = ({
   const markHelpShown = useSpendModeHelpStore(state => state.markShown);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isFundOpen, setIsFundOpen] = useState(false);
-  const [previewToRestore, setPreviewToRestore] = useState<CardAssetsMode>();
   const { data: cardDetails } = useCardDetails();
   const { data: customer } = useCustomer();
   const { provider } = useCardProvider();
@@ -54,7 +55,6 @@ const SpendModeModals = ({
   useEffect(() => {
     if (!isOpen || !figures.canChangeMode) {
       setIsHelpOpen(false);
-      setPreviewToRestore(undefined);
       if (isOpen) closeSpendMode();
       return;
     }
@@ -89,12 +89,15 @@ const SpendModeModals = ({
   const openCreditDetails = useCallback(() => {
     setPreviewToRestore('credit');
     router.push({ pathname: '/card/credit', params: { source: CREDIT_SOURCE_SPEND_MODE } });
-  }, []);
+  }, [setPreviewToRestore]);
 
-  const openCardAssets = useCallback((mode: CardAssetsMode) => {
-    setPreviewToRestore(mode);
-    router.push({ pathname: '/card/assets', params: { mode } });
-  }, []);
+  const openCardAssets = useCallback(
+    (mode: CardAssetsMode) => {
+      setPreviewToRestore(mode);
+      router.push({ pathname: '/card/assets', params: { mode } });
+    },
+    [setPreviewToRestore],
+  );
 
   return (
     <>

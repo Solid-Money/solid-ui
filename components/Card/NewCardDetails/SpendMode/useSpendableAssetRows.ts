@@ -84,13 +84,17 @@ export const assetMoney = (amount: number, currency: 'USD' | 'EUR'): string =>
     maximumFractionDigits: 2,
   });
 
-export const heldTokenUnits = (token: TokenBalance): number => {
-  let raw: bigint;
+export const heldTokenBalance = (token: TokenBalance): bigint => {
   try {
-    raw = BigInt(token.balance ?? 0);
+    const raw = BigInt(token.balance ?? 0);
+    return raw > 0n ? raw : 0n;
   } catch {
-    return 0;
+    return 0n;
   }
+};
+
+const heldTokenUnits = (token: TokenBalance): number => {
+  const raw = heldTokenBalance(token);
   return raw > 0n ? Number(formatUnits(raw, token.contractDecimals)) : 0;
 };
 

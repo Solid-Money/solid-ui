@@ -166,10 +166,16 @@ test.each(['cash', 'credit'])('opens Card assets on the %s tab without switching
   expect(router.push).toHaveBeenLastCalledWith({ pathname: '/card/assets', params: { mode } });
   setFocused(false);
   expect(sheet().isSuspended).toBe(true);
-  setFocused(true);
+  act(() => tree.unmount());
+  mockIsFocused = true;
+  render();
   expect(sheet().isSuspended).toBe(false);
   expect(sheet().activeMode).toBe('cash');
   expect(sheet().initialMode).toBe(mode);
+
+  act(() => sheet().onOpenChange(false));
+  open();
+  expect(sheet().initialMode).toBe('cash');
 });
 
 test.each(['Spend mode', 'Cash', 'Change'])(

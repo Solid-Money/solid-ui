@@ -568,4 +568,29 @@ describe('card asset eligibility', () => {
     expect(lists.credit.usable).toMatchObject([{ name: 'Ethereum', value: '$54.00' }]);
     expect(lists.cash.suggestions.map(asset => asset.key)).not.toContain('ETH');
   });
+
+  it('shows paused collateral that the lens reports before the wallet does', () => {
+    const lists = buildCardAssetLists({
+      tokens: [],
+      spendable: { rows: [], totalUsd: 0 },
+      allCash: [],
+      activeCash: [],
+      collateral: [
+        {
+          ...wethCollateral,
+          amount: 10n ** 17n,
+          loose: 10n ** 17n,
+          valueUsd: 450_000_000n,
+          countsTowardPower: false,
+        },
+      ],
+      baseSpendingOff: false,
+      canMove: true,
+    });
+
+    expect(lists.credit).toMatchObject({ heldCount: 1, usableCount: 0, usable: [] });
+    expect(lists.credit.unavailable).toMatchObject([
+      { name: 'Ethereum', subtitle: 'Collateral paused', valueUsd: 450 },
+    ]);
+  });
 });

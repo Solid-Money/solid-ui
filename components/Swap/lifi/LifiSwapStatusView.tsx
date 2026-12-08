@@ -122,7 +122,9 @@ const LifiSwapStatusView = ({ onDone, action }: { onDone?: () => void; action?: 
             onDone?.();
           }}
         >
-          <Text className="w-full text-center text-base font-bold">View recent activity</Text>
+          <Text className="w-full text-center text-base font-bold">
+            {swap.purpose === 'card_assets' ? 'Done' : 'View recent activity'}
+          </Text>
         </Button>
       )}
 
