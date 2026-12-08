@@ -141,7 +141,7 @@ const TierBenefitsGrid = ({
         trigger={
           <BenefitCard
             title={`+${formatNumber(yieldBoostPercentage || 0, 2, 0)}% Yield Boost`}
-            description="On your savings"
+            description="On your Earn balance"
             icon={<YieldBoostIcon />}
           />
         }

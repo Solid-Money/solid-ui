@@ -3,13 +3,24 @@ import {
   ActivityIndicator,
   type LayoutChangeEvent,
   Platform,
+  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
-import { Extrapolation, interpolate, useSharedValue } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  Extrapolation,
+  interpolate,
+  ReduceMotion,
+  type SharedValue,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import Carousel, { type ICarouselInstance } from 'react-native-reanimated-carousel';
 import Toast from 'react-native-toast-message';
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import { type Href, Redirect, router } from 'expo-router';
 
 import PageLayout from '@/components/PageLayout';
@@ -28,18 +39,21 @@ import {
   initialCashbackAssetIndex,
   onboardingNeedsSave,
   readCashbackAssetError,
+  withAlpha,
 } from '@/lib/cashbackAsset';
 
-import CashbackAssetCard, { cashbackAssetCardHeight } from './CashbackAssetCard';
+import CashbackAssetCard, { cashbackAssetCardHeight, UNAVAILABLE_TINT } from './CashbackAssetCard';
 import CashbackAssetPagination from './CashbackAssetPagination';
 
-import type { AvailableCashbackAssetState } from '@/lib/types/cashback-asset';
+import type { AvailableCashbackAssetState, CashbackAssetOption } from '@/lib/types/cashback-asset';
 
-/** The card in view's width, as a share of the screen (Eli: 262 of 419), and its cap. */
-const CARD_SHARE = 0.625;
-const CARD_MAX = 300;
-/** How far a neighbour sits from the centre, in card widths: it peeks in at the edge. */
-const NEIGHBOUR_OFFSET = 1.07;
+const PICKER_WIDTH = 419;
+const CARD_WIDTH = 262;
+const NEIGHBOUR_SCALE = 222 / CARD_WIDTH;
+const NEIGHBOUR_OFFSET = 256 / CARD_WIDTH;
+const LEGACY_PICKER_FOOTNOTE = 'Applies to future rewards only.';
+const PICKER_FOOTNOTE =
+  'Applies to future cashback only. Referral rewards are always paid in FUSE.';
 
 const haptic = (kind: 'select' | 'success') => {
   if (Platform.OS === 'web') return;
@@ -71,8 +85,7 @@ interface CashbackAssetScreenProps {
  * picks it. An asset blocked where the user lives stays in the carousel,
  * greyed, with why it can't be picked and what can.
  *
- * Every asset, colour, number and line of text is served by the backend and
- * set by admins; a user without the picker is sent back.
+ * The available assets, payout rules and configurable copy come from the backend.
  */
 export default function CashbackAssetScreen({
   variant = 'settings',
@@ -101,14 +114,14 @@ export default function CashbackAssetScreen({
 
   if (isLoading) {
     return (
-      <PageLayout desktopOnly isLoading>
+      <PageLayout desktopOnly isLoading className="!bg-[#111111]">
         {null}
       </PageLayout>
     );
   }
   if (isError && !data) {
     return (
-      <PageLayout desktopOnly scrollable={false}>
+      <PageLayout desktopOnly scrollable={false} className="!bg-[#111111]">
         <Header
           title=""
           backHref={exitHref}
@@ -135,14 +148,20 @@ export default function CashbackAssetScreen({
   }
 
   return (
-    <PageLayout desktopOnly scrollable={false}>
-      <View className="mx-auto w-full max-w-lg flex-1">
+    <PageLayout desktopOnly scrollable={false} className="!bg-[#111111]">
+      <View className="mx-auto w-full flex-1" style={styles.screen}>
         <Header
           title={variant === 'onboarding' ? state.copy.onboardingTitle : state.copy.pickerTitle}
           backHref={exitHref}
           onBack={variant === 'onboarding' ? leave : undefined}
         />
-        <CashbackAssetPicker state={state} variant={variant} onDone={leave} />
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <CashbackAssetPicker state={state} variant={variant} onDone={leave} />
+        </ScrollView>
       </View>
     </PageLayout>
   );
@@ -170,21 +189,53 @@ function Header({
   onBack?: () => void;
 }) {
   return (
-    <View className="min-h-[64px] flex-row items-center px-4">
+    <View className="flex-row items-center px-4 pb-[14px] pt-6">
       <BackButton
         variant="header"
+        className="my-0"
+        style={styles.backButton}
+        icon={
+          <Image
+            source={require('@/assets/images/cashback-picker/back.svg')}
+            style={styles.backIcon}
+          />
+        }
         fallbackHref={(backHref ?? path.CASHBACK_REWARDS) as string}
         onPress={onBack}
       />
       <Text
-        className="flex-1 pr-11 text-center text-[17px] font-semibold leading-6 text-white"
+        className="flex-1 text-center text-[17px] leading-6 text-white"
         style={styles.semibold}
-        numberOfLines={1}
         accessibilityRole="header"
       >
         {title}
       </Text>
+      <View className="w-11" />
     </View>
+  );
+}
+
+function CashbackAssetGlow({
+  option,
+  index,
+  progress,
+}: {
+  option: CashbackAssetOption;
+  index: number;
+  progress: SharedValue<number>;
+}) {
+  const style = useAnimatedStyle(() => ({
+    opacity: interpolate(Math.abs(progress.value - index), [0, 1], [0.88, 0], Extrapolation.CLAMP),
+  }));
+
+  return (
+    <Animated.View style={[styles.glowContainer, style]}>
+      <Image
+        source={require('@/assets/images/cashback-picker/glow.png')}
+        tintColor={withAlpha(option.available ? option.color : UNAVAILABLE_TINT, 1)}
+        style={styles.glow}
+      />
+    </Animated.View>
   );
 }
 
@@ -209,35 +260,49 @@ function CashbackAssetPicker({
   const index = found === -1 ? startIndex : found;
   const listKey = state.assets.map(entry => entry.key).join(',');
   const progress = useSharedValue(startIndex);
+  const carouselOpacity = useSharedValue(0);
+  const hasRevealedCarousel = useRef(false);
   const lastSettled = useRef(inViewKey);
   const carousel = useRef<ICarouselInstance>(null);
 
-  const cardWidth = Math.min(Math.round(width * CARD_SHARE), CARD_MAX);
+  const cardWidth = Math.round((width * CARD_WIDTH) / PICKER_WIDTH);
   const cardHeight = cashbackAssetCardHeight(cardWidth);
-  const stageHeight = cardHeight + 24;
+  const carouselHeight = cardHeight + 30;
   const inView = state.assets[index];
   const text = inView ? cashbackAssetCardText(state, inView) : null;
   const button = cashbackAssetButton(state, inView, variant);
+  const pickerFootnote = state.copy.pickerFootnote;
+  const settingsFootnote =
+    !pickerFootnote || pickerFootnote === LEGACY_PICKER_FOOTNOTE ? PICKER_FOOTNOTE : pickerFootnote;
+
+  const carouselRevealStyle = useAnimatedStyle(() => ({ opacity: carouselOpacity.value }));
+
+  // The carousel mounts its visible items asynchronously. Let the first centered card lay out
+  // before revealing the whole carousel, including the glow behind it.
+  const revealCarousel = useCallback(() => {
+    if (hasRevealedCarousel.current) return;
+    hasRevealedCarousel.current = true;
+    carouselOpacity.value = withTiming(1, {
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      reduceMotion: ReduceMotion.System,
+    });
+  }, [carouselOpacity]);
 
   const animation = useCallback(
     (value: number) => {
       'worklet';
-      const spacing = cardWidth * NEIGHBOUR_OFFSET;
       const distance = Math.abs(value);
       return {
         transform: [
-          { translateX: value * spacing },
-          // Neighbours sit a little lower and smaller, as in Eli's frames.
-          {
-            translateY: interpolate(distance, [0, 1], [0, cardHeight * 0.04], Extrapolation.CLAMP),
-          },
-          { scale: interpolate(distance, [0, 1], [1, 0.86], Extrapolation.CLAMP) },
+          { translateX: value * cardWidth * NEIGHBOUR_OFFSET },
+          { scale: interpolate(distance, [0, 1], [1, NEIGHBOUR_SCALE], Extrapolation.CLAMP) },
         ],
         opacity: interpolate(distance, [0, 1, 2], [1, 0.7, 0], Extrapolation.CLAMP),
         zIndex: Math.round(100 - distance * 10),
       };
     },
-    [cardWidth, cardHeight],
+    [cardWidth],
   );
 
   const onSettle = (next: number) => {
@@ -291,120 +356,133 @@ function CashbackAssetPicker({
 
   const onLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
 
-  return (
-    <View className="flex-1" onLayout={onLayout}>
-      <View className="flex-1 justify-center">
-        {width > 0 ? (
-          <Carousel
-            key={`cashback-asset-${width}-${listKey}`}
-            ref={carousel}
-            width={width}
-            height={stageHeight}
-            data={state.assets}
-            // Remounted on a width change or a changed list: open on the card
-            // in view, so what is shown and what Confirm saves stay the same
-            // asset.
-            defaultIndex={index}
-            loop={false}
-            pagingEnabled
-            windowSize={5}
-            customAnimation={animation}
-            scrollAnimationDuration={300}
-            onProgressChange={(_, absolute) => {
-              progress.value = absolute;
-            }}
-            onSnapToItem={onSettle}
-            renderItem={({ item, index: itemIndex }) => {
-              const itemText = cashbackAssetCardText(state, item);
-              return (
-                <View
-                  style={{ width, height: stageHeight }}
-                  className="items-center justify-center"
-                  accessible
-                  accessibilityLabel={`${item.label}. ${itemText.cardLine ?? item.description}. ${itemText.badge}`}
-                >
-                  <CashbackAssetCard
-                    option={item}
-                    width={cardWidth}
-                    badge={itemText.badge}
-                    line={itemText.cardLine}
-                    selected={itemIndex === index}
-                  />
-                </View>
-              );
-            }}
-          />
-        ) : null}
-        <View className="mt-4">
-          <CashbackAssetPagination
-            labels={state.assets.map(entry => entry.label)}
-            progress={progress}
-            onSelect={showAsset}
-          />
-        </View>
-      </View>
+  if (width <= 0) return <View className="grow" onLayout={onLayout} />;
 
-      <View className="gap-2 px-5 pb-6 pt-6">
-        {text ? (
-          <View className="mb-4 items-center gap-1.5">
+  return (
+    <View className="grow" onLayout={onLayout}>
+      <Animated.View className="shrink-0 pb-4" style={carouselRevealStyle}>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {state.assets.map((option, itemIndex) => (
+            <CashbackAssetGlow
+              key={option.key}
+              option={option}
+              index={itemIndex}
+              progress={progress}
+            />
+          ))}
+        </View>
+        <Carousel
+          key={`cashback-asset-${width}-${listKey}`}
+          ref={carousel}
+          width={width}
+          height={carouselHeight}
+          data={state.assets}
+          // Remounted on a width change or a changed list: open on the card
+          // in view, so what is shown and what Confirm saves stay the same
+          // asset.
+          defaultIndex={index}
+          loop={false}
+          pagingEnabled
+          windowSize={5}
+          customAnimation={animation}
+          scrollAnimationDuration={300}
+          onConfigurePanGesture={gesture => {
+            gesture.activeOffsetX([-10, 10]).failOffsetY([-10, 10]);
+          }}
+          onProgressChange={progress}
+          onSnapToItem={onSettle}
+          renderItem={({ item, animationValue }) => {
+            const itemText = cashbackAssetCardText(state, item);
+            return (
+              <View
+                className="items-center pt-1"
+                style={{ width, height: carouselHeight }}
+                onLayout={item.key === inView?.key ? revealCarousel : undefined}
+                accessible
+                accessibilityLabel={`${item.label}. ${itemText.cardLine ?? item.description}. ${itemText.badge}`}
+              >
+                <CashbackAssetCard
+                  option={item}
+                  width={cardWidth}
+                  badge={itemText.badge}
+                  line={itemText.cardLine}
+                  position={animationValue}
+                />
+              </View>
+            );
+          }}
+        />
+        <CashbackAssetPagination
+          labels={state.assets.map(entry => entry.label)}
+          activeIndex={index}
+          progress={progress}
+          onSelect={showAsset}
+        />
+      </Animated.View>
+
+      <View className="grow justify-between gap-6 px-4 pb-[30px] pt-5">
+        <View className="items-center gap-1.5 px-3">
+          {text ? (
+            <>
+              <Text
+                className="text-center text-[15px] leading-[21px] text-white/60"
+                style={styles.regular}
+              >
+                {text.lead}
+              </Text>
+              <Text
+                className="text-center text-[28px] leading-[39px] text-white"
+                style={styles.semibold}
+                accessibilityRole="header"
+              >
+                {text.headline}
+              </Text>
+              <Text
+                className="text-center text-[15px] leading-[21px] text-white/60"
+                style={styles.regular}
+              >
+                {text.note}
+              </Text>
+            </>
+          ) : null}
+          {state.current.unavailablePick && variant === 'settings' ? (
             <Text
-              className="text-center text-[14px] leading-5 text-white/50"
+              className="text-center text-[12px] leading-[17px] text-white/[0.45]"
               style={styles.regular}
             >
-              {text.lead}
+              Your earlier pick is no longer offered here, so you get {state.current.label}.
             </Text>
-            <Text
-              className="text-center text-[26px] font-semibold leading-8 text-white"
-              style={styles.semibold}
-              numberOfLines={2}
-              accessibilityRole="header"
-            >
-              {text.headline}
-            </Text>
-            <Text
-              className="text-center text-[14px] leading-5 text-white/50"
-              style={styles.regular}
-            >
-              {text.note}
-            </Text>
-          </View>
-        ) : null}
-        {state.current.unavailablePick && variant === 'settings' ? (
-          <Text className="text-center text-[12px] leading-4 text-white/40" style={styles.regular}>
-            Your earlier pick is no longer offered here, so you get {state.current.label}.
+          ) : null}
+        </View>
+
+        <View className="gap-[14px]">
+          {/* Keyed by state: on web a changed class can keep the old one beside it. */}
+          <Button
+            key={button.disabled ? 'button-off' : 'button-on'}
+            className={button.disabled ? 'rounded-full bg-white/10' : 'rounded-full bg-white'}
+            style={styles.confirmButton}
+            disabled={button.disabled || choose.isPending}
+            onPress={confirm}
+            accessibilityLabel={button.label}
+          >
+            {choose.isPending ? (
+              <ActivityIndicator color="#000000" />
+            ) : (
+              <Text
+                className={button.disabled ? 'font-bold text-white/70' : 'font-bold text-black'}
+                style={styles.buttonLabel}
+              >
+                {button.label}
+              </Text>
+            )}
+          </Button>
+          <Text
+            className="text-center text-[12px] leading-[17px] text-white/[0.45]"
+            style={styles.regular}
+          >
+            {variant === 'onboarding' ? state.copy.onboardingFootnote : settingsFootnote}
           </Text>
-        ) : null}
-        {/* Keyed by state: on web a changed class can keep the old one beside it. */}
-        <Button
-          key={button.disabled ? 'button-off' : 'button-on'}
-          className={
-            button.disabled ? 'h-14 rounded-full bg-white/10' : 'h-14 rounded-full bg-white'
-          }
-          disabled={button.disabled || choose.isPending}
-          onPress={confirm}
-          accessibilityLabel={button.label}
-        >
-          {choose.isPending ? (
-            <ActivityIndicator color="#000000" />
-          ) : (
-            <Text
-              className={
-                button.disabled
-                  ? 'text-base font-semibold text-white/40'
-                  : 'text-base font-semibold text-black'
-              }
-              style={styles.semibold}
-            >
-              {button.label}
-            </Text>
-          )}
-        </Button>
-        <Text
-          className="mt-2 text-center text-[11px] leading-4 text-white/40"
-          style={styles.regular}
-        >
-          {variant === 'onboarding' ? state.copy.onboardingFootnote : state.copy.pickerFootnote}
-        </Text>
+        </View>
       </View>
     </View>
   );
@@ -415,6 +493,20 @@ export const onboardingNext = (next: string | undefined): Href =>
   next === 'activate' ? path.CARD_ACTIVATE : path.CARD_INFO;
 
 const styles = StyleSheet.create({
+  screen: { maxWidth: PICKER_WIDTH },
+  scrollContent: { flexGrow: 1 },
+  backButton: { width: 44, height: 44 },
+  backIcon: { width: 20, height: 20 },
+  glowContainer: { position: 'absolute', top: -40, left: 0, right: 0, alignItems: 'center' },
+  glow: { width: 458, height: 458 },
+  confirmButton: { height: 'auto', minHeight: 56 },
+  buttonLabel: {
+    fontFamily: 'MonaSans_700Bold',
+    fontWeight: 'normal',
+    fontSize: 16,
+    lineHeight: 23,
+    textAlign: 'center',
+  },
   regular: { fontFamily: 'MonaSans_400Regular' },
   semibold: { fontFamily: 'MonaSans_600SemiBold', fontWeight: 'normal' },
 });

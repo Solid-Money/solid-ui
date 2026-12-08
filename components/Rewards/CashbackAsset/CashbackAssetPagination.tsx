@@ -6,16 +6,15 @@ import Animated, {
   useAnimatedStyle,
 } from 'react-native-reanimated';
 
-/** Eli's dots: 5px, the card in view's stretched into a pill. */
-const DOT = 5;
-const ACTIVE = 18;
+const DOT = 6;
+const ACTIVE = 20;
 
 function Segment({ index, progress }: { index: number; progress: SharedValue<number> }) {
   const style = useAnimatedStyle(() => {
     const distance = Math.abs(progress.value - index);
     return {
       width: interpolate(distance, [0, 1], [ACTIVE, DOT], Extrapolation.CLAMP),
-      opacity: interpolate(distance, [0, 1], [1, 0.3], Extrapolation.CLAMP),
+      opacity: interpolate(distance, [0, 1], [1, 0.25], Extrapolation.CLAMP),
     };
   });
   return (
@@ -33,11 +32,13 @@ function Segment({ index, progress }: { index: number; progress: SharedValue<num
  */
 export default function CashbackAssetPagination({
   labels,
+  activeIndex,
   progress,
   onSelect,
 }: {
   /** One per asset, in the carousel's order: what each dot's button says. */
   labels: string[];
+  activeIndex: number;
   progress: SharedValue<number>;
   onSelect: (index: number) => void;
 }) {
@@ -50,6 +51,7 @@ export default function CashbackAssetPagination({
           hitSlop={{ top: 12, bottom: 12, left: 3, right: 3 }}
           accessibilityRole="button"
           accessibilityLabel={label}
+          accessibilityState={{ selected: index === activeIndex }}
         >
           <Segment index={index} progress={progress} />
         </Pressable>

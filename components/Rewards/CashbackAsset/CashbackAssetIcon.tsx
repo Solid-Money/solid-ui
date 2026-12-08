@@ -1,8 +1,10 @@
 import { StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
 import { Bitcoin, DollarSign, Euro } from 'lucide-react-native';
 
 import FuseLogoSkeleton from '@/assets/images/fuse-logo-skeleton';
 import { Text } from '@/components/ui/text';
+import { stockLogo } from '@/constants/stockLogos';
 import { cn } from '@/lib/utils';
 
 import type { CashbackAssetKey } from '@/lib/types/cashback-asset';
@@ -15,16 +17,21 @@ const TICKERS: Partial<Record<CashbackAssetKey, string>> = {
   NVDA: 'NVDA',
 };
 
+const PICKER_MARKS = {
+  BTC: { source: require('@/assets/images/cashback-picker/bitcoin.svg'), size: 56 },
+  EUR: { source: require('@/assets/images/cashback-picker/euro.svg'), size: 50.048 },
+};
+
 /**
- * An asset's mark in a glass circle (T-506, Eli's asset icons): the FUSE
- * logo, $, €, ₿, or the stock's ticker. Built from the app's own FUSE logo and
- * lucide glyphs, so nothing is exported from Figma.
+ * An asset's mark in a glass circle, with optional company logos for stocks.
  */
 export default function CashbackAssetIcon({
   asset,
   size = 40,
   dimmed = false,
   bare = false,
+  picker = false,
+  showStockLogo = picker,
   className,
 }: {
   asset: CashbackAssetKey | string;
@@ -32,13 +39,45 @@ export default function CashbackAssetIcon({
   dimmed?: boolean;
   /** The mark alone, for a row that draws its own circle (Settings). */
   bare?: boolean;
+  picker?: boolean;
+  showStockLogo?: boolean;
   className?: string;
 }) {
   const color = dimmed ? 'rgba(255,255,255,0.4)' : '#FFFFFF';
   const glyph = Math.round(size * 0.5);
   const key = asset as CashbackAssetKey;
+  const companyLogo = showStockLogo ? stockLogo(key) : undefined;
+  const pickerMark = picker && (key === 'BTC' || key === 'EUR') ? PICKER_MARKS[key] : undefined;
   let mark: React.ReactNode;
-  if (key === 'FUSE') {
+  if (companyLogo) {
+    const logoSize = Math.round(size * (picker ? 0.68 : 0.9));
+    mark = (
+      <Image
+        source={companyLogo}
+        contentFit="contain"
+        accessible={false}
+        style={{
+          width: logoSize,
+          height: logoSize,
+          borderRadius: logoSize / 2,
+          opacity: dimmed ? 0.4 : 1,
+        }}
+      />
+    );
+  } else if (pickerMark) {
+    mark = (
+      <Image
+        source={pickerMark.source}
+        style={{
+          width: pickerMark.size,
+          height: pickerMark.size,
+          opacity: dimmed ? 0.4 : 1,
+          transform: [{ scale: size / 112 }],
+        }}
+        contentFit="contain"
+      />
+    );
+  } else if (key === 'FUSE') {
     // The skeleton logo, filled: Eli's solid FUSE mark, sharp at any size.
     mark = (
       <FuseLogoSkeleton
@@ -60,7 +99,12 @@ export default function CashbackAssetIcon({
     mark = (
       <Text
         className={cn('font-semibold', dimmed ? 'text-white/40' : 'text-white')}
-        style={[styles.ticker, { fontSize: Math.max(8, Math.round(size * 0.24)) }]}
+        style={[
+          styles.ticker,
+          picker
+            ? { fontSize: Math.round(size * 0.225), letterSpacing: size * 0.009 }
+            : { fontSize: Math.max(8, Math.round(size * 0.24)) },
+        ]}
         numberOfLines={1}
         allowFontScaling={false}
       >
@@ -79,6 +123,7 @@ export default function CashbackAssetIcon({
         width: size,
         height: size,
         backgroundColor: bare ? 'transparent' : 'rgba(255,255,255,0.1)',
+        ...(picker && styles.pickerEdge),
       }}
       accessible={false}
     >
@@ -88,5 +133,10 @@ export default function CashbackAssetIcon({
 }
 
 const styles = StyleSheet.create({
+  pickerEdge: {
+    borderWidth: 1.5,
+    borderTopColor: 'rgba(255,255,255,0.22)',
+    borderBottomColor: 'rgba(255,255,255,0.14)',
+  },
   ticker: { fontFamily: 'MonaSans_600SemiBold', fontWeight: 'normal', letterSpacing: 0.3 },
 });

@@ -8,7 +8,6 @@ import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
 import BlackFridayPromotion from '@/components/Promotions/BlackFridayPromotion';
 import ReferralProgramModalNew from '@/components/Referral/ReferralProgramModalNew';
-import CashbackRewardsEntryCard from '@/components/Rewards/CashbackAsset/CashbackRewardsEntryCard';
 import RewardsWelcomePopup from '@/components/Rewards/RewardsWelcomePopup';
 import {
   TAB_SUMMARY_ACTION_ROW,
@@ -26,6 +25,7 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { cardDetailsQueryOptions } from '@/hooks/cardDetailsQueryOptions';
 import { useAiApiOverview } from '@/hooks/useAiApi';
 import { useBlackFridayPromotion } from '@/hooks/useBlackFridayCampaign';
+import { useCashbackAssetRewards } from '@/hooks/useCashbackAsset';
 import { useCashbackDetails } from '@/hooks/useCashbackDetails';
 import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import {
@@ -37,6 +37,7 @@ import {
 import { useSpinStatus } from '@/hooks/useSpinWin';
 import { useTierMembership } from '@/hooks/useTierMembership';
 import { track } from '@/lib/analytics';
+import { cashbackRewardsTotalUsd } from '@/lib/cashbackAsset';
 import { isDevFeatureEnabled } from '@/lib/config';
 import { isReferralV4Live } from '@/lib/referral/referralV4';
 import { resolveUserCashbackRate } from '@/lib/tierCashback';
@@ -60,16 +61,6 @@ import TierMembershipSheet from './TierMembershipSheet';
 import TierTrialPill from './TierTrialPill';
 import TierUpgradeCard from './TierUpgradeCard';
 
-/**
- * Redesigned rewards screen (Apple "glass" style), shown only on qa/preview
- * builds via the dispatcher in rewards/index.tsx. Production and all
- * desktop-web users keep the legacy rewards screen.
- *
- * Shows the user's CURRENT tier + points, a rewards summary (cashback +
- * referrals), and the current tier's daily benefits. "Invite friends" opens the
- * referral program popup; "Explore tiers" opens the rewards benefits screen
- * (full tier comparison).
- */
 export default function RewardsScreenNew() {
   const isFocused = useIsFocused();
   const uiRefresh = useUiRefresh();
@@ -124,6 +115,7 @@ export default function RewardsScreenNew() {
   // true when the backend doesn't send it, so we never prompt prematurely.
   const hasOptedIn = rewardsData?.hasOptedIn ?? true;
   const rewardsLocked = Boolean(rewardsData && !hasOptedIn);
+  const { rewards: cashbackRewards } = useCashbackAssetRewards({ enabled: !rewardsLocked });
   const legacyPoints = rewardsData?.legacyPoints ?? 0;
   const showRewardsIntro = isFocused && rewardsLocked && !hasCompletedIntro;
   const showWelcomePopup = isFocused && rewardsLocked && hasCompletedIntro && !welcomeDismissed;
@@ -264,6 +256,17 @@ export default function RewardsScreenNew() {
     isDevFeatureEnabled,
   );
 
+  const openBreakdown = () => {
+    if (!cashbackRewards) return;
+    track(TRACKING_EVENTS.CASHBACK_ASSET_ENTRY_PRESSED, {
+      entry: 'rewards_card',
+      current: cashbackRewards.current.asset,
+      ready_usd: cashbackRewards.readyUsd,
+      pending_usd: cashbackRewards.pendingUsd,
+    });
+    router.push(path.CASHBACK_REWARDS);
+  };
+
   return (
     <PageLayout
       mobileTitle={null}
@@ -282,13 +285,20 @@ export default function RewardsScreenNew() {
       <View className="mb-5 w-full pb-24">
         <View className="mb-5 gap-5">
           <TabSummary
+            className={cashbackRewards ? 'gap-5' : undefined}
             headline={
-              uiRefresh ? (
+              cashbackRewards || uiRefresh ? (
                 <TierHeadline
                   tier={currentTier}
                   points={totalPoints}
                   trial={rewardsData?.activeTierTrial}
                   onPressTier={() => setIsMembershipSheetOpen(true)}
+                  claim={
+                    cashbackRewards && {
+                      totalUsd: cashbackRewardsTotalUsd(cashbackRewards),
+                      onPress: openBreakdown,
+                    }
+                  }
                 />
               ) : (
                 <PointsHeadline
@@ -302,13 +312,15 @@ export default function RewardsScreenNew() {
             actions={
               <View className={TAB_SUMMARY_ACTION_ROW}>
                 <TabSummaryActionButton
-                  label="Invite friends"
+                  label={cashbackRewards ? 'Claim rewards' : 'Invite friends'}
+                  labelClassName={cashbackRewards ? 'text-base' : undefined}
                   primary
                   className="flex-1"
-                  onPress={openReferral}
+                  onPress={cashbackRewards ? openBreakdown : openReferral}
                 />
                 <TabSummaryActionButton
                   label="Explore tiers"
+                  labelClassName={cashbackRewards ? 'text-base' : undefined}
                   className="flex-1"
                   onPress={() => router.push(path.REWARDS_BENEFITS)}
                 />
@@ -349,10 +361,6 @@ export default function RewardsScreenNew() {
           onGetMoreCashback={() => router.push(path.REWARDS_BENEFITS)}
           onReferralsPress={openReferral}
         />
-
-        {/* Cashback and referral rewards to claim (T-505, T-506): only for
-            users the server gives cashback assets to. */}
-        <CashbackRewardsEntryCard />
 
         <View className="mt-8">
           <TierBenefitsGrid
