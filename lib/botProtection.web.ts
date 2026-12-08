@@ -121,6 +121,24 @@ function solve(turnstile: TurnstileApi): Promise<string | null> {
   });
 }
 
+/**
+ * Native starts App Check at launch. The web loads Cloudflare's script only on
+ * screens that make protected requests (prefetchBotProtection), not on every
+ * visit.
+ */
+export function startBotProtection() {}
+
+/**
+ * Load the Turnstile script as a screen that makes protected requests opens, so
+ * the first request doesn't wait for the download. Tokens are single-use and
+ * short-lived, so none is solved ahead of time.
+ */
+export function prefetchBotProtection() {
+  if (!EXPO_PUBLIC_TURNSTILE_SITE_KEY || typeof window === 'undefined') return;
+  // A failed load is retried by the request that needs it.
+  loadTurnstile().catch(() => {});
+}
+
 /** Headers proving this request comes from a real browser; `{}` when that can't be shown. */
 export async function getBotProtectionHeaders(): Promise<Record<string, string>> {
   if (!EXPO_PUBLIC_TURNSTILE_SITE_KEY || typeof window === 'undefined') return {};

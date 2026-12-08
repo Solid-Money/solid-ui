@@ -2488,24 +2488,6 @@ export const logRegionInterest = async (payload: RegionInterestPayload): Promise
   }
 };
 
-export const getSubOrgIdByUsername = async (username: string) => {
-  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/sub-org-id`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getPlatformHeaders(),
-      ...(await getBotProtectionHeaders()),
-    },
-    credentials: 'include',
-    body: JSON.stringify({
-      filterType: 'USERNAME',
-      filterValue: username,
-    }),
-  });
-  if (!response.ok) throw response;
-  return response.json();
-};
-
 export const fetchPoints = async (): Promise<Points> => {
   const jwt = getJWTToken();
 
