@@ -151,9 +151,7 @@ function initializeAppCheck() {
         },
         // Tokens are fetched only when a protected request needs one. Background
         // refresh would spend a Play Integrity call per active user per hour,
-        // against a daily quota, for requests most sessions never make. New
-        // iOS binaries also set FirebaseAppCheckTokenAutoRefreshEnabled to
-        // false in Info.plist (app.config.ts); see requestToken for why.
+        // against a daily quota, for requests most sessions never make.
         isTokenAutoRefreshEnabled: false,
       });
       return { module, instance };
