@@ -34,7 +34,7 @@ export type LifiRouteOrder = 'CHEAPEST' | 'FASTEST';
  * Why a swap is being made, when that changes how it is priced. `tier_upgrade`
  * pays for a membership in USDC on Fuse and is quoted without Solid's fee.
  */
-export type LifiSwapPurpose = 'tier_upgrade';
+export type LifiSwapPurpose = 'tier_upgrade' | 'card_assets';
 
 // Mirrors solid-backend lifi-swap/interfaces/lifi-swap.interface.ts.
 

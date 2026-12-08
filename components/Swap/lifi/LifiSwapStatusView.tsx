@@ -32,13 +32,14 @@ const Step = ({ state, title, detail }: { state: StepState; title: string; detai
 );
 
 const headline = (swap: TrackedLifiSwap) => {
+  const subject = swap.purpose === 'card_assets' ? 'Move' : 'Swap';
   if (swap.status === 'DONE') {
-    if (swap.substatus === 'REFUNDED') return 'Swap refunded';
-    if (swap.substatus === 'PARTIAL') return 'Swap delivered in another token';
-    return 'Swap completed';
+    if (swap.substatus === 'REFUNDED') return `${subject} refunded`;
+    if (swap.substatus === 'PARTIAL') return `${subject} delivered in another token`;
+    return swap.purpose === 'card_assets' ? 'Arrived on Base' : 'Swap completed';
   }
-  if (swap.status === 'FAILED' || swap.status === 'INVALID') return 'Swap failed';
-  return 'Swap on its way';
+  if (swap.status === 'FAILED' || swap.status === 'INVALID') return `${subject} failed`;
+  return swap.purpose === 'card_assets' ? 'Moving to Base' : 'Swap on its way';
 };
 
 const description = (swap: TrackedLifiSwap) => {

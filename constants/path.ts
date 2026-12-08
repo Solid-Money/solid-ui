@@ -76,8 +76,9 @@ type Path = {
   CARD_MAIN_CURRENCY: Href;
   /** The credit page: total borrowed, loan statuses, available spending, collateral and interest. */
   CARD_CREDIT: Href;
+  CARD_ASSETS: Href;
   CARD_LOAN_SAFETY: Href;
-  /** The order a Wirex card spends balances in, from "Edit order" on the Cash panel. */
+  /** The order a Wirex card spends balances in, from "Edit order" on Card assets. */
   CARD_SPEND_ORDER: Href;
   /** The order a Wirex card locks collateral in, from "Edit order" on the Credit panel. */
   CARD_COLLATERAL_ORDER: Href;
@@ -180,6 +181,7 @@ export const path: Path = {
   CARD_3DS: '/card/3ds' as Href,
   CARD_MAIN_CURRENCY: '/card/main-currency' as Href,
   CARD_CREDIT: '/card/credit' as Href,
+  CARD_ASSETS: '/card/assets' as Href,
   CARD_LOAN_SAFETY: '/card/credit/loan-safety' as Href,
   CARD_SPEND_ORDER: '/card/spend-order' as Href,
   CARD_COLLATERAL_ORDER: '/card/collateral-order' as Href,

@@ -25,10 +25,21 @@ import { useSwapState } from '@/store/swapStore';
 import { selectedRewardsUserId, useRewardsUpgradeStore } from '@/store/useRewardsUpgradeStore';
 import { useUserState } from '@/store/userStore';
 
-const LifiSwapButton: React.FC = () => {
+import type { LifiSwapPurpose } from '@/lib/types/lifi-swap';
+
+const LifiSwapButton = ({
+  purpose,
+  isConfirming = false,
+  onConfirmingChange,
+}: {
+  purpose?: LifiSwapPurpose;
+  isConfirming?: boolean;
+  onConfirmingChange?: (busy: boolean) => void;
+}) => {
   const executing = useRef(false);
   const operationSession = useRef<number | undefined>(undefined);
   const [submissionError, setSubmissionError] = useState<string>();
+  const isMoveToBase = purpose === 'card_assets';
   const { isExpertMode } = useUserState();
   const { user } = useUser();
 
@@ -79,6 +90,7 @@ const LifiSwapButton: React.FC = () => {
   const handleSwap = useCallback(async () => {
     if (executing.current || !quote) return;
     executing.current = true;
+    onConfirmingChange?.(true);
     setSubmissionError(undefined);
     operationSession.current = useRewardsUpgradeStore.getState().session;
 
@@ -103,7 +115,7 @@ const LifiSwapButton: React.FC = () => {
         solid_fee_percentage: fresh.solidFee.percentage,
       });
 
-      const result = await swap(fresh);
+      const result = await swap(fresh, purpose ? { purpose } : undefined);
       if (result.kind === 'cancelled') return;
 
       track(TRACKING_EVENTS.SWAP_COMPLETED, {
@@ -153,8 +165,20 @@ const LifiSwapButton: React.FC = () => {
       }
     } finally {
       executing.current = false;
+      onConfirmingChange?.(false);
     }
-  }, [quote, refreshQuote, swap, resetForm, setModal, setTransaction, user?.userId, trackingProps]);
+  }, [
+    quote,
+    refreshQuote,
+    swap,
+    resetForm,
+    setModal,
+    setTransaction,
+    user?.userId,
+    trackingProps,
+    purpose,
+    onConfirmingChange,
+  ]);
 
   const errorMessage =
     inputError ||
@@ -162,22 +186,24 @@ const LifiSwapButton: React.FC = () => {
     (priceImpactTooHigh ? 'Price Impact Too High' : undefined) ||
     submissionError;
 
-  const isDisabled = Boolean(
-    !!inputError || !!quoteError || !quote || isQuoting || isSending || priceImpactTooHigh,
-  );
+  const isBusy = isSending || isConfirming;
+  const isDisabled =
+    !quote || !!inputError || !!quoteError || isQuoting || isBusy || priceImpactTooHigh;
 
   return (
     <View>
       {errorMessage && typedValue ? <ErrorMessage message={errorMessage} /> : null}
       <Button
-        className="rounded-xl"
-        variant="brand"
+        className={isMoveToBase ? 'rounded-full bg-white web:hover:bg-white/90' : 'rounded-xl'}
+        variant={isMoveToBase ? 'default' : 'brand'}
         size="lg"
         onPress={handleSwap}
         disabled={isDisabled}
       >
-        {isSending ? (
-          <Text className="text-base font-bold">Processing Transaction...</Text>
+        {isBusy ? (
+          <Text className="text-base font-bold">
+            {isMoveToBase ? 'Confirming…' : 'Processing Transaction...'}
+          </Text>
         ) : !typedValue ? (
           <Text className="text-base font-bold">Enter an amount</Text>
         ) : isQuoting ? (
@@ -195,7 +221,11 @@ const LifiSwapButton: React.FC = () => {
                 )}
           </Text>
         ) : severity > 2 && !priceImpactTooHigh ? (
-          <Text className="text-base font-bold">Swap Anyway</Text>
+          <Text className="text-base font-bold">
+            {isMoveToBase ? 'Move anyway' : 'Swap Anyway'}
+          </Text>
+        ) : isMoveToBase ? (
+          <Text className="text-base font-bold text-black">Move to Base</Text>
         ) : (
           <View className="flex-row items-center gap-2">
             <Image source={getAsset('images/security_key.png')} style={{ width: 21, height: 10 }} />

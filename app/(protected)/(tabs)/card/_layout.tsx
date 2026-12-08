@@ -15,6 +15,7 @@ export default function CardLayout() {
       <Stack.Screen name="closing-withdraw" />
       <Stack.Screen name="closed" />
       <Stack.Screen name="credit" />
+      <Stack.Screen name="assets" />
       <Stack.Screen name="credit/loan-safety" />
       {/* No screen animation: the card hero overlay plus the screen's own staggered
           entrance are the only motion, so the details screen swaps in instantly

@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useShallow } from 'zustand/react/shallow';
 
+import MoveToBaseForm from '@/components/Card/CardAssets/MoveToBaseForm';
 import ExchangeDisclaimer from '@/components/Compliance/ExchangeDisclaimer';
 import GeoRestrictionNotice from '@/components/Compliance/GeoRestrictionNotice';
 import NeedHelp from '@/components/NeedHelp';
@@ -26,6 +27,7 @@ import { useNewSwapFlow } from '@/hooks/swap/useNewSwapFlow';
 import useGeoCompliance from '@/hooks/useGeoCompliance';
 import { track } from '@/lib/analytics';
 import getTokenIcon from '@/lib/getTokenIcon';
+import { useLifiSwapStore } from '@/store/lifiSwapStore';
 import { DerivedSwapInfoProvider, useIsLifiSwap, useSwapState } from '@/store/swapStore';
 import { useComplianceStore } from '@/store/useComplianceStore';
 
@@ -73,6 +75,14 @@ const SwapModalProvider = () => {
   const isTransactionStatus = currentModal.name === SWAP_MODAL.OPEN_TRANSACTION_STATUS.name;
   const isLifiStatus = currentModal.name === SWAP_MODAL.OPEN_LIFI_STATUS.name;
   const isBuyFuse = currentModal.name === SWAP_MODAL.OPEN_BUY_FUSE.name;
+  const isMoveToBase = currentModal.name === SWAP_MODAL.OPEN_MOVE_TO_BASE.name;
+  const isCardMoveStatus = useLifiSwapStore(
+    state =>
+      isLifiStatus &&
+      !!state.activeClientTxId &&
+      state.swaps[state.activeClientTxId]?.purpose === 'card_assets',
+  );
+  const [isConfirmingMove, setIsConfirmingMove] = useState(false);
   const isClose = currentModal.name === SWAP_MODAL.CLOSE.name;
   // Which form a swap uses is settled when the modal opens and kept until it
   // closes, so a whitelist answer arriving mid-swap doesn't replace the form
@@ -93,6 +103,7 @@ const SwapModalProvider = () => {
   const usePickerLayout =
     isNewFlow && !isFlowOutcome && isSwapAvailable && hasAcceptedSwapDisclaimer;
   const isBuyFuseContent = isBuyFuse && isSwapAvailable && hasAcceptedSwapDisclaimer;
+  const isMoveToBaseContent = isMoveToBase && isSwapAvailable && hasAcceptedSwapDisclaimer;
   const scrollViewRef = useRef<ScrollView>(null);
 
   const handleOpenChange = useCallback(
@@ -106,6 +117,7 @@ const SwapModalProvider = () => {
         });
         setModal(SWAP_MODAL.OPEN_FORM);
       } else {
+        if (isMoveToBase && isConfirmingMove) return;
         if (isFlowSubScreen) {
           setModal(SWAP_MODAL.OPEN_FORM);
           return;
@@ -123,13 +135,24 @@ const SwapModalProvider = () => {
         setModal(SWAP_MODAL.CLOSE);
       }
     },
-    [setModal, resetForm, currentModal, previousModal, isFlowOutcome, isFlowSubScreen],
+    [
+      setModal,
+      resetForm,
+      currentModal,
+      previousModal,
+      isFlowOutcome,
+      isFlowSubScreen,
+      isMoveToBase,
+      isConfirmingMove,
+    ],
   );
+
+  const closeMove = useCallback(() => handleOpenChange(false), [handleOpenChange]);
 
   const handleTransactionStatusPress = useCallback(() => {
     setModal(SWAP_MODAL.CLOSE);
-    router.push(path.ACTIVITY);
-  }, [router, setModal]);
+    if (!isCardMoveStatus) router.push(path.ACTIVITY);
+  }, [router, setModal, isCardMoveStatus]);
 
   const title = useMemo(() => {
     if (isTransactionStatus || isLifiStatus || isFlowOutcome) return undefined;
@@ -137,8 +160,17 @@ const SwapModalProvider = () => {
       if (currentModal.name === SWAP_MODAL.OPEN_PAY_PICKER.name) return 'You pay';
       if (currentModal.name === SWAP_MODAL.OPEN_GET_PICKER.name) return 'You get';
     }
+    if (isMoveToBase) return 'Move ETH to Base';
     return isBuyFuse ? 'Buy FUSE' : 'Swap';
-  }, [isBuyFuse, isTransactionStatus, isLifiStatus, isFlowOutcome, isNewFlow, currentModal.name]);
+  }, [
+    isBuyFuse,
+    isTransactionStatus,
+    isLifiStatus,
+    isFlowOutcome,
+    isNewFlow,
+    isMoveToBase,
+    currentModal.name,
+  ]);
 
   const screenKey = useMemo(() => {
     // Confirm swap is a sheet over the form, which stays put underneath it.
@@ -151,9 +183,18 @@ const SwapModalProvider = () => {
     }
     if (isTransactionStatus) return 'transaction-status';
     if (isLifiStatus) return 'lifi-status';
+    if (isMoveToBase) return 'move-to-base';
     if (isBuyFuse) return 'buy-fuse';
     return isLifiSwap ? 'swap-form-lifi' : 'swap-form';
-  }, [isBuyFuse, isTransactionStatus, isLifiStatus, isLifiSwap, isNewFlow, currentModal.name]);
+  }, [
+    isBuyFuse,
+    isTransactionStatus,
+    isLifiStatus,
+    isLifiSwap,
+    isNewFlow,
+    isMoveToBase,
+    currentModal.name,
+  ]);
 
   useLayoutEffect(() => {
     if (usePickerLayout) scrollViewRef.current?.scrollTo({ y: 0, animated: false });
@@ -202,6 +243,18 @@ const SwapModalProvider = () => {
       return <LifiSwapStatusView onDone={handleTransactionStatusPress} />;
     }
 
+    if (isMoveToBase) {
+      return (
+        <LifiSwapInfoProvider>
+          <MoveToBaseForm
+            isConfirming={isConfirmingMove}
+            onConfirmingChange={setIsConfirmingMove}
+            onClose={closeMove}
+          />
+        </LifiSwapInfoProvider>
+      );
+    }
+
     if (isNewFlow) return <SwapFlow name={currentModal.name} />;
 
     // Fuse to Fuse is quoted and routed on Algebra; a pair that touches any
@@ -239,6 +292,9 @@ const SwapModalProvider = () => {
     );
   }, [
     isLifiStatus,
+    isMoveToBase,
+    isConfirmingMove,
+    closeMove,
     isNewFlow,
     currentModal.name,
     isLifiSwap,
@@ -263,6 +319,13 @@ const SwapModalProvider = () => {
         onOpenChange={handleOpenChange}
         trigger={null}
         title={title}
+        mobilePresentation={isMoveToBase || isCardMoveStatus ? 'drawer' : undefined}
+        hideHeader={isMoveToBaseContent}
+        contentClassName={
+          isMoveToBase || isCardMoveStatus
+            ? `max-h-[94vh] rounded-t-[40px] bg-[#1C1C1C] md:max-w-[480px] md:px-6 md:pt-6${isMoveToBaseContent ? ' h-[680px]' : ''}`
+            : undefined
+        }
         titleClassName="items-center w-full"
         titleTextClassName={
           usePickerLayout ? 'text-[24px] leading-[34px] native:text-[24px]' : undefined
@@ -281,10 +344,10 @@ const SwapModalProvider = () => {
         // Keep the header, scroll view and query providers mounted across picker steps.
         contentKey={usePickerLayout ? 'swap-flow' : screenKey}
         shouldAnimate={usePickerLayout ? false : undefined}
-        fillViewportHeight={usePickerLayout}
+        fillViewportHeight={usePickerLayout || isMoveToBaseContent}
         wideScreenHeight={usePickerLayout ? 640 : undefined}
         scrollViewRef={usePickerLayout ? scrollViewRef : undefined}
-        disableScroll={isBuyFuseContent}
+        disableScroll={isBuyFuseContent || isMoveToBaseContent}
       >
         {content}
       </ResponsiveModal>
