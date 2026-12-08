@@ -56,18 +56,19 @@ const ManageRow = ({
     className="flex-row items-center web:hover:bg-white/5"
   >
     <View style={styles.iconSlot}>{icon}</View>
-    <Text className="text-[16px] font-medium text-white">{label}</Text>
-    {count ? (
-      <View style={styles.count} className="ml-2 bg-brand">
-        <Text className="text-[11px] font-semibold text-black">{count > 9 ? '9+' : count}</Text>
+    <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-2 gap-y-1">
+      <View className="min-w-0 shrink flex-row flex-wrap items-center gap-2">
+        <Text className="shrink text-[16px] font-medium text-white">{label}</Text>
+        {count ? (
+          <View style={styles.count} className="bg-brand">
+            <Text className="text-[11px] font-semibold text-black">{count > 9 ? '9+' : count}</Text>
+          </View>
+        ) : null}
       </View>
-    ) : null}
-    <View className="flex-1" />
-    {value ? (
-      <Text style={styles.value} className="text-[16px] text-white/50">
-        {value}
-      </Text>
-    ) : null}
+      {value ? (
+        <Text className="ml-auto mr-4 shrink text-right text-[16px] text-white/50">{value}</Text>
+      ) : null}
+    </View>
     {isBusy ? (
       <ActivityIndicator size="small" color="white" />
     ) : showChevron ? (
@@ -180,15 +181,14 @@ const styles = StyleSheet.create({
   row: { paddingLeft: 26, paddingRight: 24, paddingVertical: 25 },
   iconSlot: { alignItems: 'center', marginRight: 13, width: 27 },
   divider: { backgroundColor: 'rgba(255, 255, 255, 0.1)', height: 1 },
-  // Figma 29235:12799: "US dollar" ends about 16pt before the chevron.
-  value: { marginRight: 16 },
   count: {
     alignItems: 'center',
     borderRadius: 9,
-    height: 18,
     justifyContent: 'center',
+    minHeight: 18,
     minWidth: 18,
     paddingHorizontal: 4,
+    paddingVertical: 2,
   },
 });
 

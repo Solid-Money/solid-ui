@@ -17,9 +17,9 @@ const DepositTriggerButton = ({
   <Pressable
     accessibilityRole="button"
     {...props}
-    className="h-[50px] w-full flex-row items-center justify-center rounded-full bg-white transition-all active:scale-95 active:opacity-80"
+    className="min-h-[50px] w-full flex-row items-center justify-center rounded-full bg-white px-4 py-2 transition-all active:scale-95 active:opacity-80"
   >
-    <Text className="text-base font-semibold text-black">{label}</Text>
+    <Text className="shrink text-center text-base font-semibold text-black">{label}</Text>
   </Pressable>
 );
 

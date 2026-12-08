@@ -1,8 +1,9 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { ChevronDown } from 'lucide-react-native';
 
 import { Text } from '@/components/ui/text';
+import { ACCESSIBILITY_TEXT_SCALE } from '@/lib/dynamicType';
 import { cn, formatNumber } from '@/lib/utils';
 
 import SelectSheet from './SelectSheet';
@@ -30,10 +31,10 @@ export const AmountPill = React.forwardRef<View, AmountPillProps>(
         ref={ref}
         accessibilityRole="button"
         accessibilityLabel="Change simulation amount"
-        className="flex-row items-center gap-1 transition-all active:scale-95 active:opacity-80"
+        className="max-w-full flex-row items-center gap-1 transition-all active:scale-95 active:opacity-80"
         {...props}
       >
-        <Text className="text-white" style={AMOUNT_STYLE}>
+        <Text className="shrink text-white" style={AMOUNT_STYLE}>
           {formatAmount(amount, currencySymbol)}
         </Text>
         <ChevronDown size={18} color="rgba(255,255,255,0.6)" />
@@ -64,6 +65,9 @@ const AmountDropdown = ({
   currencySymbol,
   className,
 }: AmountDropdownProps) => {
+  const { fontScale } = useWindowDimensions();
+  const stacked = fontScale >= ACCESSIBILITY_TEXT_SCALE;
+
   return (
     <View className={cn('items-end', className)}>
       <SelectSheet
@@ -71,7 +75,7 @@ const AmountDropdown = ({
         title="Simulate amount"
       >
         {dismiss => (
-          <View className="flex-row gap-2 px-5 py-2">
+          <View className={cn('gap-2 px-5 py-2', !stacked && 'flex-row')}>
             {amounts.map(preset => {
               const active = preset === amount;
               return (
@@ -82,7 +86,8 @@ const AmountDropdown = ({
                     dismiss();
                   }}
                   className={cn(
-                    'flex-1 items-center rounded-full py-3 transition-all active:scale-95',
+                    'items-center rounded-full px-2 py-3 transition-all active:scale-95',
+                    !stacked && 'flex-1',
                     active ? 'bg-white' : 'bg-[#262626]',
                   )}
                 >

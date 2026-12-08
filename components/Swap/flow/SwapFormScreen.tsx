@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { CircleAlert, RefreshCw } from 'lucide-react-native';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -13,6 +13,7 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useSwapFlow } from '@/hooks/swap/useSwapFlow';
 import { useEarnOutflowUsd, useTierBalanceOutflowWarning } from '@/hooks/useTierBalance';
 import { track } from '@/lib/analytics';
+import { ACCESSIBILITY_TEXT_SCALE } from '@/lib/dynamicType';
 import { assetDisplayName } from '@/lib/swapAssets';
 import { swapErrorButtonLabel } from '@/lib/swapErrors';
 import { SwapAsset, SwapAssetWithBalance } from '@/lib/types/lifi-swap';
@@ -40,6 +41,7 @@ const priceOf = (asset: SwapAsset | undefined): number | undefined =>
  * form for every pair; Fuse pairs price on Algebra, the rest on LI.FI.
  */
 const SwapFormScreen: React.FC = () => {
+  const { fontScale } = useWindowDimensions();
   const model = useSwapFlow();
   const { onSwitchTokens, onUserInput } = useSwapActionHandlers();
   const { setModal, independentField } = useSwapState(
@@ -159,7 +161,7 @@ const SwapFormScreen: React.FC = () => {
   })();
 
   return (
-    <View className="flex-1 justify-between gap-8">
+    <View className="grow justify-between gap-8">
       <View className="gap-2 pt-4">
         <SwapAmountCard
           label="You pay"
@@ -228,11 +230,18 @@ const SwapFormScreen: React.FC = () => {
       <Button
         variant="brand"
         className="h-12 rounded-full"
+        style={
+          fontScale >= ACCESSIBILITY_TEXT_SCALE
+            ? { height: 'auto', minHeight: 50, paddingVertical: 8 }
+            : undefined
+        }
         size="lg"
         disabled={button.disabled}
         onPress={button.onPress}
       >
-        <Text className="text-base font-bold">{button.label}</Text>
+        <Text key={fontScale} className="shrink text-center text-base font-bold">
+          {button.label}
+        </Text>
       </Button>
     </View>
   );

@@ -31,15 +31,15 @@ const SpendingModeCard = ({ mode = 'cash', onChangeMode }: SpendingModeCardProps
     style={styles.row}
   >
     <View style={styles.label}>
-      <Text className="text-[18px] font-medium leading-[25px] text-white">Spend mode</Text>
+      <Text className="shrink text-[18px] font-medium leading-[25px] text-white">Spend mode</Text>
       <InlineChevronIcon />
     </View>
     <View style={styles.value}>
-      <Text className="text-[18px] font-medium leading-[25px] text-white">
+      <Text className="shrink text-[18px] font-medium leading-[25px] text-white">
         {SPEND_MODE_COPY[mode].label}
       </Text>
       <View pointerEvents="none" className="bg-white" style={styles.button}>
-        <Text className="text-[16px] font-semibold text-black">Change</Text>
+        <Text className="text-center text-[16px] font-semibold text-black">Change</Text>
       </View>
     </View>
   </Pressable>
@@ -50,18 +50,31 @@ const styles = StyleSheet.create({
   row: {
     alignItems: 'center',
     flexDirection: 'row',
-    height: 61,
+    flexWrap: 'wrap',
+    gap: 8,
     justifyContent: 'space-between',
+    minHeight: 61,
     paddingHorizontal: 17,
+    paddingVertical: 8,
   },
-  label: { alignItems: 'center', flexDirection: 'row', gap: 9 },
-  value: { alignItems: 'center', flexDirection: 'row', gap: 15 },
+  label: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: 9 },
+  value: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    flexShrink: 1,
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'flex-end',
+    marginLeft: 'auto',
+  },
   button: {
     alignItems: 'center',
     borderRadius: 100,
-    height: 35,
+    flexShrink: 1,
     justifyContent: 'center',
+    minHeight: 35,
     paddingHorizontal: 12,
+    paddingVertical: 4,
   },
 });
 

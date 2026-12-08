@@ -1,4 +1,4 @@
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import DepositTrigger from '@/components/DepositOption/DepositTrigger';
 import SendModal from '@/components/Send/SendModal';
@@ -6,6 +6,7 @@ import { TAB_SUMMARY_ACTION_ROW, TabSummaryActionButton } from '@/components/Tab
 import { Text } from '@/components/ui/text';
 import UnstakeModal from '@/components/Unstake/UnstakeModal';
 import { useVaultDepositEntry } from '@/hooks/useVaultDepositEntry';
+import { ACCESSIBILITY_TEXT_SCALE } from '@/lib/dynamicType';
 import { TokenBalance, VaultType } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -13,9 +14,9 @@ import { cn } from '@/lib/utils';
 const DepositTriggerButton = (props: React.ComponentProps<typeof Pressable>) => (
   <Pressable
     {...props}
-    className="h-[50px] flex-1 flex-row items-center justify-center rounded-full bg-white transition-all active:scale-95 active:opacity-80"
+    className="min-h-[50px] flex-1 flex-row items-center justify-center rounded-full bg-white px-3 py-2 transition-all active:scale-95 active:opacity-80"
   >
-    <Text className="text-base font-semibold text-black">Deposit</Text>
+    <Text className="shrink text-center text-base font-semibold text-black">Deposit</Text>
   </Pressable>
 );
 
@@ -26,16 +27,9 @@ const SecondaryTriggerButton = ({
   <Pressable
     accessibilityRole="button"
     {...props}
-    className="h-[50px] flex-1 flex-row items-center justify-center rounded-full bg-[#1C1C1C] transition-all active:scale-95 active:opacity-80"
+    className="min-h-[50px] flex-1 flex-row items-center justify-center rounded-full bg-[#1C1C1C] px-3 py-2 transition-all active:scale-95 active:opacity-80"
   >
-    <Text
-      numberOfLines={1}
-      adjustsFontSizeToFit
-      minimumFontScale={0.85}
-      className="native:min-w-0 native:shrink text-base font-semibold text-white"
-    >
-      {label}
-    </Text>
+    <Text className="min-w-0 shrink text-center text-base font-semibold text-white">{label}</Text>
   </Pressable>
 );
 
@@ -51,6 +45,8 @@ const SavingsFundedActions = ({
   variant = 'product',
   sendToken,
 }: SavingsFundedActionsProps) => {
+  const { fontScale } = useWindowDimensions();
+  const stacked = fontScale >= ACCESSIBILITY_TEXT_SCALE;
   const { modal, onBeforeOpen } = useVaultDepositEntry(vaultType);
   const isUsdYieldProduct = variant === 'product' && vaultType === VaultType.USDC;
   const deposit =
@@ -67,7 +63,14 @@ const SavingsFundedActions = ({
     );
 
   return (
-    <View className={cn(TAB_SUMMARY_ACTION_ROW, isUsdYieldProduct && 'px-0')}>
+    <View
+      key={fontScale}
+      className={cn(
+        TAB_SUMMARY_ACTION_ROW,
+        stacked && 'flex-col items-stretch',
+        isUsdYieldProduct && 'px-0',
+      )}
+    >
       <DepositTrigger
         modal={modal}
         preserveSelectedVault

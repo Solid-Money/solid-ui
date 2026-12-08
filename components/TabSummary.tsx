@@ -35,6 +35,7 @@ export const TabSummaryActionButton = ({
   trailing?: ReactNode;
 }) => {
   const compact = useCompactTabSummaryActions();
+  const { fontScale } = useWindowDimensions();
 
   return (
     <Pressable
@@ -50,6 +51,7 @@ export const TabSummaryActionButton = ({
     >
       {icon}
       <Text
+        key={fontScale}
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.85}
@@ -123,7 +125,8 @@ export const TabSummaryHeadline = ({
   const Heading = headingButton ? Pressable : View;
 
   return (
-    <View className="items-center gap-3 px-4 pt-2">
+    // iOS can reuse the previous text measurements when Dynamic Type changes in place.
+    <View key={fontScale} className="items-center gap-3 px-4 pt-2">
       <Heading
         className={cn(
           'w-full items-center gap-0',
@@ -136,9 +139,7 @@ export const TabSummaryHeadline = ({
           {label}
         </View>
         {/* Rolling digits need room to animate without changing the layout. */}
-        <View className="w-full items-center justify-center" style={{ height: 54 * fontScale }}>
-          {value}
-        </View>
+        <View className="min-h-[54px] w-full items-center justify-center">{value}</View>
       </Heading>
       {badgeRow}
     </View>

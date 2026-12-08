@@ -1,8 +1,8 @@
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { ChevronRight, Info } from 'lucide-react-native';
 
 import WithdrawingRow from '@/components/Assets/WithdrawingRow';
-import CountUp from '@/components/CountUp';
+import { BalanceAmount } from '@/components/BalanceHeadline';
 import { EarnChip } from '@/components/Earn/EarnChips';
 import YieldIcon from '@/components/Earn/YieldIcon';
 import {
@@ -17,8 +17,10 @@ import { Text } from '@/components/ui/text';
 import { byStockVaultType, getStockVault } from '@/constants/stockVaults';
 import { PendingWithdrawal } from '@/hooks/useBaseWithdrawRequests';
 import { formatApyPercent } from '@/lib/displayApy';
+import { ACCESSIBILITY_TEXT_SCALE } from '@/lib/dynamicType';
 import { formatTokenAmount, yieldEstimate } from '@/lib/portfolio';
 import { TokenBalance, VaultType } from '@/lib/types';
+import { cn } from '@/lib/utils';
 import { getVaultCurrencySymbol, isEurVault } from '@/lib/vaultCurrency';
 
 import SavingsFundedActions from './SavingsFundedActions';
@@ -27,13 +29,6 @@ import StartEarningButton from './StartEarningButton';
 import VaultApyHistoryCard from './VaultApyHistoryCard';
 import YieldBenefitsCard from './YieldBenefitsCard';
 import YieldShareCard from './YieldShareCard';
-
-const BALANCE_STYLE = {
-  fontSize: 45,
-  fontWeight: '600',
-  fontFamily: 'MonaSans_600SemiBold',
-  color: '#ffffff',
-} as const;
 
 /** Each product's own wording for the no-funds intro: dollars stay dollars, ETH stays ETH. */
 const INTRO: Record<VaultType, string> = {
@@ -139,6 +134,8 @@ export default function YieldProductView({
   onOpenCredit,
   pendingWithdrawals = [],
 }: YieldProductViewProps) {
+  const { fontScale } = useWindowDimensions();
+  const stacked = fontScale >= ACCESSIBILITY_TEXT_SCALE;
   const name = yieldProductName(vaultType);
   const isEur = isEurVault(vaultType);
   const stock = getStockVault(vaultType);
@@ -164,7 +161,10 @@ export default function YieldProductView({
     ) : null;
 
   const footer = (
-    <Text className="mx-4 text-center text-[13px] leading-[18px] text-white/40">
+    <Text
+      key={`footer-${fontScale}`}
+      className="mx-4 text-center text-[13px] leading-[18px] text-white/40"
+    >
       {isFunded
         ? 'APY is after fees. It is variable and not guaranteed.'
         : "APY is after fees. It is variable and not guaranteed, and the projection uses today's rate."}
@@ -186,24 +186,13 @@ export default function YieldProductView({
         </View>
       ) : isFunded ? (
         <View className="mt-6 gap-6">
-          <View className="items-center gap-2 px-4">
-            <View className="flex-row items-center gap-2">
+          <View key={`hero-${fontScale}`} className="items-center gap-2 px-4">
+            <View className="flex-row flex-wrap items-center justify-center gap-2">
               <YieldIcon vaultType={vaultType} size={24} ringColor="#111111" />
-              <Text className="text-[16px] font-medium leading-5 text-white/70">{name}</Text>
+              <Text className="shrink text-[16px] font-medium leading-5 text-white/70">{name}</Text>
               {apyLabel ? <EarnChip tone="positive" label={`${apyLabel} APY`} /> : null}
             </View>
-            <CountUp
-              prefix={getVaultCurrencySymbol(vaultType)}
-              count={balanceUsd}
-              decimalPlaces={2}
-              animateOnMount={false}
-              classNames={{ wrapper: 'text-foreground' }}
-              styles={{
-                wholeText: BALANCE_STYLE,
-                decimalText: BALANCE_STYLE,
-                decimalSeparator: BALANCE_STYLE,
-              }}
-            />
+            <BalanceAmount balance={balanceUsd} symbol={getVaultCurrencySymbol(vaultType)} />
             {stock && underlyingAmount !== undefined ? (
               <Text className="text-[15px] leading-5 text-white/60">
                 {formatTokenAmount(underlyingAmount)} {stock.stockToken.symbol}
@@ -224,8 +213,14 @@ export default function YieldProductView({
 
           {/* A stock vault has no deposit history to work its interest out from yet. */}
           {stock ? null : (
-            <View className="mx-4 flex-row rounded-[20px] bg-[#1C1C1C] py-[18px]">
-              <View className="flex-1 px-5">
+            <View
+              key={`stats-${fontScale}`}
+              className={cn(
+                'mx-4 rounded-[20px] bg-[#1C1C1C] py-[18px]',
+                stacked ? 'gap-4' : 'flex-row',
+              )}
+            >
+              <View className={cn('px-5', !stacked && 'flex-1')}>
                 <Text className="text-[15px] leading-5 text-white/60">Interest earned</Text>
                 {isInterestLoading ? (
                   <Skeleton className="mt-2 h-7 w-24 rounded-md bg-white/10" />
@@ -236,8 +231,8 @@ export default function YieldProductView({
                 )}
                 <Text className="mt-1 text-[14px] leading-5 text-white/50">Since you started</Text>
               </View>
-              <View className="w-px bg-white/10" />
-              <View className="flex-1 px-5">
+              <View className={cn('bg-white/10', stacked ? 'h-px' : 'w-px')} />
+              <View className={cn('px-5', !stacked && 'flex-1')}>
                 <Text className="text-[15px] leading-5 text-white/60">Past 30 days</Text>
                 {past30Usd === undefined ? (
                   <Skeleton className="mt-2 h-7 w-20 rounded-md bg-white/10" />
@@ -271,13 +266,13 @@ export default function YieldProductView({
 
           <SimulateSavingsCard vaultType={vaultType} apy={apy} initialPrincipal={balanceUsd} />
 
-          <HowItWorksRow onPress={onOpenHelp} />
+          <HowItWorksRow key={`help-${fontScale}`} onPress={onOpenHelp} />
 
           {footer}
         </View>
       ) : (
         <View className="mt-6 gap-6">
-          <View className="items-center gap-3 px-4">
+          <View key={`hero-${fontScale}`} className="items-center gap-3 px-4">
             <View className="flex-row items-center gap-2">
               <YieldIcon vaultType={vaultType} size={24} ringColor="#111111" />
               <Text className="text-[16px] font-medium leading-5 text-white/70">{name}</Text>
@@ -303,17 +298,17 @@ export default function YieldProductView({
 
           {withdrawing}
 
-          <StartEarningButton vaultType={vaultType} />
+          <StartEarningButton key={`start-${fontScale}`} vaultType={vaultType} />
 
           <SimulateSavingsCard vaultType={vaultType} apy={apy} />
 
-          <View className="mx-4">
+          <View key={`benefits-${fontScale}`} className="mx-4">
             <YieldBenefitsCard vaultType={vaultType} />
           </View>
 
           <VaultApyHistoryCard vaultType={vaultType} />
 
-          <HowItWorksRow onPress={onOpenHelp} />
+          <HowItWorksRow key={`help-${fontScale}`} onPress={onOpenHelp} />
 
           {footer}
         </View>

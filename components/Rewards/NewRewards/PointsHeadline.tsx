@@ -1,10 +1,11 @@
-import { Pressable, TextStyle, View } from 'react-native';
+import { Pressable, TextStyle, useWindowDimensions, View } from 'react-native';
 import { Image } from 'expo-image';
 
 import { BALANCE_VALUE_STYLE } from '@/components/BalanceHeadline';
 import { TAB_SUMMARY_LABEL, TabSummaryHeadline } from '@/components/TabSummary';
 import { Text } from '@/components/ui/text';
 import { getTierDisplayName, getTierIcon } from '@/constants/rewards';
+import { LARGE_TEXT_SCALE } from '@/lib/dynamicType';
 import { RewardsTier } from '@/lib/types';
 import { compactNumberFormat } from '@/lib/utils';
 
@@ -34,6 +35,8 @@ interface PointsHeadlineProps {
 
 /** Current-tier badge + compact points count (e.g. "Prime" / "10.5M Points"). */
 const PointsHeadline = ({ tier, points, badge, onPressTier }: PointsHeadlineProps) => {
+  const { fontScale } = useWindowDimensions();
+  const stacked = fontScale >= LARGE_TEXT_SCALE;
   const formattedPoints = compactNumberFormat(points ?? 0);
   const numberParts = formattedPoints.match(/^([\d,]+(?:\.\d+)?)(.*)$/);
   const magnitude = numberParts?.[2];
@@ -59,17 +62,31 @@ const PointsHeadline = ({ tier, points, badge, onPressTier }: PointsHeadlineProp
         </Pressable>
       }
       value={
-        <View className="flex-row items-baseline">
-          <Text className="font-semibold" style={BALANCE_VALUE_STYLE}>
-            {numberParts ? numberParts[1] : formattedPoints}
-          </Text>
-          {magnitude ? (
-            <Text className="font-semibold" style={MAGNITUDE_STYLE}>
-              {magnitude}
+        stacked ? (
+          <View className="w-full items-center">
+            <Text
+              className="w-full text-center font-semibold"
+              style={BALANCE_VALUE_STYLE}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {formattedPoints}
             </Text>
-          ) : null}
-          <Text style={[SUFFIX_STYLE, { marginLeft: 6 }]}>Points</Text>
-        </View>
+            <Text style={SUFFIX_STYLE}>Points</Text>
+          </View>
+        ) : (
+          <View className="flex-row items-baseline">
+            <Text className="font-semibold" style={BALANCE_VALUE_STYLE}>
+              {numberParts ? numberParts[1] : formattedPoints}
+            </Text>
+            {magnitude ? (
+              <Text className="font-semibold" style={MAGNITUDE_STYLE}>
+                {magnitude}
+              </Text>
+            ) : null}
+            <Text style={[SUFFIX_STYLE, { marginLeft: 6 }]}>Points</Text>
+          </View>
+        )
       }
       badge={badge}
     />

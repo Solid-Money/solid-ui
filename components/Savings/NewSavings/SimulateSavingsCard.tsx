@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { TextStyle, View } from 'react-native';
+import { TextStyle, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import CountUp from '@/components/CountUp';
 import { Text } from '@/components/ui/text';
 import useDebounce from '@/hooks/useDebounce';
+import { LARGE_TEXT_SCALE } from '@/lib/dynamicType';
 import { VaultType } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { getVaultCurrencySymbol } from '@/lib/vaultCurrency';
@@ -70,6 +71,8 @@ const SimulateSavingsCard = ({
   initialPrincipal,
   className,
 }: SimulateSavingsCardProps) => {
+  const { fontScale } = useWindowDimensions();
+  const largeText = fontScale >= LARGE_TEXT_SCALE;
   const ownAmount =
     initialPrincipal !== undefined && Number.isFinite(initialPrincipal) && initialPrincipal >= 1
       ? Math.round(initialPrincipal)
@@ -103,12 +106,12 @@ const SimulateSavingsCard = ({
   const horizonLabel = formatHorizonLabel(readoutIndex);
 
   return (
-    <View className={cn('mx-4 gap-5 rounded-twice bg-card p-5', className)}>
-      <View className="flex-row items-center justify-between">
-        <View className="flex-row items-center gap-1">
+    <View key={fontScale} className={cn('mx-4 gap-5 rounded-twice bg-card p-5', className)}>
+      <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <View className="max-w-full flex-row items-center gap-1">
           <SimulationIcon />
           <Text
-            className="text-base text-white"
+            className="shrink text-base text-white"
             style={{ fontFamily: 'MonaSans_500Medium', lineHeight: 20 }}
           >
             Simulate your savings
@@ -119,17 +122,27 @@ const SimulateSavingsCard = ({
           amounts={amounts}
           onSelect={setPrincipal}
           currencySymbol={currencySymbol}
+          className="ml-auto max-w-full"
         />
       </View>
 
       {/* Light divider separating the title/dropdown from the future-balance section. */}
       <View className="-mx-5 h-px bg-white/10" />
 
-      {/*
-        Chart fills this region (absolute) and the readouts overlay its top-left:
-        text top-left, curve rises from bottom-left to its top-right end. The
-        overlay is pointer-events-none so the chart still receives drag gestures.
-      */}
+      {largeText ? (
+        <View className="gap-2">
+          <Text className="text-sm font-medium text-muted-foreground">Future Balance</Text>
+          <Text style={FUTURE_STYLE} numberOfLines={1} adjustsFontSizeToFit>
+            {`${currencySymbol}${Math.floor(futureBalance).toLocaleString('en-US')}`}
+          </Text>
+          <View className="flex-row flex-wrap items-baseline gap-x-2 gap-y-1">
+            <Text style={EARNED_STYLE}>
+              {`${currencySymbol}${Math.floor(earned).toLocaleString('en-US')}`}
+            </Text>
+            <Text className="shrink text-sm text-muted-foreground">Earned in {horizonLabel}</Text>
+          </View>
+        </View>
+      ) : null}
       <View className="h-52">
         <SimulateChart
           data={series}
@@ -137,28 +150,30 @@ const SimulateSavingsCard = ({
           onActiveIndexChange={setActiveIndex}
         />
 
-        <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0 }}>
-          <Text className="text-sm font-medium text-muted-foreground">Future Balance</Text>
-          <CountUp
-            prefix={currencySymbol}
-            count={futureBalance}
-            decimalPlaces={0}
-            isTrailingZero={false}
-            animateOnMount={false}
-            styles={{ wholeText: FUTURE_STYLE }}
-          />
-          <View className="flex-row items-baseline gap-1">
+        {largeText ? null : (
+          <View pointerEvents="none" className="absolute left-0 top-0">
+            <Text className="text-sm font-medium text-muted-foreground">Future Balance</Text>
             <CountUp
               prefix={currencySymbol}
-              count={earned}
+              count={futureBalance}
               decimalPlaces={0}
               isTrailingZero={false}
               animateOnMount={false}
-              styles={{ wholeText: EARNED_STYLE }}
+              styles={{ wholeText: FUTURE_STYLE }}
             />
-            <Text className="text-sm text-muted-foreground">Earned in {horizonLabel}</Text>
+            <View className="flex-row items-baseline gap-1">
+              <CountUp
+                prefix={currencySymbol}
+                count={earned}
+                decimalPlaces={0}
+                isTrailingZero={false}
+                animateOnMount={false}
+                styles={{ wholeText: EARNED_STYLE }}
+              />
+              <Text className="text-sm text-muted-foreground">Earned in {horizonLabel}</Text>
+            </View>
           </View>
-        </View>
+        )}
       </View>
     </View>
   );

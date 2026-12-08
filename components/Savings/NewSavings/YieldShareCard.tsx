@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { ChevronRight, CreditCard } from 'lucide-react-native';
 
 import YieldIcon from '@/components/Earn/YieldIcon';
@@ -11,8 +11,10 @@ import {
   yieldVault,
 } from '@/components/Earn/yieldProducts';
 import { Text } from '@/components/ui/text';
+import { ACCESSIBILITY_TEXT_SCALE, LARGE_TEXT_SCALE } from '@/lib/dynamicType';
 import { formatTokenAmount } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 const ShareRow = ({
   icon,
@@ -31,18 +33,25 @@ const ShareRow = ({
   accessibilityLabel: string;
   onPress?: () => void;
 }) => {
+  const { fontScale } = useWindowDimensions();
+  const stacked = fontScale >= ACCESSIBILITY_TEXT_SCALE;
+  const lines = fontScale >= LARGE_TEXT_SCALE ? undefined : 1;
+  const rowClassName = cn(
+    'gap-3 px-4 py-[14px]',
+    stacked ? 'items-start' : 'flex-row items-center',
+  );
   const content = (
     <>
       {icon}
-      <View className="min-w-0 flex-1 gap-[3px]">
-        <Text className="text-[16px] font-semibold leading-5 text-white" numberOfLines={1}>
+      <View className={cn('min-w-0 gap-[3px]', stacked ? 'w-full' : 'flex-1')}>
+        <Text className="text-[16px] font-semibold leading-5 text-white" numberOfLines={lines}>
           {title}
         </Text>
-        <Text className="text-[14px] leading-5 text-white/60" numberOfLines={1}>
+        <Text className="text-[14px] leading-5 text-white/60" numberOfLines={lines}>
           {subtitle}
         </Text>
       </View>
-      <View className="shrink-0 items-end gap-[3px]">
+      <View className={cn('gap-[3px]', stacked ? 'w-full items-start' : 'shrink-0 items-end')}>
         <Text className="text-[16px] font-semibold leading-5 text-white">{value}</Text>
         <Text className="text-[14px] leading-5 text-white/60">{detail}</Text>
       </View>
@@ -51,15 +60,18 @@ const ShareRow = ({
   );
   return onPress ? (
     <Pressable
+      key={fontScale}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
-      className="flex-row items-center gap-3 px-4 py-[14px] active:bg-white/5"
+      className={cn(rowClassName, 'active:bg-white/5')}
     >
       {content}
     </Pressable>
   ) : (
-    <View className="flex-row items-center gap-3 px-4 py-[14px]">{content}</View>
+    <View key={fontScale} className={rowClassName}>
+      {content}
+    </View>
   );
 };
 

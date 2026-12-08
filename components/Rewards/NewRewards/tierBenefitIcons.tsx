@@ -123,6 +123,14 @@ export const YieldBoostIcon = ({ size = 50 }: { size?: number }) => (
 /** The subscription card's icon is its own rate, set in the badge. */
 export const SubscriptionIcon = ({ rate, size = 50 }: { rate: string; size?: number }) => (
   <IconBadge size={size}>
-    <Text className="text-base font-medium text-white">{rate}</Text>
+    <Text
+      accessible={false}
+      allowFontScaling={false}
+      className="w-full px-1 text-center text-base font-medium text-white"
+      numberOfLines={1}
+      adjustsFontSizeToFit
+    >
+      {rate}
+    </Text>
   </IconBadge>
 );

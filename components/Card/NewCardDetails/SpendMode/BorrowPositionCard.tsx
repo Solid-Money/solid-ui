@@ -33,7 +33,7 @@ const BorrowPositionCard = ({ onPress, ...figures }: BorrowPositionCardProps) =>
 
 const styles = StyleSheet.create({
   // Figma 385 × 123 — the block starts 3pt lower here than it does inside a sheet.
-  card: { height: 123, paddingTop: 26 },
+  card: { minHeight: 123, paddingBottom: 12, paddingTop: 26 },
 });
 
 export default BorrowPositionCard;

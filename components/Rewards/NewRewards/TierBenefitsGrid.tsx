@@ -1,9 +1,10 @@
 import { type ReactElement } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Platform, Pressable, useWindowDimensions, View } from 'react-native';
 
 import AiApiBenefitCard from '@/components/AiApi/AiApiBenefitCard';
 import { useIsSidebarShell } from '@/components/Navbar/Sidebar';
 import { Text } from '@/components/ui/text';
+import { ACCESSIBILITY_TEXT_SCALE } from '@/lib/dynamicType';
 import { RewardsTier, type SubscriptionCategoryRate } from '@/lib/types';
 import { cn, formatNumber } from '@/lib/utils';
 
@@ -45,12 +46,8 @@ const BenefitCard = ({ title, description, icon, onPress }: BenefitCardProps) =>
       {icon}
       {/* Titles are one line at the design's width; `min-h` rather than a fixed
           height lets the longer ones wrap on narrow phones instead of truncating. */}
-      <Text className="mt-3 text-base font-medium leading-4 text-white" numberOfLines={2}>
-        {title}
-      </Text>
-      <Text className="mt-1.5 text-sm leading-4 text-white/70" numberOfLines={2}>
-        {description}
-      </Text>
+      <Text className="mt-3 text-base font-medium leading-4 text-white">{title}</Text>
+      <Text className="mt-1.5 text-sm leading-4 text-white/70">{description}</Text>
     </Pressable>
   );
 };
@@ -102,6 +99,8 @@ const TierBenefitsGrid = ({
   aiApi,
   ...cashbackData
 }: TierBenefitsGridProps) => {
+  const { fontScale } = useWindowDimensions();
+  const columns = fontScale >= ACCESSIBILITY_TEXT_SCALE ? 1 : 2;
   const subscriptionRate = `${formatNumber(subscriptionDiscountRate || 0, 2, 0)}%`;
 
   const cardsByKey: Record<TierBenefitKey, ReactElement> = {
@@ -174,15 +173,16 @@ const TierBenefitsGrid = ({
     resolveTierBenefitKeys({ yieldBoostPercentage, subscriptionDiscountRate }).map(
       key => cardsByKey[key],
     ),
+    columns,
   );
 
   return (
-    <View className="gap-[15px] px-4">
+    <View key={fontScale} className="gap-[15px] px-4">
       <Text className="text-base text-white/50">Your tier benefits</Text>
       {rows.map((row, index) => (
         <View key={index} className="flex-row gap-[15px]">
           {row}
-          {row.length === 1 ? <View className="flex-1" /> : null}
+          {row.length < columns ? <View className="flex-1" /> : null}
         </View>
       ))}
       {aiApi ? <AiApiBenefitCard {...aiApi} /> : null}

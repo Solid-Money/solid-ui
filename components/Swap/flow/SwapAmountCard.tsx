@@ -1,10 +1,11 @@
 import React, { useCallback, useRef } from 'react';
-import { Platform, Pressable, TextInput, View } from 'react-native';
+import { Platform, Pressable, TextInput, useWindowDimensions, View } from 'react-native';
 import { ChevronDown, Wallet } from 'lucide-react-native';
 
 import { MaxPill } from '@/components/Send/CrossChain/shared';
 import SwapAssetLogo from '@/components/Swap/SwapAssetLogo';
 import { Text } from '@/components/ui/text';
+import { LARGE_TEXT_SCALE } from '@/lib/dynamicType';
 import { assetDisplayName } from '@/lib/swapAssets';
 import { SwapAsset } from '@/lib/types/lifi-swap';
 import { cn } from '@/lib/utils';
@@ -44,6 +45,8 @@ const SwapAmountCard = ({
   invalid,
   onPickAsset,
 }: SwapAmountCardProps) => {
+  const { fontScale } = useWindowDimensions();
+  const stacked = fontScale >= LARGE_TEXT_SCALE;
   const name = asset ? assetDisplayName(asset) : 'Select';
   const shown = groupAmountInput(value);
   // The selection before an edit, so typing over a fully selected amount reads
@@ -61,24 +64,29 @@ const SwapAmountCard = ({
     [onChangeText, shown],
   );
   return (
-    <View className="gap-4">
-      <View className="flex-row items-center justify-between gap-2 px-1">
-        <Text className="text-base text-white/70">{label}</Text>
+    <View key={fontScale} className="gap-4">
+      <View className="flex-row flex-wrap items-center justify-between gap-2 px-1">
+        <Text className="shrink text-base text-white/70">{label}</Text>
         {balanceLabel ? (
-          <View className="flex-row items-center gap-1.5">
+          <View className="max-w-full flex-row flex-wrap items-center gap-1.5">
             <Wallet
               size={14}
               color={Platform.OS === 'web' ? undefined : 'rgba(255,255,255,0.5)'}
               className="text-white/50"
             />
-            <Text className="text-base text-white/50">{balanceLabel}</Text>
+            <Text className="shrink text-base text-white/50">{balanceLabel}</Text>
             {onMax ? <MaxPill tone="grey" onPress={onMax} /> : null}
           </View>
         ) : null}
       </View>
 
-      <View className="flex-row items-center gap-3 rounded-[15px] bg-card px-[18px] py-4">
-        <View className="flex-1 gap-1">
+      <View
+        className={cn(
+          'gap-3 rounded-[15px] bg-card px-[18px] py-4',
+          !stacked && 'flex-row items-center',
+        )}
+      >
+        <View className={cn('min-w-0 gap-1', !stacked && 'flex-1')}>
           {/* Keyed apart: reusing the "Getting price…" element for the price kept
               its small grey style on web once the quote arrived. */}
           {pendingLabel ? (
@@ -96,6 +104,9 @@ const SwapAmountCard = ({
               placeholderTextColor="rgba(255,255,255,0.3)"
               keyboardType="decimal-pad"
               returnKeyType="done"
+              multiline={stacked}
+              scrollEnabled={stacked ? false : undefined}
+              submitBehavior="blurAndSubmit"
               accessibilityLabel={`${label} amount`}
               className={cn(
                 'text-[34px] font-semibold leading-[40px] web:focus:outline-none',
@@ -107,6 +118,7 @@ const SwapAmountCard = ({
             <Text
               key="amount"
               numberOfLines={1}
+              adjustsFontSizeToFit
               className={cn(
                 'text-[34px] font-semibold leading-[40px]',
                 value ? 'text-white' : 'text-white/30',
@@ -124,10 +136,13 @@ const SwapAmountCard = ({
           onPress={onPickAsset}
           accessibilityRole="button"
           accessibilityLabel={`${label}: ${name}. Change coin`}
-          className="h-[50px] flex-row items-center gap-2 rounded-full bg-[#333] pl-2 pr-3 web:hover:bg-[#3a3a3a]"
+          className={cn(
+            'min-h-[50px] max-w-full flex-row items-center gap-2 rounded-full bg-[#333] py-2 pl-2 pr-3 web:hover:bg-[#3a3a3a]',
+            stacked && 'self-start',
+          )}
         >
           <SwapAssetLogo asset={asset} size={32} />
-          <Text className="text-lg font-semibold text-white">{name}</Text>
+          <Text className="shrink text-lg font-semibold text-white">{name}</Text>
           <ChevronDown size={20} color="white" />
         </Pressable>
       </View>
