@@ -73,17 +73,16 @@ export const CARD_ASSETS_LABEL: Record<CardAssetsMode, string> = {
 
 export const CARD_ETH_ON_BASE = { chainId: base.id, address: ADDRESSES.base.weth };
 
-const QUOTE_DECIMALS = 12;
-
 const walletValueUsd = (raw: bigint, decimals: number, quoteRate = 0): number | undefined => {
   if (!Number.isFinite(quoteRate) || quoteRate <= 0) return undefined;
-  try {
-    const price = parseUnits(quoteRate.toFixed(QUOTE_DECIMALS), QUOTE_DECIMALS);
-    const usd = Number(formatUnits(raw * price, decimals + QUOTE_DECIMALS));
-    return Number.isFinite(usd) && usd > 0 ? usd : undefined;
-  } catch {
-    return undefined;
-  }
+  // A wallet quote can be small enough for its number to use scientific notation.
+  const [coefficient, exponent = '0'] = quoteRate.toString().split('e');
+  const quoteDecimals = coefficient.split('.')[1]?.length ?? 0;
+  const product = raw * parseUnits(coefficient, quoteDecimals);
+  const scale = decimals + quoteDecimals - Number(exponent);
+  const usd =
+    scale < 0 ? Number(product * 10n ** BigInt(-scale)) : Number(formatUnits(product, scale));
+  return Number.isFinite(usd) && usd > 0 ? usd : undefined;
 };
 
 const tokenSide = (token: TokenBalance): SwapSide => ({

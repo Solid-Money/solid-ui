@@ -515,6 +515,25 @@ describe('card asset eligibility', () => {
     expect(lists.cash.unavailable[0].valueUsd).toBeGreaterThan(0);
   });
 
+  it.each([
+    [1e-13, 100],
+    [1.5e-12, 1500],
+    [1e21, 1e36],
+  ])('values a wallet holding at a quote of %s', (quoteRate, valueUsd) => {
+    const lists = buildCardAssetLists({
+      tokens: [token({ ...ethereum, balance: (10n ** 33n).toString(), quoteRate })],
+      spendable: { rows: [], totalUsd: 0 },
+      allCash: [],
+      activeCash: [],
+      collateral: [],
+      baseSpendingOff: false,
+      canMove: false,
+    });
+
+    expect(lists.cash.unavailable).toMatchObject([{ valueUsd }]);
+    expect(lists.credit.unavailable).toMatchObject([{ valueUsd }]);
+  });
+
   it('uses the contract collateral rules for a stablecoin that can back Credit', () => {
     const tokens = [HOLDINGS[0]];
     const lists = buildCardAssetLists({
