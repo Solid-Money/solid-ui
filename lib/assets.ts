@@ -1935,6 +1935,26 @@ export const ASSETS = {
     hash: '7663ac41',
   },
   'images/star.png': { module: require('@/assets/images/star.png'), hash: 'ed4389a9' },
+  'images/stock-detail/help-chevron.svg': {
+    module: require('@/assets/images/stock-detail/help-chevron.svg'),
+    hash: '012bf1eb',
+  },
+  'images/stock-detail/live-dot.svg': {
+    module: require('@/assets/images/stock-detail/live-dot.svg'),
+    hash: 'f4974f47',
+  },
+  'images/stock-detail/stock-chevron.svg': {
+    module: require('@/assets/images/stock-detail/stock-chevron.svg'),
+    hash: '7b2ac6eb',
+  },
+  'images/stock-detail/yield-chevron.svg': {
+    module: require('@/assets/images/stock-detail/yield-chevron.svg'),
+    hash: 'a254d1b0',
+  },
+  'images/stock-earning-dot.svg': {
+    module: require('@/assets/images/stock-earning-dot.svg'),
+    hash: '061656d7',
+  },
   'images/stock-yield.svg': {
     module: require('@/assets/images/stock-yield.svg'),
     hash: 'df363b56',
