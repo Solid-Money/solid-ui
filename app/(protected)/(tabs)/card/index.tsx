@@ -3,6 +3,7 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 
 import CardTabScreen from '@/components/Card/NewCardDetails/CardTabScreen';
 import NewCardArt from '@/components/Card/NewCardDetails/NewCardArt';
+import { IssuerAccountClosed } from '@/components/Card/WirexOnboarding/WirexStatusScreens';
 import PageLayout from '@/components/PageLayout';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
@@ -15,6 +16,7 @@ import {
   hasCard,
   hasCardStatusWithRainApplication,
   hasPendingCard,
+  isClosedByIssuer,
 } from '@/lib/utils';
 import { isKycAwaitingDecision } from '@/lib/utils/kyc/verificationProgress';
 import { routesToClosedCard, routesToNewCard } from '@/lib/utils/rainSunset';
@@ -62,6 +64,19 @@ export default function Card() {
           </Pressable>
         </View>
       </PageLayout>
+    );
+  }
+
+  // The card partner closed the account. First: every other route below would
+  // offer a card (a new one, a replacement, setup) that cannot be issued.
+  if (isClosedByIssuer(cardStatus)) {
+    return showCardTab ? (
+      <IssuerAccountClosed
+        closure={cardStatus?.issuerClosure}
+        onContinue={() => router.replace(path.HOME)}
+      />
+    ) : (
+      <Redirect href={path.CARD_ACTIVATE} />
     );
   }
 

@@ -1,6 +1,11 @@
 import { CardProvider, CardStatusResponse, KycStatus, KycWarning, MainCurrency } from '@/lib/types';
 
-import { canReplaceClosedCard, hasCard, hasPendingCard } from './cardStatusRouting';
+import {
+  canReplaceClosedCard,
+  hasCard,
+  hasPendingCard,
+  isClosedByIssuer,
+} from './cardStatusRouting';
 
 /**
  * Where a Wirex applicant is in the card onboarding (Figma "Wirex card onboarding · proposal v2"):
@@ -24,7 +29,8 @@ export type WirexOnboardingStep =
   | 'creating'
   | 'activation-failed'
   | 'support'
-  | 'declined';
+  | 'declined'
+  | 'issuer-closed';
 
 /**
  * Whether this user gets the Wirex onboarding screens: a Wirex applicant who holds no card.
@@ -73,6 +79,9 @@ const HANDOFF_FAILED_WARNING = 'CARD_ACTIVATION_FAILED';
 export function resolveWirexOnboardingStep(
   cardStatus: CardStatusResponse | null | undefined,
 ): WirexOnboardingStep {
+  // The card partner closed the account: nothing further in this flow can
+  // produce a card, whatever the verification says.
+  if (isClosedByIssuer(cardStatus)) return 'issuer-closed';
   if (hasPendingCard(cardStatus)) return 'creating';
 
   const kycStatus = cardStatus?.kycStatus;

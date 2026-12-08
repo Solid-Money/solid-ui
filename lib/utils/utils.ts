@@ -660,6 +660,7 @@ export {
   hasCard,
   hasCardStatusWithRainApplication,
   hasPendingCard,
+  isClosedByIssuer,
 } from '@/lib/utils/cardStatusRouting';
 
 // The minimum-deposit gate predicates live in their own leaf module for the

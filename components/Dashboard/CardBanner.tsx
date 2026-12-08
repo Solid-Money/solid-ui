@@ -11,7 +11,7 @@ import { useCardStatus } from '@/hooks/useCardStatus';
 import { useDimension } from '@/hooks/useDimension';
 import { getAsset } from '@/lib/assets';
 import { CardStatus } from '@/lib/types';
-import { canReplaceClosedCard, hasCard } from '@/lib/utils';
+import { canReplaceClosedCard, hasCard, isClosedByIssuer } from '@/lib/utils';
 
 import SwipeableBanner from './SwipeableBanner';
 
@@ -28,6 +28,18 @@ const CardBanner = () => {
   const { data: cardStatus, isLoading } = useCardStatus();
 
   const bannerContent: BannerContent = useMemo(() => {
+    // The card partner closed the account: there is no card to get, activate
+    // or replace, so the banner only says so and leads to the explanation.
+    if (isClosedByIssuer(cardStatus)) {
+      return {
+        title: cardStatus?.issuerClosure?.title || 'Your card account has been closed',
+        description: 'Your Solid account still works. Tap to learn more.',
+        ctaText: 'Learn more',
+        action: () => router.push(path.CARD_ACTIVATE),
+        showPromo: false,
+      };
+    }
+
     // Checked before the promo below: a closed card is not "has card", and
     // "Solid Card is live! Get your card" is the wrong news for someone whose
     // card was just closed.

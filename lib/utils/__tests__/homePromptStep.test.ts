@@ -243,3 +243,26 @@ describe('resolveHomePromptStep — the Wirex steps', () => {
     expect(step(spent)).toBe('cashback');
   });
 });
+
+describe('resolveHomePromptStep — a card account the card partner closed', () => {
+  it('shows no card banner: nothing on the ladder can be done', () => {
+    expect(
+      step({
+        hasCard: false,
+        depositCompleted: true,
+        cardStatus: {
+          status: CardStatus.INACTIVE,
+          provider: CardProvider.WIREX,
+          kycStatus: KycStatus.APPROVED,
+          canRequestNewCard: true,
+          issuerClosure: {
+            closed: true,
+            closedAt: '2026-12-01T00:00:00.000Z',
+            title: 'Your card account has been closed',
+            message: 'Our card partner has closed your card account.',
+          },
+        },
+      }),
+    ).toBeNull();
+  });
+});

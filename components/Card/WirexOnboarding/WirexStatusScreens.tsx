@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
-import { CardActivationFailure, KycWarning } from '@/lib/types';
+import { CardActivationFailure, CardIssuerClosure, KycWarning } from '@/lib/types';
 import { describeResubmission, WirexOnboardingStep } from '@/lib/utils/wirexOnboarding';
 import { openSupportDrawer } from '@/store/useSupportDrawerStore';
 
@@ -174,6 +174,60 @@ export function WirexDeclined({
       <CardStatusPanel
         title="We can’t issue you a card"
         description="Our verification partner couldn’t approve your application. Your Solid account still works: deposits, Earn, Send and rewards are all yours."
+        image={<CardWaitingHero dimmed />}
+      />
+    </WirexOnboardingLayout>
+  );
+}
+
+/**
+ * The card partner closed the cardholder's account. Final: no card can be activated, replaced or
+ * ordered on it again. The headline and message come from `/cards/status` (worded by the team in
+ * the admin portal), with a fallback here for an older backend. Never names a country — the
+ * closure is the partner's decision, and "not available in your country" is what this replaces.
+ */
+export function IssuerAccountClosed({
+  closure,
+  onContinue,
+  onBack,
+}: {
+  closure?: CardIssuerClosure | null;
+  onContinue: () => void;
+  onBack?: () => void;
+}) {
+  useStepViewed('issuer-closed');
+
+  return (
+    <WirexOnboardingLayout
+      onBack={onBack}
+      footer={
+        <View>
+          <Button
+            variant="brand"
+            className="w-full"
+            onPress={() => {
+              ctaPressed('issuer-closed', 'continue_to_app');
+              onContinue();
+            }}
+          >
+            <Text>Continue to the app</Text>
+          </Button>
+          <TextAction
+            label="Contact support"
+            onPress={() => {
+              ctaPressed('issuer-closed', 'contact_support');
+              openSupportDrawer();
+            }}
+          />
+        </View>
+      }
+    >
+      <CardStatusPanel
+        title={closure?.title || 'Your card account has been closed'}
+        description={
+          closure?.message ||
+          'Our card partner has closed your card account, so a new card cannot be issued. This is not related to your country. Your Solid account still works: deposits, Earn, Send and rewards are all yours.'
+        }
         image={<CardWaitingHero dimmed />}
       />
     </WirexOnboardingLayout>

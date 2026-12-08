@@ -4,11 +4,19 @@ import {
   canReplaceClosedCard,
   hasCard,
   hasPendingCard,
+  isClosedByIssuer,
   resolveCardIssuer,
 } from '@/lib/utils/cardStatusRouting';
 
 const cardStatus = (overrides: Partial<CardStatusResponse> = {}): CardStatusResponse =>
   ({ ...overrides }) as CardStatusResponse;
+
+const ISSUER_CLOSURE = {
+  closed: true as const,
+  closedAt: '2026-12-01T00:00:00.000Z',
+  title: 'Your card account has been closed',
+  message: 'Our card partner has closed your card account.',
+};
 
 /**
  * `hasCard` and `hasPendingCard` decide where a user in the card flow is sent, so
@@ -119,6 +127,31 @@ describe('card status routing predicates', () => {
     it('is false with no card at all', () => {
       expect(canReplaceClosedCard(null)).toBe(false);
       expect(canReplaceClosedCard(undefined)).toBe(false);
+    });
+
+    it('is false when the card partner closed the account, whatever else is set', () => {
+      // An older backend could still say `canRequestNewCard`; the closure wins.
+      expect(
+        canReplaceClosedCard(
+          cardStatus({
+            status: CardStatus.INACTIVE,
+            provider: CardProvider.WIREX,
+            canRequestNewCard: true,
+            issuerClosure: ISSUER_CLOSURE,
+          }),
+        ),
+      ).toBe(false);
+    });
+  });
+
+  describe('isClosedByIssuer', () => {
+    it('is true only while the backend reports the closure', () => {
+      expect(isClosedByIssuer(cardStatus({ issuerClosure: ISSUER_CLOSURE }))).toBe(true);
+      expect(
+        isClosedByIssuer(cardStatus({ status: CardStatus.INACTIVE, canRequestNewCard: true })),
+      ).toBe(false);
+      expect(isClosedByIssuer(null)).toBe(false);
+      expect(isClosedByIssuer(undefined)).toBe(false);
     });
   });
 
