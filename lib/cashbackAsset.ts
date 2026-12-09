@@ -115,11 +115,11 @@ export const initialCashbackAssetIndex = (state: AvailableCashbackAssetState): n
 export interface CashbackAssetCardText {
   /** The tag on the card's corner: "90%", "100% · no fee", "Not available". */
   badge: string;
-  /** Replaces the card's own line when it can't be picked. */
-  cardLine: string | null;
+  /** The payout token and any supporting text beneath the asset name. */
+  cardLine: string;
   lead: string;
   headline: string;
-  note: string;
+  note: string | null;
 }
 
 export const cashbackAssetCardText = (
@@ -127,10 +127,16 @@ export const cashbackAssetCardText = (
   option: CashbackAssetOption,
 ): CashbackAssetCardText => {
   const { copy, rules } = state;
+  const { key, payoutToken } = option;
+  const description = (option.available ? option.description : copy.unavailableReason).trim();
+  const cardLine =
+    description && ![key, payoutToken.toUpperCase()].includes(description.toUpperCase())
+      ? `${payoutToken} · ${description}`
+      : payoutToken;
   if (!option.available) {
     return {
       badge: copy.unavailableBadge,
-      cardLine: copy.unavailableReason,
+      cardLine,
       lead: copy.unavailableReason,
       headline: copy.unavailableTitle,
       note: fillCashbackAssetCopy(copy.unavailableNote, {
@@ -141,17 +147,15 @@ export const cashbackAssetCardText = (
   const userShare = option.feeFree ? 1 : 1 - rules.fuseShare;
   return {
     badge: option.feeFree ? copy.feeFreeBadge : formatPercent(userShare),
-    cardLine: null,
+    cardLine,
     lead: fillCashbackAssetCopy(copy.exampleLead, {
       example: formatExampleUsd(rules.exampleUsd),
     }),
     headline: fillCashbackAssetCopy(copy.exampleResult, {
       amount: formatExampleUsd(rules.exampleUsd * userShare),
-      asset: option.label,
+      asset: payoutToken,
     }),
-    note: option.feeFree
-      ? fillCashbackAssetCopy(copy.feeFreeNote, { asset: option.label })
-      : fillCashbackAssetCopy(copy.poolNote, { percent: formatPercent(rules.fuseShare) }),
+    note: null,
   };
 };
 
@@ -164,8 +168,8 @@ export type CashbackAssetButton =
 /**
  * The button under the card in view.
  *
- * - Settings: "Get cashback in Bitcoin", or dimmed: the user's current asset
- *   ("You get cashback in FUSE"), the month's changes used ("You can change
+ * - Settings: "Get cashback in soUSD", or dimmed: the user's current payout token
+ *   ("You get cashback in soFUSE"), the month's changes used ("You can change
  *   again on…"), or an asset blocked where they live.
  * - Onboarding: "Continue", which takes the card in view, even the current
  *   one (a first pick is free); dimmed on a blocked asset, and for a user who
@@ -177,11 +181,15 @@ export const cashbackAssetButton = (
   variant: CashbackAssetPickerVariant = 'settings',
 ): CashbackAssetButton => {
   const { copy } = state;
-  const asset = inView?.label ?? state.current.label;
+  const asset = (inView ?? state.assets.find(option => option.key === state.current.asset))
+    ?.payoutToken;
   if (inView && !inView.available) {
     return {
       kind: 'unavailable',
-      label: fillCashbackAssetCopy(copy.confirmLabel, { asset }),
+      label:
+        variant === 'onboarding'
+          ? copy.onboardingConfirmLabel
+          : fillCashbackAssetCopy(copy.confirmLabel, { asset }),
       disabled: true,
     };
   }
@@ -204,7 +212,7 @@ export const cashbackAssetButton = (
   if (!inView || inView.key === state.current.asset) {
     return {
       kind: 'selected',
-      label: fillCashbackAssetCopy(copy.selectedLabel, { asset }),
+      label: asset ? fillCashbackAssetCopy(copy.selectedLabel, { asset }) : copy.unavailableBadge,
       disabled: true,
     };
   }
