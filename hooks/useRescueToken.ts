@@ -2,19 +2,12 @@ import { useCallback, useState } from 'react';
 import * as Sentry from '@sentry/react-native';
 import { StamperType, useTurnkey } from '@turnkey/react-native-wallet-kit';
 import { createAccount } from '@turnkey/viem';
-import {
-  Address,
-  createWalletClient,
-  erc20Abi,
-  formatUnits,
-  hashTypedData,
-  http,
-} from 'viem';
+import { Address, createWalletClient, erc20Abi, formatUnits, hashTypedData } from 'viem';
 import { mainnet } from 'viem/chains';
 
 import { ADDRESSES } from '@/lib/config';
 import { Status, TransactionStatus, TransactionType } from '@/lib/types';
-import { publicClient, rpcUrls } from '@/lib/wagmi';
+import { chainTransport, publicClient } from '@/lib/wagmi';
 
 import { useActivityActions } from './useActivityActions';
 import useUser from './useUser';
@@ -99,7 +92,7 @@ const useRescueToken = (): UseRescueTokenReturn => {
         const walletClient = createWalletClient({
           account: turnkeyAccount,
           chain: mainnet,
-          transport: http(rpcUrls[RESCUE_CHAIN_ID]),
+          transport: chainTransport(RESCUE_CHAIN_ID),
         });
 
         const txHash = await walletClient.writeContract({

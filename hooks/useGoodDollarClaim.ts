@@ -20,7 +20,6 @@ import {
   erc20Abi,
   formatUnits,
   hashTypedData,
-  http,
   PublicClient,
   WalletClient,
 } from 'viem';
@@ -47,7 +46,7 @@ import {
 } from '@/lib/errors';
 import { TransactionStatus, TransactionType } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
-import { publicClient, rpcUrls } from '@/lib/wagmi';
+import { chainTransport, publicClient } from '@/lib/wagmi';
 
 type GoodDollarSdks = {
   account: Address;
@@ -141,7 +140,7 @@ const useGoodDollarClaim = () => {
         const walletClient = createWalletClient({
           account: turnkeyAccount,
           chain: fuse,
-          transport: http(rpcUrls[GOODDOLLAR_CHAIN_ID]),
+          transport: chainTransport(GOODDOLLAR_CHAIN_ID),
         });
 
         const readClient = publicClient(GOODDOLLAR_CHAIN_ID) as PublicClient;
