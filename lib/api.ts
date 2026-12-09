@@ -5287,6 +5287,35 @@ export const fetchActivityEvent = async (clientTxId: string): Promise<ActivityEv
   return response.json();
 };
 
+/** Rows the backend hid since `since`, for the stored feed to drop. See `syncDeletedActivity`. */
+export interface DeletedActivityPage {
+  clientTxIds: string[];
+  /** Pass back as `since` next time. */
+  until: string;
+  /** More rows were hidden than one page holds; ask again from `until`. */
+  hasMore: boolean;
+}
+
+export const fetchDeletedActivityIds = async (since?: string): Promise<DeletedActivityPage> => {
+  const jwt = getJWTToken();
+  const query = since ? `?since=${encodeURIComponent(since)}` : '';
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/activity/deleted${query}`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
 // Direct Deposit Session API
 
 /**
@@ -5935,6 +5964,31 @@ export const getCardDepositBonusConfig = async (): Promise<CardDepositBonusConfi
         ...getPlatformHeaders(),
       },
     },
+  );
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
+/** The defaults apply until it answers, so a slow request only delays a dashboard change. */
+const ADDRESS_POISONING_CONFIG_TIMEOUT_MS = 10_000;
+
+/**
+ * The address-poisoning protections, as set on the admin dashboard (Config →
+ * Address poisoning). Public, like the other config endpoints. Read through
+ * `parseAddressPoisoningConfig`, which keeps a default for anything missing.
+ */
+export const getAddressPoisoningConfig = async (): Promise<unknown> => {
+  const response = await fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/app-config/address-poisoning`,
+    {
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+      },
+    },
+    ADDRESS_POISONING_CONFIG_TIMEOUT_MS,
   );
 
   if (!response.ok) throw response;

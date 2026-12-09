@@ -152,7 +152,15 @@ interface ActivityState {
   bulkUpsertEvent: (userId: string, events: ActivityEvent[]) => void;
   removeEvents: () => void;
   markDeleted: (userId: string, clientTxId: string, deletedAt: Date) => void;
+  /** `markDeleted` for a batch, in one write. Ids the store does not hold are ignored. */
+  markManyDeleted: (userId: string, clientTxIds: string[], deletedAt: Date) => void;
   removeActivity: (userId: string, clientTxId: string) => void;
+  /**
+   * Per user, how far the server's list of hidden rows has been read (ISO).
+   * See `syncDeletedActivity`.
+   */
+  deletedSyncedUntil: Record<string, string>;
+  setDeletedSyncedUntil: (userId: string, until: string) => void;
 }
 
 // Helper to check if two events are the same.
@@ -240,6 +248,7 @@ export const useActivityStore = create<ActivityState>()(
   persist(
     set => ({
       events: {},
+      deletedSyncedUntil: {},
 
       setEvents: (userId: string, events: ActivityEvent[]) => {
         set(
@@ -337,6 +346,7 @@ export const useActivityStore = create<ActivityState>()(
         set(
           produce(state => {
             state.events = {};
+            state.deletedSyncedUntil = {};
           }),
         );
       },
@@ -359,6 +369,35 @@ export const useActivityStore = create<ActivityState>()(
                 deletedAt: deletedAt.toISOString(),
               };
             }
+          }),
+        );
+      },
+
+      markManyDeleted: (userId: string, clientTxIds: string[], deletedAt: Date) => {
+        if (!userId || !clientTxIds.length) return;
+        const ids = new Set(clientTxIds);
+
+        set(
+          produce(state => {
+            const events: ActivityEvent[] | undefined = state.events[userId];
+            if (!events) return;
+            const at = deletedAt.toISOString();
+            for (let i = 0; i < events.length; i++) {
+              const event = events[i];
+              if (event && !event.deleted && ids.has(event.clientTxId)) {
+                events[i] = { ...event, deleted: true, deletedAt: at };
+              }
+            }
+          }),
+        );
+      },
+
+      setDeletedSyncedUntil: (userId: string, until: string) => {
+        if (!userId || !until) return;
+        set(
+          produce(state => {
+            state.deletedSyncedUntil = state.deletedSyncedUntil || {};
+            state.deletedSyncedUntil[userId] = until;
           }),
         );
       },

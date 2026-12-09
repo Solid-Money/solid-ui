@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 import { Image } from 'expo-image';
-import { Wallet } from 'lucide-react-native';
 
+import AddressIdenticon from '@/components/AddressIdenticon';
 import { Text } from '@/components/ui/text';
 import { CHAIN_ICONS } from '@/constants/chains';
 import { SendRecipient } from '@/lib/sendRecipients';
@@ -37,7 +37,9 @@ export function RecipientAvatar({
             {label}
           </Text>
         ) : (
-          <Wallet size={compact ? 24 : 22} color="#C8C8C8" strokeWidth={1.6} />
+          // No name: an identicon of the whole address, so two lookalikes
+          // (same first and last characters) do not look the same here.
+          <AddressIdenticon address={recipient.walletAddress} size={size} />
         )}
       </View>
       {compact && networkIcon ? (

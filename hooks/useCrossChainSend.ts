@@ -40,6 +40,8 @@ type SendParams = {
   /** Human amount as typed ("100.5"); the quote carries the base units. */
   amount: string;
   quote: CrossChainSendQuote;
+  /** Extra properties for the send's analytics events (how the recipient was picked, …). */
+  analytics?: Record<string, string | number | boolean>;
 };
 
 export type CrossChainSendResult =
@@ -106,6 +108,7 @@ const useCrossChainSend = () => {
       exchange: params.exchange,
       amount: params.amount,
       to_address: params.recipient,
+      ...params.analytics,
     };
 
     try {

@@ -3,7 +3,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { Platform, Pressable, TextInput, View } from 'react-native';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ChevronDown, ChevronRight } from 'lucide-react-native';
-import { Address, formatUnits, parseUnits } from 'viem';
+import { formatUnits, parseUnits } from 'viem';
 import { fuse, mainnet } from 'viem/chains';
 import { z } from 'zod';
 import { useShallow } from 'zustand/react/shallow';
@@ -15,12 +15,14 @@ import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { SEND_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
 import { useCrossChainSendConfig } from '@/hooks/useCrossChainSendConfig';
 import { useCrossChainSendQuote } from '@/hooks/useCrossChainSendQuote';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
+import { formatAddress } from '@/lib/addressPoisoning';
 import { track } from '@/lib/analytics';
 import getTokenIcon from '@/lib/getTokenIcon';
-import { cn, eclipseAddress, formatNumber } from '@/lib/utils';
+import { cn, formatNumber } from '@/lib/utils';
 import {
   CROSS_CHAIN_SEND_DECIMALS,
   formatLD,
@@ -62,6 +64,7 @@ const CrossChainForm: React.FC = () => {
       })),
     );
   const { config, getNetwork, getRoute } = useCrossChainSendConfig();
+  const poisoningConfig = useAddressPoisoningConfig();
   const { fuseTokens, isLoading } = useWalletTokens();
 
   const token = getCrossChainSendToken(selectedToken);
@@ -309,11 +312,11 @@ const CrossChainForm: React.FC = () => {
             <LetterAvatar letter={(name || address || '?').charAt(name ? 0 : 2).toUpperCase()} />
             <View className="flex-1 gap-0.5">
               <Text className="text-lg font-semibold leading-[22px] text-white">
-                {name || (address ? eclipseAddress(address as Address) : '')}
+                {name || (address ? formatAddress(address, poisoningConfig) : '')}
               </Text>
               {name && address ? (
                 <Text className="text-sm leading-[18px] text-white/70">
-                  {eclipseAddress(address as Address)}
+                  {formatAddress(address, poisoningConfig)}
                 </Text>
               ) : null}
             </View>

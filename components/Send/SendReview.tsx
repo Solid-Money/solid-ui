@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Control } from 'react-hook-form';
 import { ActivityIndicator, View } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -17,9 +17,12 @@ import { SEND_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useActivity } from '@/hooks/useActivity';
 import { AddressBookFormData, useAddressBook } from '@/hooks/useAddressBook';
+import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
 import { useIsContract } from '@/hooks/useIsContract';
+import { useRecipientSafety } from '@/hooks/useRecipientSafety';
 import useSend from '@/hooks/useSend';
 import { useTotp } from '@/hooks/useTotp';
+import { formatAddress } from '@/lib/addressPoisoning';
 import { track } from '@/lib/analytics';
 import { sanitizeTechnicalMessage, showFailureSheet } from '@/lib/errors';
 import getTokenIcon from '@/lib/getTokenIcon';
@@ -34,22 +37,39 @@ import { getChain } from '@/lib/wagmi';
 import { useSendStore } from '@/store/useSendStore';
 
 import ContractAddressWarning from './ContractAddressWarning';
+import RecipientSafetyNotice from './RecipientSafetyNotice';
 import SaveContact from './SaveContact';
 import { formatTokenFiatValue, useSoEurPricingFor } from './tokenFiatValue';
 
 const SendReview: React.FC = () => {
-  const { selectedToken, amount, address, name, setTransaction, setModal, setName } = useSendStore(
+  const {
+    selectedToken,
+    amount,
+    address,
+    name,
+    recipientSource,
+    setTransaction,
+    setModal,
+    setName,
+  } = useSendStore(
     useShallow(state => ({
       selectedToken: state.selectedToken,
       amount: state.amount,
       address: state.address,
       name: state.name,
+      recipientSource: state.recipientSource,
       setTransaction: state.setTransaction,
       setModal: state.setModal,
       setName: state.setName,
     })),
   );
-  const { refetchAll } = useActivity();
+  const { activities, isLoading: isActivityLoading, refetchAll } = useActivity();
+  const poisoningConfig = useAddressPoisoningConfig();
+  const recipientSafety = useRecipientSafety(address, activities, isActivityLoading);
+  // Ticked for this address only: a new recipient asks again.
+  const [lookalikeConfirmed, setLookalikeConfirmed] = useState(false);
+  useEffect(() => setLookalikeConfirmed(false), [address]);
+  const isLookalikeUnconfirmed = recipientSafety.requiresConfirmation && !lookalikeConfirmed;
 
   const { send, sendStatus, totpModal } = useSend({
     tokenAddress: selectedToken?.contractAddress as any,
@@ -97,6 +117,7 @@ const SendReview: React.FC = () => {
 
   const handleSend = async () => {
     if (!selectedToken || !amount || !address) return;
+    if (isLookalikeUnconfirmed) return;
 
     const nameValue = watchName('name');
     const skip2fa = watchName('skip2fa');
@@ -119,6 +140,9 @@ const SendReview: React.FC = () => {
         amount: amount.toString(),
         to_address: address,
         source: 'send_modal',
+        recipient_source: recipientSource,
+        is_new_recipient: !recipientSafety.isKnown,
+        is_lookalike_recipient: !!recipientSafety.imitates,
       });
 
       const transaction = await send(amount.toString(), address as Address);
@@ -241,7 +265,7 @@ const SendReview: React.FC = () => {
           </Text>
           <Text className="text-2xl font-semibold">
             <Text className="opacity-50">on</Text> {sendNetworkName(selectedToken.chainId)}{' '}
-            <Text className="opacity-50">to</Text> {name || eclipseAddress(address)}
+            <Text className="opacity-50">to</Text> {name || formatAddress(address, poisoningConfig)}
           </Text>
         </View>
 
@@ -257,7 +281,18 @@ const SendReview: React.FC = () => {
           )
         )}
 
-        {isContact && (
+        {!isBridgePaymasterRecipient && (
+          <RecipientSafetyNotice
+            address={address}
+            safety={recipientSafety}
+            config={poisoningConfig}
+            confirmed={lookalikeConfirmed}
+            onConfirmedChange={setLookalikeConfirmed}
+            flow="send"
+          />
+        )}
+
+        {isContact && !recipientSafety.imitates && (
           <SaveContact
             control={nameControl as Control<AddressBookFormData>}
             errors={nameErrors}
@@ -286,7 +321,7 @@ const SendReview: React.FC = () => {
         variant="brand"
         className="h-12 rounded-xl"
         onPress={handleSend}
-        disabled={isSendLoading || isBridgePaymasterRecipient}
+        disabled={isSendLoading || isBridgePaymasterRecipient || isLookalikeUnconfirmed}
       >
         <Key />
         <Text className="text-base font-bold">{getButtonText()}</Text>

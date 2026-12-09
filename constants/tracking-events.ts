@@ -18,6 +18,9 @@ export const TRACKING_EVENTS = {
   SEND_PAGE_TRANSACTION_INITIATED: 'send_page_transaction_initiated',
   SEND_PAGE_TRANSACTION_COMPLETED: 'send_page_transaction_completed',
   SEND_PAGE_TRANSACTION_FAILED: 'send_page_transaction_failed',
+  // The review screen's address-poisoning check (thresholds set on the dashboard).
+  SEND_LOOKALIKE_WARNING_SHOWN: 'send_lookalike_warning_shown',
+  SEND_LOOKALIKE_WARNING_CONFIRMED: 'send_lookalike_warning_confirmed',
 
   // Transaction Flow Events - Withdraw
   WITHDRAW_TRANSACTION_INITIATED: 'withdraw_transaction_initiated',
