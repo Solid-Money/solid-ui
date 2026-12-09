@@ -23,101 +23,18 @@ import {
   readCashbackClaimError,
   withAlpha,
 } from '@/lib/cashbackAsset';
+import {
+  CASHBACK_ASSET_PREVIEW_COPY as copy,
+  LOCAL_CASHBACK_PICKER,
+  LOCAL_CASHBACK_REWARDS,
+} from '@/lib/localRewardsPreview';
 
 import type {
   AvailableCashbackAssetRewards,
   AvailableCashbackAssetState,
-  CashbackAssetCopy,
   CashbackAssetHistoryItem,
   CashbackAssetOption,
 } from '@/lib/types/cashback-asset';
-
-/** The backend's default copy (libs/common app-config constants). */
-const copy: CashbackAssetCopy = {
-  pickerTitle: 'Get your cashback in',
-  onboardingTitle: 'Choose your cashback asset',
-  exampleLead: 'On every {example} of cashback',
-  exampleResult: 'You get {amount} in {asset}',
-  feeFreeNote: 'No fee. {asset} is the best deal.',
-  poolNote: 'The other {percent} buys FUSE for the referral rewards pool.',
-  feeFreeBadge: '100% · no fee',
-  confirmLabel: 'Get cashback in {asset}',
-  onboardingConfirmLabel: 'Continue',
-  selectedLabel: 'You get cashback in {asset}',
-  limitReachedLabel: 'You can change again on {date}',
-  pickerFootnote: 'Applies to future rewards only.',
-  onboardingFootnote: 'You can change this in Settings.',
-  unavailableBadge: 'Not available',
-  unavailableReason: 'Not available in your country',
-  unavailableTitle: 'Pick another asset',
-  unavailableNote: '{assets} are available to you.',
-  changedToast: 'Your cashback is now paid in {asset}',
-  entryTitle: 'Rewards to claim',
-  entrySubtitle: '{ready} ready · {pending} pending',
-  entryButton: 'Claim',
-  settingsRowTitle: 'Cashback asset',
-  rewardsTitle: 'Your rewards',
-  readyLabel: 'Ready to claim',
-  pendingPill: '{amount} pending',
-  claimAllLabel: 'Claim all',
-  minClaimNote: 'Minimum to claim is {min}. You have {amount} so far.',
-  assetRowTitle: 'Cashback paid in {asset}',
-  assetRowFeeFree: 'You get 100% · no fee',
-  assetRowPartial: 'You get {percent}',
-  changeLabel: 'Change',
-  pendingSection: 'Pending',
-  claimLabel: 'Claim',
-  pendingStatus: 'Pending',
-  apyTag: '{apy} APY',
-  marketClosedTag: 'Market closed',
-  convertingTag: 'Converting',
-  marketClosedNote: 'Paid in {asset} when the market opens. Nothing for you to do.',
-  convertingNote: 'Converting to {asset}. Nothing for you to do.',
-  historyLink: 'Rewards history',
-  rewardsFootnote:
-    'Rewards arrive in their yield version (like soUSD), so they keep earning until you claim. APY changes with the market and is not guaranteed.',
-  emptyTitle: 'No rewards yet',
-  emptyBody:
-    'Pick the asset you want your cashback in, then spend with your card. Invite friends to earn rewards too.',
-  emptyPickButton: 'Pick your cashback asset',
-  emptyInviteButton: 'Invite friends',
-  historyTitle: 'Rewards history',
-  filterAll: 'All',
-  filterCard: 'Card cashback',
-  filterReferral: 'Referrals',
-  sourceCard: 'Card cashback',
-  sourceReferral: 'Referral reward',
-  statusReady: 'Ready to claim',
-  statusClaimed: 'Claimed',
-  statusProcessing: 'Processing',
-  historyEmpty: 'No rewards here yet.',
-  claimTitle: 'Claim rewards',
-  claimAllSubtitle: "You're claiming everything that's ready.",
-  claimOneSubtitle: "You're claiming your {asset} rewards.",
-  totalLabel: 'Total',
-  claimNote: 'Goes to your Solid account.',
-  claimPendingNote:
-    "Goes to your Solid account. The {pending} still pending stays here until it's ready.",
-  claimChangedNote: 'More became ready since you opened this. Check the new total and claim again.',
-  claimConfirmLabel: 'Claim {amount}',
-  cancelLabel: 'Cancel',
-  successTitle: 'Rewards claimed',
-  successSubtitle: '{amount} is now in your Solid account.',
-  viewTransactionLabel: 'View transaction',
-  successButton: 'Done',
-  processingNote: 'Some of it is still being confirmed and shows in your account once it lands.',
-  claimPartialNote: "{amount} in {assets} couldn't be sent. It's back in Ready to claim.",
-  failureTitle: "Claim didn't go through",
-  failureBody: 'Nothing was claimed and your rewards are safe. Try again in a moment.',
-  retryLabel: 'Try again',
-  closeLabel: 'Close',
-  pendingSheetTitle: '{asset} cashback is pending',
-  marketClosedBody:
-    'The stock market is closed right now. Your {amount} cashback is paid in {asset} as soon as it opens, then you can claim it. Nothing for you to do.',
-  convertingBody:
-    'Your {amount} cashback is being converted to {asset}. You can claim it as soon as it is ready. Nothing for you to do.',
-  gotItLabel: 'Got it',
-};
 
 const option = (overrides: Partial<CashbackAssetOption> & Pick<CashbackAssetOption, 'key'>) => ({
   label: overrides.key,
@@ -214,6 +131,23 @@ const rewards = (
   ...overrides,
 });
 
+it('shows valid local preview balances with claims disabled', () => {
+  expect(isCashbackAssetRewardsView(LOCAL_CASHBACK_REWARDS)).toBe(true);
+  expect(cashbackRewardsTotalUsd(LOCAL_CASHBACK_REWARDS)).toBe(56.32);
+  expect(cashbackClaimPlan(LOCAL_CASHBACK_REWARDS).blocked).toBe('disabled');
+  expect(cashbackClaimPlan(LOCAL_CASHBACK_REWARDS, 'USD').blocked).toBe('disabled');
+});
+
+it('opens the local picker on the preview payout asset with changes disabled', () => {
+  expect(isCashbackAssetState(LOCAL_CASHBACK_PICKER)).toBe(true);
+  const { assets } = LOCAL_CASHBACK_PICKER;
+  const currentIndex = initialCashbackAssetIndex(LOCAL_CASHBACK_PICKER);
+  expect(assets[currentIndex].key).toBe(LOCAL_CASHBACK_REWARDS.current.asset);
+  expect(assets.every(asset => cashbackAssetButton(LOCAL_CASHBACK_PICKER, asset).disabled)).toBe(
+    true,
+  );
+});
+
 describe('cashback asset picker', () => {
   it('opens on the current asset, else the first one the user may pick', () => {
     expect(initialCashbackAssetIndex(state())).toBe(1);
@@ -232,41 +166,64 @@ describe('cashback asset picker', () => {
     expect(fuse).toMatchObject({
       badge: '100% · no fee',
       lead: 'On every $10 of cashback',
-      headline: 'You get $10 in FUSE',
-      note: 'No fee. FUSE is the best deal.',
+      headline: 'You get $10 in soFUSE',
+      note: null,
     });
     const btc = cashbackAssetCardText(state(), state().assets[1]);
     expect(btc).toMatchObject({
       badge: '90%',
-      headline: 'You get $9 in Bitcoin',
-      note: 'The other 10% buys FUSE for the referral rewards pool.',
+      headline: 'You get $9 in soBTC',
+      note: null,
     });
   });
 
   it('says why a blocked asset cannot be picked, and what can', () => {
     expect(cashbackAssetCardText(state(), state().assets[2])).toEqual({
       badge: 'Not available',
-      cardLine: 'Not available in your country',
+      cardLine: 'soNVDA · Not available in your country',
       lead: 'Not available in your country',
       headline: 'Pick another asset',
       note: 'FUSE, Bitcoin and USD are available to you.',
     });
   });
 
+  it('uses the configured payout token and keeps the APY on the card', () => {
+    const eur = option({ key: 'EUR', payoutToken: 'soEURC', description: 'Earns 3.2% APY' });
+    expect(cashbackAssetCardText(state(), eur)).toMatchObject({
+      cardLine: 'soEURC · Earns 3.2% APY',
+      headline: 'You get $9 in soEURC',
+    });
+    expect(cashbackAssetButton(state(), eur).label).toBe('Get cashback in soEURC');
+    expect(
+      cashbackAssetCardText(state(), option({ key: 'BTC', description: 'BTC' })).cardLine,
+    ).toBe('soBTC');
+    expect(
+      cashbackAssetCardText(state(), option({ key: 'USD', description: 'soUSD' })).cardLine,
+    ).toBe('soUSD');
+    expect(cashbackAssetCardText(state(), option({ key: 'USD' })).cardLine).toBe('soUSD');
+  });
+
   it('labels the settings button for each case', () => {
     const [fuse, btc, nvda] = state().assets;
     expect(cashbackAssetButton(state(), btc)).toEqual({
       kind: 'selected',
-      label: 'You get cashback in Bitcoin',
+      label: 'You get cashback in soBTC',
       disabled: true,
     });
     expect(cashbackAssetButton(state(), fuse)).toEqual({
       kind: 'confirm',
-      label: 'Get cashback in FUSE',
+      label: 'Get cashback in soFUSE',
       disabled: false,
     });
-    expect(cashbackAssetButton(state(), nvda)).toMatchObject({
+    const fuseSelected = state({ current: { ...state().current, asset: 'FUSE', label: 'FUSE' } });
+    expect(cashbackAssetButton(fuseSelected, btc)).toEqual({
+      kind: 'confirm',
+      label: 'Get cashback in soBTC',
+      disabled: false,
+    });
+    expect(cashbackAssetButton(state(), nvda)).toEqual({
       kind: 'unavailable',
+      label: 'Get cashback in soNVDA',
       disabled: true,
     });
     const used = state({
@@ -286,7 +243,11 @@ describe('cashback asset picker', () => {
       label: 'Continue',
       disabled: false,
     });
-    expect(cashbackAssetButton(state(), nvda, 'onboarding').disabled).toBe(true);
+    expect(cashbackAssetButton(state(), nvda, 'onboarding')).toEqual({
+      kind: 'unavailable',
+      label: 'Continue',
+      disabled: true,
+    });
   });
 
   it("holds a later pick of another asset in onboarding once the month's changes are used", () => {

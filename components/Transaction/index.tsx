@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as Sentry from '@sentry/react-native';
 
@@ -23,27 +23,24 @@ import {
   TransactionStatus,
   TransactionType,
 } from '@/lib/types';
-import { cn, formatNumber } from '@/lib/utils';
-import { formatActivityTimestamp } from '@/lib/utils/activity';
+import { cn, compactNumberFormat, formatNumber } from '@/lib/utils';
+import { formatActivitySymbol, formatActivityTimestamp } from '@/lib/utils/activity';
 import { isPayoutAwaitingFunds } from '@/lib/utils/payoutAwaitingFunds';
 import { getTransferCategory, getTransferTitle } from '@/lib/utils/transferPresentation';
 
-/**
- * The row's amount. BTC amounts are fractions of a coin, so two places would round them to 0:
- * they show up to six, cut in bigint units rather than through a float (see formatBtcRowAmount).
- */
-const formatRowAmount = (amount: string, symbol?: string) =>
-  /btc/i.test(symbol ?? '')
-    ? formatBtcRowAmount(amount, BTC_DISPLAY_DECIMALS)
-    : formatNumber(Number(amount), 2);
+const isNative = Platform.OS !== 'web';
 
-/** Symbols whose activity rows arrive in another case ("SOUSD", "CBBTC"), as their token writes them. */
-const DISPLAY_SYMBOLS = new Map([
-  ['sousd', 'soUSD'],
-  ['cbbtc', 'cbBTC'],
-]);
-const displaySymbol = (symbol?: string) =>
-  (symbol && DISPLAY_SYMBOLS.get(symbol.toLowerCase())) || symbol;
+const formatRowAmount = (amount: string, symbol?: string) => {
+  const value = Number(amount);
+  if (isNative && Number.isFinite(value) && Math.abs(value) >= 10_000) {
+    return compactNumberFormat(value);
+  }
+
+  // BTC amounts need up to six places so fractions of a coin stay visible.
+  return /btc/i.test(symbol ?? '')
+    ? formatBtcRowAmount(amount, BTC_DISPLAY_DECIMALS)
+    : formatNumber(value, 2);
+};
 
 type TransactionClassNames = {
   container?: string;
@@ -348,8 +345,13 @@ const Transaction = ({
         </Text>
       )}
 
-      {/* Amounts use their natural width so the title can fill the rest of the row. */}
-      <View className={cn('shrink-0 items-end', showsStatusText && 'max-w-[40%]')}>
+      <View
+        className={cn(
+          'shrink-0 items-end',
+          isNative && 'max-w-[50%]',
+          showsStatusText && 'max-w-[40%]',
+        )}
+      >
         {showsStatusText ? (
           <Text
             className={cn(
@@ -370,12 +372,12 @@ const Transaction = ({
           </Text>
         ) : (
           <Text
-            className={cn('text-base font-medium web:text-lg', statusTextColor)}
+            className={cn('text-right text-base font-medium web:text-lg', statusTextColor)}
             style={statusColorStyle}
             numberOfLines={1}
           >
             {statusSign}
-            {formatRowAmount(amount, symbol)} {displaySymbol(symbol)}
+            {formatRowAmount(amount, symbol)} {formatActivitySymbol(symbol)}
           </Text>
         )}
         {directDepositIsPendingOrProcessing && !isCardDeposit && (

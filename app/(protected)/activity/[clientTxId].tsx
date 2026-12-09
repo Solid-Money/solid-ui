@@ -68,6 +68,7 @@ import {
   TransactionType,
 } from '@/lib/types';
 import { cn, eclipseAddress, formatNumber, toTitleCase, withRefreshToken } from '@/lib/utils';
+import { formatActivitySymbol } from '@/lib/utils/activity';
 import { cardDeclineReason, isInsufficientDecline } from '@/lib/utils/cardDeclineReason';
 import {
   cardRefundExplorerUrl,
@@ -971,8 +972,6 @@ const UnknownCardTransaction = memo(function UnknownCardTransaction({
   );
 });
 
-const formatSymbol = (symbol?: string) => (symbol?.toLowerCase() === 'sousd' ? 'soUSD' : symbol);
-
 export default function ActivityDetail() {
   const { clientTxId } = useLocalSearchParams<{ clientTxId: string }>();
   const { cancelOnchainWithdraw } = useCancelOnchainWithdraw();
@@ -1135,6 +1134,9 @@ export default function ActivityDetail() {
     finalActivity?.type === TransactionType.SEND || finalActivity?.type === TransactionType.RECEIVE;
   const contacts = useContactNames({ enabled: isTransfer });
   const displayTitle = finalActivity ? getTransferTitle(finalActivity, contacts) : '';
+  const displayAmount = finalActivity
+    ? `${formatDecimalAmount(finalActivity.amount, Infinity)} ${formatActivitySymbol(finalActivity.symbol)}`
+    : '';
   const transferSummary = finalActivity ? getTransferSummary(finalActivity, contacts) : undefined;
 
   // A cashback payout has no screen of its own: it is shown in the cashback section of the
@@ -1272,7 +1274,7 @@ export default function ActivityDetail() {
         label: <Label>Added to savings</Label>,
         value: (
           <Value>
-            {formatDecimalAmount(amount, 6)} {formatSymbol(symbol)}
+            {formatDecimalAmount(amount, 6)} {formatActivitySymbol(symbol)}
           </Value>
         ),
       },
@@ -1689,14 +1691,13 @@ export default function ActivityDetail() {
 
   const transactionContext = useMemo<SupportDrawerRequest | undefined>(() => {
     if (!finalActivity) return undefined;
-    // From the decimal string, not a float, so the card shows the exact digits.
-    const amount = `${statusSign}${formatDecimalAmount(finalActivity.amount)} ${formatSymbol(finalActivity.symbol)}`;
+    const amount = `${statusSign}${displayAmount}`;
     // The title the user is looking at, so the question names the row they tapped.
     return {
       chatMessage: `Question about transaction:\n\nTitle: ${displayTitle}\nAmount: ${amount}\nStatus: ${toTitleCase(finalActivity.status)}\nDate: ${format(Number(finalActivity.timestamp) * 1000, DATE_FORMAT)}\nTransaction ID: ${clientTxId}\n\nMy question: `,
       context: { kind: 'activity', id: clientTxId, label: `${displayTitle} · ${amount}` },
     };
-  }, [finalActivity, statusSign, clientTxId, displayTitle]);
+  }, [finalActivity, statusSign, clientTxId, displayTitle, displayAmount]);
 
   const missingTransactionContext = useMemo<SupportDrawerRequest | undefined>(
     () =>
@@ -1832,9 +1833,14 @@ export default function ActivityDetail() {
                   </Text>
                 )
               ) : (
-                <Text className={cn('text-2xl font-bold text-white', isFailed && 'text-red-400')}>
+                <Text
+                  className={cn(
+                    'text-center text-2xl font-bold text-white',
+                    isFailed && 'text-red-400',
+                  )}
+                >
                   {depositSign}
-                  {formatNumber(Number(finalActivity.amount))} {formatSymbol(finalActivity.symbol)}
+                  {displayAmount}
                 </Text>
               )}
               <Text className="text-base text-white/70">
@@ -1881,9 +1887,9 @@ export default function ActivityDetail() {
                 </Text>
               )
             ) : (
-              <Text className={cn('text-2xl font-bold', statusTextColor)}>
+              <Text className={cn('text-center text-2xl font-bold', statusTextColor)}>
                 {statusSign}
-                {formatNumber(Number(finalActivity.amount))} {formatSymbol(finalActivity.symbol)}
+                {displayAmount}
               </Text>
             )}
             <Text className="mt-2 font-semibold text-muted-foreground">{description}</Text>

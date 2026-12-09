@@ -20,6 +20,11 @@ import {
   fetchCashbackAssetRewards,
 } from '@/lib/api/cashback-asset';
 import { readCashbackAssetError, readCashbackClaimError } from '@/lib/cashbackAsset';
+import {
+  isLocalRewardsPreview,
+  LOCAL_CASHBACK_REWARDS,
+  LOCAL_CASHBACK_REWARDS_HISTORY,
+} from '@/lib/localRewardsPreview';
 import { withRefreshToken } from '@/lib/utils';
 import { useUserStore } from '@/store/useUserStore';
 
@@ -36,6 +41,7 @@ export const cashbackRewardsQueryKey = (userId?: string) =>
   ['cashback-asset', userId, 'rewards'] as const;
 const historyQueryKey = (userId: string | undefined, source: CashbackAssetHistoryFilter) =>
   ['cashback-asset', userId, 'history', source] as const;
+const localRewardsKey = ['local-rewards-preview'] as const;
 
 /** The history's page size: a screenful and a little more. */
 const HISTORY_PAGE = 30;
@@ -214,9 +220,12 @@ export const useChooseCashbackAsset = () => {
 export const useCashbackAssetRewards = ({ enabled = true }: { enabled?: boolean } = {}) => {
   const userId = useSelectedUserId();
   const query = useQuery<CashbackAssetRewardsView>({
-    queryKey: cashbackRewardsQueryKey(userId),
-    queryFn: () => withRefreshToken(() => fetchCashbackAssetRewards()),
-    enabled: enabled && !!userId,
+    queryKey: isLocalRewardsPreview ? localRewardsKey : cashbackRewardsQueryKey(userId),
+    queryFn: () =>
+      isLocalRewardsPreview
+        ? Promise.resolve(LOCAL_CASHBACK_REWARDS)
+        : withRefreshToken(fetchCashbackAssetRewards),
+    enabled: enabled && (isLocalRewardsPreview || !!userId),
     staleTime: 30 * 1000,
     retry: 1,
   });
@@ -231,14 +240,25 @@ export const useCashbackAssetRewards = ({ enabled = true }: { enabled?: boolean 
 export const useCashbackAssetHistory = (source: CashbackAssetHistoryFilter) => {
   const userId = useSelectedUserId();
   return useInfiniteQuery({
-    queryKey: historyQueryKey(userId, source),
-    queryFn: ({ pageParam }) =>
-      withRefreshToken(() =>
+    queryKey: isLocalRewardsPreview
+      ? [...localRewardsKey, 'history', source]
+      : historyQueryKey(userId, source),
+    queryFn: async ({ pageParam }) => {
+      if (isLocalRewardsPreview) {
+        return {
+          entries: LOCAL_CASHBACK_REWARDS_HISTORY.filter(
+            row => source === 'all' || row.source === source,
+          ),
+          nextCursor: null,
+        };
+      }
+      return withRefreshToken(() =>
         fetchCashbackAssetHistory({ source, before: pageParam, limit: HISTORY_PAGE }),
-      ),
+      );
+    },
     initialPageParam: null as string | null,
     getNextPageParam: page => page.nextCursor,
-    enabled: !!userId,
+    enabled: isLocalRewardsPreview || !!userId,
     staleTime: 30 * 1000,
   });
 };

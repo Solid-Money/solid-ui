@@ -17,9 +17,25 @@ const TICKERS: Partial<Record<CashbackAssetKey, string>> = {
   NVDA: 'NVDA',
 };
 
-const PICKER_MARKS = {
-  BTC: { source: require('@/assets/images/cashback-picker/bitcoin.svg'), size: 56 },
-  EUR: { source: require('@/assets/images/cashback-picker/euro.svg'), size: 50.048 },
+const PICKER_MARKS: Partial<
+  Record<CashbackAssetKey, { source: number; width: number; height: number }>
+> = {
+  BTC: { source: require('@/assets/images/cashback-picker/bitcoin.svg'), width: 56, height: 56 },
+  EUR: {
+    source: require('@/assets/images/cashback-picker/euro.svg'),
+    width: 50.048,
+    height: 50.048,
+  },
+  FUSE: {
+    source: require('@/assets/images/cashback-picker/fuse-disc.svg'),
+    width: 114.154,
+    height: 112,
+  },
+  USD: {
+    source: require('@/assets/images/cashback-picker/dollar.svg'),
+    width: 27.8723,
+    height: 55.0281,
+  },
 };
 
 /**
@@ -43,11 +59,12 @@ export default function CashbackAssetIcon({
   showStockLogo?: boolean;
   className?: string;
 }) {
-  const color = dimmed ? 'rgba(255,255,255,0.4)' : '#FFFFFF';
+  const dimMark = dimmed && !picker;
+  const color = dimMark ? 'rgba(255,255,255,0.4)' : '#FFFFFF';
   const glyph = Math.round(size * 0.5);
   const key = asset as CashbackAssetKey;
   const companyLogo = showStockLogo ? stockLogo(key) : undefined;
-  const pickerMark = picker && (key === 'BTC' || key === 'EUR') ? PICKER_MARKS[key] : undefined;
+  const pickerMark = picker ? PICKER_MARKS[key] : undefined;
   let mark: React.ReactNode;
   if (companyLogo) {
     const logoSize = Math.round(size * (picker ? 0.68 : 0.9));
@@ -60,7 +77,7 @@ export default function CashbackAssetIcon({
           width: logoSize,
           height: logoSize,
           borderRadius: logoSize / 2,
-          opacity: dimmed ? 0.4 : 1,
+          opacity: dimMark ? 0.4 : 1,
         }}
       />
     );
@@ -68,10 +85,10 @@ export default function CashbackAssetIcon({
     mark = (
       <Image
         source={pickerMark.source}
+        accessible={false}
         style={{
-          width: pickerMark.size,
-          height: pickerMark.size,
-          opacity: dimmed ? 0.4 : 1,
+          width: pickerMark.width,
+          height: pickerMark.height,
           transform: [{ scale: size / 112 }],
         }}
         contentFit="contain"
@@ -85,7 +102,7 @@ export default function CashbackAssetIcon({
         height={glyph}
         viewBox="0 0 17 19"
         fill={color}
-        opacity={dimmed ? 0.4 : 1}
+        opacity={dimMark ? 0.4 : 1}
       />
     );
   } else if (key === 'USD') {
@@ -98,7 +115,7 @@ export default function CashbackAssetIcon({
     const ticker = TICKERS[key] ?? String(asset).slice(0, 4);
     mark = (
       <Text
-        className={cn('font-semibold', dimmed ? 'text-white/40' : 'text-white')}
+        className={cn('font-semibold', dimMark ? 'text-white/40' : 'text-white')}
         style={[
           styles.ticker,
           picker
@@ -122,7 +139,9 @@ export default function CashbackAssetIcon({
       style={{
         width: size,
         height: size,
-        backgroundColor: bare ? 'transparent' : 'rgba(255,255,255,0.1)',
+        backgroundColor:
+          bare || (picker && key === 'FUSE') ? 'transparent' : 'rgba(255,255,255,0.1)',
+        opacity: picker && dimmed ? 0.4 : 1,
         ...(picker && styles.pickerEdge),
       }}
       accessible={false}

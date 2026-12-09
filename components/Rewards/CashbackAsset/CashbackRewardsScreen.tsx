@@ -39,6 +39,7 @@ import {
   joinNames,
   readCashbackClaimError,
 } from '@/lib/cashbackAsset';
+import { isLocalRewardsPreview } from '@/lib/localRewardsPreview';
 import { CASHBACK_ASSET_ERROR_CODES } from '@/lib/types/cashback-asset';
 import { cn } from '@/lib/utils';
 
@@ -80,7 +81,7 @@ export default function CashbackRewardsScreen() {
   const viewed = useRef(false);
 
   useEffect(() => {
-    if (!rewards || viewed.current) return;
+    if (isLocalRewardsPreview || !rewards || viewed.current) return;
     viewed.current = true;
     track(TRACKING_EVENTS.CASHBACK_ASSET_REWARDS_VIEWED, {
       ready_usd: rewards.readyUsd,
@@ -202,7 +203,8 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
   const copy = rewards.copy;
   // The asset row always says what new cashback is paid in; it opens the
   // picker only once the picker's own answer says the user has it.
-  const { available: canPick } = useCashbackAsset();
+  const { available: pickerAvailable } = useCashbackAsset({ enabled: !isLocalRewardsPreview });
+  const canPick = isLocalRewardsPreview || pickerAvailable;
   const { refetch: refetchRewards } = useCashbackAssetRewards();
   const claimMutation = useClaimCashbackAssetRewards();
   const [claim, setClaim] = useState<Claim | null>(null);
@@ -244,7 +246,7 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
     }
   };
   const runClaim = (plan: CashbackClaimPlan) => {
-    if (!claim || busy) return;
+    if (isLocalRewardsPreview || !claim || busy) return;
     const current = claim;
     claimMutation.mutate(
       {
@@ -287,22 +289,24 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
         showsVerticalScrollIndicator={false}
       >
         <RewardsTotal rewards={rewards} />
+        {isLocalRewardsPreview && (
+          <Text className="text-center text-sm text-white/60">
+            Preview data. Claims are disabled.
+          </Text>
+        )}
         <RewardAmounts rewards={rewards} />
 
         {/* Keyed by state: on web a changed class can keep the old one beside it. */}
         <Button
           key={all.blocked ? 'claim-all-off' : 'claim-all-on'}
           size="lg"
-          className={cn(
-            'h-14 w-full rounded-full opacity-100',
-            all.blocked ? 'bg-white/70' : 'bg-white',
-          )}
+          className={cn('h-14 w-full rounded-full', all.blocked ? 'bg-white/10' : 'bg-white')}
           disabled={!!all.blocked}
           onPress={() => openClaim({ scope: 'all' })}
           accessibilityLabel={claimAllLabel}
         >
           <Text
-            className={cn('text-lg font-semibold', all.blocked ? 'text-black/60' : 'text-black')}
+            className={cn('text-lg font-semibold', all.blocked ? 'text-white/70' : 'text-black')}
           >
             {claimAllLabel}
           </Text>
@@ -402,10 +406,12 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
                   key={`pending-${group.asset}-${group.payoutToken}`}
                   className={cn('active:opacity-80', row > 0 && 'border-t border-white/5')}
                   onPress={() => {
-                    track(TRACKING_EVENTS.CASHBACK_ASSET_PENDING_INFO_OPENED, {
-                      asset: group.asset,
-                      reason: group.reason,
-                    });
+                    if (!isLocalRewardsPreview) {
+                      track(TRACKING_EVENTS.CASHBACK_ASSET_PENDING_INFO_OPENED, {
+                        asset: group.asset,
+                        reason: group.reason,
+                      });
+                    }
                     setPendingInfo(group);
                   }}
                   accessibilityRole="button"
