@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Animated, {
   interpolate,
   interpolateColor,
@@ -37,8 +37,8 @@ export default function CashbackAssetCard({
   option: CashbackAssetOption;
   width: number;
   badge: string;
-  /** Replaces the card's own line (the reason it can't be picked). */
-  line?: string | null;
+  /** The payout token and supporting text beneath the asset name. */
+  line: string;
   /** Offset from the carousel's center, in pages. */
   position: SharedValue<number>;
 }) {
@@ -65,7 +65,7 @@ export default function CashbackAssetCard({
     <Animated.View style={[styles.shadow, { width, height }, corners]}>
       <Animated.View
         className="flex-1 items-center justify-between overflow-hidden px-[18px] pb-[22px] pt-[18px]"
-        style={[styles.glass, corners]}
+        style={[styles.glass, Platform.OS === 'web' && styles.webGlassLayout, corners]}
       >
         <LinearGradient
           colors={[withAlpha(tint, 0.22), withAlpha(tint, 0.08), withAlpha(tint, 0.02)]}
@@ -121,7 +121,7 @@ export default function CashbackAssetCard({
             style={styles.medium}
             numberOfLines={2}
           >
-            {line ?? option.description}
+            {line}
           </Text>
         </View>
       </Animated.View>
@@ -136,6 +136,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.24)',
     borderTopColor: 'rgba(255, 255, 255, 0.38)',
+  },
+  // Reanimated's web view drops the className layout utilities on this card.
+  webGlassLayout: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 22,
   },
   sheen: { position: 'absolute', top: -181, width: 360, height: 360 },
   check: { width: 14, height: 14 },

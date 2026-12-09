@@ -27,6 +27,7 @@ import {
   formatTokenAmount,
   groupCashbackHistory,
 } from '@/lib/cashbackAsset';
+import { isLocalRewardsPreview } from '@/lib/localRewardsPreview';
 import { cn } from '@/lib/utils';
 
 import type {
@@ -78,6 +79,9 @@ export default function CashbackRewardsHistoryScreen() {
     <PageLayout desktopOnly scrollable={false}>
       <View className="mx-auto w-full max-w-lg flex-1">
         <Header title={rewards.copy.historyTitle} />
+        {isLocalRewardsPreview && (
+          <Text className="mb-4 text-center text-sm text-white/60">Preview data</Text>
+        )}
         <History copy={rewards.copy} />
       </View>
     </PageLayout>
@@ -106,7 +110,7 @@ function History({ copy }: { copy: CashbackAssetCopy }) {
   const tracked = useRef<Set<CashbackAssetHistoryFilter>>(new Set());
 
   useEffect(() => {
-    if (tracked.current.has(filter)) return;
+    if (isLocalRewardsPreview || tracked.current.has(filter)) return;
     tracked.current.add(filter);
     track(TRACKING_EVENTS.CASHBACK_ASSET_HISTORY_VIEWED, { filter });
   }, [filter]);
