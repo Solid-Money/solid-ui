@@ -18,6 +18,11 @@ export interface CashbackDetailsData {
    * the sheet shows this month's earnings and how spend is allocated across rates.
    */
   bands?: CashbackBandsSummary;
+  /**
+   * "On the first $500 of each purchase", for a cardholder whose purchases a
+   * per-purchase limit cuts. Absent for everyone else.
+   */
+  purchaseLimitLabel?: string;
 }
 
 export interface CashbackDetailsSheetProps extends CashbackDetailsData {
