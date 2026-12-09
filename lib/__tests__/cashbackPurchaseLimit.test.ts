@@ -60,8 +60,11 @@ describe('earningRateOf', () => {
 });
 
 describe('resolvePurchaseLimit', () => {
-  // Midday, so the dates read the same in any test time zone.
-  const now = new Date('2026-12-09T12:00:00Z');
+  // Local midday on the intended day: the label is the cardholder's local
+  // date, so the fixtures are built in the test machine's own time zone.
+  const localNoon = (year: number, month: number, day: number) =>
+    new Date(year, month - 1, day, 12).toISOString();
+  const now = new Date(localNoon(2026, 12, 9));
 
   it('names the limit in the cardholder’s currency once it reaches them', () => {
     expect(resolvePurchaseLimit({ amount: 500, currency: 'USD' }, now)).toEqual({
@@ -75,16 +78,19 @@ describe('resolvePurchaseLimit', () => {
 
   it('says from when, while it has not reached them yet', () => {
     expect(
-      resolvePurchaseLimit({ amount: 500, currency: 'USD', startsAt: '2026-12-20T12:00:00Z' }, now),
+      resolvePurchaseLimit(
+        { amount: 500, currency: 'USD', startsAt: localNoon(2026, 12, 20) },
+        now,
+      ),
     ).toEqual({ amountLabel: '$500', startsLabel: 'Dec 20' });
     expect(
-      resolvePurchaseLimit({ amount: 500, currency: 'USD', startsAt: '2027-01-05T12:00:00Z' }, now),
+      resolvePurchaseLimit({ amount: 500, currency: 'USD', startsAt: localNoon(2027, 1, 5) }, now),
     ).toEqual({ amountLabel: '$500', startsLabel: 'Jan 5, 2027' });
   });
 
   it('reads a start already passed, or one it cannot read, as started', () => {
     expect(
-      resolvePurchaseLimit({ amount: 500, currency: 'USD', startsAt: '2026-12-01T12:00:00Z' }, now),
+      resolvePurchaseLimit({ amount: 500, currency: 'USD', startsAt: localNoon(2026, 12, 1) }, now),
     ).toEqual({ amountLabel: '$500' });
     expect(resolvePurchaseLimit({ amount: 500, currency: 'USD', startsAt: 'soon' }, now)).toEqual({
       amountLabel: '$500',
