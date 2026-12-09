@@ -190,7 +190,8 @@ const url = getImageUrl("images/banner.png");
 ### Environment Variables
 Key environment variables (see `.env.example`):
 - `EXPO_PUBLIC_BASE_URL`: Frontend domain URL (used for redirects and assets on Web)
-- `EXPO_PUBLIC_ALCHEMY_API_KEY`: Alchemy API key for blockchain data
+- `EXPO_PUBLIC_ALCHEMY_API_KEY_WEB`, `EXPO_PUBLIC_ALCHEMY_API_KEY_IOS`, `EXPO_PUBLIC_ALCHEMY_API_KEY_ANDROID`: Alchemy API key for blockchain data, one per platform
+- `EXPO_PUBLIC_ALCHEMY_API_KEY`: shared Alchemy key, used by a platform whose own key is unset and built into app versions released before the per-platform keys
 - `EXPO_PUBLIC_ETHEREUM_API_KEY`: Ethereum API key
 - `EXPO_PUBLIC_PIMLICO_API_KEY`: Pimlico paymaster API key
 - `EXPO_PUBLIC_PIMLICO_SPONSORSHIP_POLICY_ID`: Pimlico sponsorship policy attached to every user operation

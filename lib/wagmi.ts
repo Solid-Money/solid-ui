@@ -4,7 +4,7 @@ import { createConfig, http } from 'wagmi';
 import { getWalletClient } from 'wagmi/actions';
 import { arbitrum, base, baseSepolia, bsc, fuse, mainnet, optimism, polygon } from 'wagmi/chains';
 
-import { EXPO_PUBLIC_ALCHEMY_API_KEY } from './config';
+import { ALCHEMY_API_KEY } from './config';
 
 polyfill();
 
@@ -25,15 +25,15 @@ export const getChain = (chainId: number): Chain | undefined => {
 
 export const rpcUrls: Record<number, string> = {
   [fuse.id]: fuse.rpcUrls.default.http[0],
-  [mainnet.id]: `https://eth-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [polygon.id]: `https://polygon-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [base.id]: `https://base-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [baseSepolia.id]: `https://base-sepolia.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [arbitrum.id]: `https://arb-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [bsc.id]: `https://bnb-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
+  [mainnet.id]: `https://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
+  [polygon.id]: `https://polygon-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
+  [base.id]: `https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
+  [baseSepolia.id]: `https://base-sepolia.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
+  [arbitrum.id]: `https://arb-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
+  [bsc.id]: `https://bnb-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
   // A deposit chain only (see `WALLET_ONLY_CHAINS`): read for balances, and
   // sent from like any other chain the Safe holds tokens on.
-  [optimism.id]: `https://opt-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
+  [optimism.id]: `https://opt-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
 };
 
 const transports: Record<number, ReturnType<typeof http>> = {

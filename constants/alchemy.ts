@@ -1,6 +1,6 @@
 import { arbitrum, base, bsc, mainnet, optimism, polygon } from 'viem/chains';
 
-import { EXPO_PUBLIC_ALCHEMY_API_KEY } from '@/lib/config';
+import { ALCHEMY_API_KEY } from '@/lib/config';
 
 /**
  * Alchemy is the primary on-chain data provider for these chains;
@@ -18,12 +18,12 @@ export const ALCHEMY_SUPPORTED_CHAIN_IDS: ReadonlySet<number> = new Set([
 ]);
 
 export const ALCHEMY_CHAIN_URLS: Record<number, string> = {
-  [mainnet.id]: `https://eth-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [base.id]: `https://base-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [polygon.id]: `https://polygon-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [arbitrum.id]: `https://arb-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [bsc.id]: `https://bnb-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [optimism.id]: `https://opt-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
+  [mainnet.id]: `https://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
+  [base.id]: `https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
+  [polygon.id]: `https://polygon-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
+  [arbitrum.id]: `https://arb-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
+  [bsc.id]: `https://bnb-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
+  [optimism.id]: `https://opt-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
 };
 
 export const isAlchemyChain = (chainId: number): boolean =>
@@ -56,7 +56,7 @@ export const BACKEND_PRICE_CHAIN_IDS: ReadonlySet<number> = new Set([
   bsc.id,
 ]);
 
-export const ALCHEMY_PRICES_URL = `https://api.g.alchemy.com/prices/v1/${EXPO_PUBLIC_ALCHEMY_API_KEY}/tokens`;
+export const ALCHEMY_PRICES_URL = `https://api.g.alchemy.com/prices/v1/${ALCHEMY_API_KEY}/tokens`;
 
 /**
  * Symbols per `tokens/by-symbol` request, and addresses per `tokens/by-address`
