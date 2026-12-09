@@ -571,3 +571,23 @@ it('opens the stock page from a Home stock token row, with or without a yield', 
     '/coins/1-0x0000000000000000000000000000000000000000',
   );
 });
+
+it('keeps a stock token held only as card collateral on the Assets fallback', () => {
+  const anthropic = STOCK_VAULTS.find(stock => stock.ticker === 'ANT')!;
+  const cryptoAssets = groupPortfolioCash(
+    [],
+    [
+      {
+        ...cashToken('ANTc', '0.1711', 115, 8453),
+        commonId: undefined,
+        contractAddress: anthropic.stockToken.address,
+      },
+    ],
+  );
+  expect(cryptoAssets[0].heldInWallet).toBe(false);
+
+  const row = buildHomeAssetsSummary({ ...portfolioFixture, cryptoAssets }).find(
+    asset => asset.title === 'ANTc',
+  );
+  expect(row?.href).toBe(path.ASSETS);
+});

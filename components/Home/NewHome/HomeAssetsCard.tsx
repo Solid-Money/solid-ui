@@ -123,7 +123,9 @@ export const homeYieldAssetSnapshot = ({
 
 export const homeCashAssetSnapshot = (asset: PortfolioAsset): HomeSnapshotAsset => {
   const token = asset.tokens[0];
-  // A stock token (AAPLc) opens its stock's page, as its yield does, not the token's.
+  // A stock token (AAPLc) in the wallet opens its stock's page, as its yield does, not the
+  // token's. Held only as card collateral it goes to Assets, as other collateral does: the
+  // stock page reads the wallet alone.
   const stock = stockOfAsset(asset);
   return {
     key: `cash:${asset.id}`,
@@ -135,11 +137,12 @@ export const homeCashAssetSnapshot = (asset: PortfolioAsset): HomeSnapshotAsset 
       symbol: token?.contractTickerSymbol ?? asset.symbol,
       logoUrl: token?.logoUrl,
     },
-    href: stock
-      ? stockPagePath(stock.ticker)
-      : asset.heldInWallet && token
-        ? (coinAssetPath(token) as Href)
-        : path.ASSETS,
+    href:
+      stock && asset.heldInWallet
+        ? stockPagePath(stock.ticker)
+        : asset.heldInWallet && token
+          ? (coinAssetPath(token) as Href)
+          : path.ASSETS,
   };
 };
 
