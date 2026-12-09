@@ -7,7 +7,7 @@ import {
   resolveMonthlyCashback,
   sumCashbackInCurrency,
 } from '@/lib/cashbackProgress';
-import { describePurchaseLimit } from '@/lib/cashbackPurchaseLimit';
+import { resolvePurchaseLimit } from '@/lib/cashbackPurchaseLimit';
 import { formatBalance } from '@/lib/utils';
 import { formatCardCurrency } from '@/lib/utils/cardCurrency';
 import { CURRENCY_SYMBOLS } from '@/lib/utils/cardHelpers';
@@ -59,6 +59,6 @@ export const useCashbackDetails = (
       !bands && tierCap !== undefined && cap > tierCap ? formatCap(tierCap) : undefined,
     allTimeCashbackLabel: lifetimeTotal === undefined ? '—' : formatBalance(lifetimeTotal, symbol),
     bands,
-    purchaseLimitLabel: describePurchaseLimit(rewards?.cashbackPurchaseLimit),
+    purchaseLimit: resolvePurchaseLimit(rewards?.cashbackPurchaseLimit),
   };
 };

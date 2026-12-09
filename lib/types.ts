@@ -2324,6 +2324,12 @@ export enum CashbackType {
 export interface RewardsCashbackPurchaseLimit {
   amount: number;
   currency: CashbackCurrency;
+  /**
+   * ISO. Set while the limit does not reach this cardholder yet — its start,
+   * or the end of a paid member's exemption — so the app can say so ahead.
+   * Absent once it does.
+   */
+  startsAt?: string;
 }
 
 export interface Cashback {
@@ -2685,9 +2691,9 @@ export interface RewardsUserData {
    */
   onCashbackBands?: boolean;
   /**
-   * Present when this cardholder's purchases are limited: cashback is earned
-   * on the first `amount` of each purchase only, in their cashback currency.
-   * Absent otherwise, and on older backends.
+   * Present when this cardholder's purchases are limited, or will be from
+   * `startsAt`: cashback is earned on the first `amount` of each purchase
+   * only, in their cashback currency. Absent otherwise, and on older backends.
    */
   cashbackPurchaseLimit?: RewardsCashbackPurchaseLimit;
   /** Whether the user has joined the new rewards program. */

@@ -1,4 +1,5 @@
 import type { CashbackBandsSummary } from '@/lib/cashbackBands';
+import type { PurchaseLimitNotice } from '@/lib/cashbackPurchaseLimit';
 import type { CashbackCurrency } from '@/lib/types';
 import type { ReactElement } from 'react';
 
@@ -19,10 +20,10 @@ export interface CashbackDetailsData {
    */
   bands?: CashbackBandsSummary;
   /**
-   * "On the first $500 of each purchase", for a cardholder whose purchases a
-   * per-purchase limit cuts. Absent for everyone else.
+   * The per-purchase limit, for a cardholder it cuts or is about to (then with
+   * the date it starts). Absent for everyone else.
    */
-  purchaseLimitLabel?: string;
+  purchaseLimit?: PurchaseLimitNotice;
 }
 
 export interface CashbackDetailsSheetProps extends CashbackDetailsData {

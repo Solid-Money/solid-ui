@@ -36,10 +36,10 @@ const textOf = (element: React.ReactElement) => {
 describe('CashbackDetailsContent and the per-purchase limit', () => {
   it('says under the rate that it applies to the first part of each purchase', () => {
     const text = textOf(
-      <CashbackDetailsContent {...base} purchaseLimitLabel="On the first $500 of each purchase" />,
+      <CashbackDetailsContent {...base} purchaseLimit={{ amountLabel: '$500' }} />,
     );
     expect(text).toContain('"Your cashback rate"');
-    expect(text).toContain('On the first $500 of each purchase.');
+    expect(text).toContain('Cashback is earned on the first $500 of each purchase.');
   });
 
   it('says it on the bands view too', () => {
@@ -47,10 +47,20 @@ describe('CashbackDetailsContent and the per-purchase limit', () => {
       <CashbackDetailsContent
         {...base}
         bands={{ limitLabel: '$1,000' } as never}
-        purchaseLimitLabel="On the first €500 of each purchase"
+        purchaseLimit={{ amountLabel: '€500' }}
       />,
     );
-    expect(text).toContain('on the first €500 of each purchase');
+    expect(text).toContain('Cashback is earned on the first €500 of each purchase.');
+  });
+
+  it('says it ahead of the date it starts', () => {
+    const text = textOf(
+      <CashbackDetailsContent
+        {...base}
+        purchaseLimit={{ amountLabel: '$500', startsLabel: 'Dec 20' }}
+      />,
+    );
+    expect(text).toContain('From Dec 20, cashback is earned on the first $500 of each purchase.');
   });
 
   it('says nothing for a cardholder who is not limited', () => {

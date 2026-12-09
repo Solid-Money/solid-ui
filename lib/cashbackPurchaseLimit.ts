@@ -1,3 +1,5 @@
+import { format, isSameYear } from 'date-fns';
+
 import { formatCardCurrency } from '@/lib/utils/cardCurrency';
 
 import type { Cashback, RewardsCashbackPurchaseLimit } from '@/lib/types';
@@ -41,12 +43,56 @@ export const formatPurchaseLimitAmount = (limit: RewardsCashbackPurchaseLimit): 
   formatCardCurrency(limit.amount, limit.currency, { trimWhole: true });
 
 /**
- * "On the first $500 of each purchase", for a cardholder whose purchases are
- * limited; undefined for anyone else (and on older backends).
+ * A cardholder's per-purchase limit, ready to be said: how much of each
+ * purchase earns, and — while it does not reach them yet — from when.
  */
-export const describePurchaseLimit = (
+export interface PurchaseLimitNotice {
+  /** "$500". */
+  amountLabel: string;
+  /** "Dec 20" ("Jan 5, 2028" in another year), only while it has not started for them. */
+  startsLabel?: string;
+}
+
+/**
+ * The limit as the app says it, or undefined for a cardholder it will not
+ * reach (and on older backends). A start already passed — a rewards response
+ * cached across it — reads as started.
+ */
+export const resolvePurchaseLimit = (
   limit: RewardsCashbackPurchaseLimit | undefined,
-): string | undefined => {
+  now: Date = new Date(),
+): PurchaseLimitNotice | undefined => {
   if (!limit || !Number.isFinite(limit.amount) || limit.amount <= 0) return undefined;
-  return `On the first ${formatPurchaseLimitAmount(limit)} of each purchase`;
+  const amountLabel = formatPurchaseLimitAmount(limit);
+  const startsAt = limit.startsAt ? new Date(limit.startsAt) : null;
+  if (!startsAt || Number.isNaN(startsAt.getTime()) || startsAt <= now) return { amountLabel };
+  return {
+    amountLabel,
+    startsLabel: format(startsAt, isSameYear(startsAt, now) ? 'MMM d' : 'MMM d, yyyy'),
+  };
 };
+
+/**
+ * A full sentence: "Cashback is earned on the first $500 of each purchase." or,
+ * ahead of it, "From Dec 20, cashback is earned on the first $500 of each purchase."
+ */
+export const purchaseLimitSentence = ({ amountLabel, startsLabel }: PurchaseLimitNotice): string =>
+  startsLabel
+    ? `From ${startsLabel}, cashback is earned on the first ${amountLabel} of each purchase.`
+    : `Cashback is earned on the first ${amountLabel} of each purchase.`;
+
+/**
+ * A short line where "On every purchase" would go: "On the first $500 of each
+ * purchase", or, ahead of it, "From Dec 20: first $500 of each purchase".
+ */
+export const purchaseLimitShort = ({ amountLabel, startsLabel }: PurchaseLimitNotice): string =>
+  startsLabel
+    ? `From ${startsLabel}: first ${amountLabel} of each purchase`
+    : `On the first ${amountLabel} of each purchase`;
+
+/**
+ * Lower-case, to follow a rate: "on the first $500 of each purchase", or,
+ * ahead of it, "on the first $500 of each purchase from Dec 20".
+ */
+export const purchaseLimitPhrase = ({ amountLabel, startsLabel }: PurchaseLimitNotice): string =>
+  `on the first ${amountLabel} of each purchase${startsLabel ? ` from ${startsLabel}` : ''}`;

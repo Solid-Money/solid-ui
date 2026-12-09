@@ -1,8 +1,11 @@
 import {
-  describePurchaseLimit,
   earningRateOf,
   formatPurchaseLimitAmount,
   limitedPurchaseOf,
+  purchaseLimitPhrase,
+  purchaseLimitSentence,
+  purchaseLimitShort,
+  resolvePurchaseLimit,
 } from '@/lib/cashbackPurchaseLimit';
 import { type Cashback, CashbackStatus } from '@/lib/types';
 
@@ -56,20 +59,65 @@ describe('earningRateOf', () => {
   });
 });
 
-describe('describePurchaseLimit', () => {
-  it('names the limit in the cardholder’s currency', () => {
-    expect(describePurchaseLimit({ amount: 500, currency: 'USD' })).toBe(
-      'On the first $500 of each purchase',
-    );
-    expect(describePurchaseLimit({ amount: 750, currency: 'EUR' })).toBe(
-      'On the first €750 of each purchase',
-    );
+describe('resolvePurchaseLimit', () => {
+  // Midday, so the dates read the same in any test time zone.
+  const now = new Date('2026-12-09T12:00:00Z');
+
+  it('names the limit in the cardholder’s currency once it reaches them', () => {
+    expect(resolvePurchaseLimit({ amount: 500, currency: 'USD' }, now)).toEqual({
+      amountLabel: '$500',
+    });
+    expect(resolvePurchaseLimit({ amount: 750, currency: 'EUR' }, now)).toEqual({
+      amountLabel: '€750',
+    });
     expect(formatPurchaseLimitAmount({ amount: 499.5, currency: 'USD' })).toBe('$499.50');
   });
 
-  it('says nothing for a cardholder who is not limited', () => {
-    expect(describePurchaseLimit(undefined)).toBeUndefined();
-    expect(describePurchaseLimit({ amount: 0, currency: 'USD' })).toBeUndefined();
-    expect(describePurchaseLimit({ amount: Number.NaN, currency: 'USD' })).toBeUndefined();
+  it('says from when, while it has not reached them yet', () => {
+    expect(
+      resolvePurchaseLimit({ amount: 500, currency: 'USD', startsAt: '2026-12-20T12:00:00Z' }, now),
+    ).toEqual({ amountLabel: '$500', startsLabel: 'Dec 20' });
+    expect(
+      resolvePurchaseLimit({ amount: 500, currency: 'USD', startsAt: '2027-01-05T12:00:00Z' }, now),
+    ).toEqual({ amountLabel: '$500', startsLabel: 'Jan 5, 2027' });
+  });
+
+  it('reads a start already passed, or one it cannot read, as started', () => {
+    expect(
+      resolvePurchaseLimit({ amount: 500, currency: 'USD', startsAt: '2026-12-01T12:00:00Z' }, now),
+    ).toEqual({ amountLabel: '$500' });
+    expect(resolvePurchaseLimit({ amount: 500, currency: 'USD', startsAt: 'soon' }, now)).toEqual({
+      amountLabel: '$500',
+    });
+  });
+
+  it('says nothing for a cardholder it will not reach', () => {
+    expect(resolvePurchaseLimit(undefined, now)).toBeUndefined();
+    expect(resolvePurchaseLimit({ amount: 0, currency: 'USD' }, now)).toBeUndefined();
+    expect(resolvePurchaseLimit({ amount: Number.NaN, currency: 'USD' }, now)).toBeUndefined();
+  });
+});
+
+describe('the limit’s copy', () => {
+  const now = { amountLabel: '$500' };
+  const ahead = { amountLabel: '$500', startsLabel: 'Dec 20' };
+
+  it('says it as a sentence', () => {
+    expect(purchaseLimitSentence(now)).toBe(
+      'Cashback is earned on the first $500 of each purchase.',
+    );
+    expect(purchaseLimitSentence(ahead)).toBe(
+      'From Dec 20, cashback is earned on the first $500 of each purchase.',
+    );
+  });
+
+  it('says it where "On every purchase" would go', () => {
+    expect(purchaseLimitShort(now)).toBe('On the first $500 of each purchase');
+    expect(purchaseLimitShort(ahead)).toBe('From Dec 20: first $500 of each purchase');
+  });
+
+  it('says it after a rate', () => {
+    expect(purchaseLimitPhrase(now)).toBe('on the first $500 of each purchase');
+    expect(purchaseLimitPhrase(ahead)).toBe('on the first $500 of each purchase from Dec 20');
   });
 });
