@@ -10,28 +10,7 @@ export const EXPO_PUBLIC_BASE_URL = process.env.EXPO_PUBLIC_BASE_URL ?? '';
 export const EXPO_PUBLIC_CARD_ISSUER = process.env.EXPO_PUBLIC_CARD_ISSUER as
   | CardProvider
   | undefined;
-/**
- * Alchemy key for the platform this bundle runs on. Web, iOS and Android each
- * have their own Alchemy app, so their usage shows apart on the dashboard and
- * each key can be restricted or rotated without touching the others.
- *
- * `process.env.EXPO_OS` is inlined at bundle time, so a production bundle
- * carries only its own platform's key, never the other two.
- *
- * Unset, a platform falls back to EXPO_PUBLIC_ALCHEMY_API_KEY, the one shared
- * key. App versions released before the split have that key built in and keep
- * using it, so it must stay valid until they are no longer in use.
- */
-const ALCHEMY_PLATFORM_API_KEY =
-  process.env.EXPO_OS === 'web'
-    ? process.env.EXPO_PUBLIC_ALCHEMY_API_KEY_WEB
-    : process.env.EXPO_OS === 'ios'
-      ? process.env.EXPO_PUBLIC_ALCHEMY_API_KEY_IOS
-      : process.env.EXPO_OS === 'android'
-        ? process.env.EXPO_PUBLIC_ALCHEMY_API_KEY_ANDROID
-        : undefined;
-export const ALCHEMY_API_KEY =
-  ALCHEMY_PLATFORM_API_KEY || process.env.EXPO_PUBLIC_ALCHEMY_API_KEY || '';
+export const EXPO_PUBLIC_ALCHEMY_API_KEY = process.env.EXPO_PUBLIC_ALCHEMY_API_KEY ?? '';
 export const EXPO_PUBLIC_PIMLICO_API_KEY = process.env.EXPO_PUBLIC_PIMLICO_API_KEY ?? '';
 // Pimlico sponsorship policy attached to every userop. Empty means no policy is sent.
 export const EXPO_PUBLIC_PIMLICO_SPONSORSHIP_POLICY_ID =
