@@ -67,7 +67,7 @@ const TierHeadline = ({ tier, points, trial, onPressTier, claim }: TierHeadlineP
       }
       value={
         claim ? (
-          <BalanceAmount balance={claim.totalUsd} />
+          <BalanceAmount balance={claim.totalUsd} fitToWidth />
         ) : (
           <Text
             className="max-w-full font-semibold"

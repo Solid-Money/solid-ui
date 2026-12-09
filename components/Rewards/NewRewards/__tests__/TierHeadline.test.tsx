@@ -43,7 +43,10 @@ it('shows total rewards and keeps active trial details accessible', () => {
   });
 
   try {
-    expect(renderer!.root.findByType(BalanceAmount).props.balance).toBe(56.32);
+    expect(renderer!.root.findByType(BalanceAmount).props).toMatchObject({
+      balance: 56.32,
+      fitToWidth: true,
+    });
     expect(
       renderer!.root.findAllByProps({ accessibilityLabel: 'Total rewards, $56.32' }).length,
     ).toBeGreaterThan(0);
