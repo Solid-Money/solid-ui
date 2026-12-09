@@ -20,9 +20,9 @@ import {
 } from '@/components/Earn/yieldProducts';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
-import { path } from '@/constants/path';
+import { path, stockPagePath } from '@/constants/path';
 import { usePortfolio } from '@/hooks/usePortfolio';
-import { coinAssetPath, formatTokenAmount, PortfolioAsset } from '@/lib/portfolio';
+import { coinAssetPath, formatTokenAmount, PortfolioAsset, stockOfAsset } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
 import { formatNumber } from '@/lib/utils';
 
@@ -123,6 +123,8 @@ export const homeYieldAssetSnapshot = ({
 
 export const homeCashAssetSnapshot = (asset: PortfolioAsset): HomeSnapshotAsset => {
   const token = asset.tokens[0];
+  // A stock token (AAPLc) opens its stock's page, as its yield does, not the token's.
+  const stock = stockOfAsset(asset);
   return {
     key: `cash:${asset.id}`,
     title: asset.symbol,
@@ -133,7 +135,11 @@ export const homeCashAssetSnapshot = (asset: PortfolioAsset): HomeSnapshotAsset 
       symbol: token?.contractTickerSymbol ?? asset.symbol,
       logoUrl: token?.logoUrl,
     },
-    href: asset.heldInWallet && token ? (coinAssetPath(token) as Href) : path.ASSETS,
+    href: stock
+      ? stockPagePath(stock.ticker)
+      : asset.heldInWallet && token
+        ? (coinAssetPath(token) as Href)
+        : path.ASSETS,
   };
 };
 

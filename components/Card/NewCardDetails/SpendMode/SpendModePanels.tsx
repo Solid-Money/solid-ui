@@ -105,13 +105,13 @@ const BTC_YIELD_GLYPH = {
 /** The card mark the "How you earn" sheet gives card credit, drawn at the rows' 32pt. */
 const CARD_CREDIT_LOGO = getAsset('images/referral-v4/card-40.svg');
 
-/** A stock (its company logo) or its Stock Yield share (its ticker), at the rows' 32pt. */
+/** A stock or its Stock Yield share: the company's logo, at the rows' 32pt. */
 const StockLogo = ({ icon }: { icon: string }) => {
   const stock = stockOfIcon(icon);
   if (!stock) return null;
   return (
     <View accessible={false} style={styles.tokenLogo}>
-      <StockTickerIcon size={32} ticker={stock.ticker} logo={stock.isStock} />
+      <StockTickerIcon size={32} ticker={stock.ticker} />
     </View>
   );
 };

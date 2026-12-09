@@ -5,27 +5,24 @@ import { Text } from '@/components/ui/text';
 import { stockLogo } from '@/constants/stockLogos';
 
 /**
- * A stock's mark: its ticker on the 10% white circle the USD and EUR Yield glyphs sit on
- * (Figma), for the stock yields and their shares (AAPL Yield, soAAPL). With `logo`, the
- * company's logo instead, for the stock token itself (AAPLc), so the token and its yield
- * never look alike. A ticker with no bundled logo keeps the ticker either way.
+ * A stock's mark: the company's logo, for the stock token (AAPLc) and its yield (AAPL Yield,
+ * soAAPL) alike. The rows say which is which: a yield shows its APY, a share its live dot.
+ * A ticker with no bundled logo shows the ticker on the 10% white circle the USD and EUR
+ * Yield glyphs sit on (Figma).
  */
 const StockTickerIcon = ({
   ticker,
   size = 24,
   width = size,
-  logo: showLogo = false,
   labelStyle,
 }: {
   ticker: string;
-  /** The company logo, for the stock token (AAPLc). The yields keep the ticker. */
-  logo?: boolean;
   size?: number;
   /** YieldIcon's canvas is a touch wider than it is tall. */
   width?: number;
   labelStyle?: StyleProp<TextStyle>;
 }) => {
-  const logo = showLogo ? stockLogo(ticker) : undefined;
+  const logo = stockLogo(ticker);
   return (
     <View
       accessibilityElementsHidden

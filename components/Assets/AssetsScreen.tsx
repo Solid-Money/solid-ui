@@ -3,7 +3,6 @@ import { Platform, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Href, router } from 'expo-router';
-import { base } from 'viem/chains';
 
 import AssetRow, { assetAmountLabel } from '@/components/Assets/AssetRow';
 import PortfolioIcon, { PORTFOLIO_ICONS } from '@/components/Assets/PortfolioIcon';
@@ -19,12 +18,7 @@ import PageLayout from '@/components/PageLayout';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { path, stockPagePath } from '@/constants/path';
-import {
-  getStockVault,
-  getStockVaultByStockAddress,
-  isStockVaultType,
-  type StockVault,
-} from '@/constants/stockVaults';
+import { getStockVault, isStockVaultType } from '@/constants/stockVaults';
 import { useActivityRefresh } from '@/hooks/useActivityRefresh';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { type StockQuote, useStockPrices } from '@/hooks/useStockPrices';
@@ -34,6 +28,7 @@ import {
   formatTokenAmount,
   PortfolioAsset,
   splitSmallBalances,
+  stockOfAsset,
   yieldEstimate,
 } from '@/lib/portfolio';
 import { type StockVaultType, VaultType } from '@/lib/types';
@@ -68,16 +63,6 @@ const earnDetails = (asset: EarnAsset): string[] => {
   if (asset.backsCredit) details.push('backs your credit');
   else if (asset.shareNetworkCount > 1) details.push(`${asset.shareNetworkCount} networks`);
   return details;
-};
-
-/** The stock a wallet holding is the token of (AAPLc on Base): those list under Stocks, not Crypto. */
-export const stockOfAsset = (asset: PortfolioAsset): StockVault | undefined => {
-  for (const token of asset.tokens) {
-    if (token.chainId !== base.id) continue;
-    const stock = getStockVaultByStockAddress(token.contractAddress);
-    if (stock) return stock;
-  }
-  return undefined;
 };
 
 /** "21.00 USDC · 3 networks" */
@@ -160,6 +145,12 @@ export function AssetsOverview({
     router.push(coinAssetPath(token) as Href);
   };
   const openEarn = (asset: EarnAsset) => {
+    // A stock's yield opens its stock page, which holds the stock, its yield and the share.
+    const stock = getStockVault(asset.vault.type);
+    if (stock) {
+      router.push(stockPagePath(stock.ticker));
+      return;
+    }
     // The share token's coin page carries APY, networks, Send and history; it links back
     // to Earn for withdrawals. Escrow-only shares belong to the Credit page.
     const token = asset.walletTokens[0];
