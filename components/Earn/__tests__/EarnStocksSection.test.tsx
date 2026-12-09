@@ -163,7 +163,7 @@ it('shows the wallet-only holding when no stock yields are offered', () => {
   expect(textContent()).toContain('Apple | No yield | 1 share | $271.40');
 });
 
-it('draws a stock yield with its ticker badge', () => {
+it('draws a stock yield with YieldIcon, the company logo', () => {
   render({ products: [product(VaultType.AAPL)] });
   expect(root.root.findAllByType('YieldIcon')).toHaveLength(1);
 });

@@ -40,7 +40,7 @@ export const SectionTitle = ({ children }: { children: string }) => (
 /* ------------------------------------------------------------------ Hero */
 
 /**
- * Figma 32604:1135: the stock's ticker badge and name (with its APY when it has a yield), its
+ * Figma 32604:1135: the stock's logo and name (with its APY when it has a yield), its
  * price, and the last 24 hours' change.
  */
 export const StockHero = ({

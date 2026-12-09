@@ -21,6 +21,8 @@ jest.mock('@/lib/assets', () => ({ getAsset: (path: string) => path }));
 jest.mock('@/hooks/usePortfolio', () => ({ usePortfolio: jest.fn() }));
 jest.mock('@/hooks/useActivityRefresh', () => ({ useActivityRefresh: jest.fn() }));
 jest.mock('@/hooks/useWirexBankAccounts', () => ({ useWirexUnifiedBalances: jest.fn() }));
+// Its lib/api import loads Sentry's ESM build, which Jest can't parse; the quotes are props here.
+jest.mock('@/hooks/useStockPrices', () => ({ useStockPrices: jest.fn() }));
 jest.mock('@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures', () => ({
   useSpendModeFigures: jest.fn(),
 }));
@@ -519,4 +521,73 @@ it('lists stock tokens under Stocks, out of Crypto, with the day’s move, and o
 
   press('View Anthropic');
   expect(router.push).toHaveBeenLastCalledWith('/earn/stocks/ANT');
+});
+
+it('opens the stock page from a stock yield row, not the share token page', () => {
+  const apple = STOCK_VAULTS.find(stock => stock.ticker === 'AAPL')!;
+  render({
+    earnAssets: portfolioFixture.earnAssets.map(asset =>
+      asset.vault.type === apple.type
+        ? {
+            ...asset,
+            valueUsd: 300,
+            shareAmount: 1,
+            walletShareAmount: 1,
+            walletTokens: [
+              { ...cashToken(apple.shareSymbol, '1', 300, 8453), contractAddress: apple.vault },
+            ],
+          }
+        : asset,
+    ),
+  });
+
+  press(`View ${apple.shareSymbol}`);
+  expect(router.push).toHaveBeenLastCalledWith('/earn/stocks/AAPL');
+});
+
+it('opens the stock page from a Home stock token row, with or without a yield', () => {
+  const anthropic = STOCK_VAULTS.find(stock => stock.ticker === 'ANT')!;
+  const cryptoAssets = groupPortfolioCash([
+    cashToken('ETH', '0.0091', 4000),
+    {
+      ...cashToken('ANTc', '0.1711', 115, 8453),
+      commonId: undefined,
+      contractAddress: anthropic.stockToken.address,
+    },
+  ]);
+  const portfolio = { ...portfolioFixture, cryptoAssets };
+
+  expect(buildHomeAssetsSummary(portfolio).find(asset => asset.title === 'ANTc')?.href).toBe(
+    '/earn/stocks/ANT',
+  );
+  act(() => {
+    root = create(<HomeAssetsSummaryCard portfolio={portfolio} />);
+  });
+  press('View ANTc');
+  expect(router.push).toHaveBeenLastCalledWith('/earn/stocks/ANT');
+  // Other coins still open their own page.
+  press('View ETH');
+  expect(router.push).toHaveBeenLastCalledWith(
+    '/coins/1-0x0000000000000000000000000000000000000000',
+  );
+});
+
+it('keeps a stock token held only as card collateral on the Assets fallback', () => {
+  const anthropic = STOCK_VAULTS.find(stock => stock.ticker === 'ANT')!;
+  const cryptoAssets = groupPortfolioCash(
+    [],
+    [
+      {
+        ...cashToken('ANTc', '0.1711', 115, 8453),
+        commonId: undefined,
+        contractAddress: anthropic.stockToken.address,
+      },
+    ],
+  );
+  expect(cryptoAssets[0].heldInWallet).toBe(false);
+
+  const row = buildHomeAssetsSummary({ ...portfolioFixture, cryptoAssets }).find(
+    asset => asset.title === 'ANTc',
+  );
+  expect(row?.href).toBe(path.ASSETS);
 });
