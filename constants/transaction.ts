@@ -67,6 +67,11 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> = 
     sign: TransactionDirection.OUT,
     category: TransactionCategory.BANK_WITHDRAWAL,
   },
+  // An outgoing merchant payment: the USDC sent to pay a scanned QR code.
+  [TransactionType.QR_PAYMENT]: {
+    sign: TransactionDirection.OUT,
+    category: TransactionCategory.SCAN_TO_PAY,
+  },
   [TransactionType.CARD_TRANSACTION]: {
     sign: TransactionDirection.OUT,
     category: TransactionCategory.CARD_DEPOSIT,
