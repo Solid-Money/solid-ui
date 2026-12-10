@@ -140,6 +140,10 @@ export const useApplyQrPayment = () => {
  *
  * A run stops at an account switch: each request goes out under the selected
  * account's session, so what is left waits for its owner's next session.
+ *
+ * A payment it finds paid is kept as settled until shown — the user was last
+ * told its outcome wasn't known — so the next payment's checks show it before
+ * anything else is sent.
  */
 export const useQrPayFundingReconciler = (userId: string | undefined) => {
   const applyPayment = useApplyQrPayment();
