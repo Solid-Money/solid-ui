@@ -31,7 +31,7 @@ jest.mock('@/hooks/useQrPay', () => ({
   isQrPayNonceCurrent: (...args: unknown[]) => mockState.nonceCurrent(...args),
   QrPayNonceMovedError: class QrPayNonceMovedError extends Error {},
   qrPayQuoteQuery: (decodeId: string, amount: string) => ({ queryKey: [decodeId, amount] }),
-  reportQrPayFunding: (...args: unknown[]) => mockState.report(...args),
+  settleQrPayFunding: (...args: unknown[]) => mockState.report(...args),
   startQrPayFunding: (...args: unknown[]) => mockState.start(...args),
   useApplyQrPayment: () => mockState.applyPayment,
   useCreateQrPayment: () => ({ mutateAsync: mockState.createPayment }),
@@ -77,10 +77,17 @@ jest.mock('@/store/useTransfiStore', () => ({
 }));
 jest.mock('@/store/usePendingQrPayFundingStore', () => ({
   usePendingQrPayFundingStore: {
+    // The phone's records, as Review leaves them.
     getState: () => ({
-      fundings: {},
-      remember: mockState.remember,
-      forget: mockState.forget,
+      fundings: mockState.fundings,
+      remember: (funding: { paymentId: string }) => {
+        mockState.remember(funding);
+        mockState.fundings[funding.paymentId] = funding;
+      },
+      forget: (paymentId: string) => {
+        mockState.forget(paymentId);
+        delete mockState.fundings[paymentId];
+      },
       dismissSettled: mockState.dismissSettled,
     }),
   },
@@ -100,6 +107,7 @@ const mockState: {
   report: jest.Mock;
   start: jest.Mock;
   forget: jest.Mock;
+  fundings: Record<string, unknown>;
   nonceCurrent: jest.Mock;
   dismissSettled: jest.Mock;
   applyPayment: jest.Mock;
@@ -118,6 +126,7 @@ const mockState: {
   report: jest.fn(),
   start: jest.fn(),
   forget: jest.fn(),
+  fundings: {},
   nonceCurrent: jest.fn(),
   dismissSettled: jest.fn(),
   applyPayment: jest.fn(),
@@ -181,6 +190,7 @@ const pressPay = async () => {
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   jest.clearAllMocks();
+  mockState.fundings = {};
   mockState.nextKey = 'key-1';
   mockState.userError = { silent: false, code: 'UNKNOWN' };
   mockState.chains = [
@@ -252,11 +262,10 @@ it('opens the payment, sends exactly the quoted USDC to the address it returns, 
   expect(mockState.remember).toHaveBeenCalledWith(
     expect.objectContaining({ paymentId: 'pay-1', txHash: TX_HASH, userId: 'user-1' }),
   );
-  expect(mockState.report).toHaveBeenCalledWith({
-    paymentId: 'pay-1',
-    txHash: TX_HASH,
-    userId: 'user-1',
-  });
+  // Through the settlement queue, with the record as kept.
+  expect(mockState.report).toHaveBeenCalledWith(
+    expect.objectContaining({ paymentId: 'pay-1', txHash: TX_HASH, userId: 'user-1' }),
+  );
   expect(mockState.setModal).toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
   expect(useQrPayStore.getState().fundingTxHash).toBe(TX_HASH);
   // The backend's answer goes where the status screen polls it.
@@ -465,9 +474,13 @@ it('doesn’t reopen Status when Review was discarded while the transfer went ou
     land({ transactionHash: TX_HASH });
     await pressed;
   });
-  // Still recorded and reported, but no screen is reopened for a flow that is gone.
+  // Still recorded and reported — through the settlement queue, which keeps
+  // the answer for the next payment to show — but no screen is reopened for a
+  // flow that is gone.
   expect(mockState.remember).toHaveBeenCalledWith(expect.objectContaining({ txHash: TX_HASH }));
-  expect(mockState.report).toHaveBeenCalled();
+  expect(mockState.report).toHaveBeenCalledWith(
+    expect.objectContaining({ paymentId: 'pay-1', txHash: TX_HASH }),
+  );
   expect(mockState.setModal).not.toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
   expect(useQrPayStore.getState().fundingTxHash).toBeUndefined();
 });

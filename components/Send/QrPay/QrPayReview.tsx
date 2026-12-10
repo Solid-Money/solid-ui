@@ -16,7 +16,7 @@ import {
   isQrPayNonceCurrent,
   QrPayNonceMovedError,
   qrPayQuoteQuery,
-  reportQrPayFunding,
+  settleQrPayFunding,
   startQrPayFunding,
   useApplyQrPayment,
   useCreateQrPayment,
@@ -529,11 +529,16 @@ export const QrPayReview = () => {
         currency,
       });
       // Reported in the background; the status screen and the reconciler try
-      // again if this one doesn't land. The answer always updates this
-      // payment's polled copy, and the flow's own only while it is still this
-      // payment's — the user may have started another by then.
-      if (userId) {
-        reportQrPayFunding({ paymentId: payment.paymentId, txHash, userId })
+      // again if this one doesn't land. Through the same queue as theirs and
+      // the next payment's checks, so none of them races it, and its answer is
+      // kept until shown: Status takes it as shown, but if Review was
+      // discarded meanwhile, the next payment shows it first. The answer
+      // always updates this payment's polled copy, and the flow's own only
+      // while it is still this payment's — the user may have started another
+      // by then.
+      const recorded = usePendingQrPayFundingStore.getState().fundings[payment.paymentId];
+      if (userId && recorded) {
+        settleQrPayFunding(recorded)
           .then(updated => {
             if (!updated) return;
             applyPayment(updated);

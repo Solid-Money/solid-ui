@@ -448,7 +448,36 @@ describe('settling one record from two places at once', () => {
     expect(usePendingQrPayFundingStore.getState().settled['pay-1']).toBeDefined();
   });
 
-  it('keeps no settled answer for a report made right after sending', async () => {
+  it('keeps the answer to a report sent right after the transfer, for a Review discarded meanwhile', async () => {
+    // Review settles its own transfer through the queue; nothing shows it.
+    remember(funding({ sender: SAFE, nonce: '6', block: '1000' }));
+    await settleQrPayFunding(stored());
+    mockGetNonce.mockResolvedValue(8n);
+    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual(
+      expect.objectContaining({ paid: [expect.objectContaining({ paymentId: 'pay-1' })] }),
+    );
+  });
+
+  it('shows a transfer Review is reporting while the next payment’s checks run', async () => {
+    remember(funding({ sender: SAFE, nonce: '6', block: '1000' }));
+    let answer: (value: unknown) => void = () => undefined;
+    mockSubmit.mockReturnValue(new Promise(resolve => (answer = resolve)));
+    mockGetNonce.mockResolvedValue(8n);
+    // Review's report is out when the checks start.
+    const reporting = settleQrPayFunding(stored());
+    const checking = startQrPayFunding(8453, SAFE);
+    answer({ paymentId: 'pay-1', phase: 'funded' });
+    await reporting;
+    await expect(checking).resolves.toEqual(
+      expect.objectContaining({
+        kind: 'ready',
+        paid: [expect.objectContaining({ paymentId: 'pay-1', phase: 'funded' })],
+      }),
+    );
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps no settled answer for a report made outside the queue', async () => {
     remember(funding());
     await reportQrPayFunding(funding() as Required<PendingQrPayFunding>);
     expect(usePendingQrPayFundingStore.getState().settled).toEqual({});
