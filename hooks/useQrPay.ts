@@ -1,0 +1,261 @@
+import { useCallback, useEffect } from 'react';
+import { AppState } from 'react-native';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+
+import { getUsdcAddress } from '@/constants/bridge';
+import { SEND_MODAL } from '@/constants/modals';
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { useBuyCryptoEntry } from '@/hooks/useBuyCryptoEntry';
+import { useCashoutKycNavigate } from '@/hooks/useCashout';
+import { useWalletTokens } from '@/hooks/useWalletTokens';
+import { track } from '@/lib/analytics';
+import {
+  createQrPayment,
+  decodeQrPayCode,
+  getQrPayConfig,
+  getQrPayment,
+  getQrPayQuote,
+  submitQrPayFunding,
+} from '@/lib/api';
+import { ChainBalance, isQuotableLocalAmount, isTerminalQrPayPhase } from '@/lib/qrPay';
+import { TransfiError } from '@/lib/transfiErrors';
+import { withRefreshToken } from '@/lib/utils';
+import {
+  PENDING_QR_PAY_FUNDING_TTL_MS,
+  usePendingQrPayFundingStore,
+} from '@/store/usePendingQrPayFundingStore';
+import { QrPayEntry, useQrPayStore } from '@/store/useQrPayStore';
+import { useSendStore } from '@/store/useSendStore';
+
+import type { QrPayPayment } from '@/lib/types';
+
+export const QR_PAY_CONFIG_KEY = 'qrPayConfig';
+export const QR_PAY_QUOTE_KEY = 'qrPayQuote';
+export const QR_PAY_PAYMENT_KEY = 'qrPayPayment';
+
+/** How often a payment is asked about while it is still moving. */
+const POLL_MS = 5000;
+/** A refund is sent by hand for now; no need to ask every five seconds. */
+const REFUNDING_POLL_MS = 15000;
+/** How often an unreported transfer is reported again while the app is open. */
+const RECONCILE_INTERVAL_MS = 20000;
+
+/** A 4xx is the server's verdict; retrying it only delays the screen that explains it. */
+const retryUnlessRefused = (failureCount: number, error: unknown) =>
+  failureCount < 1 && !(error instanceof TransfiError && error.status >= 400 && error.status < 500);
+
+/** Shared by the hook and by code that needs the config before it can go on. */
+export const qrPayConfigQuery = {
+  queryKey: [QR_PAY_CONFIG_KEY],
+  queryFn: () => withRefreshToken(() => getQrPayConfig()),
+  staleTime: 5 * 60 * 1000,
+  retry: retryUnlessRefused,
+};
+
+export function useQrPayConfig(enabled = true) {
+  return useQuery({ ...qrPayConfigQuery, enabled });
+}
+
+export function useDecodeQrPayCode() {
+  return useMutation({
+    mutationFn: ({ qrCode, currency }: { qrCode: string; currency?: string }) =>
+      withRefreshToken(() => decodeQrPayCode(qrCode, currency)),
+  });
+}
+
+/** The quote query, shared by the live price on Amount and the fresh one fetched for Review. */
+export const qrPayQuoteQuery = (decodeId: string | undefined, localAmount: string) => ({
+  queryKey: [QR_PAY_QUOTE_KEY, decodeId, localAmount],
+  queryFn: ({ signal }: { signal?: AbortSignal }) =>
+    withRefreshToken(() => getQrPayQuote(decodeId as string, localAmount, signal)),
+  retry: retryUnlessRefused,
+});
+
+/**
+ * The live price for a (debounced) local amount. Each quote is held for under
+ * a minute, so one is never trusted past its `expiresAt`; callers compare
+ * `localAmount` before showing it, as the previous one stays while the next
+ * loads.
+ */
+export function useQrPayQuote(decodeId: string | undefined, localAmount: string, enabled = true) {
+  return useQuery({
+    ...qrPayQuoteQuery(decodeId, localAmount),
+    enabled: enabled && Boolean(decodeId) && isQuotableLocalAmount(localAmount),
+    placeholderData: keepPreviousData,
+    staleTime: 20 * 1000,
+    refetchInterval: 45 * 1000,
+  });
+}
+
+export function useCreateQrPayment() {
+  return useMutation({
+    mutationFn: ({
+      quoteId,
+      chainId,
+      idempotencyKey,
+    }: {
+      quoteId: string;
+      chainId: number;
+      idempotencyKey: string;
+    }) => withRefreshToken(() => createQrPayment({ quoteId, chainId }, idempotencyKey)),
+  });
+}
+
+/** Poll a payment until it is paid, refunded or expired. */
+export function useQrPayment(paymentId?: string) {
+  return useQuery({
+    queryKey: [QR_PAY_PAYMENT_KEY, paymentId],
+    queryFn: () => withRefreshToken(() => getQrPayment(paymentId as string)),
+    enabled: Boolean(paymentId),
+    refetchInterval: query => {
+      const phase = query.state.data?.phase;
+      if (isTerminalQrPayPhase(phase)) return false;
+      return phase === 'refunding' ? REFUNDING_POLL_MS : POLL_MS;
+    },
+    meta: { errorToast: false },
+  });
+}
+
+/**
+ * Tell the backend which transaction paid for a payment, and forget the
+ * pending record once it has it — or once it refuses it for good (a 4xx: the
+ * transfer doesn't fund this payment, or funded another), when reporting again
+ * can't help and the user needs support instead. A dropped request or a 5xx
+ * keeps the record for the next try.
+ */
+export const reportQrPayFunding = async (
+  paymentId: string,
+  txHash: string,
+): Promise<QrPayPayment> => {
+  const { forget } = usePendingQrPayFundingStore.getState();
+  try {
+    const payment = await withRefreshToken(() => submitQrPayFunding(paymentId, txHash));
+    forget(paymentId);
+    return payment;
+  } catch (error) {
+    const refused =
+      error instanceof TransfiError &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 401;
+    track(TRACKING_EVENTS.QR_PAY_FUNDING_REPORT_FAILED, {
+      payment_id: paymentId,
+      code: error instanceof TransfiError ? error.code : undefined,
+      final: refused,
+    });
+    if (refused) forget(paymentId);
+    throw error;
+  }
+};
+
+/**
+ * Report every transfer this account sent but never got the backend to
+ * accept: on launch, on every return to the foreground, and on an interval
+ * while any are left. Mounted once, for the signed-in account; does nothing
+ * when nothing is pending, which is almost always.
+ */
+export const useQrPayFundingReconciler = (userId: string | undefined) => {
+  const hasPending = usePendingQrPayFundingStore(state =>
+    userId ? Object.values(state.fundings).some(funding => funding.userId === userId) : false,
+  );
+
+  useEffect(() => {
+    if (!userId || !hasPending) return;
+    let running = false;
+
+    const run = async () => {
+      if (running) return;
+      running = true;
+      try {
+        const { fundings, forget } = usePendingQrPayFundingStore.getState();
+        for (const funding of Object.values(fundings)) {
+          if (funding.userId !== userId) continue;
+          if (Date.now() - funding.sentAt > PENDING_QR_PAY_FUNDING_TTL_MS) {
+            forget(funding.paymentId);
+            continue;
+          }
+          try {
+            await reportQrPayFunding(funding.paymentId, funding.txHash);
+          } catch {
+            // Kept or dropped by reportQrPayFunding; the next run tries again.
+          }
+        }
+      } finally {
+        running = false;
+      }
+    };
+
+    void run();
+    const interval = setInterval(() => {
+      if (AppState.currentState === 'active') void run();
+    }, RECONCILE_INTERVAL_MS);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void run();
+    });
+    return () => {
+      clearInterval(interval);
+      subscription.remove();
+    };
+  }, [userId, hasPending]);
+};
+
+/** The USDC on one of the chains a payment can leave from. */
+export interface QrPayChainUsdc extends ChainBalance {
+  tokenAddress?: `0x${string}`;
+}
+
+/**
+ * The user's USDC on each chain Scan to Pay collects on, in the server's
+ * order of preference. `balanceWei` is undefined while balances load.
+ */
+export const useQrPayUsdc = (chainIds: number[] | undefined): QrPayChainUsdc[] => {
+  const { tokens, isLoading } = useWalletTokens();
+
+  // Two chains at most: cheap enough to work out on every render.
+  return (chainIds ?? []).map(chainId => {
+    let tokenAddress: `0x${string}` | undefined;
+    try {
+      tokenAddress = getUsdcAddress(chainId) as `0x${string}`;
+    } catch {
+      return { chainId, balanceWei: 0n };
+    }
+    if (isLoading && !tokens.length) return { chainId, tokenAddress };
+    const token = tokens.find(
+      t => t.chainId === chainId && t.contractAddress.toLowerCase() === tokenAddress?.toLowerCase(),
+    );
+    return { chainId, tokenAddress, balanceWei: BigInt(token?.balance || '0') };
+  });
+};
+
+/**
+ * Start Scan to Pay: the same KYC gate as cash-out and buy crypto, before the
+ * camera opens, so an unverified user never scans a code they can't pay. A
+ * ready user goes straight to the scanner; anyone else sees TransFi's KYC
+ * screens in the drawer, which bring them back to the scanner once approved.
+ */
+export const useQrPayEntry = () => {
+  const navigate = useCashoutKycNavigate();
+  const { handleBuyCryptoPress, isChecking } = useBuyCryptoEntry(navigate, 'transfi_cashout');
+
+  const startQrPay = useCallback(
+    async (entry: QrPayEntry) => {
+      const store = useQrPayStore.getState();
+      store.setEntry(entry);
+      store.setKycActive(true);
+      track(TRACKING_EVENTS.QR_PAY_STARTED, { entry });
+      await handleBuyCryptoPress();
+    },
+    [handleBuyCryptoPress],
+  );
+
+  return { startQrPay, isChecking };
+};
+
+/** Back to the camera for another code. */
+export const useQrPayScanAgain = () => {
+  const setModal = useSendStore(state => state.setModal);
+  return useCallback(() => {
+    useQrPayStore.getState().restart();
+    setModal(SEND_MODAL.OPEN_QR_PAY_SCAN);
+  }, [setModal]);
+};

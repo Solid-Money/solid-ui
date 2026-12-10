@@ -1453,7 +1453,14 @@ export interface WirexThreeDsDecisionResponse {
  * Features held back from the public. The server's whitelist decides who has
  * them — see useHasFeature.
  */
-export type WhitelistedFeature = 'cashApp' | 'onramper' | 'cashout' | 'supportChat' | 'swap';
+export type WhitelistedFeature =
+  | 'cashApp'
+  | 'onramper'
+  | 'cashout'
+  | 'supportChat'
+  | 'swap'
+  /** Scan to Pay: paying merchant QR codes (PIX, VietQR, QRIS, QR Ph) with USDC. */
+  | 'qrPay';
 
 /** `GET /accounts/v1/feature-access`. */
 export interface FeatureAccessResponse {
@@ -2031,6 +2038,14 @@ export enum TransactionType {
    * and under SEND it would be offered as a recent recipient.
    */
   CASH_OUT = 'cash_out',
+  /**
+   * Scan to Pay: the USDC sent from the Safe to Solid's collection wallet to
+   * pay a merchant's QR code (PIX, VietQR, QRIS, QR Ph) through TransFi. Its
+   * own type for the same reason as CASH_OUT: the collection wallet is not a
+   * recipient to offer among recent contacts. Mirrors the backend's
+   * `ActivityType.QR_PAYMENT`.
+   */
+  QR_PAYMENT = 'qr_payment',
 }
 
 export enum TransactionDirection {
@@ -2061,6 +2076,7 @@ export enum TransactionCategory {
   TIER_MEMBERSHIP = 'Tier membership',
   RECEIVE = 'Receive',
   AI_API = 'AI API',
+  SCAN_TO_PAY = 'Scan to pay',
 }
 
 export enum TransactionStatus {
@@ -4310,6 +4326,86 @@ export interface TransfiCashoutDepositInstructions {
   fiatAmount?: number;
   feeData?: TransfiFeeData;
   payoutLabel: string;
+}
+
+// -----------------------------------------------------------------------------
+// Scan to Pay (TransFi QR payouts). Mirrors the backend's client-facing types in
+// transfi/interfaces/transfi-qr-pay.interface.ts.
+// -----------------------------------------------------------------------------
+
+/** `GET /transfi/qr-pay/config`. */
+export interface QrPayConfig {
+  /** Currencies Scan to Pay is open in, with the rail's name ("PIX"). */
+  currencies: { currency: string; rail: string; country?: string }[];
+  /** Chains the USDC can be sent from, in order of preference. */
+  chains: { chainId: number; tokenSymbol: string }[];
+  quoteTtlSeconds: number;
+}
+
+/** `POST /transfi/qr-pay/decode`: a scanned code, read by TransFi. */
+export interface QrPayDecodeResult {
+  decodeId: string;
+  currency: string;
+  rail: string;
+  merchantName?: string;
+  bankName?: string;
+  /** Set when the code fixes the amount (a dynamic code): no amount step. */
+  fixedAmount?: string;
+}
+
+/** `POST /transfi/qr-pay/quote`: what the merchant gets and the USDC it costs. */
+export interface QrPayQuote {
+  quoteId: string;
+  currency: string;
+  /** What the merchant receives, in major units. */
+  localAmount: string;
+  /** What the user sends. */
+  usdcAmount: string;
+  exchangeRate?: number;
+  totalFee?: number;
+  /** ISO time after which the quote can't open a payment. */
+  expiresAt: string;
+}
+
+/**
+ * Where a payment is, from the user's side. awaiting_funds, funded and paying
+ * all read "Paying…"; paid, refunded and expired are final.
+ */
+export type QrPayPhase =
+  | 'awaiting_funds'
+  | 'funded'
+  | 'paying'
+  | 'paid'
+  | 'refunding'
+  | 'refunded'
+  | 'expired';
+
+/** `POST /transfi/qr-pay/payments` and `GET …/payments/:id`. */
+export interface QrPayPayment {
+  paymentId: string;
+  phase: QrPayPhase;
+  currency: string;
+  localAmount: string;
+  merchantName?: string;
+  bankName?: string;
+  /** Exactly what to send. */
+  usdcAmount: string;
+  chainId: number;
+  tokenAddress: string;
+  /** Where to send it. Only ever read from this response. */
+  collectAddress: string;
+  fundingDeadline: string;
+  fundingTxHash?: string;
+  /** Present while a reported transfer couldn't be confirmed yet. */
+  fundingError?: string;
+  /** TransFi's order id: the reference on the receipt. */
+  orderId?: string;
+  refundReason?: string;
+  refundAmount?: string;
+  refundTxHash?: string;
+  failureCode?: string;
+  createdAt: string;
+  paidAt?: string;
 }
 
 export type TransfiCashoutPhase =

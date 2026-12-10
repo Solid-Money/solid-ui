@@ -31,6 +31,10 @@ interface QRScannerCameraProps {
   onToggleFlash: () => void;
   /** Callback to close the scanner */
   onClose: () => void;
+  /** Shown under the helper text (Scan to Pay lists the rails it accepts). */
+  footerAccessory?: React.ReactNode;
+  /** Drawn over everything else: a "reading" pill, or a sheet about the code. */
+  children?: React.ReactNode;
 }
 
 const QRScannerCamera: React.FC<QRScannerCameraProps> = ({
@@ -40,6 +44,8 @@ const QRScannerCamera: React.FC<QRScannerCameraProps> = ({
   onBarcodeScanned,
   onToggleFlash,
   onClose,
+  footerAccessory,
+  children,
 }) => {
   const insets = useSafeAreaInsets();
 
@@ -70,7 +76,10 @@ const QRScannerCamera: React.FC<QRScannerCameraProps> = ({
       {/* Footer with helper text */}
       <View style={[styles.footer, { paddingBottom: insets.bottom + 32 }]}>
         <Text className="text-center text-base text-white/70">{helperText}</Text>
+        {footerAccessory}
       </View>
+
+      {children}
     </View>
   );
 };

@@ -212,6 +212,25 @@ export const TRACKING_EVENTS = {
   CASH_OUT_BRIDGE_SENT: 'cash_out_bridge_sent',
   CASH_OUT_BRIDGE_DELIVERED: 'cash_out_bridge_delivered',
   CASH_OUT_BRIDGE_FAILED: 'cash_out_bridge_failed',
+  // Scan to Pay (TransFi QR payouts), from the Send drawer. The backend sends
+  // the server-side ones (qr_pay_decode_failed, _quote_failed,
+  // _payment_created, _funded, _paid, _refunded, _expired…), so these names
+  // stay clear of them and cover only what the server can't see.
+  QR_PAY_STARTED: 'qr_pay_started',
+  QR_PAY_CODE_SCANNED: 'qr_pay_code_scanned',
+  /** A code turned away, on the phone or by decode; `reason` says which. */
+  QR_PAY_CODE_REJECTED: 'qr_pay_code_rejected',
+  QR_PAY_AMOUNT_SUBMITTED: 'qr_pay_amount_submitted',
+  QR_PAY_REVIEW_VIEWED: 'qr_pay_review_viewed',
+  QR_PAY_QUOTE_REFRESHED: 'qr_pay_quote_refreshed',
+  QR_PAY_INSUFFICIENT_BALANCE: 'qr_pay_insufficient_balance',
+  QR_PAY_CONFIRMED: 'qr_pay_confirmed',
+  QR_PAY_PAYMENT_REFUSED: 'qr_pay_payment_refused',
+  QR_PAY_FUNDING_SENT: 'qr_pay_funding_sent',
+  QR_PAY_FUNDING_FAILED: 'qr_pay_funding_failed',
+  QR_PAY_FUNDING_REPORT_FAILED: 'qr_pay_funding_report_failed',
+  QR_PAY_TAKING_LONGER: 'qr_pay_taking_longer',
+  QR_PAY_OUTCOME_VIEWED: 'qr_pay_outcome_viewed',
   BUY_CRYPTO_KYC_CONSENT_VIEWED: 'buy_crypto_kyc_consent_viewed',
   BUY_CRYPTO_KYC_CONSENT_ACCEPTED: 'buy_crypto_kyc_consent_accepted',
   BUY_CRYPTO_KYC_SHARE_RESULT: 'buy_crypto_kyc_share_result',

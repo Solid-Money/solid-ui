@@ -1,0 +1,318 @@
+import React from 'react';
+import { parseUnits } from 'viem';
+
+import { QrPayReview } from '@/components/Send/QrPay/QrPayReview';
+import { SEND_MODAL } from '@/constants/modals';
+import { TransactionType } from '@/lib/types';
+import { useQrPayStore } from '@/store/useQrPayStore';
+
+import type { QrPayPayment, QrPayQuote } from '@/lib/types';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { act, create } = require('react-test-renderer');
+
+jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
+jest.mock('@/components/ui/button', () => ({ Button: 'Button' }));
+jest.mock('lucide-react-native', () => ({ Clock: 'Clock', Info: 'Info', Key: 'Key' }));
+jest.mock('expo-crypto', () => ({ randomUUID: () => mockState.nextKey }));
+jest.mock('@/components/Send/QrPay/QrPayRail', () => ({
+  MerchantCard: 'MerchantCard',
+  RailLabel: 'RailLabel',
+}));
+jest.mock('@/constants/chains', () => ({ CHAIN_NAMES: { 8453: 'Base', 122: 'Fuse' } }));
+jest.mock('@/lib/utils', () => ({
+  cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
+}));
+jest.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ fetchQuery: mockState.fetchQuery }),
+}));
+jest.mock('@/hooks/useCashout', () => ({ useCashoutKycNavigate: () => jest.fn() }));
+jest.mock('@/hooks/useQrPay', () => ({
+  qrPayQuoteQuery: (decodeId: string, amount: string) => ({ queryKey: [decodeId, amount] }),
+  reportQrPayFunding: (...args: unknown[]) => mockState.report(...args),
+  useCreateQrPayment: () => ({ mutateAsync: mockState.createPayment }),
+  useQrPayConfig: () => ({
+    data: {
+      currencies: [{ currency: 'IDR', rail: 'QRIS', country: 'Indonesia' }],
+      chains: [
+        { chainId: 8453, tokenSymbol: 'USDC' },
+        { chainId: 122, tokenSymbol: 'USDC' },
+      ],
+      quoteTtlSeconds: 60,
+    },
+  }),
+  useQrPayEntry: () => ({ startQrPay: mockState.startQrPay }),
+  useQrPayScanAgain: () => jest.fn(),
+  useQrPayUsdc: () => mockState.chains,
+}));
+jest.mock('@/hooks/useSend', () => ({
+  __esModule: true,
+  default: (props: { chainId: number; tokenAddress: string }) => {
+    mockState.sendProps = props;
+    return { send: mockState.send, totpModal: null };
+  },
+}));
+jest.mock('@/hooks/useUser', () => ({
+  __esModule: true,
+  default: () => ({ user: { userId: 'user-1' } }),
+}));
+jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
+jest.mock('@/lib/errors', () => ({
+  sanitizeTechnicalMessage: () => 'sanitized',
+  showFailureSheet: (...args: unknown[]) => mockState.showFailureSheet(...args),
+  toUserError: () => mockState.userError,
+}));
+jest.mock('@/store/useSendStore', () => ({
+  useSendStore: (selector: (state: any) => unknown) => selector({ setModal: mockState.setModal }),
+}));
+jest.mock('@/store/useDepositStore', () => ({
+  useDepositStore: { getState: () => ({ setModal: jest.fn() }) },
+}));
+jest.mock('@/store/useTransfiStore', () => ({
+  useTransfiStore: (selector: (state: any) => unknown) => selector({ setError: jest.fn() }),
+}));
+jest.mock('@/store/usePendingQrPayFundingStore', () => ({
+  usePendingQrPayFundingStore: {
+    getState: () => ({ remember: mockState.remember, forget: jest.fn() }),
+  },
+}));
+
+const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+const FUSE_USDC = '0xc6Bc407706B7140EE8Eef2f86F9504651b63e7f9';
+const COLLECT = '0x52908400098527886E0F7030069857D2E4169EE7';
+const TX_HASH = `0x${'ab'.repeat(32)}`;
+
+const mockState: {
+  nextKey: string;
+  chains: { chainId: number; tokenAddress?: string; balanceWei?: bigint }[];
+  fetchQuery: jest.Mock;
+  report: jest.Mock;
+  createPayment: jest.Mock;
+  send: jest.Mock;
+  sendProps?: { chainId: number; tokenAddress: string };
+  showFailureSheet: jest.Mock;
+  setModal: jest.Mock;
+  remember: jest.Mock;
+  startQrPay: jest.Mock;
+  userError: { nothingSent?: boolean; silent: boolean; code: string };
+} = {
+  nextKey: 'key-1',
+  chains: [],
+  fetchQuery: jest.fn(),
+  report: jest.fn(),
+  createPayment: jest.fn(),
+  send: jest.fn(),
+  showFailureSheet: jest.fn(),
+  setModal: jest.fn(),
+  remember: jest.fn(),
+  startQrPay: jest.fn(),
+  userError: { silent: false, code: 'UNKNOWN' },
+};
+
+const quote = (overrides: Partial<QrPayQuote> = {}): QrPayQuote => ({
+  quoteId: 'quote-1',
+  currency: 'IDR',
+  localAmount: '50000',
+  usdcAmount: '3.123456',
+  totalFee: 1500,
+  expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  ...overrides,
+});
+
+const payment = (overrides: Partial<QrPayPayment> = {}): QrPayPayment => ({
+  paymentId: 'pay-1',
+  phase: 'awaiting_funds',
+  currency: 'IDR',
+  localAmount: '50000',
+  merchantName: 'Warung Bu Sri',
+  usdcAmount: '3.123456',
+  chainId: 8453,
+  tokenAddress: BASE_USDC,
+  collectAddress: COLLECT,
+  fundingDeadline: new Date(Date.now() + 15 * 60_000).toISOString(),
+  createdAt: new Date().toISOString(),
+  ...overrides,
+});
+
+let root: any;
+
+const render = () => {
+  act(() => {
+    root = create(<QrPayReview />);
+  });
+};
+
+/** Every string rendered inside <Text>. */
+const texts = (): string[] =>
+  root.root
+    .findAll((node: any) => node.type === 'Text')
+    .map((node: any) => [node.props.children].flat().join(''));
+
+const payButton = () =>
+  root.root.find((node: any) => node.type === 'Button' && node.props.variant === 'brand');
+
+const pressPay = async () => {
+  await act(async () => {
+    await payButton().props.onPress();
+  });
+};
+
+beforeEach(() => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  jest.clearAllMocks();
+  mockState.nextKey = 'key-1';
+  mockState.userError = { silent: false, code: 'UNKNOWN' };
+  mockState.chains = [
+    { chainId: 8453, tokenAddress: BASE_USDC, balanceWei: parseUnits('20', 6) },
+    { chainId: 122, tokenAddress: FUSE_USDC, balanceWei: parseUnits('100', 6) },
+  ];
+  mockState.report.mockResolvedValue(payment({ phase: 'funded', fundingTxHash: TX_HASH }));
+  mockState.send.mockResolvedValue({ transactionHash: TX_HASH });
+  const store = useQrPayStore.getState();
+  store.reset();
+  store.setDecode({
+    decodeId: 'dec-1',
+    currency: 'IDR',
+    rail: 'QRIS',
+    merchantName: 'Warung Bu Sri',
+    bankName: 'Bank Central Asia',
+  });
+  store.setLocalAmount('50000');
+  store.setQuote(quote());
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+});
+
+it('shows the merchant’s amount, the USDC it costs and how long the price holds', () => {
+  render();
+  const shown = texts();
+  expect(shown).toEqual(
+    expect.arrayContaining(['You pay Warung Bu Sri', '3.123456 USDC from your wallet']),
+  );
+  expect(shown.some(text => /^Rp\s?50\.000$/.test(text))).toBe(true);
+  expect(shown.some(text => /^Price held for (0:5\d|1:00)$/.test(text))).toBe(true);
+  expect(shown).toContain('Bank Central Asia');
+  expect(shown).toContain('Wallet on Base');
+});
+
+it('opens the payment, sends exactly the quoted USDC to the address it returns, and reports the tx hash', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  render();
+  await pressPay();
+
+  expect(mockState.createPayment).toHaveBeenCalledWith({
+    quoteId: 'quote-1',
+    chainId: 8453,
+    idempotencyKey: 'key-1',
+  });
+  expect(mockState.sendProps).toEqual(
+    expect.objectContaining({ chainId: 8453, tokenAddress: BASE_USDC }),
+  );
+  expect(mockState.send).toHaveBeenCalledWith(
+    '3.123456',
+    COLLECT,
+    expect.objectContaining({
+      type: TransactionType.QR_PAYMENT,
+      title: 'Paid Warung Bu Sri',
+      metadata: expect.objectContaining({ paymentId: 'pay-1', currency: 'IDR' }),
+    }),
+  );
+  expect(mockState.remember).toHaveBeenCalledWith(
+    expect.objectContaining({ paymentId: 'pay-1', txHash: TX_HASH, userId: 'user-1' }),
+  );
+  expect(mockState.report).toHaveBeenCalledWith('pay-1', TX_HASH);
+  expect(mockState.setModal).toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
+  expect(useQrPayStore.getState().fundingTxHash).toBe(TX_HASH);
+});
+
+it('pays from Fuse when only Fuse covers the amount', async () => {
+  mockState.chains[0].balanceWei = parseUnits('1', 6);
+  mockState.createPayment.mockResolvedValue(payment({ chainId: 122, tokenAddress: FUSE_USDC }));
+  render();
+  await pressPay();
+  expect(mockState.createPayment).toHaveBeenCalledWith(expect.objectContaining({ chainId: 122 }));
+  expect(mockState.send).toHaveBeenCalled();
+});
+
+it('retries a dropped request with the same idempotency key', async () => {
+  mockState.createPayment.mockRejectedValueOnce(new TypeError('Network request failed'));
+  render();
+  await pressPay();
+  expect(mockState.send).not.toHaveBeenCalled();
+  const [, context] = mockState.showFailureSheet.mock.calls[0];
+  expect(context).toEqual(expect.objectContaining({ action: 'qr_pay', title: 'Payment not sent' }));
+
+  mockState.nextKey = 'key-2';
+  mockState.createPayment.mockResolvedValue(payment());
+  await act(async () => {
+    context.onRetry();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(mockState.createPayment).toHaveBeenLastCalledWith(
+    expect.objectContaining({ idempotencyKey: 'key-1' }),
+  );
+  expect(mockState.send).toHaveBeenCalledTimes(1);
+});
+
+it('sends nothing when the payment asks for a different amount than the quote', async () => {
+  mockState.createPayment.mockResolvedValue(payment({ usdcAmount: '3.2' }));
+  render();
+  await pressPay();
+  expect(mockState.send).not.toHaveBeenCalled();
+  expect(mockState.showFailureSheet).toHaveBeenCalledWith(
+    expect.objectContaining({ message: expect.stringContaining('Nothing was sent') }),
+    expect.objectContaining({ title: 'Payment not sent' }),
+  );
+});
+
+it('never sends twice for a payment that is already funded', async () => {
+  mockState.createPayment.mockResolvedValue(payment({ phase: 'funded', fundingTxHash: TX_HASH }));
+  render();
+  await pressPay();
+  expect(mockState.send).not.toHaveBeenCalled();
+  expect(mockState.setModal).toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
+});
+
+it('offers a retry only when nothing left the wallet', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.send.mockRejectedValue(new Error('bundler timeout'));
+  mockState.userError = { silent: false, code: 'TIMEOUT', nothingSent: undefined };
+  render();
+  await pressPay();
+  const [, context] = mockState.showFailureSheet.mock.calls[0];
+  expect(context.onRetry).toBeUndefined();
+  expect(context.title).toBeUndefined();
+  expect(mockState.report).not.toHaveBeenCalled();
+});
+
+it('asks for more USDC, without splitting across networks, when no one chain covers it', () => {
+  mockState.chains = [
+    { chainId: 8453, tokenAddress: BASE_USDC, balanceWei: parseUnits('2', 6) },
+    { chainId: 122, tokenAddress: FUSE_USDC, balanceWei: parseUnits('2', 6) },
+  ];
+  render();
+  const shown = texts();
+  expect(shown).toContain('You need 1.123456 USDC more');
+  expect(
+    shown.some(text => text.startsWith('Your balance is 4.00 USDC across Base and Fuse')),
+  ).toBe(true);
+  expect(payButton().props.disabled).toBe(true);
+});
+
+it('sends the user to verification when TransFi needs KYC first', async () => {
+  const { TransfiError } = jest.requireActual('@/lib/transfiErrors');
+  mockState.createPayment.mockRejectedValue(
+    new TransfiError(
+      'TRANSFI_KYC_REQUIRED',
+      'complete_kyc',
+      'Verify your identity to continue.',
+      412,
+    ),
+  );
+  render();
+  await pressPay();
+  expect(mockState.startQrPay).toHaveBeenCalled();
+  expect(mockState.send).not.toHaveBeenCalled();
+});

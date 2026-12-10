@@ -17,7 +17,9 @@ const STALE_MS = 5 * 60 * 1000;
  * ## Why the server owns this
  *
  * One whitelist on the server (`FEATURE_WHITELIST_USERNAMES`) grants all of
- * them, and qa opens them to everyone (`FEATURE_WHITELIST_ENFORCED=false`). A
+ * them; a feature may also have its own list (Scan to Pay:
+ * `QR_PAY_WHITELIST_USERNAMES`) that grants it alone. qa opens them to
+ * everyone (`FEATURE_WHITELIST_ENFORCED=false`). A
  * build flag could express neither, and the routes behind these features refuse
  * non-whitelisted users anyway, so the app only mirrors that answer. The swap
  * is the exception: both forms use the same routes, so it only picks the form.
