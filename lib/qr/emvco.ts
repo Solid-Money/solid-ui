@@ -106,15 +106,14 @@ export function parseEmvcoQr(raw: string): EmvcoQrFields | undefined {
 }
 
 /**
- * The payout currency a code belongs to: tag 53 when it names one we know,
- * else the merchant's country. Undefined when neither points at a QR rail.
+ * The payout currency a code belongs to: tag 53 when the code has one, else
+ * the merchant's country. Undefined when that doesn't point at a QR rail, so a
+ * code that names another currency (USD from a Brazilian merchant) is refused
+ * rather than paid in the country's.
  */
 export function qrPayCurrencyFor(fields: EmvcoQrFields): string | undefined {
-  return (
-    (fields.currencyNumeric && QR_PAY_CURRENCY_BY_NUMERIC[fields.currencyNumeric]) ||
-    (fields.countryCode && QR_PAY_CURRENCY_BY_COUNTRY[fields.countryCode]) ||
-    undefined
-  );
+  if (fields.currencyNumeric) return QR_PAY_CURRENCY_BY_NUMERIC[fields.currencyNumeric];
+  return fields.countryCode ? QR_PAY_CURRENCY_BY_COUNTRY[fields.countryCode] : undefined;
 }
 
 /**

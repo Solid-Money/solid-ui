@@ -38,6 +38,13 @@ interface QrPayState {
   payment: QrPayPayment | null;
   /** The on-chain hash of the USDC transfer, once it has a receipt. */
   fundingTxHash?: string;
+  /**
+   * A send failed in a way that doesn't say whether the USDC left. Pay stays
+   * off for this code until it is scanned again or the drawer is closed: a
+   * second press could send the money twice. A new price or amount doesn't
+   * clear it.
+   */
+  unconfirmedSend: boolean;
   setEntry: (entry: QrPayEntry) => void;
   setPendingCode: (code: QRMerchantPayment | null) => void;
   setKycActive: (active: boolean) => void;
@@ -48,6 +55,7 @@ interface QrPayState {
   setAttempt: (attempt: { idempotencyKey: string; chainId: number }) => void;
   setPayment: (payment: QrPayPayment | null) => void;
   setFundingTxHash: (hash: string) => void;
+  setUnconfirmedSend: () => void;
   /**
    * Back to the camera for another code, keeping where the flow started and
    * that the KYC screens lead back to it.
@@ -70,6 +78,7 @@ const INITIAL = {
   kycActive: false,
   decode: null,
   localAmount: '',
+  unconfirmedSend: false,
   ...ATTEMPT,
 };
 
@@ -78,7 +87,8 @@ export const useQrPayStore = create<QrPayState>()(set => ({
   setEntry: entry => set({ entry }),
   setPendingCode: pendingCode => set({ pendingCode }),
   setKycActive: kycActive => set({ kycActive }),
-  setDecode: decode => set({ decode, localAmount: decode.fixedAmount ?? '', ...ATTEMPT }),
+  setDecode: decode =>
+    set({ decode, localAmount: decode.fixedAmount ?? '', unconfirmedSend: false, ...ATTEMPT }),
   setLocalAmount: localAmount =>
     set(state => (state.localAmount === localAmount ? {} : { localAmount, ...ATTEMPT })),
   // A different price is a different payment: the key and anything opened
@@ -92,6 +102,7 @@ export const useQrPayStore = create<QrPayState>()(set => ({
   setAttempt: ({ idempotencyKey, chainId }) => set({ idempotencyKey, chainId }),
   setPayment: payment => set({ payment }),
   setFundingTxHash: fundingTxHash => set({ fundingTxHash }),
+  setUnconfirmedSend: () => set({ unconfirmedSend: true }),
   restart: () => set(state => ({ ...INITIAL, entry: state.entry, kycActive: state.kycActive })),
   reset: () => set(INITIAL),
 }));

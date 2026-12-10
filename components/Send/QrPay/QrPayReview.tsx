@@ -15,6 +15,7 @@ import { useCashoutKycNavigate } from '@/hooks/useCashout';
 import {
   qrPayQuoteQuery,
   reportQrPayFunding,
+  useApplyQrPayment,
   useCreateQrPayment,
   useQrPayConfig,
   useQrPayEntry,
@@ -97,6 +98,9 @@ export const QrPayReview = () => {
   const setAttempt = useQrPayStore(state => state.setAttempt);
   const setPayment = useQrPayStore(state => state.setPayment);
   const setFundingTxHash = useQrPayStore(state => state.setFundingTxHash);
+  const unconfirmedSend = useQrPayStore(state => state.unconfirmedSend);
+  const setUnconfirmedSend = useQrPayStore(state => state.setUnconfirmedSend);
+  const applyPayment = useApplyQrPayment();
 
   const { data: config } = useQrPayConfig();
   const chains = useQrPayUsdc(config?.chains.map(chain => chain.chainId));
@@ -193,14 +197,14 @@ export const QrPayReview = () => {
   const lastAutoRefresh = useRef(0);
   useEffect(() => {
     if (stage !== 'idle' || refreshing.current || note?.tone === 'problem') return;
-    if (quote && secondsLeft > 0) return;
+    if (unconfirmedSend || (quote && secondsLeft > 0)) return;
     if (now - lastAutoRefresh.current < AUTO_REFRESH_GAP_MS) return;
     lastAutoRefresh.current = now;
     refreshing.current = true;
     void refreshQuote(quote ? 'expired' : 'missing').finally(() => {
       refreshing.current = false;
     });
-  }, [note?.tone, now, quote, refreshQuote, secondsLeft, stage]);
+  }, [note?.tone, now, quote, refreshQuote, secondsLeft, stage, unconfirmedSend]);
 
   // Once per price that can't be covered.
   const shortTracked = useRef<string | undefined>(undefined);
@@ -253,7 +257,7 @@ export const QrPayReview = () => {
   };
 
   const handlePay = async () => {
-    if (stage !== 'idle' || !decode || !quote || !chain?.tokenAddress) return;
+    if (stage !== 'idle' || unconfirmedSend || !decode || !quote || !chain?.tokenAddress) return;
     setNote(undefined);
 
     // A price about to run out is renewed first; the user confirms the new one.
@@ -277,6 +281,13 @@ export const QrPayReview = () => {
       usdc_amount: Number(quote.usdcAmount),
     });
 
+    // Whether this press still owns the flow: discarding Review, or a new
+    // price, drops the attempt's key, and then nothing opened for it is paid.
+    const stillOurs = () => {
+      const now = useQrPayStore.getState();
+      return now.idempotencyKey === idempotencyKey && now.quote?.quoteId === quote.quoteId;
+    };
+
     let payment: QrPayPayment;
     try {
       setStage('opening');
@@ -285,12 +296,16 @@ export const QrPayReview = () => {
         chainId: chain.chainId,
         idempotencyKey,
       });
-      setPayment(payment);
     } catch (error) {
       setStage('idle');
-      await handleRefusal(error, () => void handlePay());
+      if (stillOurs()) await handleRefusal(error, () => void handlePay());
       return;
     }
+    if (!stillOurs()) {
+      setStage('idle');
+      return;
+    }
+    setPayment(payment);
 
     // Already paid for on an earlier press: follow it, never send twice.
     if (isAlreadyFunded(payment)) {
@@ -326,31 +341,56 @@ export const QrPayReview = () => {
     }
 
     const merchant = payment.merchantName || decode.merchantName || 'merchant';
+    const userId = user?.userId;
+    const record = {
+      paymentId: payment.paymentId,
+      userId: userId ?? '',
+      chainId: chain.chainId,
+    };
+    // Set once the transfer is broadcast: from then on it may land whatever
+    // happens to the wait for its receipt.
+    let broadcast = false;
     try {
       setStage('sending');
-      const receipt = await send(amount, payment.collectAddress as Address, {
-        type: TransactionType.QR_PAYMENT,
-        title: `Paid ${merchant}`,
-        shortTitle: 'Scan to pay',
-        description: `Scan to pay · ${formatLocalAmount(payment.localAmount, payment.currency)}`,
-        metadata: {
-          paymentId: payment.paymentId,
-          merchantName: merchant,
-          localAmount: payment.localAmount,
-          currency: payment.currency,
-          rail: decode.rail,
+      const receipt = await send(
+        amount,
+        payment.collectAddress as Address,
+        {
+          type: TransactionType.QR_PAYMENT,
+          title: `Paid ${merchant}`,
+          shortTitle: 'Scan to pay',
+          description: `Scan to pay · ${formatLocalAmount(payment.localAmount, payment.currency)}`,
+          metadata: {
+            paymentId: payment.paymentId,
+            merchantName: merchant,
+            localAmount: payment.localAmount,
+            currency: payment.currency,
+            rail: decode.rail,
+          },
         },
-      });
+        {
+          // Kept before the receipt, so a transfer whose receipt never comes
+          // (the wait fails, the app is closed) is still found and reported.
+          onUserOpHash: userOpHash => {
+            broadcast = true;
+            if (userId) {
+              usePendingQrPayFundingStore
+                .getState()
+                .remember({ ...record, userOpHash, sentAt: Date.now() });
+            }
+          },
+        },
+      );
       // The on-chain hash, which the backend looks up — not the user operation's.
       const txHash = receipt.transactionHash;
       setFundingTxHash(txHash);
-      if (user?.userId) {
-        usePendingQrPayFundingStore.getState().remember({
-          paymentId: payment.paymentId,
+      if (userId) {
+        const pending = usePendingQrPayFundingStore.getState();
+        pending.remember({
+          ...pending.fundings[payment.paymentId],
+          ...record,
           txHash,
-          userId: user.userId,
-          chainId: chain.chainId,
-          sentAt: Date.now(),
+          sentAt: pending.fundings[payment.paymentId]?.sentAt ?? Date.now(),
         });
       }
       track(TRACKING_EVENTS.QR_PAY_FUNDING_SENT, {
@@ -359,12 +399,19 @@ export const QrPayReview = () => {
         usdc_amount: Number(amount),
         currency,
       });
+      setStage('idle');
       setModal(SEND_MODAL.OPEN_QR_PAY_STATUS);
       // Reported in the background; the status screen and the reconciler try
       // again if this one doesn't land.
-      reportQrPayFunding(payment.paymentId, txHash)
-        .then(updated => setPayment(updated))
-        .catch(() => undefined);
+      if (userId) {
+        reportQrPayFunding({ paymentId: payment.paymentId, txHash, userId })
+          .then(updated => {
+            if (!updated) return;
+            setPayment(updated);
+            applyPayment(updated);
+          })
+          .catch(() => undefined);
+      }
     } catch (error) {
       const userError = toUserError(error, { action: 'qr_pay' });
       track(TRACKING_EVENTS.QR_PAY_FUNDING_FAILED, {
@@ -372,12 +419,26 @@ export const QrPayReview = () => {
         stage: 'send',
         cancelled: userError.silent,
         nothing_sent: userError.nothingSent === true,
+        broadcast,
         // Sanitized: a failed user operation's message carries the bundler URL,
         // API key included.
         error_message: sanitizeTechnicalMessage(error),
       });
-      // Only when nothing left the wallet is the same payment sent again;
-      // otherwise the transfer may be out, and the sheet points to Activity.
+      setStage('idle');
+      // Broadcast, then the wait for its receipt failed: the transfer may well
+      // land. The status screen follows the payment, and the transfer is
+      // found from its user operation there and by the reconciler. Never
+      // offered again here.
+      if (broadcast) {
+        setModal(SEND_MODAL.OPEN_QR_PAY_STATUS);
+        return;
+      }
+      // Nothing left the wallet (or the user backed out): the same payment
+      // can be sent again.
+      const nothingSent = userError.nothingSent === true || userError.silent;
+      // Otherwise it can't be told whether the USDC left, and a second press
+      // could send it twice: Pay stays off, and the sheet points to Activity.
+      if (!nothingSent) setUnconfirmedSend();
       void showFailureSheet(error, {
         action: 'qr_pay',
         title: userError.nothingSent ? 'Payment not sent' : undefined,
@@ -388,8 +449,6 @@ export const QrPayReview = () => {
         },
         onRetry: userError.nothingSent ? () => void handlePay() : undefined,
       });
-    } finally {
-      setStage('idle');
     }
   };
 
@@ -422,7 +481,8 @@ export const QrPayReview = () => {
     quote ? { label: 'Total', value: formatUsdc(quote.usdcAmount) } : null,
   ].filter(row => row !== null);
 
-  const canPay = !busy && !!live && pick.status === 'covered' && note?.tone !== 'problem';
+  const canPay =
+    !busy && !unconfirmedSend && !!live && pick.status === 'covered' && note?.tone !== 'problem';
 
   return (
     <View className="gap-6">
@@ -487,7 +547,13 @@ export const QrPayReview = () => {
         </View>
       ) : null}
 
-      {note ? (
+      {unconfirmedSend ? (
+        <View className="gap-2 rounded-2xl bg-red-500/10 p-4">
+          <Text className="text-sm text-red-300">
+            We can’t tell yet whether this payment went out. Check Activity before you pay again.
+          </Text>
+        </View>
+      ) : note ? (
         <View
           className={cn(
             'gap-2 rounded-2xl p-4',

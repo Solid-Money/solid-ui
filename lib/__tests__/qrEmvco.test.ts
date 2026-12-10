@@ -69,6 +69,23 @@ describe('parseEmvcoQr', () => {
     ]);
     expect(qrPayCurrencyFor(parseEmvcoQr(code)!)).toBeUndefined();
   });
+
+  it('does not swap a named currency for the merchant country’s', () => {
+    const code = buildCode([
+      ['00', '01'],
+      ['53', '840'],
+      ['58', 'BR'],
+    ]);
+    expect(qrPayCurrencyFor(parseEmvcoQr(code)!)).toBeUndefined();
+  });
+
+  it('falls back to the merchant country when the code names no currency', () => {
+    const code = buildCode([
+      ['00', '01'],
+      ['58', 'BR'],
+    ]);
+    expect(qrPayCurrencyFor(parseEmvcoQr(code)!)).toBe('BRL');
+  });
 });
 
 describe('merchant codes in the scanner', () => {

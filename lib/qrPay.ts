@@ -9,7 +9,7 @@ import { isAddress, parseUnits } from 'viem';
 import { UserCopyError } from '@/lib/errors/UserCopyError';
 import { QR_PAY_RAIL_NAMES } from '@/lib/qr/emvco';
 
-import type { QrPayPayment, QrPayPhase, QrPayQuote } from '@/lib/types';
+import type { QrPayConfig, QrPayPayment, QrPayPhase, QrPayQuote } from '@/lib/types';
 
 export const USDC_DECIMALS = 6;
 
@@ -225,8 +225,10 @@ export const checkPaymentInstructions = (
       'The amount changed since you reviewed it. Nothing was sent — check the price and try again.',
     );
   }
+  // A missing or unreadable deadline is refused too: nothing is sent against
+  // a time limit we can't check.
   const deadline = Date.parse(payment.fundingDeadline);
-  if (Number.isFinite(deadline) && deadline <= (expected.now ?? Date.now())) {
+  if (!Number.isFinite(deadline) || deadline <= (expected.now ?? Date.now())) {
     throw new QrPayInstructionsError('This payment timed out. Nothing was sent — try again.');
   }
   if (expected.balanceWei !== undefined && amountWei > expected.balanceWei) {
@@ -262,4 +264,34 @@ export const formatReceiptTime = (iso: string | undefined): string => {
     hour12: false,
   }).format(date);
   return `${day} · ${time}`;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * `GET /qr-pay/config`, checked before anything reads it: undefined unless
+ * both lists are there and every entry has what the screens use. A config
+ * that fails this is treated as one that never loaded.
+ */
+export const readQrPayConfig = (body: unknown): QrPayConfig | undefined => {
+  if (!isRecord(body) || !Array.isArray(body.currencies) || !Array.isArray(body.chains)) {
+    return undefined;
+  }
+  const currenciesOk = body.currencies.every(
+    entry =>
+      isRecord(entry) &&
+      typeof entry.currency === 'string' &&
+      typeof entry.rail === 'string' &&
+      (entry.country === undefined || typeof entry.country === 'string'),
+  );
+  const chainsOk = body.chains.every(
+    entry =>
+      isRecord(entry) &&
+      typeof entry.chainId === 'number' &&
+      Number.isInteger(entry.chainId) &&
+      typeof entry.tokenSymbol === 'string',
+  );
+  if (!currenciesOk || !chainsOk || typeof body.quoteTtlSeconds !== 'number') return undefined;
+  return body as unknown as QrPayConfig;
 };

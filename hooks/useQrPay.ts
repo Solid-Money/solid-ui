@@ -1,6 +1,6 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { getUsdcAddress } from '@/constants/bridge';
 import { SEND_MODAL } from '@/constants/modals';
@@ -15,19 +15,18 @@ import {
   getQrPayConfig,
   getQrPayment,
   getQrPayQuote,
-  submitQrPayFunding,
 } from '@/lib/api';
 import { ChainBalance, isQuotableLocalAmount, isTerminalQrPayPhase } from '@/lib/qrPay';
+import { selectedQrPayUserId, settleQrPayFunding } from '@/lib/qrPayFunding';
 import { TransfiError } from '@/lib/transfiErrors';
 import { withRefreshToken } from '@/lib/utils';
-import {
-  PENDING_QR_PAY_FUNDING_TTL_MS,
-  usePendingQrPayFundingStore,
-} from '@/store/usePendingQrPayFundingStore';
+import { usePendingQrPayFundingStore } from '@/store/usePendingQrPayFundingStore';
 import { QrPayEntry, useQrPayStore } from '@/store/useQrPayStore';
 import { useSendStore } from '@/store/useSendStore';
 
-import type { QrPayPayment } from '@/lib/types';
+import type { DepositModal, QrPayPayment } from '@/lib/types';
+
+export { reportQrPayFunding, settleQrPayFunding } from '@/lib/qrPayFunding';
 
 export const QR_PAY_CONFIG_KEY = 'qrPayConfig';
 export const QR_PAY_QUOTE_KEY = 'qrPayQuote';
@@ -116,45 +115,28 @@ export function useQrPayment(paymentId?: string) {
   });
 }
 
-/**
- * Tell the backend which transaction paid for a payment, and forget the
- * pending record once it has it — or once it refuses it for good (a 4xx: the
- * transfer doesn't fund this payment, or funded another), when reporting again
- * can't help and the user needs support instead. A dropped request or a 5xx
- * keeps the record for the next try.
- */
-export const reportQrPayFunding = async (
-  paymentId: string,
-  txHash: string,
-): Promise<QrPayPayment> => {
-  const { forget } = usePendingQrPayFundingStore.getState();
-  try {
-    const payment = await withRefreshToken(() => submitQrPayFunding(paymentId, txHash));
-    forget(paymentId);
-    return payment;
-  } catch (error) {
-    const refused =
-      error instanceof TransfiError &&
-      error.status >= 400 &&
-      error.status < 500 &&
-      error.status !== 401;
-    track(TRACKING_EVENTS.QR_PAY_FUNDING_REPORT_FAILED, {
-      payment_id: paymentId,
-      code: error instanceof TransfiError ? error.code : undefined,
-      final: refused,
-    });
-    if (refused) forget(paymentId);
-    throw error;
-  }
+/** Put a payment the backend just returned where the status screen reads it, so its polling picks up from there. */
+export const useApplyQrPayment = () => {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (payment: QrPayPayment) =>
+      queryClient.setQueryData([QR_PAY_PAYMENT_KEY, payment.paymentId], payment),
+    [queryClient],
+  );
 };
 
 /**
- * Report every transfer this account sent but never got the backend to
- * accept: on launch, on every return to the foreground, and on an interval
- * while any are left. Mounted once, for the signed-in account; does nothing
- * when nothing is pending, which is almost always.
+ * Finish every transfer this account sent but never got the backend to
+ * accept — its hash looked up if the app lost it, then reported: on launch, on
+ * every return to the foreground, and on an interval while any are left.
+ * Mounted once, for the signed-in account; does nothing when nothing is
+ * pending, which is almost always.
+ *
+ * A run stops at an account switch: each request goes out under the selected
+ * account's session, so what is left waits for its owner's next session.
  */
 export const useQrPayFundingReconciler = (userId: string | undefined) => {
+  const applyPayment = useApplyQrPayment();
   const hasPending = usePendingQrPayFundingStore(state =>
     userId ? Object.values(state.fundings).some(funding => funding.userId === userId) : false,
   );
@@ -162,22 +144,21 @@ export const useQrPayFundingReconciler = (userId: string | undefined) => {
   useEffect(() => {
     if (!userId || !hasPending) return;
     let running = false;
+    let stopped = false;
 
     const run = async () => {
       if (running) return;
       running = true;
       try {
-        const { fundings, forget } = usePendingQrPayFundingStore.getState();
+        const { fundings } = usePendingQrPayFundingStore.getState();
         for (const funding of Object.values(fundings)) {
+          if (stopped || selectedQrPayUserId() !== userId) break;
           if (funding.userId !== userId) continue;
-          if (Date.now() - funding.sentAt > PENDING_QR_PAY_FUNDING_TTL_MS) {
-            forget(funding.paymentId);
-            continue;
-          }
           try {
-            await reportQrPayFunding(funding.paymentId, funding.txHash);
+            const payment = await settleQrPayFunding(funding);
+            if (payment) applyPayment(payment);
           } catch {
-            // Kept or dropped by reportQrPayFunding; the next run tries again.
+            // Kept or dropped by the report; the next run tries again.
           }
         }
       } finally {
@@ -193,10 +174,11 @@ export const useQrPayFundingReconciler = (userId: string | undefined) => {
       if (state === 'active') void run();
     });
     return () => {
+      stopped = true;
       clearInterval(interval);
       subscription.remove();
     };
-  }, [userId, hasPending]);
+  }, [applyPayment, userId, hasPending]);
 };
 
 /** The USDC on one of the chains a payment can leave from. */
@@ -235,10 +217,27 @@ export const useQrPayUsdc = (chainIds: number[] | undefined): QrPayChainUsdc[] =
  */
 export const useQrPayEntry = () => {
   const navigate = useCashoutKycNavigate();
-  const { handleBuyCryptoPress, isChecking } = useBuyCryptoEntry(navigate, 'transfi_cashout');
+  // The status check takes a moment. If the screen that started it closes
+  // meanwhile, its answer leads nowhere: it must not reopen the drawer, or
+  // take Scan to Pay a code the user walked away from.
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const navigateIfLive = useCallback(
+    (modal: DepositModal) => {
+      if (live.current) navigate(modal);
+    },
+    [navigate],
+  );
+  const { handleBuyCryptoPress, isChecking } = useBuyCryptoEntry(navigateIfLive, 'transfi_cashout');
 
   const startQrPay = useCallback(
     async (entry: QrPayEntry) => {
+      live.current = true;
       const store = useQrPayStore.getState();
       store.setEntry(entry);
       store.setKycActive(true);
@@ -248,7 +247,12 @@ export const useQrPayEntry = () => {
     [handleBuyCryptoPress],
   );
 
-  return { startQrPay, isChecking };
+  /** The user left before the check came back: its answer is dropped. */
+  const cancelQrPay = useCallback(() => {
+    live.current = false;
+  }, []);
+
+  return { startQrPay, cancelQrPay, isChecking };
 };
 
 /** Back to the camera for another code. */

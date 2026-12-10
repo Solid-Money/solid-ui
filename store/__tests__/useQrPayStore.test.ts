@@ -54,6 +54,22 @@ describe('useQrPayStore', () => {
     expect(useQrPayStore.getState().quote).toBeNull();
   });
 
+  it('keeps Pay off after an unconfirmed send until the code is scanned again', () => {
+    const store = useQrPayStore.getState();
+    store.setDecode(decode());
+    store.setUnconfirmedSend();
+    store.setQuote(quote('q2'));
+    store.setLocalAmount('60000');
+    expect(useQrPayStore.getState().unconfirmedSend).toBe(true);
+
+    store.setDecode(decode({ decodeId: 'dec_2' }));
+    expect(useQrPayStore.getState().unconfirmedSend).toBe(false);
+
+    store.setUnconfirmedSend();
+    store.restart();
+    expect(useQrPayStore.getState().unconfirmedSend).toBe(false);
+  });
+
   it('scans again from where the flow started, still returning there after KYC', () => {
     const store = useQrPayStore.getState();
     store.setEntry('recipient_scan');

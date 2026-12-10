@@ -20,8 +20,9 @@ import { readCashoutLimits } from '@/lib/cashoutLimits';
 import { fetchTokenTransferWithFallback } from '@/lib/data-source';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { readQrPayConfig } from '@/lib/qrPay';
 import { TIER_MEMBERSHIP_PAYMENT_MODES } from '@/lib/tierUpgrade';
-import { toTransfiError } from '@/lib/transfiErrors';
+import { toTransfiError, TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
 import { BridgeApiTransfer } from '@/lib/types/bank-transfer';
 import {
   WalletTopUpAvailability,
@@ -2267,14 +2268,26 @@ export const getTransfiCashoutOrder = async (
 
 const QR_PAY_BASE = () => `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/transfi/qr-pay`;
 
-/** Currencies open, the chains the USDC can come from, and how long a quote lasts. */
+/**
+ * Currencies open, the chains the USDC can come from, and how long a quote
+ * lasts. A body without those is refused like a failed request.
+ */
 export const getQrPayConfig = async (): Promise<QrPayConfig> => {
   const response = await fetch(`${QR_PAY_BASE()}/config`, {
     credentials: 'include',
     headers: transfiHeaders(),
   });
   if (!response.ok) throw await toTransfiError(response);
-  return response.json();
+  const config = readQrPayConfig(await response.json().catch(() => undefined));
+  if (!config) {
+    throw new TransfiError(
+      TRANSFI_ERROR_CODE.UNKNOWN,
+      'retry',
+      'Scan to Pay isn’t available right now. Try again in a moment.',
+      0,
+    );
+  }
+  return config;
 };
 
 /**

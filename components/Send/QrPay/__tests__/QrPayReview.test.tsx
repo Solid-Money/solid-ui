@@ -30,6 +30,7 @@ jest.mock('@/hooks/useCashout', () => ({ useCashoutKycNavigate: () => jest.fn() 
 jest.mock('@/hooks/useQrPay', () => ({
   qrPayQuoteQuery: (decodeId: string, amount: string) => ({ queryKey: [decodeId, amount] }),
   reportQrPayFunding: (...args: unknown[]) => mockState.report(...args),
+  useApplyQrPayment: () => mockState.applyPayment,
   useCreateQrPayment: () => ({ mutateAsync: mockState.createPayment }),
   useQrPayConfig: () => ({
     data: {
@@ -73,7 +74,7 @@ jest.mock('@/store/useTransfiStore', () => ({
 }));
 jest.mock('@/store/usePendingQrPayFundingStore', () => ({
   usePendingQrPayFundingStore: {
-    getState: () => ({ remember: mockState.remember, forget: jest.fn() }),
+    getState: () => ({ fundings: {}, remember: mockState.remember, forget: jest.fn() }),
   },
 }));
 
@@ -81,12 +82,14 @@ const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const FUSE_USDC = '0xc6Bc407706B7140EE8Eef2f86F9504651b63e7f9';
 const COLLECT = '0x52908400098527886E0F7030069857D2E4169EE7';
 const TX_HASH = `0x${'ab'.repeat(32)}`;
+const USER_OP_HASH = `0x${'cd'.repeat(32)}`;
 
 const mockState: {
   nextKey: string;
   chains: { chainId: number; tokenAddress?: string; balanceWei?: bigint }[];
   fetchQuery: jest.Mock;
   report: jest.Mock;
+  applyPayment: jest.Mock;
   createPayment: jest.Mock;
   send: jest.Mock;
   sendProps?: { chainId: number; tokenAddress: string };
@@ -100,6 +103,7 @@ const mockState: {
   chains: [],
   fetchQuery: jest.fn(),
   report: jest.fn(),
+  applyPayment: jest.fn(),
   createPayment: jest.fn(),
   send: jest.fn(),
   showFailureSheet: jest.fn(),
@@ -218,13 +222,61 @@ it('opens the payment, sends exactly the quoted USDC to the address it returns, 
       title: 'Paid Warung Bu Sri',
       metadata: expect.objectContaining({ paymentId: 'pay-1', currency: 'IDR' }),
     }),
+    expect.objectContaining({ onUserOpHash: expect.any(Function) }),
   );
   expect(mockState.remember).toHaveBeenCalledWith(
     expect.objectContaining({ paymentId: 'pay-1', txHash: TX_HASH, userId: 'user-1' }),
   );
-  expect(mockState.report).toHaveBeenCalledWith('pay-1', TX_HASH);
+  expect(mockState.report).toHaveBeenCalledWith({
+    paymentId: 'pay-1',
+    txHash: TX_HASH,
+    userId: 'user-1',
+  });
   expect(mockState.setModal).toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
   expect(useQrPayStore.getState().fundingTxHash).toBe(TX_HASH);
+  // The backend's answer goes where the status screen polls it.
+  expect(mockState.applyPayment).toHaveBeenCalledWith(
+    expect.objectContaining({ paymentId: 'pay-1', phase: 'funded' }),
+  );
+});
+
+it('keeps the user operation before the receipt, so a lost receipt can still be found', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.send.mockImplementation(
+    async (_amount: string, _to: string, _activity: unknown, options: any) => {
+      options.onUserOpHash(USER_OP_HASH);
+      throw new Error('receipt wait failed');
+    },
+  );
+  mockState.userError = { silent: false, code: 'RECEIPT_TIMEOUT', nothingSent: false };
+  render();
+  await pressPay();
+
+  expect(mockState.remember).toHaveBeenCalledWith(
+    expect.objectContaining({ paymentId: 'pay-1', userOpHash: USER_OP_HASH, userId: 'user-1' }),
+  );
+  // It may land: the status screen follows it, and Pay is never offered again.
+  expect(mockState.setModal).toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
+  expect(mockState.showFailureSheet).not.toHaveBeenCalled();
+  expect(mockState.send).toHaveBeenCalledTimes(1);
+});
+
+it('signs nothing for a payment opened after Review was discarded', async () => {
+  let open: (value: QrPayPayment) => void = () => undefined;
+  mockState.createPayment.mockReturnValue(new Promise<QrPayPayment>(resolve => (open = resolve)));
+  render();
+  let pressed: Promise<void> | undefined;
+  act(() => {
+    pressed = payButton().props.onPress();
+  });
+  // The drawer is closed while the payment is being opened.
+  act(() => useQrPayStore.getState().reset());
+  await act(async () => {
+    open(payment());
+    await pressed;
+  });
+  expect(mockState.send).not.toHaveBeenCalled();
+  expect(useQrPayStore.getState().payment).toBeNull();
 });
 
 it('pays from Fuse when only Fuse covers the amount', async () => {
@@ -285,6 +337,36 @@ it('offers a retry only when nothing left the wallet', async () => {
   expect(context.onRetry).toBeUndefined();
   expect(context.title).toBeUndefined();
   expect(mockState.report).not.toHaveBeenCalled();
+});
+
+it('keeps Pay off after a send that may have gone out', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.send.mockRejectedValue(new Error('Network request failed'));
+  mockState.userError = { silent: false, code: 'NETWORK_OFFLINE', nothingSent: undefined };
+  render();
+  await pressPay();
+
+  expect(payButton().props.disabled).toBe(true);
+  expect(texts()).toContain(
+    'We can’t tell yet whether this payment went out. Check Activity before you pay again.',
+  );
+  // A new price doesn't clear it.
+  act(() => useQrPayStore.getState().setQuote(quote({ quoteId: 'quote-2' })));
+  await pressPay();
+  expect(mockState.send).toHaveBeenCalledTimes(1);
+});
+
+it('lets the user pay again when nothing was sent', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.send.mockRejectedValueOnce(new Error('insufficient funds'));
+  mockState.userError = { silent: false, code: 'INSUFFICIENT_FUNDS', nothingSent: true };
+  render();
+  await pressPay();
+  expect(payButton().props.disabled).toBe(false);
+  expect(mockState.showFailureSheet).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ title: 'Payment not sent', onRetry: expect.any(Function) }),
+  );
 });
 
 it('asks for more USDC, without splitting across networks, when no one chain covers it', () => {

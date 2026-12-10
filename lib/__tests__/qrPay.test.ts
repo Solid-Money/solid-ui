@@ -11,6 +11,7 @@ import {
   QrPayInstructionsError,
   qrPayOutcome,
   quoteSecondsLeft,
+  readQrPayConfig,
   sanitizeLocalAmountInput,
   toUsdcWei,
 } from '@/lib/qrPay';
@@ -84,6 +85,8 @@ describe('checkPaymentInstructions', () => {
     ['a malformed address', { collectAddress: '0x1234' }],
     ['a different amount', { usdcAmount: '9.123457' }],
     ['a passed deadline', { fundingDeadline: new Date(Date.now() - 1000).toISOString() }],
+    ['no deadline', { fundingDeadline: '' }],
+    ['an unreadable deadline', { fundingDeadline: 'soon' }],
   ])('refuses a payment with %s', (_, overrides) => {
     expect(() => checkPaymentInstructions(payment(overrides), expected)).toThrow(
       QrPayInstructionsError,
@@ -168,5 +171,29 @@ describe('quote countdown', () => {
     expect(quoteSecondsLeft(undefined, now)).toBe(0);
     expect(formatCountdown(42)).toBe('0:42');
     expect(formatCountdown(65)).toBe('1:05');
+  });
+});
+
+describe('readQrPayConfig', () => {
+  const config = {
+    currencies: [{ currency: 'BRL', rail: 'PIX', country: 'Brazil' }],
+    chains: [{ chainId: 8453, tokenSymbol: 'USDC' }],
+    quoteTtlSeconds: 60,
+  };
+
+  it('takes a complete config', () => {
+    expect(readQrPayConfig(config)).toEqual(config);
+  });
+
+  it.each([
+    ['an empty body', {}],
+    ['no currencies', { ...config, currencies: null }],
+    ['no chains', { ...config, chains: undefined }],
+    ['a currency without its rail', { ...config, currencies: [{ currency: 'BRL' }] }],
+    ['a chain without its id', { ...config, chains: [{ tokenSymbol: 'USDC' }] }],
+    ['no quote lifetime', { ...config, quoteTtlSeconds: '60' }],
+    ['nothing at all', undefined],
+  ])('refuses %s', (_, body) => {
+    expect(readQrPayConfig(body)).toBeUndefined();
   });
 });

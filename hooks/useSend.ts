@@ -40,11 +40,20 @@ export type SendActivityOverride = {
   metadata?: Record<string, string>;
 };
 
+type SendOptions = {
+  /**
+   * Called once the transfer is broadcast, before its receipt: from here on it
+   * may land even if waiting for the receipt fails.
+   */
+  onUserOpHash?: (userOpHash: `0x${string}`) => void;
+};
+
 type SendResult = {
   send: (
     amount: string,
     to: Address,
     activity?: SendActivityOverride,
+    options?: SendOptions,
   ) => Promise<TransactionReceipt>;
   sendStatus: Status;
   error: string | null;
@@ -70,7 +79,12 @@ const useSend = ({
   } | null>(null);
   const chain = getChain(chainId);
 
-  const send = async (amount: string, to: Address, activity?: SendActivityOverride) => {
+  const send = async (
+    amount: string,
+    to: Address,
+    activity?: SendActivityOverride,
+    options?: SendOptions,
+  ) => {
     try {
       if (!user) {
         throw new Error('User not found');
@@ -155,7 +169,10 @@ const useSend = ({
             transactions,
             'Send failed',
             chain,
-            onUserOpHash,
+            userOpHash => {
+              onUserOpHash(userOpHash);
+              options?.onUserOpHash?.(userOpHash);
+            },
             requiresTotp
               ? async () => {
                   // Show TOTP modal and wait for verification

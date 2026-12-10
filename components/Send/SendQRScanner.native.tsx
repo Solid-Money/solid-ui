@@ -38,7 +38,7 @@ const SendQRScanner: React.FC = () => {
   const setModal = useSendStore(state => state.setModal);
 
   const hasQrPay = useHasFeature('qrPay');
-  const { startQrPay } = useQrPayEntry();
+  const { startQrPay, cancelQrPay } = useQrPayEntry();
 
   // Scan to Pay's own scanner reads the code once the KYC gate lets the user in.
   const handleMerchantCode = useCallback(
@@ -57,10 +57,13 @@ const SendQRScanner: React.FC = () => {
     onMerchantCode: hasQrPay ? handleMerchantCode : undefined,
   });
 
-  // Custom close handler - go back to search
+  // Custom close handler - go back to search. A merchant code handed to Scan
+  // to Pay whose KYC check hasn't come back yet is dropped with it.
   const handleClose = useCallback(() => {
+    cancelQrPay();
+    if (useQrPayStore.getState().pendingCode) useQrPayStore.getState().reset();
     setModal(useSendStore.getState().recipientModal);
-  }, [setModal]);
+  }, [cancelQrPay, setModal]);
 
   // Track scanner opened/closed
   useEffect(() => {

@@ -4,6 +4,7 @@ import { QrPayStatus } from '@/components/Send/QrPay/QrPayStatus';
 import { useQrPayStore } from '@/store/useQrPayStore';
 
 import type { QrPayPayment } from '@/lib/types';
+import type { PendingQrPayFunding } from '@/store/usePendingQrPayFundingStore';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');
@@ -22,7 +23,8 @@ jest.mock('@/lib/utils', () => ({
 }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
 jest.mock('@/hooks/useQrPay', () => ({
-  reportQrPayFunding: (...args: unknown[]) => mockState.report(...args),
+  settleQrPayFunding: (...args: unknown[]) => mockState.settle(...args),
+  useApplyQrPayment: () => mockState.apply,
   useQrPayment: () => ({ data: mockState.polled }),
   useQrPayScanAgain: () => jest.fn(),
 }));
@@ -30,14 +32,40 @@ jest.mock('@/store/useSendStore', () => ({
   useSendStore: (selector: (state: any) => unknown) => selector({ setModal: jest.fn() }),
 }));
 jest.mock('@/store/usePendingQrPayFundingStore', () => ({
-  usePendingQrPayFundingStore: { getState: () => ({ forget: mockState.forget }) },
+  usePendingQrPayFundingStore: Object.assign(
+    (selector: (state: any) => unknown) => selector({ fundings: mockState.fundings }),
+    { getState: () => ({ forget: mockState.forget }) },
+  ),
 }));
 
 const TX_HASH = `0x${'ab'.repeat(32)}`;
+const USER_OP_HASH = `0x${'cd'.repeat(32)}`;
 
-const mockState: { polled?: QrPayPayment; report: jest.Mock; forget: jest.Mock } = {
-  report: jest.fn(),
+const mockState: {
+  polled?: QrPayPayment;
+  fundings: Record<string, PendingQrPayFunding>;
+  settle: jest.Mock;
+  apply: jest.Mock;
+  forget: jest.Mock;
+} = {
+  fundings: {},
+  settle: jest.fn(),
+  apply: jest.fn(),
   forget: jest.fn(),
+};
+
+/** What the phone remembers about a transfer it sent for pay-1. */
+const pendingFor = (overrides: Partial<PendingQrPayFunding> = {}) => {
+  mockState.fundings = {
+    'pay-1': {
+      paymentId: 'pay-1',
+      txHash: TX_HASH,
+      userId: 'user-1',
+      chainId: 8453,
+      sentAt: Date.now(),
+      ...overrides,
+    },
+  };
 };
 
 const payment = (overrides: Partial<QrPayPayment> = {}): QrPayPayment => ({
@@ -73,8 +101,9 @@ const stepper = () => root.root.find((node: any) => node.type === 'DepositSteppe
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   jest.clearAllMocks();
-  mockState.report.mockResolvedValue(payment());
+  mockState.settle.mockResolvedValue(undefined);
   mockState.polled = undefined;
+  mockState.fundings = {};
   const store = useQrPayStore.getState();
   store.reset();
   store.setDecode({
@@ -106,16 +135,41 @@ it('shows Paying… while the merchant isn’t paid yet', () => {
 
 it('reports the transfer again when the backend hasn’t got it', () => {
   useQrPayStore.getState().setFundingTxHash(TX_HASH);
+  pendingFor();
   mockState.polled = payment({ phase: 'awaiting_funds' });
   render();
-  expect(mockState.report).toHaveBeenCalledWith('pay-1', TX_HASH);
+  expect(mockState.settle).toHaveBeenCalledWith(mockState.fundings['pay-1']);
+});
+
+it('puts what the backend answers into the polled payment, so a timed-out one moves on', async () => {
+  useQrPayStore.getState().setFundingTxHash(TX_HASH);
+  pendingFor();
+  mockState.polled = payment({ phase: 'expired' });
+  mockState.settle.mockResolvedValue(payment({ phase: 'funded', fundingTxHash: TX_HASH }));
+  await act(async () => {
+    root = create(<QrPayStatus />);
+  });
+  expect(mockState.apply).toHaveBeenCalledWith(
+    expect.objectContaining({ phase: 'funded', fundingTxHash: TX_HASH }),
+  );
+});
+
+it('follows a transfer whose receipt never came, from its user operation', () => {
+  pendingFor({ txHash: undefined, userOpHash: USER_OP_HASH });
+  mockState.polled = payment({ phase: 'awaiting_funds' });
+  render();
+  expect(texts()).toContain('Paying Warung Bu Sri');
+  expect(mockState.settle).toHaveBeenCalledWith(
+    expect.objectContaining({ userOpHash: USER_OP_HASH }),
+  );
 });
 
 it('forgets the pending report once the backend has the transfer', () => {
   useQrPayStore.getState().setFundingTxHash(TX_HASH);
+  pendingFor();
   mockState.polled = payment({ phase: 'funded', fundingTxHash: TX_HASH });
   render();
-  expect(mockState.report).not.toHaveBeenCalled();
+  expect(mockState.settle).not.toHaveBeenCalled();
   expect(mockState.forget).toHaveBeenCalledWith('pay-1');
 });
 

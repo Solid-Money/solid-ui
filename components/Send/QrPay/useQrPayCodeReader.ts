@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { SEND_MODAL } from '@/constants/modals';
@@ -84,6 +84,16 @@ export const useQrPayCodeReader = () => {
   const decode = useDecodeQrPayCode();
   const [state, setState] = useState<QrPayReaderState>({ kind: 'scanning' });
   const busy = useRef(false);
+  // Which read is current. Bumped when the scanner closes, so a decode that
+  // comes back after that is dropped rather than reopening Amount or Review,
+  // or overwriting a newer code.
+  const current = useRef(0);
+  useEffect(
+    () => () => {
+      current.current += 1;
+    },
+    [],
+  );
 
   const reject = useCallback(
     (code: QRMerchantPayment, problem: QrPayCodeProblem, reason: string) => {
@@ -99,9 +109,11 @@ export const useQrPayCodeReader = () => {
 
   const runDecode = useCallback(
     async (code: QRMerchantPayment, currency?: string) => {
+      const read = ++current.current;
       setState({ kind: 'reading' });
       try {
         const result = await decode.mutateAsync({ qrCode: code.raw, currency });
+        if (read !== current.current) return;
         setDecode(result);
         track(TRACKING_EVENTS.QR_PAY_CODE_SCANNED, {
           format: code.format,
@@ -114,10 +126,11 @@ export const useQrPayCodeReader = () => {
         );
         setState({ kind: 'scanning' });
       } catch (error) {
+        if (read !== current.current) return;
         const { problem, reason } = problemFor(error);
         reject(code, problem, reason);
       } finally {
-        busy.current = false;
+        if (read === current.current) busy.current = false;
       }
     },
     [decode, reject, setDecode, setModal],
@@ -127,6 +140,7 @@ export const useQrPayCodeReader = () => {
     async (code: QRMerchantPayment) => {
       if (busy.current) return;
       busy.current = true;
+      const read = current.current;
       setState({ kind: 'reading' });
 
       let config: QrPayConfig | undefined;
@@ -135,6 +149,8 @@ export const useQrPayCodeReader = () => {
       } catch {
         // The server decides without it: the decode refuses what isn't open.
       }
+      // Closed while the config loaded.
+      if (read !== current.current) return;
       const open = config?.currencies.map(entry => entry.currency.toUpperCase());
 
       if (code.format === 'emvco') {
@@ -193,5 +209,11 @@ export const useQrPayCodeReader = () => {
     setState({ kind: 'scanning' });
   }, []);
 
-  return { state, readCode, chooseCurrency, retry, scanAgain };
+  /** The scanner is closing: whatever is being read is dropped. */
+  const cancel = useCallback(() => {
+    current.current += 1;
+    busy.current = false;
+  }, []);
+
+  return { state, readCode, chooseCurrency, retry, scanAgain, cancel };
 };

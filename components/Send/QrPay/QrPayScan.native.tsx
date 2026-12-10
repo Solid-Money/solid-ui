@@ -30,7 +30,7 @@ import { useSendStore } from '@/store/useSendStore';
 const QrPayScan: React.FC = () => {
   const [permission, requestPermission] = useCameraPermissions();
   const setModal = useSendStore(state => state.setModal);
-  const { state, readCode, chooseCurrency, retry, scanAgain } = useQrPayCodeReader();
+  const { state, readCode, chooseCurrency, retry, scanAgain, cancel } = useQrPayCodeReader();
 
   const { handleBarcodeScan, flashEnabled, toggleFlash } = useQRScanner({
     mode: 'merchant',
@@ -39,9 +39,10 @@ const QrPayScan: React.FC = () => {
   });
 
   const handleClose = useCallback(() => {
+    cancel();
     useQrPayStore.getState().reset();
     setModal(useSendStore.getState().recipientModal);
-  }, [setModal]);
+  }, [cancel, setModal]);
 
   const handleScanAgain = useCallback(() => {
     // The same code inside the duplicate window would otherwise be ignored.

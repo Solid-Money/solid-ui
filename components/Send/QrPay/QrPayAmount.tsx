@@ -95,6 +95,7 @@ export const QrPayAmount = () => {
 
   const handleReview = async () => {
     if (!canReview || !decode) return;
+    const { decodeId } = decode;
     setChecking(true);
     try {
       // The price on screen may be close to running out; Review counts down
@@ -102,9 +103,13 @@ export const QrPayAmount = () => {
       let reviewed: QrPayQuote = live;
       if (quoteSecondsLeft(live.expiresAt) < MIN_QUOTE_SECONDS_FOR_REVIEW) {
         reviewed = await queryClient.fetchQuery({
-          ...qrPayQuoteQuery(decode.decodeId, amount),
+          ...qrPayQuoteQuery(decodeId, amount),
           staleTime: 0,
         });
+        // Priced for what was on screen when Review was pressed: if the amount
+        // was changed, or the code left, meanwhile, this price is for nothing.
+        const now = useQrPayStore.getState();
+        if (now.decode?.decodeId !== decodeId || now.localAmount !== amount) return;
       }
       setQuote(reviewed);
       track(TRACKING_EVENTS.QR_PAY_AMOUNT_SUBMITTED, {

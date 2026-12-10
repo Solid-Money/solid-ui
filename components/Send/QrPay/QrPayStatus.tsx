@@ -12,7 +12,12 @@ import { CHAIN_NAMES } from '@/constants/chains';
 import { SEND_MODAL } from '@/constants/modals';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
-import { reportQrPayFunding, useQrPayment, useQrPayScanAgain } from '@/hooks/useQrPay';
+import {
+  settleQrPayFunding,
+  useApplyQrPayment,
+  useQrPayment,
+  useQrPayScanAgain,
+} from '@/hooks/useQrPay';
 import { track } from '@/lib/analytics';
 import { formatLocalAmount, formatReceiptTime, formatUsdc, qrPayOutcome } from '@/lib/qrPay';
 import { cn } from '@/lib/utils';
@@ -44,8 +49,14 @@ export const QrPayStatus = () => {
   const scanAgain = useQrPayScanAgain();
   const { data: polled } = useQrPayment(stored?.paymentId);
   const payment = polled ?? stored;
+  const applyPayment = useApplyQrPayment();
+  // The transfer this phone sent for it and the backend hasn't got yet: with
+  // its hash, or only its user operation when the wait for the receipt failed.
+  const pending = usePendingQrPayFundingStore(state =>
+    stored?.paymentId ? state.fundings[stored.paymentId] : undefined,
+  );
 
-  const sentFunding = Boolean(localTxHash || payment?.fundingTxHash);
+  const sentFunding = Boolean(localTxHash || payment?.fundingTxHash || pending);
   const outcome: QrPayOutcome = payment ? qrPayOutcome(payment.phase, sentFunding) : 'paying';
 
   // The clock for "taking longer" starts when this screen first shows.
@@ -81,12 +92,15 @@ export const QrPayStatus = () => {
     }
   }, [outcome, paymentCurrency, paymentId, phase, refundReason, takingLonger]);
 
-  // The backend hasn't got the transfer yet (the first report didn't land, or
-  // the chain hadn't caught up): tell it again while this screen is open. The
-  // reconciler does the same once the drawer is closed.
+  // The backend hasn't got the transfer yet (the first report didn't land, the
+  // chain hadn't caught up, or the receipt never came): find its hash if need
+  // be and tell it again while this screen is open. What the backend answers
+  // goes into the polled payment, so a payment that had timed out and stopped
+  // polling picks up again. The reconciler does the same once the drawer is
+  // closed.
   const lastReport = useRef(0);
   useEffect(() => {
-    if (!payment || !localTxHash) return;
+    if (!payment || !pending) return;
     if (payment.fundingTxHash) {
       usePendingQrPayFundingStore.getState().forget(payment.paymentId);
       return;
@@ -94,8 +108,12 @@ export const QrPayStatus = () => {
     if (payment.phase !== 'awaiting_funds' && payment.phase !== 'expired') return;
     if (Date.now() - lastReport.current < REPORT_AGAIN_MS) return;
     lastReport.current = Date.now();
-    reportQrPayFunding(payment.paymentId, localTxHash).catch(() => undefined);
-  }, [payment, localTxHash]);
+    settleQrPayFunding(pending)
+      .then(updated => {
+        if (updated) applyPayment(updated);
+      })
+      .catch(() => undefined);
+  }, [applyPayment, payment, pending]);
 
   const close = () => {
     reset();
