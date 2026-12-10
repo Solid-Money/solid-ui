@@ -2336,6 +2336,18 @@ export enum CashbackType {
   SubscriptionDiscount = 'SubscriptionDiscount',
 }
 
+/** A per-purchase cashback limit: cashback on the first `amount` of each purchase. */
+export interface RewardsCashbackPurchaseLimit {
+  amount: number;
+  currency: CashbackCurrency;
+  /**
+   * ISO. Set while the limit does not reach this cardholder yet — its start,
+   * or the end of a paid member's exemption — so the app can say so ahead.
+   * Absent once it does.
+   */
+  startsAt?: string;
+}
+
 export interface Cashback {
   _id: string;
   transactionId: string;
@@ -2432,6 +2444,17 @@ export interface Cashback {
    * part of the purchase earned.
    */
   cashbackBand?: CashbackRowBand;
+  /**
+   * The part of the purchase that earns cashback, in the row's own currency
+   * (`"500.00"` of a $2,000 purchase), when a per-purchase limit cut it.
+   * Absent when the whole purchase earns.
+   *
+   * `fiatAmount` stays the whole purchase, and {@link cashbackPercentage} is
+   * the earning rate scaled to it (rate × eligible ÷ amount), so amounts need
+   * nothing from here. What the receipt quotes as the rate is the earning
+   * rate — see `limitedPurchaseOf`.
+   */
+  cashbackEligibleAmount?: string;
   createdAt: string;
 }
 
@@ -2683,6 +2706,12 @@ export interface RewardsUserData {
    * instead. Absent on older backends.
    */
   onCashbackBands?: boolean;
+  /**
+   * Present when this cardholder's purchases are limited, or will be from
+   * `startsAt`: cashback is earned on the first `amount` of each purchase
+   * only, in their cashback currency. Absent otherwise, and on older backends.
+   */
+  cashbackPurchaseLimit?: RewardsCashbackPurchaseLimit;
   /** Whether the user has joined the new rewards program. */
   hasOptedIn?: boolean;
   /** The user's old Solid Points total prior to conversion. */
