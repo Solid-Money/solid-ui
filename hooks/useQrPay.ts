@@ -227,13 +227,20 @@ export const useQrPayEntry = () => {
       live.current = false;
     };
   }, []);
+  const isLive = useCallback(() => live.current, []);
   const navigateIfLive = useCallback(
     (modal: DepositModal) => {
       if (live.current) navigate(modal);
     },
     [navigate],
   );
-  const { handleBuyCryptoPress, isChecking } = useBuyCryptoEntry(navigateIfLive, 'transfi_cashout');
+  // Asked after the status check and after the country lookup, so neither a
+  // drawer step nor the verification screen opens for a screen that closed.
+  const { handleBuyCryptoPress, isChecking } = useBuyCryptoEntry(
+    navigateIfLive,
+    'transfi_cashout',
+    isLive,
+  );
 
   const startQrPay = useCallback(
     async (entry: QrPayEntry) => {

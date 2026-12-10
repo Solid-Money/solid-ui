@@ -112,7 +112,11 @@ export function parseEmvcoQr(raw: string): EmvcoQrFields | undefined {
  * rather than paid in the country's.
  */
 export function qrPayCurrencyFor(fields: EmvcoQrFields): string | undefined {
-  if (fields.currencyNumeric) return QR_PAY_CURRENCY_BY_NUMERIC[fields.currencyNumeric];
+  // Present but empty ("5300") names no currency we know: refused, not
+  // replaced by the country's.
+  if (fields.currencyNumeric !== undefined) {
+    return QR_PAY_CURRENCY_BY_NUMERIC[fields.currencyNumeric];
+  }
   return fields.countryCode ? QR_PAY_CURRENCY_BY_COUNTRY[fields.countryCode] : undefined;
 }
 

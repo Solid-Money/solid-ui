@@ -79,6 +79,17 @@ describe('parseEmvcoQr', () => {
     expect(qrPayCurrencyFor(parseEmvcoQr(code)!)).toBeUndefined();
   });
 
+  it('does not read an empty currency tag as no currency', () => {
+    const code = buildCode([
+      ['00', '01'],
+      ['53', ''],
+      ['58', 'BR'],
+    ]);
+    const fields = parseEmvcoQr(code)!;
+    expect(fields.currencyNumeric).toBe('');
+    expect(qrPayCurrencyFor(fields)).toBeUndefined();
+  });
+
   it('falls back to the merchant country when the code names no currency', () => {
     const code = buildCode([
       ['00', '01'],
