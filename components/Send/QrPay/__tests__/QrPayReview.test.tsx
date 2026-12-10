@@ -316,6 +316,32 @@ it('holds a new payment while an earlier one may still be going through', async 
   );
 });
 
+it('shows an earlier payment that turned out to have gone through, before sending anything', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  const earlier = payment({ paymentId: 'pay-0', merchantName: 'Toko Lama', phase: 'funded' });
+  mockState.start.mockResolvedValue({ kind: 'paid', payment: earlier });
+  render();
+  await pressPay();
+  expect(mockState.send).not.toHaveBeenCalled();
+  expect(mockState.applyPayment).toHaveBeenCalledWith(earlier);
+  expect(mockState.showFailureSheet).toHaveBeenCalledWith(
+    expect.objectContaining({ message: expect.stringContaining('Toko Lama went through') }),
+    expect.objectContaining({ onRetry: expect.any(Function) }),
+  );
+  // The flow keeps its own payment.
+  expect(useQrPayStore.getState().payment?.paymentId).toBe('pay-1');
+});
+
+it('follows this payment when its own earlier transfer turns out to have paid it', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.start.mockResolvedValue({ kind: 'paid', payment: payment({ phase: 'funded' }) });
+  render();
+  await pressPay();
+  expect(mockState.send).not.toHaveBeenCalled();
+  expect(useQrPayStore.getState().payment?.phase).toBe('funded');
+  expect(mockState.setModal).toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
+});
+
 it('offers a retry for a failure before the transfer was handed over', async () => {
   mockState.createPayment.mockResolvedValue(payment());
   mockState.send.mockRejectedValue(new Error('TOTP verification failed'));

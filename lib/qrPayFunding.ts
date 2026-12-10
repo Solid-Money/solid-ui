@@ -224,8 +224,13 @@ export const settleQrPayFunding = async (
 export type QrPayFundingStart =
   /** Send with this nonce, and find the transfer from this block if its answer is lost. */
   | { kind: 'ready'; block: string; nonce: bigint }
-  /** An earlier transfer from this Safe on this chain may have gone out, and isn't settled yet. */
+  /**
+   * An earlier transfer from this Safe on this chain may have gone out, or
+   * has, and the backend doesn't have it yet.
+   */
   | { kind: 'held' }
+  /** An earlier transfer turned out, just now, to pay this payment: shown before another is sent. */
+  | { kind: 'paid'; payment: QrPayPayment }
   /** The chain couldn't be read: nothing may be sent without it. */
   | { kind: 'unreachable' };
 
@@ -233,12 +238,14 @@ export type QrPayFundingStart =
  * What a new transfer from `sender` on `chainId` is sent with, read just
  * before it is: the latest block and the Safe's next EntryPoint nonce.
  *
- * An earlier transfer whose outcome isn't known holds it back while its nonce
- * has been used by an operation not yet identified — it may be in a block
- * already, and paying again would pay twice. Such a record is settled here
- * first; only one still unresolved after that holds. One whose nonce is
- * still unused doesn't: the new transfer is sent with that same nonce, so at
- * most one of the two can ever be included.
+ * An earlier transfer the backend doesn't have yet holds it back while it may
+ * be in a block — a transfer found but not reported, or one whose nonce has
+ * been used by an operation not yet identified — since paying again could pay
+ * twice. Such a record is settled here first: one still there after that
+ * holds; one the backend just took as its payment's funding is returned, to
+ * be shown before anything else is sent. One whose nonce is still unused
+ * doesn't hold: the new transfer is sent with that same nonce, so at most one
+ * of the two can ever be included.
  */
 export const startQrPayFunding = async (
   chainId: number,
@@ -261,20 +268,18 @@ export const startQrPayFunding = async (
   }
   const earlier = Object.values(usePendingQrPayFundingStore.getState().fundings).filter(
     funding =>
-      !funding.txHash &&
       funding.chainId === chainId &&
-      funding.nonce !== undefined &&
       funding.sender?.toLowerCase() === sender.toLowerCase() &&
-      BigInt(funding.nonce) < nonce,
+      (Boolean(funding.txHash) || (funding.nonce !== undefined && BigInt(funding.nonce) < nonce)),
   );
-  await Promise.all(
+  const settled = await Promise.all(
     earlier.map(funding =>
       settleQrPayFunding(funding, now, { force: true }).catch(() => undefined),
     ),
   );
   const left = usePendingQrPayFundingStore.getState().fundings;
-  if (earlier.some(funding => left[funding.paymentId] && !left[funding.paymentId].txHash)) {
-    return { kind: 'held' };
-  }
+  if (earlier.some(funding => left[funding.paymentId])) return { kind: 'held' };
+  const paid = settled.find((payment): payment is QrPayPayment => payment !== undefined);
+  if (paid) return { kind: 'paid', payment: paid };
   return { kind: 'ready', block: block.toString(), nonce };
 };

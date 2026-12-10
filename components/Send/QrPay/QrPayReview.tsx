@@ -366,6 +366,30 @@ export const QrPayReview = () => {
       setStage('idle');
       return;
     }
+    // An earlier transfer turned out to have paid: shown before anything else
+    // is sent. Paying anyway is the user's choice, from the sheet.
+    if (start.kind === 'paid') {
+      setStage('idle');
+      applyPayment(start.payment);
+      if (start.payment.paymentId === payment.paymentId) {
+        setPayment(start.payment);
+        setModal(SEND_MODAL.OPEN_QR_PAY_STATUS);
+        return;
+      }
+      const earlier = start.payment;
+      void showFailureSheet(
+        new QrPayInstructionsError(
+          `Your earlier payment of ${formatLocalAmount(earlier.localAmount, earlier.currency)} to ${earlier.merchantName || 'a merchant'} went through. Nothing was sent now — check Activity before you pay again.`,
+        ),
+        {
+          action: 'qr_pay',
+          title: 'Earlier payment went through',
+          details: { amount: quote.usdcAmount, token: 'USDC' },
+          onRetry: () => void handlePay(),
+        },
+      );
+      return;
+    }
     if (start.kind !== 'ready') {
       setStage('idle');
       void showFailureSheet(

@@ -365,15 +365,35 @@ describe('startQrPayFunding', () => {
     expect(mockSubmit).not.toHaveBeenCalled();
   });
 
-  it('settles that earlier transfer first, and goes ahead once it is', async () => {
+  it('settles that earlier transfer first, and shows the payment it turned out to fund', async () => {
     remember(handedOver());
     mockGetNonce.mockResolvedValue(8n);
     mockGetEvents.mockResolvedValue(usedBy(OTHER_OP, true));
+    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual({
+      kind: 'paid',
+      payment: expect.objectContaining({ paymentId: 'pay-1', phase: 'funded' }),
+    });
+    expect(mockSubmit).toHaveBeenCalledWith('pay-1', TX_HASH);
+    expect(stored()).toBeUndefined();
+  });
+
+  it('goes ahead once the backend says that transfer paid nothing of its', async () => {
+    remember(handedOver());
+    mockGetNonce.mockResolvedValue(8n);
+    mockGetEvents.mockResolvedValue(usedBy(OTHER_OP, true));
+    mockSubmit.mockRejectedValue(refusal(TRANSFI_ERROR_CODE.QR_PAY_FUNDING_NOT_FOUND, 400));
     await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual(
       expect.objectContaining({ kind: 'ready', nonce: 8n }),
     );
-    expect(mockSubmit).toHaveBeenCalledWith('pay-1', TX_HASH);
     expect(stored()).toBeUndefined();
+  });
+
+  it('holds while a known transfer can’t be reported yet', async () => {
+    remember(handedOver({ txHash: TX_HASH }));
+    mockGetNonce.mockResolvedValue(8n);
+    mockSubmit.mockRejectedValue(new TypeError('Network request failed'));
+    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual({ kind: 'held' });
+    expect(stored()).toEqual(expect.objectContaining({ txHash: TX_HASH }));
   });
 
   it('ignores records from another network', async () => {
