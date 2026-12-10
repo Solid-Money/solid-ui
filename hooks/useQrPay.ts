@@ -26,7 +26,7 @@ import { useSendStore } from '@/store/useSendStore';
 
 import type { DepositModal, QrPayPayment } from '@/lib/types';
 
-export { reportQrPayFunding, settleQrPayFunding } from '@/lib/qrPayFunding';
+export { qrPayFundingBlock, reportQrPayFunding, settleQrPayFunding } from '@/lib/qrPayFunding';
 
 export const QR_PAY_CONFIG_KEY = 'qrPayConfig';
 export const QR_PAY_QUOTE_KEY = 'qrPayQuote';

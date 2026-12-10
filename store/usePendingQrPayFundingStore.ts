@@ -15,13 +15,21 @@ import mmkvStorage from '@/lib/mmvkStorage';
  * launch (or the next foreground) finish the job.
  *
  * It goes only when the backend has the hash, or refuses it for good — never
- * on age alone while it holds a hash: that hash may be the only copy. A record
- * with no hash goes once the user operation is known to have sent nothing.
+ * on age: a hash may be the only copy, and a user operation can land for as
+ * long as its nonce is unused. A record with no hash goes once its operation
+ * is known to have sent nothing: it reverted, or its nonce was used by
+ * another.
  */
 export interface PendingQrPayFunding {
   paymentId: string;
   /** The user operation sending the USDC, known as soon as it is broadcast. */
   userOpHash?: string;
+  /** The Safe that sent it. */
+  sender?: string;
+  /** The EntryPoint nonce it was sent with, as a decimal string. */
+  nonce?: string;
+  /** A block from before it was sent: where to look for it on the chain. */
+  block?: string;
   /** The transfer's on-chain hash, once the user operation has landed. */
   txHash?: string;
   /** Whose payment it is: only that account's session can report it. */
@@ -32,11 +40,11 @@ export interface PendingQrPayFunding {
 }
 
 /**
- * A user operation the bundler still has no receipt for after this was
- * dropped: it never sent anything, and its record goes. Base and Fuse make a
- * block every few seconds; half an hour without one is not a slow transfer.
+ * How long a user operation with no receipt is left to the bundler before its
+ * nonce is read off the chain to settle it — and then how often that is done
+ * again while the nonce stays unused.
  */
-export const PENDING_QR_PAY_USER_OP_TTL_MS = 30 * 60 * 1000;
+export const PENDING_QR_PAY_NONCE_CHECK_MS = 2 * 60 * 1000;
 
 interface PendingQrPayFundingState {
   /** By paymentId. */

@@ -28,6 +28,7 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 jest.mock('@/hooks/useCashout', () => ({ useCashoutKycNavigate: () => jest.fn() }));
 jest.mock('@/hooks/useQrPay', () => ({
+  qrPayFundingBlock: () => mockState.block(),
   qrPayQuoteQuery: (decodeId: string, amount: string) => ({ queryKey: [decodeId, amount] }),
   reportQrPayFunding: (...args: unknown[]) => mockState.report(...args),
   useApplyQrPayment: () => mockState.applyPayment,
@@ -55,7 +56,7 @@ jest.mock('@/hooks/useSend', () => ({
 }));
 jest.mock('@/hooks/useUser', () => ({
   __esModule: true,
-  default: () => ({ user: { userId: 'user-1' } }),
+  default: () => ({ user: { userId: 'user-1', safeAddress: SAFE } }),
 }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
 jest.mock('@/lib/errors', () => ({
@@ -81,6 +82,7 @@ jest.mock('@/store/usePendingQrPayFundingStore', () => ({
 const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const FUSE_USDC = '0xc6Bc407706B7140EE8Eef2f86F9504651b63e7f9';
 const COLLECT = '0x52908400098527886E0F7030069857D2E4169EE7';
+const SAFE = '0x1111111111111111111111111111111111111111';
 const TX_HASH = `0x${'ab'.repeat(32)}`;
 const USER_OP_HASH = `0x${'cd'.repeat(32)}`;
 
@@ -89,6 +91,7 @@ const mockState: {
   chains: { chainId: number; tokenAddress?: string; balanceWei?: bigint }[];
   fetchQuery: jest.Mock;
   report: jest.Mock;
+  block: jest.Mock;
   applyPayment: jest.Mock;
   createPayment: jest.Mock;
   send: jest.Mock;
@@ -103,6 +106,7 @@ const mockState: {
   chains: [],
   fetchQuery: jest.fn(),
   report: jest.fn(),
+  block: jest.fn(),
   applyPayment: jest.fn(),
   createPayment: jest.fn(),
   send: jest.fn(),
@@ -172,6 +176,7 @@ beforeEach(() => {
   ];
   mockState.report.mockResolvedValue(payment({ phase: 'funded', fundingTxHash: TX_HASH }));
   mockState.send.mockResolvedValue({ transactionHash: TX_HASH });
+  mockState.block.mockResolvedValue('1000');
   const store = useQrPayStore.getState();
   store.reset();
   store.setDecode({
@@ -244,7 +249,7 @@ it('keeps the user operation before the receipt, so a lost receipt can still be 
   mockState.createPayment.mockResolvedValue(payment());
   mockState.send.mockImplementation(
     async (_amount: string, _to: string, _activity: unknown, options: any) => {
-      options.onUserOpHash(USER_OP_HASH);
+      options.onUserOpHash(USER_OP_HASH, 7n);
       throw new Error('receipt wait failed');
     },
   );
@@ -252,13 +257,96 @@ it('keeps the user operation before the receipt, so a lost receipt can still be 
   render();
   await pressPay();
 
+  // With what settling it by the Safe's nonce takes, should the receipt never come.
   expect(mockState.remember).toHaveBeenCalledWith(
-    expect.objectContaining({ paymentId: 'pay-1', userOpHash: USER_OP_HASH, userId: 'user-1' }),
+    expect.objectContaining({
+      paymentId: 'pay-1',
+      userOpHash: USER_OP_HASH,
+      userId: 'user-1',
+      sender: SAFE,
+      nonce: '7',
+      block: '1000',
+    }),
   );
   // It may land: the status screen follows it, and Pay is never offered again.
   expect(mockState.setModal).toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
   expect(mockState.showFailureSheet).not.toHaveBeenCalled();
   expect(mockState.send).toHaveBeenCalledTimes(1);
+});
+
+it('sends nothing when the network can’t be read first, and offers a retry', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.block.mockResolvedValue(undefined);
+  render();
+  await pressPay();
+  expect(mockState.send).not.toHaveBeenCalled();
+  expect(mockState.showFailureSheet).toHaveBeenCalledWith(
+    expect.objectContaining({ message: expect.stringContaining('Nothing was sent') }),
+    expect.objectContaining({ title: 'Payment not sent', onRetry: expect.any(Function) }),
+  );
+});
+
+it('doesn’t reopen Status when Review was discarded while the transfer went out', async () => {
+  let land: (value: { transactionHash: string }) => void = () => undefined;
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.send.mockReturnValue(new Promise(resolve => (land = resolve)));
+  render();
+  let pressed: Promise<void> | undefined;
+  await act(async () => {
+    pressed = payButton().props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  act(() => useQrPayStore.getState().reset());
+  await act(async () => {
+    land({ transactionHash: TX_HASH });
+    await pressed;
+  });
+  // Still recorded and reported, but no screen is reopened for a flow that is gone.
+  expect(mockState.remember).toHaveBeenCalledWith(expect.objectContaining({ txHash: TX_HASH }));
+  expect(mockState.report).toHaveBeenCalled();
+  expect(mockState.setModal).not.toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
+  expect(useQrPayStore.getState().fundingTxHash).toBeUndefined();
+});
+
+it('leaves a newer payment alone when an earlier one’s report comes back late', async () => {
+  let answer: (value: QrPayPayment) => void = () => undefined;
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.report.mockReturnValue(new Promise(resolve => (answer = resolve)));
+  render();
+  await pressPay();
+  // Another payment has started by the time the first report returns.
+  act(() => useQrPayStore.getState().setPayment(payment({ paymentId: 'pay-2' })));
+  await act(async () => {
+    answer(payment({ phase: 'funded', fundingTxHash: TX_HASH }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(mockState.applyPayment).toHaveBeenCalledWith(
+    expect.objectContaining({ paymentId: 'pay-1', phase: 'funded' }),
+  );
+  expect(useQrPayStore.getState().payment?.paymentId).toBe('pay-2');
+});
+
+it('drops a refreshed price for a code that is no longer on Review', async () => {
+  let price: (value: QrPayQuote) => void = () => undefined;
+  mockState.fetchQuery.mockReturnValue(new Promise(resolve => (price = resolve)));
+  useQrPayStore
+    .getState()
+    .setQuote(quote({ expiresAt: new Date(Date.now() - 1000).toISOString() }));
+  render();
+  // Review is left and another code scanned while the refresh is out.
+  act(() =>
+    useQrPayStore.getState().setDecode({
+      decodeId: 'dec-2',
+      currency: 'IDR',
+      rail: 'QRIS',
+      merchantName: 'Toko Lain',
+    }),
+  );
+  await act(async () => {
+    price(quote({ quoteId: 'quote-old' }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(useQrPayStore.getState().quote).toBeNull();
 });
 
 it('signs nothing for a payment opened after Review was discarded', async () => {

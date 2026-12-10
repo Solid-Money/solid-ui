@@ -5,21 +5,25 @@
  * status screen and the reconciler (for whatever those left behind).
  */
 
+import { getAccountNonce } from 'permissionless/actions';
+import { entryPoint07Abi, entryPoint07Address } from 'viem/account-abstraction';
+
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
 import { submitQrPayFunding } from '@/lib/api';
 import { pimlicoClient } from '@/lib/pimlico';
 import { TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
 import { withRefreshToken } from '@/lib/utils';
+import { publicClient } from '@/lib/wagmi';
 import {
-  PENDING_QR_PAY_USER_OP_TTL_MS,
+  PENDING_QR_PAY_NONCE_CHECK_MS,
   usePendingQrPayFundingStore,
 } from '@/store/usePendingQrPayFundingStore';
 import { useUserStore } from '@/store/useUserStore';
 
 import type { QrPayPayment } from '@/lib/types';
 import type { PendingQrPayFunding } from '@/store/usePendingQrPayFundingStore';
-import type { UserOperationReceipt } from 'viem/account-abstraction';
+import type { Address } from 'viem';
 
 /** The account whose session the next request goes out under. */
 export const selectedQrPayUserId = (): string | undefined =>
@@ -86,30 +90,92 @@ const isReceiptNotFound = (error: unknown): boolean => {
   return false;
 };
 
+/** The latest block, as a string, or undefined if it couldn't be read. Taken just before a send. */
+export const qrPayFundingBlock = async (chainId: number): Promise<string | undefined> => {
+  try {
+    return (await publicClient(chainId).getBlockNumber()).toString();
+  } catch {
+    return undefined;
+  }
+};
+
+/** When each record was last settled by its nonce, so the chain isn't read every run. */
+const lastNonceCheck = new Map<string, number>();
+
+/**
+ * A user operation the bundler has no receipt for, settled by the Safe's
+ * nonce — a missing receipt says nothing by itself: the bundler only answers
+ * for operations it remembers, and one with no expiry of ours can land for as
+ * long as its nonce is unused.
+ *
+ * - Not used yet: it can still land. Kept.
+ * - Used: exactly one operation used it, found on the chain from the record's
+ *   block. This one: its hash, or `null` if it reverted. Another: this one can
+ *   never land, and sent nothing.
+ * - Anything unreadable, or the operation not found yet (a node behind the
+ *   one that read the nonce): kept, and asked again later.
+ */
+const settleByNonce = async (
+  funding: PendingQrPayFunding & { userOpHash: string },
+  now: number,
+): Promise<string | null | undefined> => {
+  // Review never sends without these; a record lacking them is kept rather
+  // than forgotten on a guess.
+  if (!funding.sender || funding.nonce === undefined || funding.block === undefined) {
+    return undefined;
+  }
+  if (now - funding.sentAt < PENDING_QR_PAY_NONCE_CHECK_MS) return undefined;
+  const last = lastNonceCheck.get(funding.paymentId);
+  if (last !== undefined && now - last < PENDING_QR_PAY_NONCE_CHECK_MS) return undefined;
+  lastNonceCheck.set(funding.paymentId, now);
+
+  const client = publicClient(funding.chainId);
+  const sender = funding.sender as Address;
+  const nonce = BigInt(funding.nonce);
+  try {
+    const current = await getAccountNonce(client, {
+      address: sender,
+      entryPointAddress: entryPoint07Address,
+    });
+    if (current <= nonce) return undefined;
+    const events = await client.getContractEvents({
+      address: entryPoint07Address,
+      abi: entryPoint07Abi,
+      eventName: 'UserOperationEvent',
+      args: { sender },
+      fromBlock: BigInt(funding.block),
+      toBlock: 'latest',
+    });
+    const used = events.find(({ args }) => args.nonce === nonce);
+    if (!used?.args.userOpHash || used.args.success === undefined) return undefined;
+    if (used.args.userOpHash.toLowerCase() !== funding.userOpHash.toLowerCase()) return null;
+    return used.args.success ? used.transactionHash : null;
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * The transfer's hash for a record: the one it has, or its user operation's
- * once that has landed. `null` when the operation sent nothing (it reverted,
- * or never landed); `undefined` while that isn't known yet.
+ * once that has landed. `null` when the operation is known to have sent
+ * nothing; `undefined` while that isn't known yet.
  */
 const transferHashFor = async (
   funding: PendingQrPayFunding,
   now: number,
 ): Promise<string | null | undefined> => {
   if (funding.txHash) return funding.txHash;
-  if (!funding.userOpHash) return null;
-  let receipt: UserOperationReceipt;
+  if (!funding.userOpHash) return undefined;
   try {
-    receipt = await pimlicoClient(funding.chainId).getUserOperationReceipt({
+    const receipt = await pimlicoClient(funding.chainId).getUserOperationReceipt({
       hash: funding.userOpHash as `0x${string}`,
     });
+    return receipt.success ? receipt.receipt.transactionHash : null;
   } catch (error) {
-    if (isReceiptNotFound(error) && now - funding.sentAt > PENDING_QR_PAY_USER_OP_TTL_MS) {
-      return null;
-    }
-    // Not mined yet, or the bundler couldn't be reached: ask again later.
-    return undefined;
+    // The bundler couldn't be reached: ask again later.
+    if (!isReceiptNotFound(error)) return undefined;
   }
-  return receipt.success ? receipt.receipt.transactionHash : null;
+  return settleByNonce({ ...funding, userOpHash: funding.userOpHash }, now);
 };
 
 /**
@@ -127,6 +193,7 @@ export const settleQrPayFunding = async (
   const txHash = await transferHashFor(funding, now);
   const store = usePendingQrPayFundingStore.getState();
   if (txHash === null) {
+    lastNonceCheck.delete(funding.paymentId);
     store.forget(funding.paymentId);
     return undefined;
   }

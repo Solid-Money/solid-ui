@@ -42,10 +42,11 @@ export type SendActivityOverride = {
 
 type SendOptions = {
   /**
-   * Called once the transfer is broadcast, before its receipt: from here on it
-   * may land even if waiting for the receipt fails.
+   * Called once the transfer is broadcast, before its receipt, with the
+   * EntryPoint nonce it was sent with: from here on it may land even if
+   * waiting for the receipt fails, for as long as that nonce is unused.
    */
-  onUserOpHash?: (userOpHash: `0x${string}`) => void;
+  onUserOpHash?: (userOpHash: `0x${string}`, nonce: bigint) => void;
 };
 
 type SendResult = {
@@ -169,9 +170,9 @@ const useSend = ({
             transactions,
             'Send failed',
             chain,
-            userOpHash => {
+            (userOpHash, nonce) => {
               onUserOpHash(userOpHash);
-              options?.onUserOpHash?.(userOpHash);
+              options?.onUserOpHash?.(userOpHash, nonce);
             },
             requiresTotp
               ? async () => {

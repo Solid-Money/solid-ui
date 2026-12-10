@@ -13,6 +13,7 @@ import { DEPOSIT_MODAL, SEND_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useCashoutKycNavigate } from '@/hooks/useCashout';
 import {
+  qrPayFundingBlock,
   qrPayQuoteQuery,
   reportQrPayFunding,
   useApplyQrPayment,
@@ -34,6 +35,7 @@ import {
   formatUsdc,
   isAlreadyFunded,
   pickQrPayChain,
+  QrPayInstructionsError,
   quoteSecondsLeft,
   toUsdcWei,
   USDC_DECIMALS,
@@ -145,13 +147,22 @@ export const QrPayReview = () => {
       reason: 'expired' | 'missing' | 'refused' | 'manual',
     ): Promise<QrPayQuote | undefined> => {
       if (!decode) return undefined;
+      const { decodeId } = decode;
+      const amount = localAmount;
+      // Priced for this code and amount: if Review was left, or another code
+      // scanned, meanwhile, the answer is for a flow that is gone.
+      const stillCurrent = () => {
+        const now = useQrPayStore.getState();
+        return now.decode?.decodeId === decodeId && now.localAmount === amount;
+      };
       const previous = useQrPayStore.getState().quote;
       setStage('pricing');
       try {
         const fresh = await queryClient.fetchQuery({
-          ...qrPayQuoteQuery(decode.decodeId, localAmount),
+          ...qrPayQuoteQuery(decodeId, amount),
           staleTime: 0,
         });
+        if (!stillCurrent()) return undefined;
         setQuote(fresh);
         setNow(Date.now());
         track(TRACKING_EVENTS.QR_PAY_QUOTE_REFRESHED, {
@@ -169,6 +180,7 @@ export const QrPayReview = () => {
         );
         return fresh;
       } catch (error) {
+        if (!stillCurrent()) return undefined;
         const refused = asTransfiError(error);
         // The decode behind the price has gone (they live ten minutes): only a
         // fresh scan of the code can price it again.
@@ -340,18 +352,42 @@ export const QrPayReview = () => {
       return;
     }
 
+    // Read before sending, so the transfer can be found on the chain from here
+    // if its receipt is ever lost. Without it, nothing is sent: a transfer
+    // that couldn't be traced is one that could be lost.
+    setStage('sending');
+    const block = await qrPayFundingBlock(chain.chainId);
+    if (!stillOurs()) {
+      setStage('idle');
+      return;
+    }
+    if (block === undefined) {
+      setStage('idle');
+      void showFailureSheet(
+        new QrPayInstructionsError('We couldn’t reach the network. Nothing was sent — try again.'),
+        {
+          action: 'qr_pay',
+          title: 'Payment not sent',
+          details: { amount: quote.usdcAmount, token: 'USDC' },
+          onRetry: () => void handlePay(),
+        },
+      );
+      return;
+    }
+
     const merchant = payment.merchantName || decode.merchantName || 'merchant';
     const userId = user?.userId;
-    const record = {
-      paymentId: payment.paymentId,
-      userId: userId ?? '',
-      chainId: chain.chainId,
-    };
     // Set once the transfer is broadcast: from then on it may land whatever
     // happens to the wait for its receipt.
     let broadcast = false;
     try {
-      setStage('sending');
+      const record = {
+        paymentId: payment.paymentId,
+        userId: userId ?? '',
+        chainId: chain.chainId,
+        sender: user?.safeAddress,
+        block,
+      };
       const receipt = await send(
         amount,
         payment.collectAddress as Address,
@@ -371,19 +407,21 @@ export const QrPayReview = () => {
         {
           // Kept before the receipt, so a transfer whose receipt never comes
           // (the wait fails, the app is closed) is still found and reported.
-          onUserOpHash: userOpHash => {
+          onUserOpHash: (userOpHash, nonce) => {
             broadcast = true;
             if (userId) {
-              usePendingQrPayFundingStore
-                .getState()
-                .remember({ ...record, userOpHash, sentAt: Date.now() });
+              usePendingQrPayFundingStore.getState().remember({
+                ...record,
+                userOpHash,
+                nonce: nonce.toString(),
+                sentAt: Date.now(),
+              });
             }
           },
         },
       );
       // The on-chain hash, which the backend looks up — not the user operation's.
       const txHash = receipt.transactionHash;
-      setFundingTxHash(txHash);
       if (userId) {
         const pending = usePendingQrPayFundingStore.getState();
         pending.remember({
@@ -399,19 +437,27 @@ export const QrPayReview = () => {
         usdc_amount: Number(amount),
         currency,
       });
-      setStage('idle');
-      setModal(SEND_MODAL.OPEN_QR_PAY_STATUS);
       // Reported in the background; the status screen and the reconciler try
-      // again if this one doesn't land.
+      // again if this one doesn't land. The answer always updates this
+      // payment's polled copy, and the flow's own only while it is still this
+      // payment's — the user may have started another by then.
       if (userId) {
         reportQrPayFunding({ paymentId: payment.paymentId, txHash, userId })
           .then(updated => {
             if (!updated) return;
-            setPayment(updated);
             applyPayment(updated);
+            if (useQrPayStore.getState().payment?.paymentId === updated.paymentId) {
+              setPayment(updated);
+            }
           })
           .catch(() => undefined);
       }
+      setStage('idle');
+      // Review was discarded while the transfer went out: it is recorded, and
+      // the reconciler reports it; there is no flow left to show it in.
+      if (!stillOurs()) return;
+      setFundingTxHash(txHash);
+      setModal(SEND_MODAL.OPEN_QR_PAY_STATUS);
     } catch (error) {
       const userError = toUserError(error, { action: 'qr_pay' });
       track(TRACKING_EVENTS.QR_PAY_FUNDING_FAILED, {
@@ -425,6 +471,10 @@ export const QrPayReview = () => {
         error_message: sanitizeTechnicalMessage(error),
       });
       setStage('idle');
+      // Discarded meanwhile: whatever was broadcast is recorded and the
+      // reconciler sees it through. Nothing is reopened, and no retry is
+      // offered for a flow that is gone.
+      if (!stillOurs()) return;
       // Broadcast, then the wait for its receipt failed: the transfer may well
       // land. The status screen follows the payment, and the transfer is
       // found from its user operation there and by the reconciler. Never

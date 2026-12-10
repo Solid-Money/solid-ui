@@ -1,7 +1,7 @@
 import { reportQrPayFunding, settleQrPayFunding } from '@/lib/qrPayFunding';
 import { TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
 import {
-  PENDING_QR_PAY_USER_OP_TTL_MS,
+  PENDING_QR_PAY_NONCE_CHECK_MS,
   PendingQrPayFunding,
   usePendingQrPayFundingStore,
 } from '@/store/usePendingQrPayFundingStore';
@@ -21,6 +21,19 @@ jest.mock('@/lib/mmvkStorage', () => {
 const mockGetUserOperationReceipt = jest.fn();
 jest.mock('@/lib/pimlico', () => ({
   pimlicoClient: () => ({ getUserOperationReceipt: mockGetUserOperationReceipt }),
+}));
+
+const mockGetNonce = jest.fn();
+jest.mock('permissionless/actions', () => ({
+  getAccountNonce: (_client: unknown, args: unknown) => mockGetNonce(args),
+}));
+
+const mockGetEvents = jest.fn();
+jest.mock('@/lib/wagmi', () => ({
+  publicClient: () => ({
+    getContractEvents: (args: unknown) => mockGetEvents(args),
+    getBlockNumber: async () => 1000n,
+  }),
 }));
 
 const mockSubmit = jest.fn();
@@ -44,6 +57,7 @@ jest.mock('@/lib/analytics', () => ({
   track: (...args: unknown[]) => mockTrack(...args),
 }));
 
+const SAFE = '0x1111111111111111111111111111111111111111';
 const TX_HASH = `0x${'ab'.repeat(32)}`;
 const USER_OP_HASH = `0x${'cd'.repeat(32)}`;
 
@@ -156,26 +170,7 @@ describe('settleQrPayFunding', () => {
     expect(stored()).toBeUndefined();
   });
 
-  it('keeps waiting on a user operation the bundler hasn’t seen yet', async () => {
-    const record = funding({ txHash: undefined, userOpHash: USER_OP_HASH });
-    remember(record);
-    mockGetUserOperationReceipt.mockRejectedValue(notFound());
-    await expect(settleQrPayFunding(record)).resolves.toBeUndefined();
-    expect(stored()).toBeDefined();
-    expect(mockSubmit).not.toHaveBeenCalled();
-  });
-
-  it('drops a user operation that never landed, or reverted: nothing was sent', async () => {
-    const stale = funding({
-      txHash: undefined,
-      userOpHash: USER_OP_HASH,
-      sentAt: Date.now() - PENDING_QR_PAY_USER_OP_TTL_MS - 1000,
-    });
-    remember(stale);
-    mockGetUserOperationReceipt.mockRejectedValue(notFound());
-    await expect(settleQrPayFunding(stale)).resolves.toBeUndefined();
-    expect(stored()).toBeUndefined();
-
+  it('drops a user operation that reverted: nothing was sent', async () => {
     const reverted = funding({ txHash: undefined, userOpHash: USER_OP_HASH });
     remember(reverted);
     mockGetUserOperationReceipt.mockResolvedValue({
@@ -185,5 +180,91 @@ describe('settleQrPayFunding', () => {
     await expect(settleQrPayFunding(reverted)).resolves.toBeUndefined();
     expect(stored()).toBeUndefined();
     expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  describe('with no receipt from the bundler', () => {
+    // Each case at its own time, so the per-record throttle never carries over.
+    let clock = Date.now();
+    const unreceipted = () => {
+      clock += 60 * 60 * 1000;
+      const record = funding({
+        txHash: undefined,
+        userOpHash: USER_OP_HASH,
+        sender: SAFE,
+        nonce: '7',
+        block: '1000',
+        sentAt: clock - PENDING_QR_PAY_NONCE_CHECK_MS - 1000,
+      });
+      remember(record);
+      return record;
+    };
+    const usedBy = (userOpHash: string, success: boolean) => [
+      { args: { nonce: 7n, userOpHash, success }, transactionHash: TX_HASH },
+    ];
+
+    beforeEach(() => mockGetUserOperationReceipt.mockRejectedValue(notFound()));
+
+    it('leaves the chain alone while a receipt can still be on its way', async () => {
+      clock += 60 * 60 * 1000;
+      const fresh = funding({
+        txHash: undefined,
+        userOpHash: USER_OP_HASH,
+        sender: SAFE,
+        nonce: '7',
+        block: '1000',
+        sentAt: clock,
+      });
+      remember(fresh);
+      await expect(settleQrPayFunding(fresh, clock)).resolves.toBeUndefined();
+      expect(mockGetNonce).not.toHaveBeenCalled();
+      expect(stored()).toBeDefined();
+    });
+
+    it('keeps it, however old, while its nonce is unused: it can still land', async () => {
+      const record = unreceipted();
+      mockGetNonce.mockResolvedValue(7n);
+      await expect(settleQrPayFunding(record, clock)).resolves.toBeUndefined();
+      expect(stored()).toBeDefined();
+      expect(mockGetEvents).not.toHaveBeenCalled();
+    });
+
+    it('reports the transfer found on the chain once its nonce is used by it', async () => {
+      const record = unreceipted();
+      mockGetNonce.mockResolvedValue(8n);
+      mockGetEvents.mockResolvedValue(usedBy(USER_OP_HASH, true));
+      await settleQrPayFunding(record, clock);
+      expect(mockGetEvents).toHaveBeenCalledWith(
+        expect.objectContaining({ args: { sender: SAFE }, fromBlock: 1000n }),
+      );
+      expect(mockSubmit).toHaveBeenCalledWith('pay-1', TX_HASH);
+      expect(stored()).toBeUndefined();
+    });
+
+    it('drops it once another operation used its nonce, or it reverted', async () => {
+      let record = unreceipted();
+      mockGetNonce.mockResolvedValue(8n);
+      mockGetEvents.mockResolvedValue(usedBy(`0x${'ef'.repeat(32)}`, true));
+      await expect(settleQrPayFunding(record, clock)).resolves.toBeUndefined();
+      expect(stored()).toBeUndefined();
+
+      record = unreceipted();
+      mockGetEvents.mockResolvedValue(usedBy(USER_OP_HASH, false));
+      await expect(settleQrPayFunding(record, clock)).resolves.toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(mockSubmit).not.toHaveBeenCalled();
+    });
+
+    it('keeps it when the chain can’t say yet', async () => {
+      let record = unreceipted();
+      mockGetNonce.mockResolvedValue(8n);
+      mockGetEvents.mockResolvedValue([]);
+      await expect(settleQrPayFunding(record, clock)).resolves.toBeUndefined();
+      expect(stored()).toBeDefined();
+
+      record = unreceipted();
+      mockGetNonce.mockRejectedValue(new Error('rpc down'));
+      await expect(settleQrPayFunding(record, clock)).resolves.toBeUndefined();
+      expect(stored()).toBeDefined();
+    });
   });
 });
