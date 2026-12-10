@@ -491,9 +491,15 @@ export const QrPayReview = () => {
             // The nonce read above may have been used while TOTP or the
             // wallet was being set up — by the earlier transfer the checks
             // exist for, perhaps. Then nothing is sent with it, and the
-            // checks run again.
+            // checks run again. If it can't be read, nothing is sent either:
+            // a nonce that can't be confirmed may be a stale one.
             const current = await isQrPayNonceCurrent(chain.chainId, sender ?? '', start.nonce);
             if (current === false) throw new QrPayNonceMovedError();
+            if (current !== true) {
+              throw new QrPayInstructionsError(
+                'We couldn’t reach the network. Nothing was sent — try again.',
+              );
+            }
             handedOver = true;
             if (userId) pending.remember({ ...record, sentAt: Date.now() });
           },

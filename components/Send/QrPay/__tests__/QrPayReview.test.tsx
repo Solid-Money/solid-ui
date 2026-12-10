@@ -433,6 +433,27 @@ it('runs the checks again, sending nothing, when the nonce moved before broadcas
   expect(mockState.showFailureSheet).not.toHaveBeenCalled();
 });
 
+it('sends nothing, and offers a retry, when the nonce can’t be confirmed before broadcast', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.nonceCurrent.mockResolvedValue(undefined);
+  mockState.send.mockImplementation(
+    async (_amount: string, _to: string, _activity: unknown, options: any) => {
+      await options.onBeforeBroadcast();
+      return { transactionHash: TX_HASH };
+    },
+  );
+  render();
+  await pressPay();
+  expect(mockState.remember).not.toHaveBeenCalled();
+  expect(mockState.start).toHaveBeenCalledTimes(1);
+  const [error, context] = mockState.showFailureSheet.mock.calls[0];
+  expect(error.message).toContain('Nothing was sent');
+  expect(context).toEqual(
+    expect.objectContaining({ title: 'Payment not sent', onRetry: expect.any(Function) }),
+  );
+  expect(payButton().props.disabled).toBe(false);
+});
+
 it('offers a retry for a failure before the transfer was handed over', async () => {
   mockState.createPayment.mockResolvedValue(payment());
   mockState.send.mockRejectedValue(new Error('TOTP verification failed'));
