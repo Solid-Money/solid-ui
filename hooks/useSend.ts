@@ -49,9 +49,9 @@ type SendOptions = {
   /**
    * Called right before the transfer can reach the bundler (after any TOTP
    * check, before the passkey): from here on, a failure may leave it sent
-   * even if the bundler's answer never arrives.
+   * even if the bundler's answer never arrives. Throwing stops it, unsent.
    */
-  onBeforeBroadcast?: () => void;
+  onBeforeBroadcast?: () => void | Promise<void>;
   /**
    * Called once the transfer is broadcast, before its receipt, with the
    * EntryPoint nonce it was sent with: from here on it may land even if
@@ -194,7 +194,7 @@ const useSend = ({
                       setShowTotpModal(true);
                     });
                   }
-                  options?.onBeforeBroadcast?.();
+                  await options?.onBeforeBroadcast?.();
                 }
               : undefined,
             options?.nonce,

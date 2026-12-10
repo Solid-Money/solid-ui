@@ -13,6 +13,8 @@ import { DEPOSIT_MODAL, SEND_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useCashoutKycNavigate } from '@/hooks/useCashout';
 import {
+  isQrPayNonceCurrent,
+  QrPayNonceMovedError,
   qrPayQuoteQuery,
   reportQrPayFunding,
   startQrPayFunding,
@@ -54,6 +56,7 @@ import { useQrPayStore } from '@/store/useQrPayStore';
 import { useSendStore } from '@/store/useSendStore';
 import { useTransfiStore } from '@/store/useTransfiStore';
 
+import type { QrPayFundingStart } from '@/lib/qrPayFunding';
 import type { QrPayPayment, QrPayQuote } from '@/lib/types';
 import type { Address } from 'viem';
 
@@ -268,7 +271,15 @@ export const QrPayReview = () => {
     });
   };
 
-  const handlePay = async () => {
+  /**
+   * `acknowledged`: the user was told of an earlier payment on another
+   * network that isn't settled, and chose to pay anyway. `rerun`: the checks
+   * before sending are running again because the nonce moved; once only.
+   */
+  const handlePay = async ({
+    acknowledged = false,
+    rerun = false,
+  }: { acknowledged?: boolean; rerun?: boolean } = {}) => {
     if (stage !== 'idle' || unconfirmedSend || !decode || !quote || !chain?.tokenAddress) return;
     setNote(undefined);
 
@@ -359,27 +370,35 @@ export const QrPayReview = () => {
     // and isn't settled yet, holds this one back.
     setStage('sending');
     const sender = user?.safeAddress;
-    const start = sender
+    const start: QrPayFundingStart = sender
       ? await startQrPayFunding(chain.chainId, sender)
-      : ({ kind: 'unreachable' } as const);
+      : { kind: 'unreachable', paid: [] };
     if (!stillOurs()) {
       setStage('idle');
       return;
     }
-    // An earlier transfer turned out to have paid: shown before anything else
-    // is sent. Paying anyway is the user's choice, from the sheet.
-    if (start.kind === 'paid') {
+    // Earlier payments that turned out to have gone through: shown before
+    // anything else is sent, held or not. Paying anyway is the user's choice,
+    // from the sheet.
+    if (start.paid.length > 0) {
       setStage('idle');
-      applyPayment(start.payment);
-      if (start.payment.paymentId === payment.paymentId) {
-        setPayment(start.payment);
+      const { dismissSettled } = usePendingQrPayFundingStore.getState();
+      for (const earlier of start.paid) {
+        applyPayment(earlier);
+        dismissSettled(earlier.paymentId);
+      }
+      const own = start.paid.find(earlier => earlier.paymentId === payment.paymentId);
+      if (own) {
+        setPayment(own);
         setModal(SEND_MODAL.OPEN_QR_PAY_STATUS);
         return;
       }
-      const earlier = start.payment;
+      const [earlier] = start.paid;
+      const more = start.paid.length - 1;
       void showFailureSheet(
         new QrPayInstructionsError(
-          `Your earlier payment of ${formatLocalAmount(earlier.localAmount, earlier.currency)} to ${earlier.merchantName || 'a merchant'} went through. Nothing was sent now — check Activity before you pay again.`,
+          `Your earlier payment of ${formatLocalAmount(earlier.localAmount, earlier.currency)} to ${earlier.merchantName || 'a merchant'}${more > 0 ? ` (and ${more} more)` : ''} went through. Nothing was sent now — check Activity before you pay again.` +
+            (start.kind === 'held' ? ' Another earlier payment is still being confirmed.' : ''),
         ),
         {
           action: 'qr_pay',
@@ -403,6 +422,27 @@ export const QrPayReview = () => {
           title: 'Payment not sent',
           details: { amount: quote.usdcAmount, token: 'USDC' },
           onRetry: () => void handlePay(),
+        },
+      );
+      return;
+    }
+    // One on another network isn't settled: a shared nonce can't keep two
+    // transfers on different chains apart, so the user decides, told first.
+    if (start.elsewhere.length > 0 && !acknowledged) {
+      setStage('idle');
+      const networks = start.elsewhere
+        .map(id => CHAIN_NAMES[id] ?? 'another network')
+        .join(' and ');
+      void showFailureSheet(
+        new QrPayInstructionsError(
+          `An earlier payment on ${networks} may still be going through. If it does, paying now would pay twice — check Activity first.`,
+        ),
+        {
+          action: 'qr_pay',
+          title: 'Earlier payment not confirmed',
+          details: { amount: quote.usdcAmount, token: 'USDC' },
+          onRetry: () => void handlePay({ acknowledged: true }),
+          retryLabel: 'Pay anyway',
         },
       );
       return;
@@ -447,7 +487,13 @@ export const QrPayReview = () => {
           // Kept before the bundler can have it, so a transfer whose answer
           // never comes back is still found by its nonce and reported — and
           // no second payment goes out while it may land.
-          onBeforeBroadcast: () => {
+          onBeforeBroadcast: async () => {
+            // The nonce read above may have been used while TOTP or the
+            // wallet was being set up — by the earlier transfer the checks
+            // exist for, perhaps. Then nothing is sent with it, and the
+            // checks run again.
+            const current = await isQrPayNonceCurrent(chain.chainId, sender ?? '', start.nonce);
+            if (current === false) throw new QrPayNonceMovedError();
             handedOver = true;
             if (userId) pending.remember({ ...record, sentAt: Date.now() });
           },
@@ -521,7 +567,7 @@ export const QrPayReview = () => {
       const nothingSent = !handedOver || userError.nothingSent === true || userError.silent;
       // Then its record goes; one that may have gone out stays, for the
       // reconciler to settle by its nonce whatever happens to this flow.
-      if (nothingSent && !broadcast) {
+      if (handedOver && nothingSent && !broadcast) {
         usePendingQrPayFundingStore.getState().forget(payment.paymentId);
       }
       setStage('idle');
@@ -529,6 +575,12 @@ export const QrPayReview = () => {
       // reconciler sees it through. Nothing is reopened, and no retry is
       // offered for a flow that is gone.
       if (!stillOurs()) return;
+      // The nonce moved before anything was sent: the checks run again, with
+      // the same payment, once.
+      if (error instanceof QrPayNonceMovedError && !rerun) {
+        void handlePay({ acknowledged, rerun: true });
+        return;
+      }
       // Broadcast, then the wait for its receipt failed: the transfer may well
       // land. The status screen follows the payment, and the transfer is
       // found from its user operation there and by the reconciler. Never
@@ -691,7 +743,7 @@ export const QrPayReview = () => {
         variant="brand"
         className="h-12 rounded-xl"
         size="lg"
-        onPress={handlePay}
+        onPress={() => handlePay()}
         disabled={!canPay}
       >
         <View className="flex-row items-center gap-2">

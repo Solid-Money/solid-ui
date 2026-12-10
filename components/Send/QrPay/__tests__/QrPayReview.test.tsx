@@ -28,6 +28,8 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 jest.mock('@/hooks/useCashout', () => ({ useCashoutKycNavigate: () => jest.fn() }));
 jest.mock('@/hooks/useQrPay', () => ({
+  isQrPayNonceCurrent: (...args: unknown[]) => mockState.nonceCurrent(...args),
+  QrPayNonceMovedError: class QrPayNonceMovedError extends Error {},
   qrPayQuoteQuery: (decodeId: string, amount: string) => ({ queryKey: [decodeId, amount] }),
   reportQrPayFunding: (...args: unknown[]) => mockState.report(...args),
   startQrPayFunding: (...args: unknown[]) => mockState.start(...args),
@@ -75,7 +77,12 @@ jest.mock('@/store/useTransfiStore', () => ({
 }));
 jest.mock('@/store/usePendingQrPayFundingStore', () => ({
   usePendingQrPayFundingStore: {
-    getState: () => ({ fundings: {}, remember: mockState.remember, forget: mockState.forget }),
+    getState: () => ({
+      fundings: {},
+      remember: mockState.remember,
+      forget: mockState.forget,
+      dismissSettled: mockState.dismissSettled,
+    }),
   },
 }));
 
@@ -93,6 +100,8 @@ const mockState: {
   report: jest.Mock;
   start: jest.Mock;
   forget: jest.Mock;
+  nonceCurrent: jest.Mock;
+  dismissSettled: jest.Mock;
   applyPayment: jest.Mock;
   createPayment: jest.Mock;
   send: jest.Mock;
@@ -109,6 +118,8 @@ const mockState: {
   report: jest.fn(),
   start: jest.fn(),
   forget: jest.fn(),
+  nonceCurrent: jest.fn(),
+  dismissSettled: jest.fn(),
   applyPayment: jest.fn(),
   createPayment: jest.fn(),
   send: jest.fn(),
@@ -178,7 +189,14 @@ beforeEach(() => {
   ];
   mockState.report.mockResolvedValue(payment({ phase: 'funded', fundingTxHash: TX_HASH }));
   mockState.send.mockResolvedValue({ transactionHash: TX_HASH });
-  mockState.start.mockResolvedValue({ kind: 'ready', block: '1000', nonce: 7n });
+  mockState.start.mockResolvedValue({
+    kind: 'ready',
+    block: '1000',
+    nonce: 7n,
+    elsewhere: [],
+    paid: [],
+  });
+  mockState.nonceCurrent.mockResolvedValue(true);
   const store = useQrPayStore.getState();
   store.reset();
   store.setDecode({
@@ -306,7 +324,7 @@ it('records the transfer before the bundler can have it, so a lost answer still 
 
 it('holds a new payment while an earlier one may still be going through', async () => {
   mockState.createPayment.mockResolvedValue(payment());
-  mockState.start.mockResolvedValue({ kind: 'held' });
+  mockState.start.mockResolvedValue({ kind: 'held', paid: [] });
   render();
   await pressPay();
   expect(mockState.send).not.toHaveBeenCalled();
@@ -319,7 +337,7 @@ it('holds a new payment while an earlier one may still be going through', async 
 it('shows an earlier payment that turned out to have gone through, before sending anything', async () => {
   mockState.createPayment.mockResolvedValue(payment());
   const earlier = payment({ paymentId: 'pay-0', merchantName: 'Toko Lama', phase: 'funded' });
-  mockState.start.mockResolvedValue({ kind: 'paid', payment: earlier });
+  mockState.start.mockResolvedValue({ kind: 'held', paid: [earlier] });
   render();
   await pressPay();
   expect(mockState.send).not.toHaveBeenCalled();
@@ -328,18 +346,82 @@ it('shows an earlier payment that turned out to have gone through, before sendin
     expect.objectContaining({ message: expect.stringContaining('Toko Lama went through') }),
     expect.objectContaining({ onRetry: expect.any(Function) }),
   );
+  // Shown even while another earlier one holds Pay, and only once.
+  expect(mockState.showFailureSheet.mock.calls[0][0].message).toContain(
+    'Another earlier payment is still being confirmed.',
+  );
+  expect(mockState.dismissSettled).toHaveBeenCalledWith('pay-0');
   // The flow keeps its own payment.
   expect(useQrPayStore.getState().payment?.paymentId).toBe('pay-1');
 });
 
 it('follows this payment when its own earlier transfer turns out to have paid it', async () => {
   mockState.createPayment.mockResolvedValue(payment());
-  mockState.start.mockResolvedValue({ kind: 'paid', payment: payment({ phase: 'funded' }) });
+  mockState.start.mockResolvedValue({
+    kind: 'ready',
+    block: '1000',
+    nonce: 7n,
+    elsewhere: [],
+    paid: [payment({ phase: 'funded' })],
+  });
   render();
   await pressPay();
   expect(mockState.send).not.toHaveBeenCalled();
   expect(useQrPayStore.getState().payment?.phase).toBe('funded');
   expect(mockState.setModal).toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
+});
+
+it('tells the user of an unsettled payment on another network, and pays only if they choose to', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.start.mockResolvedValue({
+    kind: 'ready',
+    block: '1000',
+    nonce: 7n,
+    elsewhere: [122],
+    paid: [],
+  });
+  render();
+  await pressPay();
+  expect(mockState.send).not.toHaveBeenCalled();
+  const [error, context] = mockState.showFailureSheet.mock.calls[0];
+  expect(error.message).toContain('An earlier payment on Fuse');
+  expect(context.retryLabel).toBe('Pay anyway');
+
+  await act(async () => {
+    context.onRetry();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(mockState.send).toHaveBeenCalledTimes(1);
+});
+
+it('runs the checks again, sending nothing, when the nonce moved before broadcast', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.nonceCurrent.mockResolvedValueOnce(false);
+  const { QrPayNonceMovedError } = jest.requireMock('@/hooks/useQrPay');
+  mockState.send.mockImplementationOnce(
+    async (_amount: string, _to: string, _activity: unknown, options: any) => {
+      await options.onBeforeBroadcast();
+      return { transactionHash: TX_HASH };
+    },
+  );
+  mockState.send.mockImplementationOnce(
+    async (_amount: string, _to: string, _activity: unknown, options: any) => {
+      await options.onBeforeBroadcast();
+      return { transactionHash: TX_HASH };
+    },
+  );
+  render();
+  await act(async () => {
+    await payButton().props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  // The first try stopped before broadcast, recording nothing; the checks ran
+  // again and the second went out.
+  expect(QrPayNonceMovedError).toBeDefined();
+  expect(mockState.start).toHaveBeenCalledTimes(2);
+  expect(mockState.send).toHaveBeenCalledTimes(2);
+  expect(mockState.remember).toHaveBeenCalledTimes(2);
+  expect(mockState.showFailureSheet).not.toHaveBeenCalled();
 });
 
 it('offers a retry for a failure before the transfer was handed over', async () => {
@@ -358,7 +440,7 @@ it('offers a retry for a failure before the transfer was handed over', async () 
 
 it('sends nothing when the network can’t be read first, and offers a retry', async () => {
   mockState.createPayment.mockResolvedValue(payment());
-  mockState.start.mockResolvedValue({ kind: 'unreachable' });
+  mockState.start.mockResolvedValue({ kind: 'unreachable', paid: [] });
   render();
   await pressPay();
   expect(mockState.send).not.toHaveBeenCalled();

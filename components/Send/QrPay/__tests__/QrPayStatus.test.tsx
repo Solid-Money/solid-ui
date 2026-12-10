@@ -33,8 +33,9 @@ jest.mock('@/store/useSendStore', () => ({
 }));
 jest.mock('@/store/usePendingQrPayFundingStore', () => ({
   usePendingQrPayFundingStore: Object.assign(
-    (selector: (state: any) => unknown) => selector({ fundings: mockState.fundings }),
-    { getState: () => ({ forget: mockState.forget }) },
+    (selector: (state: any) => unknown) =>
+      selector({ fundings: mockState.fundings, settled: mockState.settled }),
+    { getState: () => ({ forget: mockState.forget, dismissSettled: mockState.dismissSettled }) },
   ),
 }));
 
@@ -44,14 +45,18 @@ const USER_OP_HASH = `0x${'cd'.repeat(32)}`;
 const mockState: {
   polled?: QrPayPayment;
   fundings: Record<string, PendingQrPayFunding>;
+  settled: Record<string, unknown>;
   settle: jest.Mock;
   apply: jest.Mock;
   forget: jest.Mock;
+  dismissSettled: jest.Mock;
 } = {
   fundings: {},
+  settled: {},
   settle: jest.fn(),
   apply: jest.fn(),
   forget: jest.fn(),
+  dismissSettled: jest.fn(),
 };
 
 /** What the phone remembers about a transfer it sent for pay-1. */
@@ -104,6 +109,7 @@ beforeEach(() => {
   mockState.settle.mockResolvedValue(undefined);
   mockState.polled = undefined;
   mockState.fundings = {};
+  mockState.settled = {};
   const store = useQrPayStore.getState();
   store.reset();
   store.setDecode({
@@ -171,6 +177,13 @@ it('forgets the pending report once the backend has the transfer', () => {
   render();
   expect(mockState.settle).not.toHaveBeenCalled();
   expect(mockState.forget).toHaveBeenCalledWith('pay-1');
+});
+
+it('takes a payment settled away from it as shown', () => {
+  mockState.settled = { 'pay-1': { paymentId: 'pay-1' } };
+  mockState.polled = payment({ phase: 'funded', fundingTxHash: TX_HASH });
+  render();
+  expect(mockState.dismissSettled).toHaveBeenCalledWith('pay-1');
 });
 
 it('shows a receipt the cashier can check once paid', () => {

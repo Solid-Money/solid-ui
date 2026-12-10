@@ -98,6 +98,17 @@ export const QrPayStatus = () => {
   // goes into the polled payment, so a payment that had timed out and stopped
   // polling picks up again. The reconciler does the same once the drawer is
   // closed.
+  // Shown here: a payment settled as paid away from this screen needn't be
+  // announced again before the next one.
+  const settledHere = usePendingQrPayFundingStore(state =>
+    stored?.paymentId ? Boolean(state.settled[stored.paymentId]) : false,
+  );
+  useEffect(() => {
+    if (settledHere && stored?.paymentId) {
+      usePendingQrPayFundingStore.getState().dismissSettled(stored.paymentId);
+    }
+  }, [settledHere, stored?.paymentId]);
+
   const lastReport = useRef(0);
   useEffect(() => {
     if (!payment || !pending) return;

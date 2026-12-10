@@ -86,7 +86,7 @@ const notFound = () =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockSelected.userId = 'user-1';
-  usePendingQrPayFundingStore.setState({ fundings: {} });
+  usePendingQrPayFundingStore.setState({ fundings: {}, settled: {} });
   mockSubmit.mockResolvedValue({ paymentId: 'pay-1', phase: 'funded' });
 });
 
@@ -339,12 +339,14 @@ describe('startQrPayFunding', () => {
       kind: 'ready',
       block: '1000',
       nonce: 7n,
+      elsewhere: [],
+      paid: [],
     });
   });
 
   it('sends nothing when the chain can’t be read', async () => {
     mockGetNonce.mockRejectedValue(new Error('rpc down'));
-    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual({ kind: 'unreachable' });
+    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual({ kind: 'unreachable', paid: [] });
   });
 
   it('doesn’t hold for an earlier transfer whose nonce is unused: the new one takes the same nonce', async () => {
@@ -360,7 +362,7 @@ describe('startQrPayFunding', () => {
     remember(handedOver());
     mockGetNonce.mockResolvedValue(8n);
     mockGetEvents.mockResolvedValue([]);
-    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual({ kind: 'held' });
+    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual({ kind: 'held', paid: [] });
     expect(stored()).toBeDefined();
     expect(mockSubmit).not.toHaveBeenCalled();
   });
@@ -369,10 +371,12 @@ describe('startQrPayFunding', () => {
     remember(handedOver());
     mockGetNonce.mockResolvedValue(8n);
     mockGetEvents.mockResolvedValue(usedBy(OTHER_OP, true));
-    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual({
-      kind: 'paid',
-      payment: expect.objectContaining({ paymentId: 'pay-1', phase: 'funded' }),
-    });
+    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual(
+      expect.objectContaining({
+        kind: 'ready',
+        paid: [expect.objectContaining({ paymentId: 'pay-1', phase: 'funded' })],
+      }),
+    );
     expect(mockSubmit).toHaveBeenCalledWith('pay-1', TX_HASH);
     expect(stored()).toBeUndefined();
   });
@@ -392,16 +396,96 @@ describe('startQrPayFunding', () => {
     remember(handedOver({ txHash: TX_HASH }));
     mockGetNonce.mockResolvedValue(8n);
     mockSubmit.mockRejectedValue(new TypeError('Network request failed'));
-    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual({ kind: 'held' });
+    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual({ kind: 'held', paid: [] });
     expect(stored()).toEqual(expect.objectContaining({ txHash: TX_HASH }));
   });
 
-  it('ignores records from another network', async () => {
+  it('names another network’s unsettled transfer, without holding this one', async () => {
     remember(handedOver({ chainId: 122 }));
+    mockGetNonce.mockResolvedValue(7n);
+    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual(
+      expect.objectContaining({ kind: 'ready', elsewhere: [122] }),
+    );
+    expect(stored()).toBeDefined();
+  });
+
+  it('still shows a payment another caller settled first', async () => {
+    remember(funding({ sender: SAFE, nonce: '6', block: '1000' }));
+    await settleQrPayFunding(stored());
+    expect(stored()).toBeUndefined();
     mockGetNonce.mockResolvedValue(8n);
     await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual(
-      expect.objectContaining({ kind: 'ready' }),
+      expect.objectContaining({
+        kind: 'ready',
+        paid: [expect.objectContaining({ paymentId: 'pay-1' })],
+      }),
     );
-    expect(mockGetEvents).not.toHaveBeenCalled();
+  });
+
+  it('shows a paid one while another still holds', async () => {
+    remember(funding({ sender: SAFE, nonce: '5', block: '1000' }));
+    remember(handedOver({ paymentId: 'pay-2' }));
+    mockGetNonce.mockResolvedValue(8n);
+    mockGetEvents.mockResolvedValue([]);
+    await expect(startQrPayFunding(8453, SAFE)).resolves.toEqual({
+      kind: 'held',
+      paid: [expect.objectContaining({ paymentId: 'pay-1' })],
+    });
+  });
+});
+
+describe('settling one record from two places at once', () => {
+  it('reports once, and both get the answer', async () => {
+    remember(funding());
+    let answer: (value: unknown) => void = () => undefined;
+    mockSubmit.mockReturnValue(new Promise(resolve => (answer = resolve)));
+    const first = settleQrPayFunding(funding());
+    const second = settleQrPayFunding(funding());
+    answer({ paymentId: 'pay-1', phase: 'funded' });
+    await expect(first).resolves.toEqual(expect.objectContaining({ phase: 'funded' }));
+    await expect(second).resolves.toEqual(expect.objectContaining({ phase: 'funded' }));
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(usePendingQrPayFundingStore.getState().settled['pay-1']).toBeDefined();
+  });
+
+  it('keeps no settled answer for a report made right after sending', async () => {
+    remember(funding());
+    await reportQrPayFunding(funding() as Required<PendingQrPayFunding>);
+    expect(usePendingQrPayFundingStore.getState().settled).toEqual({});
+  });
+});
+
+describe('a transaction found by nonce alone', () => {
+  it('is kept as a candidate when it can’t be reported yet', async () => {
+    const record = handedOver();
+    remember(record);
+    mockGetNonce.mockResolvedValue(8n);
+    mockGetEvents.mockResolvedValue(usedBy(OTHER_OP, true));
+    mockSubmit.mockRejectedValue(new TypeError('Network request failed'));
+    await expect(settleQrPayFunding(record, 0, { force: true })).rejects.toBeDefined();
+    expect(stored()).toEqual(expect.objectContaining({ txHash: TX_HASH, candidate: true }));
+  });
+
+  it('never rules out another record that used the same nonce', async () => {
+    remember(handedOver({ txHash: TX_HASH, candidate: true }));
+    const other = handedOver({ paymentId: 'pay-2' });
+    remember(other);
+    mockGetNonce.mockResolvedValue(8n);
+    mockGetEvents.mockResolvedValue(usedBy(OTHER_OP, true));
+    await settleQrPayFunding(other, 0, { force: true });
+    expect(mockSubmit).toHaveBeenCalledWith('pay-2', TX_HASH);
+  });
+});
+
+describe('with no bundler to ask', () => {
+  it('reads the chain instead', async () => {
+    const record = handedOver({ userOpHash: USER_OP_HASH });
+    remember(record);
+    mockGetUserOperationReceipt.mockRejectedValue(new TypeError('fetch failed'));
+    mockGetNonce.mockResolvedValue(8n);
+    mockGetEvents.mockResolvedValue(usedBy(USER_OP_HASH, true));
+    await settleQrPayFunding(record, Date.now());
+    expect(mockSubmit).toHaveBeenCalledWith('pay-1', TX_HASH);
+    expect(stored()).toBeUndefined();
   });
 });

@@ -11,6 +11,7 @@ import { entryPoint07Abi, entryPoint07Address } from 'viem/account-abstraction';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
 import { submitQrPayFunding } from '@/lib/api';
+import { UserCopyError } from '@/lib/errors/UserCopyError';
 import { pimlicoClient } from '@/lib/pimlico';
 import { TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
 import { withRefreshToken } from '@/lib/utils';
@@ -81,15 +82,6 @@ export const reportQrPayFunding = async (funding: {
   }
 };
 
-/** viem's "the bundler has no receipt for this hash (yet)". */
-const isReceiptNotFound = (error: unknown): boolean => {
-  for (let e = error as { name?: string; cause?: unknown } | undefined; e; ) {
-    if (e.name === 'UserOperationReceiptNotFoundError') return true;
-    e = e.cause as typeof e;
-  }
-  return false;
-};
-
 /** When each record was last settled by its nonce, so the chain isn't read every run. */
 const lastNonceCheck = new Map<string, number>();
 
@@ -112,9 +104,11 @@ type SettleOptions = {
  * - Used: exactly one operation used it, found on the chain from the record's
  *   block. Reverted: nothing was sent. With the record's user operation: its
  *   hash if it is that one; another can never let it land. Without one: an
- *   operation another record holds isn't this one; any other's transaction is
- *   reported, and the backend accepts it only if it pays this payment, turning
- *   anything else away for good, which drops the record.
+ *   operation another record was accepted with, or whose receipt gave its
+ *   transaction, isn't this one; any other's transaction is this one's
+ *   candidate, reported for the backend to accept only if it pays this
+ *   payment, turning anything else away for good, which drops the record. A
+ *   candidate never rules out another record: it is only a guess.
  * - Anything unreadable, or the operation not found yet (a node behind the
  *   one that read the nonce): kept, and asked again later.
  */
@@ -163,7 +157,8 @@ const settleByNonce = async (
     const claimed = Object.values(usePendingQrPayFundingStore.getState().fundings).some(
       other =>
         other.paymentId !== funding.paymentId &&
-        (other.userOpHash?.toLowerCase() === usedBy || other.txHash?.toLowerCase() === transaction),
+        (other.userOpHash?.toLowerCase() === usedBy ||
+          (!other.candidate && other.txHash?.toLowerCase() === transaction)),
     );
     return claimed ? null : used.transactionHash;
   } catch {
@@ -175,6 +170,9 @@ const settleByNonce = async (
  * The transfer's hash for a record: the one it has, or its user operation's
  * once that has landed. `null` when the operation is known to have sent
  * nothing; `undefined` while that isn't known yet.
+ *
+ * The bundler is asked first, by user operation; without its receipt —
+ * missing, or the bundler unreachable — the chain is read instead, by nonce.
  */
 const transferHashFor = async (
   funding: PendingQrPayFunding,
@@ -188,13 +186,53 @@ const transferHashFor = async (
         hash: funding.userOpHash as `0x${string}`,
       });
       return receipt.success ? receipt.receipt.transactionHash : null;
-    } catch (error) {
-      // The bundler couldn't be reached: ask again later.
-      if (!isReceiptNotFound(error)) return undefined;
+    } catch {
+      // No receipt, or no bundler to ask: the chain may still say.
     }
   }
   return settleByNonce(funding, now, options);
 };
+
+const settleOnce = async (
+  paymentId: string,
+  now: number,
+  options: SettleOptions,
+): Promise<QrPayPayment | undefined> => {
+  const store = usePendingQrPayFundingStore.getState();
+  const funding = store.fundings[paymentId];
+  // Settled by a caller this one waited for: its answer, if it had one.
+  if (!funding) return store.settled[paymentId]?.payment;
+  const txHash = await transferHashFor(funding, now, options);
+  if (txHash === null) {
+    lastNonceCheck.delete(paymentId);
+    usePendingQrPayFundingStore.getState().forget(paymentId);
+    return undefined;
+  }
+  if (!txHash) return undefined;
+  if (!funding.txHash) {
+    usePendingQrPayFundingStore.getState().remember({
+      ...funding,
+      txHash,
+      // Found by nonce alone: a guess until the backend accepts it.
+      candidate: !funding.userOpHash || undefined,
+    });
+  }
+  const payment = await reportQrPayFunding({ paymentId, txHash, userId: funding.userId });
+  if (payment) {
+    usePendingQrPayFundingStore.getState().recordSettled({
+      paymentId,
+      userId: funding.userId,
+      chainId: funding.chainId,
+      sender: funding.sender,
+      payment,
+      settledAt: now,
+    });
+  }
+  return payment;
+};
+
+/** Each record's settling under way, so callers queue rather than race. */
+const settling = new Map<string, Promise<QrPayPayment | undefined>>();
 
 /**
  * Take one pending record as far as it can go now: find its transfer's hash
@@ -203,55 +241,118 @@ const transferHashFor = async (
  * owner isn't signed in, or the user operation turned out to send nothing (the
  * record goes then, and the payment simply times out). Throws what the report
  * throws.
+ *
+ * One record is settled by one caller at a time; the next waits, then works
+ * from the record as that left it — or, if that settled it, gets its answer.
+ * A payment it settles is kept as settled until shown (see
+ * {@link SettledQrPayFunding}).
  */
-export const settleQrPayFunding = async (
+export const settleQrPayFunding = (
   funding: PendingQrPayFunding,
   now = Date.now(),
   options: SettleOptions = {},
 ): Promise<QrPayPayment | undefined> => {
-  const txHash = await transferHashFor(funding, now, options);
-  const store = usePendingQrPayFundingStore.getState();
-  if (txHash === null) {
-    lastNonceCheck.delete(funding.paymentId);
-    store.forget(funding.paymentId);
-    return undefined;
-  }
-  if (!txHash) return undefined;
-  if (!funding.txHash) store.remember({ ...funding, txHash });
-  return reportQrPayFunding({ paymentId: funding.paymentId, txHash, userId: funding.userId });
+  const { paymentId } = funding;
+  const before = settling.get(paymentId);
+  const next = (before ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() => settleOnce(paymentId, now, options));
+  settling.set(paymentId, next);
+  next
+    .finally(() => {
+      if (settling.get(paymentId) === next) settling.delete(paymentId);
+    })
+    .catch(() => undefined);
+  return next;
 };
 
-export type QrPayFundingStart =
-  /** Send with this nonce, and find the transfer from this block if its answer is lost. */
-  | { kind: 'ready'; block: string; nonce: bigint }
+/**
+ * Thrown before broadcast when the nonce read for a transfer was used
+ * meanwhile: nothing was sent, and the checks before sending run again.
+ */
+export class QrPayNonceMovedError extends UserCopyError {
+  constructor() {
+    super('Your wallet sent something else meanwhile. Nothing was sent — try again.');
+  }
+}
+
+/**
+ * Whether `nonce` is still the Safe's next one, read right before a transfer
+ * goes out with it; undefined if it couldn't be read.
+ */
+export const isQrPayNonceCurrent = async (
+  chainId: number,
+  sender: string,
+  nonce: bigint,
+): Promise<boolean | undefined> => {
+  try {
+    const current = await getAccountNonce(publicClient(chainId), {
+      address: sender as Address,
+      entryPointAddress: entryPoint07Address,
+    });
+    return current === nonce;
+  } catch {
+    return undefined;
+  }
+};
+
+export type QrPayFundingStart = {
+  /**
+   * Earlier payments that turned out to have been paid, settled away from the
+   * screen that sent them and not shown yet: shown before anything is sent,
+   * whatever else this says.
+   */
+  paid: QrPayPayment[];
+} & (
+  | {
+      /** Send with this nonce, and find the transfer from this block if its answer is lost. */
+      kind: 'ready';
+      block: string;
+      nonce: bigint;
+      /**
+       * Other networks with an earlier transfer that isn't settled: a nonce
+       * shared on one chain can't keep two transfers on different chains
+       * apart, so the user is told before going ahead.
+       */
+      elsewhere: number[];
+    }
   /**
    * An earlier transfer from this Safe on this chain may have gone out, or
    * has, and the backend doesn't have it yet.
    */
   | { kind: 'held' }
-  /** An earlier transfer turned out, just now, to pay this payment: shown before another is sent. */
-  | { kind: 'paid'; payment: QrPayPayment }
   /** The chain couldn't be read: nothing may be sent without it. */
-  | { kind: 'unreachable' };
+  | { kind: 'unreachable' }
+);
 
 /**
  * What a new transfer from `sender` on `chainId` is sent with, read just
- * before it is: the latest block and the Safe's next EntryPoint nonce.
+ * before it is: the latest block and the Safe's next EntryPoint nonce — and
+ * what has to be said first.
  *
- * An earlier transfer the backend doesn't have yet holds it back while it may
- * be in a block — a transfer found but not reported, or one whose nonce has
- * been used by an operation not yet identified — since paying again could pay
- * twice. Such a record is settled here first: one still there after that
- * holds; one the backend just took as its payment's funding is returned, to
- * be shown before anything else is sent. One whose nonce is still unused
- * doesn't hold: the new transfer is sent with that same nonce, so at most one
- * of the two can ever be included.
+ * Every earlier record from this Safe is settled here first, on any chain.
+ * Then:
+ * - On this chain, one still there while it may be in a block — a transfer
+ *   found but not reported, or one whose nonce has been used by an operation
+ *   not yet identified — holds this one: paying again could pay twice. One
+ *   whose nonce is still unused doesn't: the new transfer is sent with that
+ *   same nonce, so at most one of the two can ever be included.
+ * - On another chain, any still there is named in `elsewhere`.
+ * - Any payment settled as paid and not yet shown is in `paid`, held or not,
+ *   including one another caller settled meanwhile.
  */
 export const startQrPayFunding = async (
   chainId: number,
   sender: string,
   now = Date.now(),
 ): Promise<QrPayFundingStart> => {
+  const ours = (record: { sender?: string }) =>
+    record.sender?.toLowerCase() === sender.toLowerCase();
+  const settledPaid = () =>
+    Object.values(usePendingQrPayFundingStore.getState().settled)
+      .filter(ours)
+      .map(entry => entry.payment);
+
   const client = publicClient(chainId);
   let block: bigint;
   let nonce: bigint;
@@ -264,22 +365,31 @@ export const startQrPayFunding = async (
       }),
     ]);
   } catch {
-    return { kind: 'unreachable' };
+    return { kind: 'unreachable', paid: settledPaid() };
   }
+  const blocking = (funding: PendingQrPayFunding) =>
+    funding.chainId !== chainId ||
+    Boolean(funding.txHash) ||
+    (funding.nonce !== undefined && BigInt(funding.nonce) < nonce);
   const earlier = Object.values(usePendingQrPayFundingStore.getState().fundings).filter(
-    funding =>
-      funding.chainId === chainId &&
-      funding.sender?.toLowerCase() === sender.toLowerCase() &&
-      (Boolean(funding.txHash) || (funding.nonce !== undefined && BigInt(funding.nonce) < nonce)),
+    funding => ours(funding) && blocking(funding),
   );
-  const settled = await Promise.all(
+  await Promise.all(
     earlier.map(funding =>
       settleQrPayFunding(funding, now, { force: true }).catch(() => undefined),
     ),
   );
-  const left = usePendingQrPayFundingStore.getState().fundings;
-  if (earlier.some(funding => left[funding.paymentId])) return { kind: 'held' };
-  const paid = settled.find((payment): payment is QrPayPayment => payment !== undefined);
-  if (paid) return { kind: 'paid', payment: paid };
-  return { kind: 'ready', block: block.toString(), nonce };
+
+  const left = Object.values(usePendingQrPayFundingStore.getState().fundings).filter(
+    funding => ours(funding) && blocking(funding),
+  );
+  const paid = settledPaid();
+  if (left.some(funding => funding.chainId === chainId)) return { kind: 'held', paid };
+  return {
+    kind: 'ready',
+    block: block.toString(),
+    nonce,
+    elsewhere: [...new Set(left.map(funding => funding.chainId))],
+    paid,
+  };
 };
