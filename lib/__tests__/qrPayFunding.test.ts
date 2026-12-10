@@ -3,8 +3,11 @@ import { TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
 import {
   PENDING_QR_PAY_NONCE_CHECK_MS,
   PendingQrPayFunding,
+  SETTLED_QR_PAY_FUNDING_TTL_MS,
   usePendingQrPayFundingStore,
 } from '@/store/usePendingQrPayFundingStore';
+
+import type { QrPayPayment } from '@/lib/types';
 
 jest.mock('@/lib/mmvkStorage', () => {
   const memory = new Map<string, string>();
@@ -516,5 +519,109 @@ describe('with no bundler to ask', () => {
     await settleQrPayFunding(record, Date.now());
     expect(mockSubmit).toHaveBeenCalledWith('pay-1', TX_HASH);
     expect(stored()).toBeUndefined();
+  });
+});
+
+describe('a nonce match in a shared bundle', () => {
+  it('is reported when another Safe’s confirmed transfer is in the same transaction', async () => {
+    // Another Safe's payment, confirmed in the same bundle: its transaction is
+    // this one's too, but its operation isn't.
+    remember(
+      funding({
+        paymentId: 'pay-2',
+        sender: '0x2222222222222222222222222222222222222222',
+        userOpHash: USER_OP_HASH,
+        txHash: TX_HASH,
+      }),
+    );
+    const record = handedOver();
+    remember(record);
+    mockGetNonce.mockResolvedValue(8n);
+    mockGetEvents.mockResolvedValue(usedBy(OTHER_OP, true));
+    mockSubmit.mockRejectedValue(new TypeError('Network request failed'));
+    await expect(settleQrPayFunding(record, 0, { force: true })).rejects.toBeDefined();
+    expect(mockSubmit).toHaveBeenCalledWith('pay-1', TX_HASH);
+    expect(stored()).toEqual(expect.objectContaining({ txHash: TX_HASH, candidate: true }));
+  });
+});
+
+describe('a record Review completes while its nonce is read', () => {
+  it('keeps the user operation and receipt Review stored, and reports that receipt', async () => {
+    const RECEIPT_TX = `0x${'12'.repeat(32)}`;
+    const record = handedOver();
+    remember(record);
+    mockGetNonce.mockResolvedValue(8n);
+    let events: (value: unknown) => void = () => undefined;
+    mockGetEvents.mockReturnValue(new Promise(resolve => (events = resolve)));
+    mockSubmit.mockRejectedValue(new TypeError('Network request failed'));
+    const settling = settleQrPayFunding(record, 0, { force: true });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // Review's answers arrive while the chain is read.
+    remember({ ...record, userOpHash: USER_OP_HASH, txHash: RECEIPT_TX });
+    events(usedBy(USER_OP_HASH, true));
+    await expect(settling).rejects.toBeDefined();
+    expect(mockSubmit).toHaveBeenCalledWith('pay-1', RECEIPT_TX);
+    expect(stored()).toEqual(
+      expect.objectContaining({ userOpHash: USER_OP_HASH, txHash: RECEIPT_TX }),
+    );
+    expect(stored()?.candidate).toBeUndefined();
+  });
+});
+
+describe('startQrPayFunding with a report that doesn’t return', () => {
+  const stuck = () => {
+    let release: (value: unknown) => void = () => undefined;
+    mockSubmit.mockReturnValue(new Promise(resolve => (release = resolve)));
+    return () => release({ paymentId: 'x', phase: 'funded' });
+  };
+
+  it('names another network’s record after the deadline, for the user to decide', async () => {
+    const release = stuck();
+    remember(handedOver({ paymentId: 'pay-stuck-122', chainId: 122, txHash: TX_HASH }));
+    mockGetNonce.mockResolvedValue(7n);
+    await expect(startQrPayFunding(8453, SAFE, Date.now(), { settleWithinMs: 5 })).resolves.toEqual(
+      expect.objectContaining({ kind: 'ready', elsewhere: [122] }),
+    );
+    // Still there, for the background to settle.
+    expect(usePendingQrPayFundingStore.getState().fundings['pay-stuck-122']).toBeDefined();
+    release();
+  });
+
+  it('holds on this network’s record after the deadline', async () => {
+    const release = stuck();
+    remember(handedOver({ paymentId: 'pay-stuck-8453', txHash: TX_HASH }));
+    mockGetNonce.mockResolvedValue(8n);
+    await expect(startQrPayFunding(8453, SAFE, Date.now(), { settleWithinMs: 5 })).resolves.toEqual(
+      { kind: 'held', paid: [] },
+    );
+    expect(usePendingQrPayFundingStore.getState().fundings['pay-stuck-8453']).toBeDefined();
+    release();
+  });
+});
+
+describe('a settled answer past its keeping time', () => {
+  it('isn’t shown by the checks before a new payment', async () => {
+    const now = Date.now();
+    const settled = (paymentId: string, settledAt: number) => ({
+      paymentId,
+      userId: 'user-1',
+      chainId: 8453,
+      sender: SAFE,
+      payment: { paymentId, phase: 'paid' } as QrPayPayment,
+      settledAt,
+    });
+    usePendingQrPayFundingStore.setState({
+      settled: {
+        'pay-old': settled('pay-old', now - SETTLED_QR_PAY_FUNDING_TTL_MS - 1),
+        'pay-new': settled('pay-new', now - 1000),
+      },
+    });
+    mockGetNonce.mockResolvedValue(7n);
+    await expect(startQrPayFunding(8453, SAFE, now)).resolves.toEqual(
+      expect.objectContaining({
+        kind: 'ready',
+        paid: [expect.objectContaining({ paymentId: 'pay-new' })],
+      }),
+    );
   });
 });

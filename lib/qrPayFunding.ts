@@ -11,13 +11,14 @@ import { entryPoint07Abi, entryPoint07Address } from 'viem/account-abstraction';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
 import { submitQrPayFunding } from '@/lib/api';
-import { UserCopyError } from '@/lib/errors/UserCopyError';
+import { StoppedBeforeSendError } from '@/lib/errors/StoppedBeforeSendError';
 import { pimlicoClient } from '@/lib/pimlico';
 import { TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
 import { withRefreshToken } from '@/lib/utils';
 import { publicClient } from '@/lib/wagmi';
 import {
   PENDING_QR_PAY_NONCE_CHECK_MS,
+  SETTLED_QR_PAY_FUNDING_TTL_MS,
   usePendingQrPayFundingStore,
 } from '@/store/usePendingQrPayFundingStore';
 import { useUserStore } from '@/store/useUserStore';
@@ -104,11 +105,12 @@ type SettleOptions = {
  * - Used: exactly one operation used it, found on the chain from the record's
  *   block. Reverted: nothing was sent. With the record's user operation: its
  *   hash if it is that one; another can never let it land. Without one: an
- *   operation another record was accepted with, or whose receipt gave its
- *   transaction, isn't this one; any other's transaction is this one's
- *   candidate, reported for the backend to accept only if it pays this
- *   payment, turning anything else away for good, which drops the record. A
- *   candidate never rules out another record: it is only a guess.
+ *   operation another record was accepted with isn't this one; any other's
+ *   transaction is this one's candidate, reported for the backend to accept
+ *   only if it pays this payment, turning anything else away for good, which
+ *   drops the record. Only the operation tells records apart: a bundle can
+ *   carry other Safes' operations, so a transaction another record has proves
+ *   nothing about this one, and a candidate never rules out another record.
  * - Anything unreadable, or the operation not found yet (a node behind the
  *   one that read the nonce): kept, and asked again later.
  */
@@ -153,12 +155,8 @@ const settleByNonce = async (
     if (funding.userOpHash) {
       return usedBy === funding.userOpHash.toLowerCase() ? used.transactionHash : null;
     }
-    const transaction = used.transactionHash.toLowerCase();
     const claimed = Object.values(usePendingQrPayFundingStore.getState().fundings).some(
-      other =>
-        other.paymentId !== funding.paymentId &&
-        (other.userOpHash?.toLowerCase() === usedBy ||
-          (!other.candidate && other.txHash?.toLowerCase() === transaction)),
+      other => other.paymentId !== funding.paymentId && other.userOpHash?.toLowerCase() === usedBy,
     );
     return claimed ? null : used.transactionHash;
   } catch {
@@ -209,15 +207,24 @@ const settleOnce = async (
     return undefined;
   }
   if (!txHash) return undefined;
-  if (!funding.txHash) {
+  // The record as it is now: Review may have stored the transfer's user
+  // operation and receipt while the chain was read, and those win over what
+  // was found from the copy read before. Gone meanwhile, it was let go.
+  const latest = usePendingQrPayFundingStore.getState().fundings[paymentId];
+  if (!latest) return usePendingQrPayFundingStore.getState().settled[paymentId]?.payment;
+  if (!latest.txHash) {
     usePendingQrPayFundingStore.getState().remember({
-      ...funding,
+      ...latest,
       txHash,
       // Found by nonce alone: a guess until the backend accepts it.
-      candidate: !funding.userOpHash || undefined,
+      candidate: !latest.userOpHash || undefined,
     });
   }
-  const payment = await reportQrPayFunding({ paymentId, txHash, userId: funding.userId });
+  const payment = await reportQrPayFunding({
+    paymentId,
+    txHash: latest.txHash ?? txHash,
+    userId: funding.userId,
+  });
   if (payment) {
     usePendingQrPayFundingStore.getState().recordSettled({
       paymentId,
@@ -270,7 +277,7 @@ export const settleQrPayFunding = (
  * Thrown before broadcast when the nonce read for a transfer was used
  * meanwhile: nothing was sent, and the checks before sending run again.
  */
-export class QrPayNonceMovedError extends UserCopyError {
+export class QrPayNonceMovedError extends StoppedBeforeSendError {
   constructor() {
     super('Your wallet sent something else meanwhile. Nothing was sent — try again.');
   }
@@ -295,6 +302,13 @@ export const isQrPayNonceCurrent = async (
     return undefined;
   }
 };
+
+/**
+ * How long the checks before a new payment wait for earlier records to
+ * settle. One still settling then stays a record, and is settled in the
+ * background; the new payment goes on from what is known.
+ */
+export const QR_PAY_PREFLIGHT_SETTLE_MS = 10_000;
 
 export type QrPayFundingStart = {
   /**
@@ -339,18 +353,24 @@ export type QrPayFundingStart = {
  *   same nonce, so at most one of the two can ever be included.
  * - On another chain, any still there is named in `elsewhere`.
  * - Any payment settled as paid and not yet shown is in `paid`, held or not,
- *   including one another caller settled meanwhile.
+ *   including one another caller settled meanwhile — for as long as a settled
+ *   answer is kept.
+ *
+ * Settling waits `settleWithinMs` at most: a report that never returns can't
+ * keep the user waiting. A record still settling then counts as unsettled —
+ * holding this payment on this chain, named in `elsewhere` on another.
  */
 export const startQrPayFunding = async (
   chainId: number,
   sender: string,
   now = Date.now(),
+  { settleWithinMs = QR_PAY_PREFLIGHT_SETTLE_MS }: { settleWithinMs?: number } = {},
 ): Promise<QrPayFundingStart> => {
   const ours = (record: { sender?: string }) =>
     record.sender?.toLowerCase() === sender.toLowerCase();
   const settledPaid = () =>
     Object.values(usePendingQrPayFundingStore.getState().settled)
-      .filter(ours)
+      .filter(entry => ours(entry) && now - entry.settledAt < SETTLED_QR_PAY_FUNDING_TTL_MS)
       .map(entry => entry.payment);
 
   const client = publicClient(chainId);
@@ -374,11 +394,18 @@ export const startQrPayFunding = async (
   const earlier = Object.values(usePendingQrPayFundingStore.getState().fundings).filter(
     funding => ours(funding) && blocking(funding),
   );
-  await Promise.all(
-    earlier.map(funding =>
-      settleQrPayFunding(funding, now, { force: true }).catch(() => undefined),
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all(
+      earlier.map(funding =>
+        settleQrPayFunding(funding, now, { force: true }).catch(() => undefined),
+      ),
     ),
-  );
+    new Promise<void>(resolve => {
+      deadline = setTimeout(resolve, settleWithinMs);
+    }),
+  ]);
+  clearTimeout(deadline);
 
   const left = Object.values(usePendingQrPayFundingStore.getState().fundings).filter(
     funding => ours(funding) && blocking(funding),

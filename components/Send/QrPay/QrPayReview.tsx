@@ -29,6 +29,7 @@ import useSend from '@/hooks/useSend';
 import useUser from '@/hooks/useUser';
 import { track } from '@/lib/analytics';
 import { sanitizeTechnicalMessage, showFailureSheet, toUserError } from '@/lib/errors';
+import { StoppedBeforeSendError } from '@/lib/errors/StoppedBeforeSendError';
 import {
   checkPaymentInstructions,
   formatCountdown,
@@ -38,6 +39,7 @@ import {
   isAlreadyFunded,
   pickQrPayChain,
   QrPayInstructionsError,
+  qrPayOutcome,
   quoteSecondsLeft,
   toUsdcWei,
   USDC_DECIMALS,
@@ -75,6 +77,25 @@ type ReviewNote = {
 };
 
 type Stage = 'idle' | 'pricing' | 'opening' | 'sending';
+
+/**
+ * What became of an earlier payment, for the sheet that shows it before a new
+ * one is sent: its USDC left in every case, but only `paid` means the
+ * merchant has the money.
+ */
+const earlierPaymentCopy = (earlier: QrPayPayment): string => {
+  const what = `Your earlier payment of ${formatLocalAmount(earlier.localAmount, earlier.currency)} to ${earlier.merchantName || 'a merchant'}`;
+  switch (qrPayOutcome(earlier.phase, true)) {
+    case 'paid':
+      return `${what} went through.`;
+    case 'refunding':
+      return `${what} was sent, but the merchant couldn’t be paid. Its USDC is on its way back to you.`;
+    case 'refunded':
+      return `${what} was sent, but the merchant couldn’t be paid. Its USDC was returned to you.`;
+    default:
+      return `${what} was sent and is being paid to the merchant.`;
+  }
+};
 
 /**
  * Last Scan to Pay step: the price the user agrees to, held for under a
@@ -310,6 +331,13 @@ export const QrPayReview = () => {
       const now = useQrPayStore.getState();
       return now.idempotencyKey === idempotencyKey && now.quote?.quoteId === quote.quoteId;
     };
+    // A sheet's retry runs once the sheet has closed: only if this press still
+    // owns the flow then, so a Review discarded meanwhile opens no payment.
+    const again =
+      (options: { acknowledged?: boolean } = {}) =>
+      () => {
+        if (stillOurs()) void handlePay(options);
+      };
 
     let payment: QrPayPayment;
     try {
@@ -321,7 +349,7 @@ export const QrPayReview = () => {
       });
     } catch (error) {
       setStage('idle');
-      if (stillOurs()) await handleRefusal(error, () => void handlePay());
+      if (stillOurs()) await handleRefusal(error, again());
       return;
     }
     if (!stillOurs()) {
@@ -383,28 +411,37 @@ export const QrPayReview = () => {
     if (start.paid.length > 0) {
       setStage('idle');
       const { dismissSettled } = usePendingQrPayFundingStore.getState();
-      for (const earlier of start.paid) {
-        applyPayment(earlier);
-        dismissSettled(earlier.paymentId);
-      }
+      for (const earlier of start.paid) applyPayment(earlier);
+      // This payment, funded by an earlier transfer of its own: Status follows
+      // it, and only it is taken as shown. Any other is kept for the next
+      // press to show.
       const own = start.paid.find(earlier => earlier.paymentId === payment.paymentId);
       if (own) {
+        dismissSettled(own.paymentId);
         setPayment(own);
         setModal(SEND_MODAL.OPEN_QR_PAY_STATUS);
         return;
       }
+      for (const earlier of start.paid) dismissSettled(earlier.paymentId);
       const [earlier] = start.paid;
       const more = start.paid.length - 1;
       void showFailureSheet(
         new QrPayInstructionsError(
-          `Your earlier payment of ${formatLocalAmount(earlier.localAmount, earlier.currency)} to ${earlier.merchantName || 'a merchant'}${more > 0 ? ` (and ${more} more)` : ''} went through. Nothing was sent now — check Activity before you pay again.` +
+          earlierPaymentCopy(earlier) +
+            (more > 0
+              ? ` ${more} more earlier payment${more > 1 ? 's are' : ' is'} in Activity.`
+              : '') +
+            ' Nothing was sent now — check Activity before you pay again.' +
             (start.kind === 'held' ? ' Another earlier payment is still being confirmed.' : ''),
         ),
         {
           action: 'qr_pay',
-          title: 'Earlier payment went through',
+          title:
+            qrPayOutcome(earlier.phase, true) === 'paid'
+              ? 'Earlier payment went through'
+              : 'Earlier payment sent',
           details: { amount: quote.usdcAmount, token: 'USDC' },
-          onRetry: () => void handlePay(),
+          onRetry: again(),
         },
       );
       return;
@@ -421,7 +458,7 @@ export const QrPayReview = () => {
           action: 'qr_pay',
           title: 'Payment not sent',
           details: { amount: quote.usdcAmount, token: 'USDC' },
-          onRetry: () => void handlePay(),
+          onRetry: again(),
         },
       );
       return;
@@ -441,7 +478,7 @@ export const QrPayReview = () => {
           action: 'qr_pay',
           title: 'Earlier payment not confirmed',
           details: { amount: quote.usdcAmount, token: 'USDC' },
-          onRetry: () => void handlePay({ acknowledged: true }),
+          onRetry: again({ acknowledged: true }),
           retryLabel: 'Pay anyway',
         },
       );
@@ -496,10 +533,13 @@ export const QrPayReview = () => {
             const current = await isQrPayNonceCurrent(chain.chainId, sender ?? '', start.nonce);
             if (current === false) throw new QrPayNonceMovedError();
             if (current !== true) {
-              throw new QrPayInstructionsError(
+              throw new StoppedBeforeSendError(
                 'We couldn’t reach the network. Nothing was sent — try again.',
               );
             }
+            // Review discarded while that was read: nothing is signed for a
+            // flow that is gone.
+            if (!stillOurs()) throw new StoppedBeforeSendError('Nothing was sent.');
             handedOver = true;
             if (userId) pending.remember({ ...record, sentAt: Date.now() });
           },
@@ -611,7 +651,7 @@ export const QrPayReview = () => {
           token: 'USDC',
           network: CHAIN_NAMES[chain.chainId],
         },
-        onRetry: nothingSent ? () => void handlePay() : undefined,
+        onRetry: nothingSent ? again() : undefined,
       });
     }
   };

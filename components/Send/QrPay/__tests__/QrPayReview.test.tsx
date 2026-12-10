@@ -351,10 +351,14 @@ it('shows an earlier payment that turned out to have gone through, before sendin
   await pressPay();
   expect(mockState.send).not.toHaveBeenCalled();
   expect(mockState.applyPayment).toHaveBeenCalledWith(earlier);
+  // Funded, not paid yet: the merchant is still being paid.
   expect(mockState.showFailureSheet).toHaveBeenCalledWith(
-    expect.objectContaining({ message: expect.stringContaining('Toko Lama went through') }),
-    expect.objectContaining({ onRetry: expect.any(Function) }),
+    expect.objectContaining({
+      message: expect.stringContaining('Toko Lama was sent and is being paid to the merchant.'),
+    }),
+    expect.objectContaining({ title: 'Earlier payment sent', onRetry: expect.any(Function) }),
   );
+  expect(mockState.showFailureSheet.mock.calls[0][0].message).not.toContain('went through');
   // Shown even while another earlier one holds Pay, and only once.
   expect(mockState.showFailureSheet.mock.calls[0][0].message).toContain(
     'Another earlier payment is still being confirmed.',
@@ -364,6 +368,25 @@ it('shows an earlier payment that turned out to have gone through, before sendin
   expect(useQrPayStore.getState().payment?.paymentId).toBe('pay-1');
 });
 
+it('says an earlier payment went through only once the merchant is paid', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  const earlier = payment({ paymentId: 'pay-0', merchantName: 'Toko Lama', phase: 'paid' });
+  mockState.start.mockResolvedValue({
+    kind: 'ready',
+    block: '1000',
+    nonce: 7n,
+    elsewhere: [],
+    paid: [earlier],
+  });
+  render();
+  await pressPay();
+  expect(mockState.send).not.toHaveBeenCalled();
+  expect(mockState.showFailureSheet).toHaveBeenCalledWith(
+    expect.objectContaining({ message: expect.stringContaining('Toko Lama went through.') }),
+    expect.objectContaining({ title: 'Earlier payment went through' }),
+  );
+});
+
 it('follows this payment when its own earlier transfer turns out to have paid it', async () => {
   mockState.createPayment.mockResolvedValue(payment());
   mockState.start.mockResolvedValue({
@@ -371,13 +394,17 @@ it('follows this payment when its own earlier transfer turns out to have paid it
     block: '1000',
     nonce: 7n,
     elsewhere: [],
-    paid: [payment({ phase: 'funded' })],
+    paid: [payment({ phase: 'funded' }), payment({ paymentId: 'pay-0', phase: 'paid' })],
   });
   render();
   await pressPay();
   expect(mockState.send).not.toHaveBeenCalled();
   expect(useQrPayStore.getState().payment?.phase).toBe('funded');
   expect(mockState.setModal).toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
+  // Status shows this one only: the other earlier payment is kept for the
+  // next press to show.
+  expect(mockState.dismissSettled).toHaveBeenCalledWith('pay-1');
+  expect(mockState.dismissSettled).not.toHaveBeenCalledWith('pay-0');
 });
 
 it('tells the user of an unsettled payment on another network, and pays only if they choose to', async () => {
@@ -403,9 +430,64 @@ it('tells the user of an unsettled payment on another network, and pays only if 
   expect(mockState.send).toHaveBeenCalledTimes(1);
 });
 
+it('opens no payment from “Pay anyway” once Review was discarded', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.start.mockResolvedValue({
+    kind: 'ready',
+    block: '1000',
+    nonce: 7n,
+    elsewhere: [122],
+    paid: [],
+  });
+  render();
+  await pressPay();
+  const [, context] = mockState.showFailureSheet.mock.calls[0];
+  // The drawer is closed while the sheet animates out.
+  act(() => useQrPayStore.getState().reset());
+  await act(async () => {
+    context.onRetry();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(mockState.createPayment).toHaveBeenCalledTimes(1);
+  expect(mockState.send).not.toHaveBeenCalled();
+});
+
+it('signs nothing when Review is discarded while the nonce is checked', async () => {
+  let current: (value: boolean) => void = () => undefined;
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.nonceCurrent.mockReturnValue(new Promise(resolve => (current = resolve)));
+  let signed = false;
+  mockState.send.mockImplementation(
+    async (_amount: string, _to: string, _activity: unknown, options: any) => {
+      await options.onBeforeBroadcast();
+      signed = true;
+      return { transactionHash: TX_HASH };
+    },
+  );
+  render();
+  let pressed: Promise<void> | undefined;
+  await act(async () => {
+    pressed = payButton().props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  act(() => useQrPayStore.getState().reset());
+  await act(async () => {
+    current(true);
+    await pressed;
+  });
+  expect(signed).toBe(false);
+  expect(mockState.remember).not.toHaveBeenCalled();
+  expect(mockState.showFailureSheet).not.toHaveBeenCalled();
+  expect(mockState.setModal).not.toHaveBeenCalledWith(SEND_MODAL.OPEN_QR_PAY_STATUS);
+});
+
 it('runs the checks again, sending nothing, when the nonce moved before broadcast', async () => {
   mockState.createPayment.mockResolvedValue(payment());
   mockState.nonceCurrent.mockResolvedValueOnce(false);
+  // The checks run again read the nonce the earlier transfer moved it to.
+  mockState.start
+    .mockResolvedValueOnce({ kind: 'ready', block: '1000', nonce: 7n, elsewhere: [], paid: [] })
+    .mockResolvedValueOnce({ kind: 'ready', block: '1001', nonce: 8n, elsewhere: [], paid: [] });
   const { QrPayNonceMovedError } = jest.requireMock('@/hooks/useQrPay');
   mockState.send.mockImplementationOnce(
     async (_amount: string, _to: string, _activity: unknown, options: any) => {
@@ -429,6 +511,9 @@ it('runs the checks again, sending nothing, when the nonce moved before broadcas
   expect(QrPayNonceMovedError).toBeDefined();
   expect(mockState.start).toHaveBeenCalledTimes(2);
   expect(mockState.send).toHaveBeenCalledTimes(2);
+  expect(mockState.nonceCurrent).toHaveBeenNthCalledWith(1, 8453, SAFE, 7n);
+  expect(mockState.nonceCurrent).toHaveBeenNthCalledWith(2, 8453, SAFE, 8n);
+  expect(mockState.send.mock.calls[1][3]).toEqual(expect.objectContaining({ nonce: 8n }));
   expect(mockState.remember).toHaveBeenCalledTimes(2);
   expect(mockState.showFailureSheet).not.toHaveBeenCalled();
 });
