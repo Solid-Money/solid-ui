@@ -625,3 +625,27 @@ describe('a settled answer past its keeping time', () => {
     );
   });
 });
+
+describe('settling a record that paid', () => {
+  it('never persists a state with neither the record nor its settled answer', async () => {
+    // Every state the store emits is one it persists: an app stopped after
+    // any of them must still find the payment, pending or settled.
+    let lost = false;
+    const unsubscribe = usePendingQrPayFundingStore.subscribe(state => {
+      if (!state.fundings['pay-1'] && !state.settled['pay-1']) lost = true;
+    });
+    remember(funding({ sender: SAFE, nonce: '6', block: '1000' }));
+    try {
+      await expect(settleQrPayFunding(stored())).resolves.toEqual(
+        expect.objectContaining({ paymentId: 'pay-1' }),
+      );
+    } finally {
+      unsubscribe();
+    }
+    expect(lost).toBe(false);
+    expect(stored()).toBeUndefined();
+    expect(usePendingQrPayFundingStore.getState().settled['pay-1']).toEqual(
+      expect.objectContaining({ chainId: 8453, sender: SAFE }),
+    );
+  });
+});

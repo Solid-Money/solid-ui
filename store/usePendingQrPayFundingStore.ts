@@ -85,6 +85,12 @@ interface PendingQrPayFundingState {
   settled: Record<string, SettledQrPayFunding>;
   remember: (funding: PendingQrPayFunding) => void;
   forget: (paymentId: string) => void;
+  /**
+   * Keep a payment as settled and drop its pending record, in one update:
+   * both are persisted together, so an app stopped in between still finds one
+   * of them — never neither, which would let the next payment go out without
+   * this one being shown.
+   */
   recordSettled: (settled: SettledQrPayFunding) => void;
   /** Once shown. */
   dismissSettled: (paymentId: string) => void;
@@ -106,13 +112,19 @@ export const usePendingQrPayFundingStore = create<PendingQrPayFundingState>()(
           return { fundings: rest };
         }),
       recordSettled: settled =>
-        set(state => ({
-          settled: Object.fromEntries(
-            [...Object.values(state.settled), settled]
-              .filter(entry => settled.settledAt - entry.settledAt < SETTLED_QR_PAY_FUNDING_TTL_MS)
-              .map(entry => [entry.paymentId, entry]),
-          ),
-        })),
+        set(state => {
+          const { [settled.paymentId]: _reported, ...fundings } = state.fundings;
+          return {
+            fundings,
+            settled: Object.fromEntries(
+              [...Object.values(state.settled), settled]
+                .filter(
+                  entry => settled.settledAt - entry.settledAt < SETTLED_QR_PAY_FUNDING_TTL_MS,
+                )
+                .map(entry => [entry.paymentId, entry]),
+            ),
+          };
+        }),
       dismissSettled: paymentId =>
         set(state => {
           if (!state.settled[paymentId]) return {};

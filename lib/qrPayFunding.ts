@@ -24,7 +24,7 @@ import {
 import { useUserStore } from '@/store/useUserStore';
 
 import type { QrPayPayment } from '@/lib/types';
-import type { PendingQrPayFunding } from '@/store/usePendingQrPayFundingStore';
+import type { PendingQrPayFunding, SettledQrPayFunding } from '@/store/usePendingQrPayFundingStore';
 import type { Address } from 'viem';
 
 /** The account whose session the next request goes out under. */
@@ -50,16 +50,23 @@ export const isPermanentFundingRefusal = (error: unknown): boolean =>
  * pending record once it has it, or once it refuses it for good — then the
  * user needs support, and the hash goes with the analytics event.
  *
+ * With `settled`, the payment the backend returns is kept as settled until
+ * shown, in the same store update that forgets the record (see
+ * {@link SettledQrPayFunding}).
+ *
  * Resolves undefined, sending nothing, when the selected account isn't the
  * payment's owner: the request would carry someone else's session. The record
  * stays for the owner's next session.
  */
-export const reportQrPayFunding = async (funding: {
-  paymentId: string;
-  txHash: string;
-  userId: string;
-}): Promise<QrPayPayment | undefined> => {
-  const { forget } = usePendingQrPayFundingStore.getState();
+export const reportQrPayFunding = async (
+  funding: {
+    paymentId: string;
+    txHash: string;
+    userId: string;
+  },
+  settled?: Pick<SettledQrPayFunding, 'chainId' | 'sender' | 'settledAt'>,
+): Promise<QrPayPayment | undefined> => {
+  const { forget, recordSettled } = usePendingQrPayFundingStore.getState();
   try {
     const payment = await withRefreshToken(async () => {
       // Checked here, right before the request is built: the token refresh
@@ -67,7 +74,11 @@ export const reportQrPayFunding = async (funding: {
       if (selectedQrPayUserId() !== funding.userId) return undefined;
       return submitQrPayFunding(funding.paymentId, funding.txHash);
     });
-    if (payment) forget(funding.paymentId);
+    if (payment && settled) {
+      recordSettled({ paymentId: funding.paymentId, userId: funding.userId, ...settled, payment });
+    } else if (payment) {
+      forget(funding.paymentId);
+    }
     return payment;
   } catch (error) {
     const final = isPermanentFundingRefusal(error);
@@ -220,22 +231,11 @@ const settleOnce = async (
       candidate: !latest.userOpHash || undefined,
     });
   }
-  const payment = await reportQrPayFunding({
-    paymentId,
-    txHash: latest.txHash ?? txHash,
-    userId: funding.userId,
-  });
-  if (payment) {
-    usePendingQrPayFundingStore.getState().recordSettled({
-      paymentId,
-      userId: funding.userId,
-      chainId: funding.chainId,
-      sender: funding.sender,
-      payment,
-      settledAt: now,
-    });
-  }
-  return payment;
+  // Kept as settled in the same update that drops the record.
+  return reportQrPayFunding(
+    { paymentId, txHash: latest.txHash ?? txHash, userId: funding.userId },
+    { chainId: funding.chainId, sender: funding.sender, settledAt: now },
+  );
 };
 
 /** Each record's settling under way, so callers queue rather than race. */
