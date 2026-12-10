@@ -1999,6 +1999,12 @@ export enum TransactionType {
    * wallet, so the row is written server-side and carries no user operation.
    */
   YIELD_BOOST_CLAIM = 'yield_boost_claim',
+  /**
+   * Rewards claimed from Your rewards (card cashback, referral rewards, AI API
+   * cashback in the asset the user picked): sent from the payout wallet, so
+   * the row is written server-side once the transfer is confirmed.
+   */
+  REWARD_CLAIM = 'reward_claim',
   CARD_WELCOME_BONUS = 'card_welcome_bonus',
   DEPOSIT_BONUS = 'deposit_bonus',
   FUND = 'fund',

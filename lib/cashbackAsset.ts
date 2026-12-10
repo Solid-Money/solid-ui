@@ -329,17 +329,56 @@ export const cashbackClaimPlan = (
   return { groups, usd, blocked };
 };
 
-/** Nothing earned yet, nothing in flight and no history: the empty state. */
+/** Nothing earned yet, nothing in flight or held, and no history: the empty state. */
 export const isCashbackRewardsEmpty = (view: AvailableCashbackAssetRewards): boolean =>
   view.claimable.length === 0 &&
   view.pending.length === 0 &&
   view.processing.length === 0 &&
+  !((view.heldUsd ?? 0) > 0) &&
   !view.hasHistory;
 
-/** Rewards still owed to the user. Processing transfers have already been claimed. */
+/**
+ * Rewards still owed to the user, held ones included (theirs once they pick an
+ * asset). Processing transfers have already been claimed.
+ */
 export const cashbackRewardsTotalUsd = (
-  view: Pick<AvailableCashbackAssetRewards, 'readyUsd' | 'pendingUsd'>,
-): number => roundUsd(view.readyUsd + view.pendingUsd);
+  view: Pick<AvailableCashbackAssetRewards, 'readyUsd' | 'pendingUsd' | 'heldUsd'>,
+): number => roundUsd(view.readyUsd + view.pendingUsd + (view.heldUsd ?? 0));
+
+/**
+ * What the Rewards screen asks of a user who has not picked an asset: to pick
+ * one for the rewards held already, or, before the old payouts end, to pick
+ * one before they do. Nothing once they picked, or with no end date.
+ */
+export const cashbackPickPrompt = (
+  view: AvailableCashbackAssetRewards,
+):
+  | { kind: 'held'; title: string; body: string; button: string }
+  | { kind: 'cutoff'; body: string }
+  | null => {
+  const copy = view.copy;
+  const heldUsd = view.heldUsd ?? 0;
+  if (heldUsd > 0 && copy.heldTitle && copy.heldBody && copy.heldButton) {
+    return {
+      kind: 'held',
+      title: copy.heldTitle,
+      body: fillCashbackAssetCopy(copy.heldBody, { amount: formatRewardUsd(heldUsd) }),
+      button: copy.heldButton,
+    };
+  }
+  if (view.picked === false && view.legacyPayoutsEndAt && copy.cutoffNotice) {
+    const date = formatCutoffDate(view.legacyPayoutsEndAt);
+    if (date) return { kind: 'cutoff', body: fillCashbackAssetCopy(copy.cutoffNotice, { date }) };
+  }
+  return null;
+};
+
+/** "January 15, 2027", in the user's own time zone; empty when unreadable. */
+export const formatCutoffDate = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${MONTH_NAMES[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
+};
 
 const MONTH_NAMES = [
   'January',
@@ -450,13 +489,19 @@ const isOneOfOrNull =
   (value: unknown): value is T | null =>
     value === null || isOneOf(...allowed)(value);
 
+/** The keys of `T` that are not optional. */
+type RequiredKeys<T> = {
+  [K in keyof T]-?: Record<string, never> extends Pick<T, K> ? never : K;
+}[keyof T];
+
 /**
  * Every line of copy the screens read. Typed as a record of the interface's
  * keys, so adding a line to `CashbackAssetCopy` without listing it here fails
  * to compile. The server fills a line an admin never set with its default, so
- * it always sends all of them.
+ * it always sends all of them; the optional ones are newer than some servers,
+ * and are checked only when sent.
  */
-const COPY_LINES: Record<keyof CashbackAssetCopy, true> = {
+const COPY_LINES: Record<RequiredKeys<CashbackAssetCopy>, true> = {
   pickerTitle: true,
   onboardingTitle: true,
   exampleLead: true,
@@ -536,8 +581,23 @@ const COPY_LINES: Record<keyof CashbackAssetCopy, true> = {
   convertingBody: true,
   gotItLabel: true,
 };
+const OPTIONAL_COPY_LINES: Record<
+  Exclude<keyof CashbackAssetCopy, RequiredKeys<CashbackAssetCopy>>,
+  true
+> = {
+  filterAiApi: true,
+  sourceAiApi: true,
+  statusHeld: true,
+  heldTitle: true,
+  heldBody: true,
+  heldButton: true,
+  cutoffNotice: true,
+  claimActivityTitle: true,
+};
 const isCopy = (value: unknown) =>
-  isRecord(value) && Object.keys(COPY_LINES).every(line => isText(value[line]));
+  isRecord(value) &&
+  Object.keys(COPY_LINES).every(line => isText(value[line])) &&
+  Object.keys(OPTIONAL_COPY_LINES).every(line => value[line] === undefined || isText(value[line]));
 
 const isPendingReason = isOneOf('converting', 'market_closed');
 
@@ -615,7 +675,13 @@ export const isCashbackAssetRewardsView = (value: unknown): value is CashbackAss
     ) &&
     isListOf(value.processing, isGroup) &&
     isFlag(value.hasHistory) &&
-    isCopy(value.copy)
+    isCopy(value.copy) &&
+    // Newer than some servers: checked only when sent.
+    (value.heldUsd === undefined || isAmount(value.heldUsd)) &&
+    (value.heldCount === undefined || isAmount(value.heldCount)) &&
+    (value.picked === undefined || isFlag(value.picked)) &&
+    (value.legacyPayoutsEndAt === undefined || isTextOrNull(value.legacyPayoutsEndAt)) &&
+    (value.legacyPayoutsEnded === undefined || isFlag(value.legacyPayoutsEnded))
   );
 };
 
@@ -626,13 +692,13 @@ export const isCashbackAssetHistoryPage = (value: unknown): value is CashbackAss
     value.entries,
     entry =>
       isText(entry.id) &&
-      isOneOf('card_cashback', 'referral')(entry.source) &&
+      isOneOf('card_cashback', 'referral', 'ai_api_cashback')(entry.source) &&
       isText(entry.asset) &&
       isText(entry.label) &&
       isText(entry.payoutToken) &&
       isAmount(entry.usd) &&
       isTextOrNull(entry.tokenAmount) &&
-      isOneOf('pending', 'ready', 'processing', 'claimed')(entry.status) &&
+      isOneOf('held', 'pending', 'ready', 'processing', 'claimed')(entry.status) &&
       (entry.pendingReason === null || isPendingReason(entry.pendingReason)) &&
       isText(entry.earnedAt) &&
       isTextOrNull(entry.claimedAt) &&

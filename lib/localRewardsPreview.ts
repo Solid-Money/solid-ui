@@ -68,11 +68,14 @@ export const CASHBACK_ASSET_PREVIEW_COPY: CashbackAssetCopy = {
   filterAll: 'All',
   filterCard: 'Card cashback',
   filterReferral: 'Referrals',
+  filterAiApi: 'AI API',
   sourceCard: 'Card cashback',
   sourceReferral: 'Referral reward',
+  sourceAiApi: 'AI API cashback',
   statusReady: 'Ready to claim',
   statusClaimed: 'Claimed',
   statusProcessing: 'Processing',
+  statusHeld: 'Waiting for an asset',
   historyEmpty: 'No rewards here yet.',
   claimTitle: 'Claim rewards',
   claimAllSubtitle: "You're claiming everything that's ready.",
@@ -100,6 +103,13 @@ export const CASHBACK_ASSET_PREVIEW_COPY: CashbackAssetCopy = {
   convertingBody:
     'Your {amount} cashback is being converted to {asset}. You can claim it as soon as it is ready. Nothing for you to do.',
   gotItLabel: 'Got it',
+  heldTitle: 'Pick an asset to get your cashback',
+  heldBody:
+    '{amount} is waiting for you. Pick an asset and it moves to your rewards, ready to claim.',
+  heldButton: 'Pick an asset',
+  cutoffNotice:
+    'From {date}, cashback is paid only in the asset you pick. Pick one now to keep getting it.',
+  claimActivityTitle: 'Rewards claimed',
 };
 
 export const LOCAL_CASHBACK_REWARDS: AvailableCashbackAssetRewards = {
@@ -110,6 +120,11 @@ export const LOCAL_CASHBACK_REWARDS: AvailableCashbackAssetRewards = {
   readyUsd: 47.32,
   pendingUsd: 9,
   processingUsd: 0,
+  heldUsd: 0,
+  heldCount: 0,
+  picked: true,
+  legacyPayoutsEndAt: null,
+  legacyPayoutsEnded: false,
   current: { asset: 'USD', label: 'USD', feeFree: false, userPercent: 90 },
   claimable: [
     {
@@ -223,13 +238,28 @@ export const LOCAL_CASHBACK_REWARDS_HISTORY: CashbackAssetHistoryItem[] = [
     chainId: null,
   },
   {
+    id: 'preview-ai-api',
+    source: 'ai_api_cashback',
+    asset: 'USD',
+    label: 'USD',
+    payoutToken: 'soUSD',
+    usd: 1.25,
+    tokenAmount: '1.25',
+    status: 'ready',
+    pendingReason: null,
+    earnedAt: '2026-12-06T18:00:00Z',
+    claimedAt: null,
+    txHash: null,
+    chainId: null,
+  },
+  {
     id: 'preview-ready',
     source: 'referral',
     asset: 'USD',
     label: 'USD',
     payoutToken: 'soUSD',
-    usd: 47.32,
-    tokenAmount: '47.32',
+    usd: 46.07,
+    tokenAmount: '46.07',
     status: 'ready',
     pendingReason: null,
     earnedAt: '2026-12-06T12:00:00Z',

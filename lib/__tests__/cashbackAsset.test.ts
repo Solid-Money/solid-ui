@@ -2,9 +2,11 @@ import {
   cashbackAssetButton,
   cashbackAssetCardText,
   cashbackClaimPlan,
+  cashbackPickPrompt,
   cashbackRewardsTotalUsd,
   cashbackTxUrl,
   fillCashbackAssetCopy,
+  formatCutoffDate,
   formatExampleUsd,
   formatPercent,
   formatResetDate,
@@ -318,6 +320,43 @@ describe('cashback rewards', () => {
     expect(cashbackClaimPlan(view).usd).toBe(47.32);
   });
 
+  it('counts held rewards in the total and out of the empty state, never in a claim', () => {
+    const view = rewards({ heldUsd: 3.5 });
+    expect(cashbackRewardsTotalUsd(view)).toBe(59.82);
+    expect(cashbackClaimPlan(view).usd).toBe(47.32);
+    const onlyHeld = { claimable: [], pending: [], processing: [], hasHistory: false };
+    expect(isCashbackRewardsEmpty(rewards({ ...onlyHeld, heldUsd: 3.5 }))).toBe(false);
+    expect(isCashbackRewardsEmpty(rewards({ ...onlyHeld, heldUsd: 0 }))).toBe(true);
+  });
+
+  it('asks to pick an asset for held rewards, or before the old payouts end', () => {
+    expect(cashbackPickPrompt(rewards({ heldUsd: 3.5, picked: false }))).toEqual({
+      kind: 'held',
+      title: copy.heldTitle,
+      body: '$3.50 is waiting for you. Pick an asset and it moves to your rewards, ready to claim.',
+      button: copy.heldButton,
+    });
+    const endsAt = '2027-01-15T12:00:00.000Z';
+    const before = cashbackPickPrompt(
+      rewards({ heldUsd: 0, picked: false, legacyPayoutsEndAt: endsAt }),
+    );
+    expect(before).toEqual({
+      kind: 'cutoff',
+      body: `From ${formatCutoffDate(endsAt)}, cashback is paid only in the asset you pick. Pick one now to keep getting it.`,
+    });
+    // Picked, no date, or a server older than the cutoff: nothing to ask.
+    expect(cashbackPickPrompt(rewards({ picked: true, legacyPayoutsEndAt: endsAt }))).toBeNull();
+    expect(cashbackPickPrompt(rewards({ picked: false, legacyPayoutsEndAt: null }))).toBeNull();
+    expect(cashbackPickPrompt(rewards())).toBeNull();
+    const { heldTitle: _title, ...olderCopy } = copy;
+    expect(cashbackPickPrompt(rewards({ heldUsd: 3.5, copy: olderCopy }))).toBeNull();
+  });
+
+  it('writes the cutoff date out, or nothing when it is unreadable', () => {
+    expect(formatCutoffDate('2027-01-15T12:00:00.000Z')).toMatch(/^January 1[45], 2027$/);
+    expect(formatCutoffDate('soon')).toBe('');
+  });
+
   it('groups the history by month, with the year for another year', () => {
     const item = (id: string, earnedAt: string): CashbackAssetHistoryItem => ({
       id,
@@ -501,6 +540,55 @@ describe('cashback responses', () => {
     expect(isCashbackAssetRewardsView({ ...rewards(), claimable: [{ asset: 'USD' }] })).toBe(false);
     expect(isCashbackAssetHistoryPage({ entries: null, nextCursor: null })).toBe(false);
     expect(isCashbackAssetClaimResult({ claimId: 'c1', claimedUsd: 1 })).toBe(false);
+  });
+
+  it('accepts held rewards, AI API cashback and answers older than them', () => {
+    const entry = {
+      id: 'r1',
+      source: 'ai_api_cashback',
+      asset: 'FUSE',
+      label: 'FUSE',
+      payoutToken: 'FUSE',
+      usd: 0.4,
+      tokenAmount: null,
+      status: 'held',
+      pendingReason: null,
+      earnedAt: '2026-12-01T00:00:00Z',
+      claimedAt: null,
+      txHash: null,
+      chainId: null,
+    };
+    expect(isCashbackAssetHistoryPage({ entries: [entry], nextCursor: null })).toBe(true);
+    expect(
+      isCashbackAssetHistoryPage({ entries: [{ ...entry, status: 'lost' }], nextCursor: null }),
+    ).toBe(false);
+    const held = {
+      ...rewards(),
+      heldUsd: 0.4,
+      heldCount: 1,
+      picked: false,
+      legacyPayoutsEndAt: '2026-12-01T00:00:00.000Z',
+      legacyPayoutsEnded: true,
+    };
+    expect(isCashbackAssetRewardsView(held)).toBe(true);
+    expect(isCashbackAssetRewardsView({ ...held, heldUsd: '0.4' })).toBe(false);
+    expect(isCashbackAssetRewardsView({ ...held, legacyPayoutsEndAt: 5 })).toBe(false);
+    // A server older than the cutoff sends none of it, and none of its copy.
+    const {
+      heldTitle: _a,
+      heldBody: _b,
+      heldButton: _c,
+      cutoffNotice: _d,
+      filterAiApi: _e,
+      sourceAiApi: _f,
+      statusHeld: _g,
+      claimActivityTitle: _h,
+      ...olderCopy
+    } = copy;
+    expect(isCashbackAssetRewardsView({ ...rewards(), copy: olderCopy })).toBe(true);
+    expect(isCashbackAssetRewardsView({ ...rewards(), copy: { ...copy, heldTitle: 1 } })).toBe(
+      false,
+    );
   });
 
   it('refuses copy without every line, so the screens never show blanks', () => {

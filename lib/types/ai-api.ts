@@ -210,4 +210,6 @@ export interface AiApiChargeMetadata {
   cashbackTxHash?: string | null;
   /** The chain `cashbackTxHash` is on: Base (8453) or Fuse (122). */
   cashbackChainId?: number | null;
+  /** Some of the day's cashback went to Your rewards, to claim in the asset picked. */
+  cashbackToRewards?: boolean;
 }
