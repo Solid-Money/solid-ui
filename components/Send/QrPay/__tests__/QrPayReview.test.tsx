@@ -28,9 +28,9 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 jest.mock('@/hooks/useCashout', () => ({ useCashoutKycNavigate: () => jest.fn() }));
 jest.mock('@/hooks/useQrPay', () => ({
-  qrPayFundingBlock: () => mockState.block(),
   qrPayQuoteQuery: (decodeId: string, amount: string) => ({ queryKey: [decodeId, amount] }),
   reportQrPayFunding: (...args: unknown[]) => mockState.report(...args),
+  startQrPayFunding: (...args: unknown[]) => mockState.start(...args),
   useApplyQrPayment: () => mockState.applyPayment,
   useCreateQrPayment: () => ({ mutateAsync: mockState.createPayment }),
   useQrPayConfig: () => ({
@@ -75,7 +75,7 @@ jest.mock('@/store/useTransfiStore', () => ({
 }));
 jest.mock('@/store/usePendingQrPayFundingStore', () => ({
   usePendingQrPayFundingStore: {
-    getState: () => ({ fundings: {}, remember: mockState.remember, forget: jest.fn() }),
+    getState: () => ({ fundings: {}, remember: mockState.remember, forget: mockState.forget }),
   },
 }));
 
@@ -91,7 +91,8 @@ const mockState: {
   chains: { chainId: number; tokenAddress?: string; balanceWei?: bigint }[];
   fetchQuery: jest.Mock;
   report: jest.Mock;
-  block: jest.Mock;
+  start: jest.Mock;
+  forget: jest.Mock;
   applyPayment: jest.Mock;
   createPayment: jest.Mock;
   send: jest.Mock;
@@ -106,7 +107,8 @@ const mockState: {
   chains: [],
   fetchQuery: jest.fn(),
   report: jest.fn(),
-  block: jest.fn(),
+  start: jest.fn(),
+  forget: jest.fn(),
   applyPayment: jest.fn(),
   createPayment: jest.fn(),
   send: jest.fn(),
@@ -176,7 +178,7 @@ beforeEach(() => {
   ];
   mockState.report.mockResolvedValue(payment({ phase: 'funded', fundingTxHash: TX_HASH }));
   mockState.send.mockResolvedValue({ transactionHash: TX_HASH });
-  mockState.block.mockResolvedValue('1000');
+  mockState.start.mockResolvedValue({ kind: 'ready', block: '1000', nonce: 7n });
   const store = useQrPayStore.getState();
   store.reset();
   store.setDecode({
@@ -274,9 +276,63 @@ it('keeps the user operation before the receipt, so a lost receipt can still be 
   expect(mockState.send).toHaveBeenCalledTimes(1);
 });
 
+/** A send that fails after the transfer was handed to the bundler. */
+const failsAfterHandover = (error: Error) =>
+  mockState.send.mockImplementation(
+    async (_amount: string, _to: string, _activity: unknown, options: any) => {
+      options.onBeforeBroadcast();
+      throw error;
+    },
+  );
+
+it('records the transfer before the bundler can have it, so a lost answer still leaves it', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  failsAfterHandover(new Error('Network request failed'));
+  mockState.userError = { silent: false, code: 'NETWORK_OFFLINE', nothingSent: undefined };
+  render();
+  await pressPay();
+
+  expect(mockState.start).toHaveBeenCalledWith(8453, SAFE);
+  // Sent with the nonce it was recorded with.
+  expect(mockState.send.mock.calls[0][3]).toEqual(expect.objectContaining({ nonce: 7n }));
+  expect(mockState.remember).toHaveBeenCalledWith(
+    expect.objectContaining({ paymentId: 'pay-1', sender: SAFE, nonce: '7', block: '1000' }),
+  );
+  expect(mockState.remember.mock.calls[0][0].userOpHash).toBeUndefined();
+  // It may have gone out: kept for the reconciler, and Pay stays off.
+  expect(mockState.forget).not.toHaveBeenCalled();
+  expect(payButton().props.disabled).toBe(true);
+});
+
+it('holds a new payment while an earlier one may still be going through', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.start.mockResolvedValue({ kind: 'held' });
+  render();
+  await pressPay();
+  expect(mockState.send).not.toHaveBeenCalled();
+  expect(mockState.showFailureSheet).toHaveBeenCalledWith(
+    expect.objectContaining({ message: expect.stringContaining('earlier payment') }),
+    expect.objectContaining({ title: 'Payment not sent', onRetry: expect.any(Function) }),
+  );
+});
+
+it('offers a retry for a failure before the transfer was handed over', async () => {
+  mockState.createPayment.mockResolvedValue(payment());
+  mockState.send.mockRejectedValue(new Error('TOTP verification failed'));
+  mockState.userError = { silent: false, code: 'UNKNOWN', nothingSent: undefined };
+  render();
+  await pressPay();
+  expect(mockState.remember).not.toHaveBeenCalled();
+  expect(payButton().props.disabled).toBe(false);
+  expect(mockState.showFailureSheet).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ title: 'Payment not sent', onRetry: expect.any(Function) }),
+  );
+});
+
 it('sends nothing when the network can’t be read first, and offers a retry', async () => {
   mockState.createPayment.mockResolvedValue(payment());
-  mockState.block.mockResolvedValue(undefined);
+  mockState.start.mockResolvedValue({ kind: 'unreachable' });
   render();
   await pressPay();
   expect(mockState.send).not.toHaveBeenCalled();
@@ -417,7 +473,7 @@ it('never sends twice for a payment that is already funded', async () => {
 
 it('offers a retry only when nothing left the wallet', async () => {
   mockState.createPayment.mockResolvedValue(payment());
-  mockState.send.mockRejectedValue(new Error('bundler timeout'));
+  failsAfterHandover(new Error('bundler timeout'));
   mockState.userError = { silent: false, code: 'TIMEOUT', nothingSent: undefined };
   render();
   await pressPay();
@@ -429,7 +485,7 @@ it('offers a retry only when nothing left the wallet', async () => {
 
 it('keeps Pay off after a send that may have gone out', async () => {
   mockState.createPayment.mockResolvedValue(payment());
-  mockState.send.mockRejectedValue(new Error('Network request failed'));
+  failsAfterHandover(new Error('Network request failed'));
   mockState.userError = { silent: false, code: 'NETWORK_OFFLINE', nothingSent: undefined };
   render();
   await pressPay();
@@ -446,11 +502,13 @@ it('keeps Pay off after a send that may have gone out', async () => {
 
 it('lets the user pay again when nothing was sent', async () => {
   mockState.createPayment.mockResolvedValue(payment());
-  mockState.send.mockRejectedValueOnce(new Error('insufficient funds'));
+  failsAfterHandover(new Error('insufficient funds'));
   mockState.userError = { silent: false, code: 'INSUFFICIENT_FUNDS', nothingSent: true };
   render();
   await pressPay();
   expect(payButton().props.disabled).toBe(false);
+  // Its record goes with it: nothing is left to settle.
+  expect(mockState.forget).toHaveBeenCalledWith('pay-1');
   expect(mockState.showFailureSheet).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({ title: 'Payment not sent', onRetry: expect.any(Function) }),

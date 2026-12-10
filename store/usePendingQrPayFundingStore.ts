@@ -10,19 +10,24 @@ import mmkvStorage from '@/lib/mmvkStorage';
  * The backend only pays a merchant once it is told the transfer's hash, and an
  * unreported payment expires with the user's USDC sitting in the collection
  * wallet. The app can be closed, or a request lost, anywhere between sending
- * and reporting, so this record is written the moment the user operation is
- * broadcast, gets the transfer's hash once it lands, and is what lets the next
- * launch (or the next foreground) finish the job.
+ * and reporting, so this record is written right before the transfer can
+ * reach the bundler (with the nonce it is sent with), gets its user operation
+ * once the bundler accepts it and the transfer's hash once it lands, and is
+ * what lets the next launch (or the next foreground) finish the job. While it
+ * may have gone out unidentified, it also holds back the next payment.
  *
  * It goes only when the backend has the hash, or refuses it for good — never
  * on age: a hash may be the only copy, and a user operation can land for as
  * long as its nonce is unused. A record with no hash goes once its operation
- * is known to have sent nothing: it reverted, or its nonce was used by
- * another.
+ * is known to have sent nothing: nothing reached the bundler, it reverted, or
+ * its nonce was used by another.
  */
 export interface PendingQrPayFunding {
   paymentId: string;
-  /** The user operation sending the USDC, known as soon as it is broadcast. */
+  /**
+   * The user operation sending the USDC, once the bundler accepts it. Absent
+   * when its answer never came back: then the nonce alone traces it.
+   */
   userOpHash?: string;
   /** The Safe that sent it. */
   sender?: string;

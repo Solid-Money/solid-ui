@@ -90,43 +90,49 @@ const isReceiptNotFound = (error: unknown): boolean => {
   return false;
 };
 
-/** The latest block, as a string, or undefined if it couldn't be read. Taken just before a send. */
-export const qrPayFundingBlock = async (chainId: number): Promise<string | undefined> => {
-  try {
-    return (await publicClient(chainId).getBlockNumber()).toString();
-  } catch {
-    return undefined;
-  }
-};
-
 /** When each record was last settled by its nonce, so the chain isn't read every run. */
 const lastNonceCheck = new Map<string, number>();
 
+type SettleOptions = {
+  /**
+   * Read the chain now, whatever the record's age or its last check: the
+   * caller already knows its nonce has been used.
+   */
+  force?: boolean;
+};
+
 /**
- * A user operation the bundler has no receipt for, settled by the Safe's
- * nonce — a missing receipt says nothing by itself: the bundler only answers
- * for operations it remembers, and one with no expiry of ours can land for as
- * long as its nonce is unused.
+ * A transfer the bundler has no receipt for, settled by the Safe's nonce — a
+ * missing receipt says nothing by itself: the bundler only answers for
+ * operations it remembers, one with no expiry of ours can land for as long as
+ * its nonce is unused, and a record made before the bundler answered has no
+ * user operation to ask about at all.
  *
  * - Not used yet: it can still land. Kept.
  * - Used: exactly one operation used it, found on the chain from the record's
- *   block. This one: its hash, or `null` if it reverted. Another: this one can
- *   never land, and sent nothing.
+ *   block. Reverted: nothing was sent. With the record's user operation: its
+ *   hash if it is that one; another can never let it land. Without one: an
+ *   operation another record holds isn't this one; any other's transaction is
+ *   reported, and the backend accepts it only if it pays this payment, turning
+ *   anything else away for good, which drops the record.
  * - Anything unreadable, or the operation not found yet (a node behind the
  *   one that read the nonce): kept, and asked again later.
  */
 const settleByNonce = async (
-  funding: PendingQrPayFunding & { userOpHash: string },
+  funding: PendingQrPayFunding,
   now: number,
+  { force = false }: SettleOptions = {},
 ): Promise<string | null | undefined> => {
   // Review never sends without these; a record lacking them is kept rather
   // than forgotten on a guess.
   if (!funding.sender || funding.nonce === undefined || funding.block === undefined) {
     return undefined;
   }
-  if (now - funding.sentAt < PENDING_QR_PAY_NONCE_CHECK_MS) return undefined;
-  const last = lastNonceCheck.get(funding.paymentId);
-  if (last !== undefined && now - last < PENDING_QR_PAY_NONCE_CHECK_MS) return undefined;
+  if (!force) {
+    if (now - funding.sentAt < PENDING_QR_PAY_NONCE_CHECK_MS) return undefined;
+    const last = lastNonceCheck.get(funding.paymentId);
+    if (last !== undefined && now - last < PENDING_QR_PAY_NONCE_CHECK_MS) return undefined;
+  }
   lastNonceCheck.set(funding.paymentId, now);
 
   const client = publicClient(funding.chainId);
@@ -147,9 +153,19 @@ const settleByNonce = async (
       toBlock: 'latest',
     });
     const used = events.find(({ args }) => args.nonce === nonce);
-    if (!used?.args.userOpHash || used.args.success === undefined) return undefined;
-    if (used.args.userOpHash.toLowerCase() !== funding.userOpHash.toLowerCase()) return null;
-    return used.args.success ? used.transactionHash : null;
+    const usedBy = used?.args.userOpHash?.toLowerCase();
+    if (!used || !usedBy || used.args.success === undefined) return undefined;
+    if (!used.args.success) return null;
+    if (funding.userOpHash) {
+      return usedBy === funding.userOpHash.toLowerCase() ? used.transactionHash : null;
+    }
+    const transaction = used.transactionHash.toLowerCase();
+    const claimed = Object.values(usePendingQrPayFundingStore.getState().fundings).some(
+      other =>
+        other.paymentId !== funding.paymentId &&
+        (other.userOpHash?.toLowerCase() === usedBy || other.txHash?.toLowerCase() === transaction),
+    );
+    return claimed ? null : used.transactionHash;
   } catch {
     return undefined;
   }
@@ -163,19 +179,21 @@ const settleByNonce = async (
 const transferHashFor = async (
   funding: PendingQrPayFunding,
   now: number,
+  options: SettleOptions,
 ): Promise<string | null | undefined> => {
   if (funding.txHash) return funding.txHash;
-  if (!funding.userOpHash) return undefined;
-  try {
-    const receipt = await pimlicoClient(funding.chainId).getUserOperationReceipt({
-      hash: funding.userOpHash as `0x${string}`,
-    });
-    return receipt.success ? receipt.receipt.transactionHash : null;
-  } catch (error) {
-    // The bundler couldn't be reached: ask again later.
-    if (!isReceiptNotFound(error)) return undefined;
+  if (funding.userOpHash) {
+    try {
+      const receipt = await pimlicoClient(funding.chainId).getUserOperationReceipt({
+        hash: funding.userOpHash as `0x${string}`,
+      });
+      return receipt.success ? receipt.receipt.transactionHash : null;
+    } catch (error) {
+      // The bundler couldn't be reached: ask again later.
+      if (!isReceiptNotFound(error)) return undefined;
+    }
   }
-  return settleByNonce({ ...funding, userOpHash: funding.userOpHash }, now);
+  return settleByNonce(funding, now, options);
 };
 
 /**
@@ -189,8 +207,9 @@ const transferHashFor = async (
 export const settleQrPayFunding = async (
   funding: PendingQrPayFunding,
   now = Date.now(),
+  options: SettleOptions = {},
 ): Promise<QrPayPayment | undefined> => {
-  const txHash = await transferHashFor(funding, now);
+  const txHash = await transferHashFor(funding, now, options);
   const store = usePendingQrPayFundingStore.getState();
   if (txHash === null) {
     lastNonceCheck.delete(funding.paymentId);
@@ -200,4 +219,62 @@ export const settleQrPayFunding = async (
   if (!txHash) return undefined;
   if (!funding.txHash) store.remember({ ...funding, txHash });
   return reportQrPayFunding({ paymentId: funding.paymentId, txHash, userId: funding.userId });
+};
+
+export type QrPayFundingStart =
+  /** Send with this nonce, and find the transfer from this block if its answer is lost. */
+  | { kind: 'ready'; block: string; nonce: bigint }
+  /** An earlier transfer from this Safe on this chain may have gone out, and isn't settled yet. */
+  | { kind: 'held' }
+  /** The chain couldn't be read: nothing may be sent without it. */
+  | { kind: 'unreachable' };
+
+/**
+ * What a new transfer from `sender` on `chainId` is sent with, read just
+ * before it is: the latest block and the Safe's next EntryPoint nonce.
+ *
+ * An earlier transfer whose outcome isn't known holds it back while its nonce
+ * has been used by an operation not yet identified — it may be in a block
+ * already, and paying again would pay twice. Such a record is settled here
+ * first; only one still unresolved after that holds. One whose nonce is
+ * still unused doesn't: the new transfer is sent with that same nonce, so at
+ * most one of the two can ever be included.
+ */
+export const startQrPayFunding = async (
+  chainId: number,
+  sender: string,
+  now = Date.now(),
+): Promise<QrPayFundingStart> => {
+  const client = publicClient(chainId);
+  let block: bigint;
+  let nonce: bigint;
+  try {
+    [block, nonce] = await Promise.all([
+      client.getBlockNumber(),
+      getAccountNonce(client, {
+        address: sender as Address,
+        entryPointAddress: entryPoint07Address,
+      }),
+    ]);
+  } catch {
+    return { kind: 'unreachable' };
+  }
+  const earlier = Object.values(usePendingQrPayFundingStore.getState().fundings).filter(
+    funding =>
+      !funding.txHash &&
+      funding.chainId === chainId &&
+      funding.nonce !== undefined &&
+      funding.sender?.toLowerCase() === sender.toLowerCase() &&
+      BigInt(funding.nonce) < nonce,
+  );
+  await Promise.all(
+    earlier.map(funding =>
+      settleQrPayFunding(funding, now, { force: true }).catch(() => undefined),
+    ),
+  );
+  const left = usePendingQrPayFundingStore.getState().fundings;
+  if (earlier.some(funding => left[funding.paymentId] && !left[funding.paymentId].txHash)) {
+    return { kind: 'held' };
+  }
+  return { kind: 'ready', block: block.toString(), nonce };
 };

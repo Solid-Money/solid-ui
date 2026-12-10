@@ -13,9 +13,9 @@ import { DEPOSIT_MODAL, SEND_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useCashoutKycNavigate } from '@/hooks/useCashout';
 import {
-  qrPayFundingBlock,
   qrPayQuoteQuery,
   reportQrPayFunding,
+  startQrPayFunding,
   useApplyQrPayment,
   useCreateQrPayment,
   useQrPayConfig,
@@ -352,19 +352,28 @@ export const QrPayReview = () => {
       return;
     }
 
-    // Read before sending, so the transfer can be found on the chain from here
-    // if its receipt is ever lost. Without it, nothing is sent: a transfer
-    // that couldn't be traced is one that could be lost.
+    // Read before sending: the nonce it is sent with and a block to find it
+    // from, so it can be traced on the chain even if the bundler's answer is
+    // lost. Without them, nothing is sent: a transfer that couldn't be traced
+    // is one that could be paid twice. An earlier one that may have gone out,
+    // and isn't settled yet, holds this one back.
     setStage('sending');
-    const block = await qrPayFundingBlock(chain.chainId);
+    const sender = user?.safeAddress;
+    const start = sender
+      ? await startQrPayFunding(chain.chainId, sender)
+      : ({ kind: 'unreachable' } as const);
     if (!stillOurs()) {
       setStage('idle');
       return;
     }
-    if (block === undefined) {
+    if (start.kind !== 'ready') {
       setStage('idle');
       void showFailureSheet(
-        new QrPayInstructionsError('We couldn’t reach the network. Nothing was sent — try again.'),
+        new QrPayInstructionsError(
+          start.kind === 'held'
+            ? 'An earlier payment may still be going through. Nothing was sent — check Activity, then try again.'
+            : 'We couldn’t reach the network. Nothing was sent — try again.',
+        ),
         {
           action: 'qr_pay',
           title: 'Payment not sent',
@@ -377,17 +386,22 @@ export const QrPayReview = () => {
 
     const merchant = payment.merchantName || decode.merchantName || 'merchant';
     const userId = user?.userId;
-    // Set once the transfer is broadcast: from then on it may land whatever
-    // happens to the wait for its receipt.
+    const pending = usePendingQrPayFundingStore.getState();
+    const record = {
+      paymentId: payment.paymentId,
+      userId: userId ?? '',
+      chainId: chain.chainId,
+      sender,
+      block: start.block,
+      nonce: start.nonce.toString(),
+    };
+    // Set once the transfer may reach the bundler: from then on a failure
+    // doesn't say nothing went out.
+    let handedOver = false;
+    // Set once the bundler has it: from then on it may land whatever happens
+    // to the wait for its receipt.
     let broadcast = false;
     try {
-      const record = {
-        paymentId: payment.paymentId,
-        userId: userId ?? '',
-        chainId: chain.chainId,
-        sender: user?.safeAddress,
-        block,
-      };
       const receipt = await send(
         amount,
         payment.collectAddress as Address,
@@ -405,8 +419,15 @@ export const QrPayReview = () => {
           },
         },
         {
-          // Kept before the receipt, so a transfer whose receipt never comes
-          // (the wait fails, the app is closed) is still found and reported.
+          nonce: start.nonce,
+          // Kept before the bundler can have it, so a transfer whose answer
+          // never comes back is still found by its nonce and reported — and
+          // no second payment goes out while it may land.
+          onBeforeBroadcast: () => {
+            handedOver = true;
+            if (userId) pending.remember({ ...record, sentAt: Date.now() });
+          },
+          // Then with its user operation, which its receipt is asked for by.
           onUserOpHash: (userOpHash, nonce) => {
             broadcast = true;
             if (userId) {
@@ -423,12 +444,12 @@ export const QrPayReview = () => {
       // The on-chain hash, which the backend looks up — not the user operation's.
       const txHash = receipt.transactionHash;
       if (userId) {
-        const pending = usePendingQrPayFundingStore.getState();
-        pending.remember({
-          ...pending.fundings[payment.paymentId],
+        const { fundings, remember } = usePendingQrPayFundingStore.getState();
+        remember({
+          ...fundings[payment.paymentId],
           ...record,
           txHash,
-          sentAt: pending.fundings[payment.paymentId]?.sentAt ?? Date.now(),
+          sentAt: fundings[payment.paymentId]?.sentAt ?? Date.now(),
         });
       }
       track(TRACKING_EVENTS.QR_PAY_FUNDING_SENT, {
@@ -470,6 +491,15 @@ export const QrPayReview = () => {
         // API key included.
         error_message: sanitizeTechnicalMessage(error),
       });
+      // Nothing left the wallet (or the user backed out): before the bundler
+      // could have it, refused by it, or cancelled at the passkey or fee
+      // prompt, which come before it. The same payment can be sent again.
+      const nothingSent = !handedOver || userError.nothingSent === true || userError.silent;
+      // Then its record goes; one that may have gone out stays, for the
+      // reconciler to settle by its nonce whatever happens to this flow.
+      if (nothingSent && !broadcast) {
+        usePendingQrPayFundingStore.getState().forget(payment.paymentId);
+      }
       setStage('idle');
       // Discarded meanwhile: whatever was broadcast is recorded and the
       // reconciler sees it through. Nothing is reopened, and no retry is
@@ -483,21 +513,18 @@ export const QrPayReview = () => {
         setModal(SEND_MODAL.OPEN_QR_PAY_STATUS);
         return;
       }
-      // Nothing left the wallet (or the user backed out): the same payment
-      // can be sent again.
-      const nothingSent = userError.nothingSent === true || userError.silent;
       // Otherwise it can't be told whether the USDC left, and a second press
       // could send it twice: Pay stays off, and the sheet points to Activity.
       if (!nothingSent) setUnconfirmedSend();
       void showFailureSheet(error, {
         action: 'qr_pay',
-        title: userError.nothingSent ? 'Payment not sent' : undefined,
+        title: nothingSent ? 'Payment not sent' : undefined,
         details: {
           amount,
           token: 'USDC',
           network: CHAIN_NAMES[chain.chainId],
         },
-        onRetry: userError.nothingSent ? () => void handlePay() : undefined,
+        onRetry: nothingSent ? () => void handlePay() : undefined,
       });
     }
   };
