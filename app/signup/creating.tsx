@@ -464,8 +464,8 @@ export default function SignupCreating() {
         // The username and passkey are kept, and once the code is in, the
         // username step comes straight back here with them.
         try {
-          const { otpId } = await initSignupOtp(email);
-          setOtpId(otpId);
+          const { otpId, otpEncryptionTargetBundle } = await initSignupOtp(email);
+          setOtpId(otpId, otpEncryptionTargetBundle);
           setLastOtpSentAt(Date.now());
           track(TRACKING_EVENTS.EMAIL_OTP_REQUESTED, { email, context: 'signup_reverify' });
         } catch (otpError) {

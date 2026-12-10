@@ -23,6 +23,7 @@ import { initSignupOtp, verifySignupOtp } from '@/lib/api';
 import { getAsset } from '@/lib/assets';
 import { getUserErrorMessage } from '@/lib/errors';
 import { isSharedReviewAccessEmail } from '@/lib/reviewerAccess';
+import { prepareOtpCode } from '@/lib/turnkeyOtp';
 import { useSignupFlowStore } from '@/store/useSignupFlowStore';
 
 // OTP resend cooldown (60 seconds)
@@ -45,6 +46,7 @@ export default function SignupOtp() {
   const {
     email,
     otpId,
+    otpEncryptionTargetBundle,
     isLoading,
     error,
     rateLimitError,
@@ -63,6 +65,7 @@ export default function SignupOtp() {
     useShallow(state => ({
       email: state.email,
       otpId: state.otpId,
+      otpEncryptionTargetBundle: state.otpEncryptionTargetBundle,
       isLoading: state.isLoading,
       error: state.error,
       rateLimitError: state.rateLimitError,
@@ -136,9 +139,11 @@ export default function SignupOtp() {
       setError(null);
 
       try {
+        // The code leaves the device encrypted to Turnkey's enclave.
+        const code = await prepareOtpCode(data.otp, otpEncryptionTargetBundle);
         const { verificationToken } = await verifySignupOtp(
           otpId,
-          data.otp,
+          code.body,
           email,
           referralCode || undefined,
           marketingConsent,
@@ -172,6 +177,7 @@ export default function SignupOtp() {
     },
     [
       otpId,
+      otpEncryptionTargetBundle,
       email,
       referralCode,
       marketingConsent,
@@ -210,7 +216,7 @@ export default function SignupOtp() {
 
     try {
       const response = await initSignupOtp(email);
-      setOtpId(response.otpId);
+      setOtpId(response.otpId, response.otpEncryptionTargetBundle);
       setLastOtpSentAt(Date.now());
       resetForm({ otp: '' });
       lastSubmittedOtpRef.current = null; // Reset so user can re-enter same code for new OTP
