@@ -131,7 +131,9 @@ export function WirexQuestionnaireScreen() {
           }
           if (code === 'WIREX_QUESTIONNAIRE_CHANGED') {
             // The questions changed since this screen loaded: load the new ones.
+            // Refusals were for the old questions, so they go with the answers.
             setAnswers({});
+            setRefused({});
             setShowErrors(false);
             void refetch();
           }

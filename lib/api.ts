@@ -1574,6 +1574,30 @@ export class WirexQuestionnaireError extends ApiError {
   }
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/** Every level of the definition the screen reads: sections, their items, and their options. */
+const isQuestionnaireShape = (questionnaire: unknown): boolean =>
+  isRecord(questionnaire) &&
+  Array.isArray(questionnaire.sections) &&
+  questionnaire.sections.every(
+    (section: unknown) =>
+      isRecord(section) &&
+      typeof section.id === 'string' &&
+      Array.isArray(section.items) &&
+      section.items.every(
+        (item: unknown) =>
+          isRecord(item) &&
+          typeof item.id === 'string' &&
+          typeof item.type === 'string' &&
+          Array.isArray(item.options) &&
+          item.options.every(
+            (option: unknown) => isRecord(option) && typeof option.value === 'string',
+          ),
+      ),
+  );
+
 /** The questionnaire for this user, or null when they are not asked (404). */
 export const getWirexQuestionnaire = async (): Promise<WirexQuestionnaireForUser | null> => {
   const jwt = getJWTToken();
@@ -1595,11 +1619,7 @@ export const getWirexQuestionnaire = async (): Promise<WirexQuestionnaireForUser
 
   const result = await response.json();
   // Network data is untrusted: a malformed definition fails the query, not the render.
-  const sections = result?.questionnaire?.sections;
-  if (
-    !Array.isArray(sections) ||
-    !sections.every((section: { items?: unknown }) => section && Array.isArray(section.items))
-  ) {
+  if (!isQuestionnaireShape(result?.questionnaire)) {
     throw new Error('Could not load the questions.');
   }
   return result;

@@ -267,6 +267,37 @@ describe('WirexQuestionnaireScreen', () => {
     expect(mockShowError).not.toHaveBeenCalled();
   });
 
+  it('drops the refusals when the questions change', async () => {
+    const { ApiError, WirexQuestionnaireError } = jest.requireMock('@/lib/api');
+    const root = await renderScreen();
+    await pressRadio(root, 'Retired');
+    await pressSend(root);
+    const [, refusal] = mockMutate.mock.calls[0];
+    await act(async () =>
+      refusal.onError(
+        new WirexQuestionnaireError(
+          new ApiError(400, 'Not an option', 'WIREX_QUESTIONNAIRE_INVALID'),
+          [{ sectionId: 'employment', itemId: 'status', message: 'Not an option: Retired' }],
+        ),
+      ),
+    );
+    expect(allText(root)).toContain('Not an option: Retired');
+
+    await pressSend(root);
+    const [, changed] = mockMutate.mock.calls[1];
+    await act(async () =>
+      changed.onError(
+        new WirexQuestionnaireError(
+          new ApiError(409, 'The questions changed', 'WIREX_QUESTIONNAIRE_CHANGED'),
+          [],
+        ),
+      ),
+    );
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
+    expect(allText(root)).not.toContain('Not an option: Retired');
+    expect(allText(root)).not.toContain('Please check the questions marked in red.');
+  });
+
   it('says there is nothing to answer when the user is not asked', async () => {
     mockQuery.data = null;
     const root = await renderScreen();
