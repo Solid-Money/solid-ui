@@ -18,7 +18,11 @@ import { useRainSunsetStore } from '@/store/useRainSunsetStore';
 const AMBER = '#F2B544';
 const GREEN = '#94F27F';
 
-const NoticeButton = ({
+/** The notice's attention colour: its label, icon and border. */
+export { AMBER as NOTICE_AMBER };
+
+/** A full-width pill button on a card notice. */
+export const NoticeButton = ({
   label,
   primary,
   onPress,
@@ -31,7 +35,7 @@ const NoticeButton = ({
     accessibilityRole="button"
     accessibilityLabel={label}
     onPress={onPress}
-    style={[styles.button, { backgroundColor: primary ? GREEN : '#2A2A2A' }]}
+    style={[cardNoticeStyles.button, { backgroundColor: primary ? GREEN : '#2A2A2A' }]}
   >
     <Text
       className="text-[16px] font-semibold"
@@ -83,12 +87,12 @@ const RainClosingCardNotice = () => {
   const offersNewCard = sunset.newCardAvailable || (closed && Boolean(sunset.migration));
 
   return (
-    <View style={styles.notice}>
-      <View style={styles.heading}>
-        <View style={styles.icon}>
+    <View style={cardNoticeStyles.notice}>
+      <View style={cardNoticeStyles.heading}>
+        <View style={cardNoticeStyles.icon}>
           <Clock size={20} color={AMBER} />
         </View>
-        <View style={styles.titles}>
+        <View style={cardNoticeStyles.titles}>
           <Text className="text-[13px] font-semibold" style={{ color: AMBER }}>
             {closed ? 'Card closed' : 'Card closing'}
           </Text>
@@ -96,7 +100,7 @@ const RainClosingCardNotice = () => {
         </View>
       </View>
       <Text className="text-[15px] leading-[21px] text-white/70">{message}</Text>
-      <View style={styles.buttons}>
+      <View style={cardNoticeStyles.buttons}>
         {offersNewCard ? (
           <>
             <NoticeButton
@@ -131,7 +135,8 @@ const RainClosingCardNotice = () => {
   );
 };
 
-const styles = StyleSheet.create({
+/** The card notice's frame, heading and buttons, shared by the card-screen notices. */
+export const cardNoticeStyles = StyleSheet.create({
   notice: {
     gap: 14,
     padding: 20,
