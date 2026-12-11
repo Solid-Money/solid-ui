@@ -348,6 +348,10 @@ function getNotificationRoute(data?: NotificationData): Href {
   // this build cannot read.
   if (type?.startsWith('tier_balance_')) return path.REWARDS_BENEFITS;
 
+  // A membership refund links `/activity`, where the refund row shows the USDC
+  // arriving; this covers a link this build cannot read.
+  if (type === 'tier_refund') return path.ACTIVITY;
+
   // Legacy routing, for pushes that predate the deep link. Lifecycle types are
   // deliberately absent: they never had a branch here, so every one of them
   // fell to `default` and opened home — which is the gap the link fixes.
