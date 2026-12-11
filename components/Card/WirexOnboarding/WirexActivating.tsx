@@ -7,6 +7,7 @@ import {
   CardWaitingHero,
   WirexOnboardingLayout,
 } from '@/components/Card/WirexOnboarding/WirexOnboardingLayout';
+import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
@@ -36,14 +37,45 @@ const ItemIcon = ({ state }: { state: ActivationItemState }) => {
  * "Activating your card" (Figma 6 · Activating): what the Activate tap is doing, one line per
  * piece of it — the card approval, the euro approval when euro was picked, and the card itself —
  * so the wait after the passkey reads as progress rather than a frozen button.
+ *
+ * `onGoHome` adds a "Go to Home" button under the list. It is for the wait on the issuer alone
+ * (the card is ordered, nothing is being signed), which can last: the tab bar is hidden on these
+ * screens and there is no back button, so without it that wait has no way out. Leave it off while
+ * the activation itself is running.
  */
-export function WirexActivating({ items }: { items: ActivationItem[] }) {
+export function WirexActivating({
+  items,
+  onGoHome,
+}: {
+  items: ActivationItem[];
+  onGoHome?: () => void;
+}) {
   useEffect(() => {
     track(TRACKING_EVENTS.CARD_ONBOARDING_STEP_VIEWED, { step: 'activating' });
   }, []);
 
   return (
-    <WirexOnboardingLayout step={3} hideBack>
+    <WirexOnboardingLayout
+      step={3}
+      hideBack
+      footer={
+        onGoHome ? (
+          <Button
+            variant="secondary"
+            className="h-[50px] w-full rounded-[30px] border-0"
+            onPress={() => {
+              track(TRACKING_EVENTS.CARD_ONBOARDING_CTA_PRESSED, {
+                step: 'activating',
+                cta: 'go_home',
+              });
+              onGoHome();
+            }}
+          >
+            <Text className="text-base font-semibold text-white">Go to Home</Text>
+          </Button>
+        ) : undefined
+      }
+    >
       <CardStatusPanel title="Activating your card" image={<CardWaitingHero />}>
         <View className="mt-3 items-center">
           <View className="gap-3.5">
