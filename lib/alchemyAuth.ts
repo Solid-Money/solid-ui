@@ -42,8 +42,8 @@ interface CachedToken {
 }
 
 let cached: CachedToken | null = null;
-/** The token request in progress, and whose session it is for. */
-let inFlight: { session: string; promise: Promise<CachedToken | null> } | null = null;
+/** Token requests in progress, by the session each is for. */
+const inFlight = new Map<string, Promise<CachedToken | null>>();
 /** After the backend gave a session no token: when to ask again for it. */
 let backoff: { session: string; until: number } | null = null;
 let preflight: (() => Promise<void>) | null = null;
@@ -149,13 +149,14 @@ export const getAlchemyToken = async (): Promise<string | null> => {
   const waiting = backoff?.session === session.id && now < backoff.until;
   if (!waiting) {
     // Shared with callers for the same account only: one that signed in while
-    // another account's request was out asks for its own token.
-    let request = inFlight?.session === session.id ? inFlight.promise : null;
+    // another account's request was out asks for its own token, and switching
+    // back joins the request already out for that account.
+    let request = inFlight.get(session.id);
     if (!request) {
       const promise = requestToken(session.id).finally(() => {
-        if (inFlight?.promise === promise) inFlight = null;
+        if (inFlight.get(session.id) === promise) inFlight.delete(session.id);
       });
-      inFlight = { session: session.id, promise };
+      inFlight.set(session.id, promise);
       request = promise;
     }
     const fresh = await request;
@@ -272,6 +273,6 @@ export const forgetRefusedAlchemyToken = (error: AxiosError) => {
 /** For tests: forget every token and backoff. */
 export const resetAlchemyAuth = () => {
   cached = null;
-  inFlight = null;
+  inFlight.clear();
   backoff = null;
 };

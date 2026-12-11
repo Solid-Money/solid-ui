@@ -245,6 +245,32 @@ describe('getAlchemyToken', () => {
     expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
   });
 
+  it('joins the request already out for an account that signs back in', async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    mockFetchWithTimeout.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          answers.push(resolve);
+        }),
+    );
+
+    const first = auth.getAlchemyToken();
+    await Promise.resolve();
+    signIn('user-2');
+    const forSecond = auth.getAlchemyToken();
+    await Promise.resolve();
+    signIn('user-1');
+    const again = auth.getAlchemyToken();
+    await Promise.resolve();
+
+    expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
+    answers[0](tokenResponse('one.p.s'));
+    answers[1](tokenResponse('two.p.s'));
+    await expect(first).resolves.toBe('one.p.s');
+    await expect(again).resolves.toBe('one.p.s');
+    await expect(forSecond).resolves.toBeNull();
+  });
+
   it("doesn't hold one account's refusal against the next", async () => {
     mockFetchWithTimeout
       .mockResolvedValueOnce(failedResponse(503))
