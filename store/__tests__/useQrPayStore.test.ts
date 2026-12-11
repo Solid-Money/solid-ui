@@ -29,7 +29,7 @@ describe('useQrPayStore', () => {
   it('keeps the payment key across retries at the same price', () => {
     const store = useQrPayStore.getState();
     store.setQuote(quote('q1'));
-    store.setAttempt({ idempotencyKey: 'key-1', chainId: 8453 });
+    store.setAttempt({ idempotencyKey: 'key-1', chainId: 8453, tokenSymbol: 'USDT' });
     store.setQuote(quote('q1'));
     expect(useQrPayStore.getState().idempotencyKey).toBe('key-1');
   });
@@ -37,11 +37,12 @@ describe('useQrPayStore', () => {
   it('drops the key and payment when the price changes', () => {
     const store = useQrPayStore.getState();
     store.setQuote(quote('q1'));
-    store.setAttempt({ idempotencyKey: 'key-1', chainId: 8453 });
+    store.setAttempt({ idempotencyKey: 'key-1', chainId: 8453, tokenSymbol: 'USDT' });
     store.setQuote(quote('q2'));
     const state = useQrPayStore.getState();
     expect(state.idempotencyKey).toBeUndefined();
     expect(state.chainId).toBeUndefined();
+    expect(state.tokenSymbol).toBeUndefined();
     expect(state.payment).toBeNull();
   });
 

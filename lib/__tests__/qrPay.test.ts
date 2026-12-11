@@ -1,13 +1,18 @@
 import { parseUnits } from 'viem';
 
+import { USDC_STARGATE, USDT_STARGATE } from '@/constants/addresses';
 import {
   checkPaymentInstructions,
+  formatCoin,
   formatCountdown,
   formatLocalAmount,
   formatQrPayRate,
+  heldCoins,
   isAlreadyFunded,
   isQuotableLocalAmount,
-  pickQrPayChain,
+  joinCoins,
+  pickQrPaySource,
+  qrPayCoins,
   QrPayInstructionsError,
   qrPayOutcome,
   quoteSecondsLeft,
@@ -23,6 +28,7 @@ const usdc = (amount: string) => parseUnits(amount, 6);
 const BASE = 8453;
 const FUSE = 122;
 const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+const BASE_USDT = '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2';
 
 const payment = (overrides: Partial<QrPayPayment> = {}): QrPayPayment => ({
   paymentId: '6750a1b2c3d4e5f6a7b8c9d0',
@@ -42,41 +48,146 @@ const expected = {
   chainId: BASE,
   usdcAmount: '9.123456',
   tokenAddress: BASE_USDC.toLowerCase(),
+  tokenSymbol: 'USDC',
   balanceWei: usdc('20'),
 };
 
-describe('pickQrPayChain', () => {
-  it('takes the first chain, in the server’s order, that covers the amount', () => {
-    const chains = [
-      { chainId: BASE, balanceWei: usdc('5') },
-      { chainId: FUSE, balanceWei: usdc('12') },
-    ];
-    expect(pickQrPayChain(chains, usdc('10'))).toEqual({ status: 'covered', chainId: FUSE });
-    expect(pickQrPayChain(chains, usdc('4'))).toEqual({ status: 'covered', chainId: BASE });
+const source = (chainId: number, symbol: string, balance?: string) => ({
+  chainId,
+  symbol,
+  tokenAddress: (symbol === 'USDC' ? BASE_USDC : BASE_USDT) as `0x${string}`,
+  balanceWei: balance === undefined ? undefined : usdc(balance),
+});
+
+describe('qrPayCoins', () => {
+  const tokens = (chainId: number) =>
+    chainId === BASE
+      ? [
+          { symbol: 'USDC', address: BASE_USDC.toLowerCase(), decimals: 6 },
+          { symbol: 'USDT', address: BASE_USDT, decimals: 6 },
+        ]
+      : [
+          { symbol: 'USDC', address: USDC_STARGATE, decimals: 6 },
+          { symbol: 'USDT', address: USDT_STARGATE, decimals: 6 },
+        ];
+
+  it('takes the coins a chain lists, in its order, at the addresses this app knows', () => {
+    expect(qrPayCoins({ chainId: BASE, tokenSymbol: 'USDC', tokens: tokens(BASE) })).toEqual([
+      { chainId: BASE, symbol: 'USDC', tokenAddress: BASE_USDC },
+      { chainId: BASE, symbol: 'USDT', tokenAddress: BASE_USDT },
+    ]);
+    expect(qrPayCoins({ chainId: FUSE, tokenSymbol: 'USDC', tokens: tokens(FUSE) })).toEqual([
+      { chainId: FUSE, symbol: 'USDC', tokenAddress: USDC_STARGATE },
+      { chainId: FUSE, symbol: 'USDT', tokenAddress: USDT_STARGATE },
+    ]);
   });
 
-  it('never splits a payment: short when no single chain covers it', () => {
-    const chains = [
-      { chainId: BASE, balanceWei: usdc('6') },
-      { chainId: FUSE, balanceWei: usdc('6') },
+  it('takes only USDC from a server that lists no coins', () => {
+    expect(qrPayCoins({ chainId: BASE, tokenSymbol: 'USDC' })).toEqual([
+      { chainId: BASE, symbol: 'USDC', tokenAddress: BASE_USDC },
+    ]);
+  });
+
+  it('leaves out a coin it doesn’t know, or one listed at another address', () => {
+    expect(
+      qrPayCoins({
+        chainId: BASE,
+        tokenSymbol: 'USDC',
+        tokens: [
+          { symbol: 'DAI', address: '0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb', decimals: 18 },
+          { symbol: 'USDT', address: '0x0000000000000000000000000000000000000001', decimals: 6 },
+          { symbol: 'USDC', address: BASE_USDC, decimals: 6 },
+        ],
+      }),
+    ).toEqual([{ chainId: BASE, symbol: 'USDC', tokenAddress: BASE_USDC }]);
+    expect(qrPayCoins({ chainId: 1, tokenSymbol: 'USDC' })).toEqual([]);
+  });
+});
+
+describe('pickQrPaySource', () => {
+  it('takes the first coin on the first chain, in the server’s order, that covers the amount', () => {
+    const sources = [
+      source(BASE, 'USDC', '5'),
+      source(BASE, 'USDT', '8'),
+      source(FUSE, 'USDC', '12'),
+      source(FUSE, 'USDT', '30'),
     ];
-    expect(pickQrPayChain(chains, usdc('10'))).toEqual({
+    expect(pickQrPaySource(sources, usdc('4'))).toEqual({ status: 'covered', source: sources[0] });
+    expect(pickQrPaySource(sources, usdc('7'))).toEqual({ status: 'covered', source: sources[1] });
+    expect(pickQrPaySource(sources, usdc('10'))).toEqual({ status: 'covered', source: sources[2] });
+    expect(pickQrPaySource(sources, usdc('20'))).toEqual({ status: 'covered', source: sources[3] });
+  });
+
+  it('never splits a payment: short when no single coin on one chain covers it', () => {
+    const sources = [
+      source(BASE, 'USDC', '6'),
+      source(BASE, 'USDT', '3'),
+      source(FUSE, 'USDC', '6'),
+    ];
+    expect(pickQrPaySource(sources, usdc('10'))).toEqual({
       status: 'short',
       shortfallWei: usdc('4'),
-      totalWei: usdc('12'),
+      totalWei: usdc('15'),
     });
   });
 
-  it('waits for a balance still loading before passing over its chain', () => {
-    expect(
-      pickQrPayChain([{ chainId: BASE }, { chainId: FUSE, balanceWei: usdc('50') }], usdc('10')),
-    ).toEqual({ status: 'loading' });
+  it('waits for a balance still loading before passing over its coin', () => {
+    expect(pickQrPaySource([source(BASE, 'USDC'), source(BASE, 'USDT', '50')], usdc('10'))).toEqual(
+      { status: 'loading' },
+    );
+  });
+});
+
+describe('coin names', () => {
+  it('names the coins the user holds, or every coin on offer when none', () => {
+    expect(heldCoins([source(BASE, 'USDC', '0'), source(BASE, 'USDT', '2')])).toEqual(['USDT']);
+    expect(heldCoins([source(BASE, 'USDC', '0'), source(BASE, 'USDT', '0')])).toEqual([
+      'USDC',
+      'USDT',
+    ]);
+  });
+
+  it('joins them once each', () => {
+    expect(joinCoins(['USDC', 'USDC'])).toBe('USDC');
+    expect(joinCoins(['USDC', 'USDT', 'USDC'])).toBe('USDC and USDT');
+    expect(joinCoins(['USDC', 'USDT'], 'or')).toBe('USDC or USDT');
+    expect(joinCoins([])).toBe('USDC');
+  });
+
+  it('formats an amount in the coin it is sent in', () => {
+    expect(formatCoin('3.12', 'USDT')).toBe('3.12 USDT');
+    expect(formatCoin('3.5')).toBe('3.50 USDC');
+    expect(formatCoin(undefined, 'USDT')).toBe('— USDT');
   });
 });
 
 describe('checkPaymentInstructions', () => {
   it('returns the amount to send when everything matches', () => {
     expect(checkPaymentInstructions(payment(), expected)).toBe(usdc('9.123456'));
+  });
+
+  it('takes a USDT payment when USDT was picked', () => {
+    expect(
+      checkPaymentInstructions(payment({ tokenSymbol: 'USDT', tokenAddress: BASE_USDT }), {
+        ...expected,
+        tokenAddress: BASE_USDT,
+        tokenSymbol: 'USDT',
+      }),
+    ).toBe(usdc('9.123456'));
+  });
+
+  it('refuses a payment in another coin than the one picked', () => {
+    expect(() =>
+      checkPaymentInstructions(payment({ tokenSymbol: 'USDC', tokenAddress: BASE_USDC }), {
+        ...expected,
+        tokenAddress: BASE_USDT,
+        tokenSymbol: 'USDT',
+      }),
+    ).toThrow('This payment asked for a token other than USDT. Nothing was sent.');
+    // Same address, but the server says it's another coin.
+    expect(() => checkPaymentInstructions(payment({ tokenSymbol: 'USDT' }), expected)).toThrow(
+      'This payment asked for a token other than USDC. Nothing was sent.',
+    );
   });
 
   it.each([
@@ -97,6 +208,14 @@ describe('checkPaymentInstructions', () => {
     expect(() =>
       checkPaymentInstructions(payment(), { ...expected, balanceWei: usdc('9') }),
     ).toThrow('You no longer have enough USDC for this. Nothing was sent.');
+    expect(() =>
+      checkPaymentInstructions(payment({ tokenSymbol: 'USDT', tokenAddress: BASE_USDT }), {
+        ...expected,
+        tokenAddress: BASE_USDT,
+        tokenSymbol: 'USDT',
+        balanceWei: usdc('9'),
+      }),
+    ).toThrow('You no longer have enough USDT for this. Nothing was sent.');
   });
 });
 
@@ -138,6 +257,9 @@ describe('local amounts', () => {
       '1 USDC ≈ 16,000 IDR',
     );
     expect(formatQrPayRate({ localAmount: '0', usdcAmount: '1' }, 'IDR')).toBe('Not available');
+    expect(formatQrPayRate({ localAmount: '50000', usdcAmount: '3.125' }, 'IDR', 'USDT')).toMatch(
+      /^1 USDT ≈ /,
+    );
   });
 });
 
@@ -185,12 +307,37 @@ describe('readQrPayConfig', () => {
     expect(readQrPayConfig(config)).toEqual(config);
   });
 
+  it('takes the coins a chain lists', () => {
+    const withTokens = {
+      ...config,
+      chains: [
+        {
+          chainId: 8453,
+          tokenSymbol: 'USDC',
+          tokens: [
+            { symbol: 'USDC', address: BASE_USDC, decimals: 6 },
+            { symbol: 'USDT', address: BASE_USDT, decimals: 6 },
+          ],
+        },
+      ],
+    };
+    expect(readQrPayConfig(withTokens)).toEqual(withTokens);
+  });
+
   it.each([
     ['an empty body', {}],
     ['no currencies', { ...config, currencies: null }],
     ['no chains', { ...config, chains: undefined }],
     ['a currency without its rail', { ...config, currencies: [{ currency: 'BRL' }] }],
     ['a chain without its id', { ...config, chains: [{ tokenSymbol: 'USDC' }] }],
+    [
+      'a coin without its address',
+      { ...config, chains: [{ chainId: 8453, tokenSymbol: 'USDC', tokens: [{ symbol: 'USDT' }] }] },
+    ],
+    [
+      'coins that are not a list',
+      { ...config, chains: [{ chainId: 8453, tokenSymbol: 'USDC', tokens: {} }] },
+    ],
     ['no quote lifetime', { ...config, quoteTtlSeconds: '60' }],
     ['nothing at all', undefined],
   ])('refuses %s', (_, body) => {

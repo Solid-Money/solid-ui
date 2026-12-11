@@ -2332,7 +2332,7 @@ export const getQrPayQuote = async (
  * press never opens a second one.
  */
 export const createQrPayment = async (
-  body: { quoteId: string; chainId: number },
+  body: { quoteId: string; chainId: number; tokenSymbol: string },
   idempotencyKey: string,
 ): Promise<QrPayPayment> => {
   const response = await fetch(`${QR_PAY_BASE()}/payments`, {

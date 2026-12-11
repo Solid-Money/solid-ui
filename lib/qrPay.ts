@@ -1,17 +1,76 @@
 /**
  * Scan to Pay helpers with no React in them: money formatting in the
- * merchant's currency, which chain pays, and the checks made on a payment's
- * instructions before anything is signed.
+ * merchant's currency, which coin on which chain pays, and the checks made on
+ * a payment's instructions before anything is signed.
  */
 
 import { isAddress, parseUnits } from 'viem';
 
+import { USDC_STARGATE, USDT_STARGATE } from '@/constants/addresses';
 import { UserCopyError } from '@/lib/errors/UserCopyError';
 import { QR_PAY_RAIL_NAMES } from '@/lib/qr/emvco';
 
 import type { QrPayConfig, QrPayPayment, QrPayPhase, QrPayQuote } from '@/lib/types';
 
+/**
+ * Every coin Scan to Pay sends has 6 decimals: USDC, and USDT on Base and
+ * Fuse. Amounts are dollars, paid 1:1 in either.
+ */
 export const USDC_DECIMALS = 6;
+
+const BASE_CHAIN_ID = 8453;
+const FUSE_CHAIN_ID = 122;
+
+/**
+ * The coins this app will send for Scan to Pay, per chain, by symbol. The
+ * server's config says which of them are open and in what order; an address
+ * the server gives that isn't the one here is never sent to.
+ */
+const QR_PAY_KNOWN_COINS: Readonly<Record<number, Readonly<Record<string, `0x${string}`>>>> = {
+  [BASE_CHAIN_ID]: {
+    USDC: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+    // Bridged Tether USD: Base has no USDT Tether issues itself.
+    USDT: '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2',
+  },
+  [FUSE_CHAIN_ID]: {
+    USDC: USDC_STARGATE,
+    USDT: USDT_STARGATE,
+  },
+};
+
+/** A coin a payment can be sent in, on one chain. */
+export interface QrPayCoin {
+  chainId: number;
+  symbol: string;
+  tokenAddress: `0x${string}`;
+}
+
+/**
+ * The coins a config chain takes that this app knows, in the server's order:
+ * its `tokens`, or just `tokenSymbol` from a server that lists one. A coin
+ * whose address differs from ours is left out.
+ */
+export const qrPayCoins = (chain: QrPayConfig['chains'][number]): QrPayCoin[] => {
+  const known = QR_PAY_KNOWN_COINS[chain.chainId] ?? {};
+  const offered = chain.tokens?.length
+    ? chain.tokens
+    : [{ symbol: chain.tokenSymbol, address: undefined }];
+  const coins: QrPayCoin[] = [];
+  for (const { symbol, address } of offered) {
+    const ours = known[symbol];
+    if (!ours || coins.some(coin => coin.symbol === symbol)) continue;
+    if (address !== undefined && address.toLowerCase() !== ours.toLowerCase()) continue;
+    coins.push({ chainId: chain.chainId, symbol, tokenAddress: ours });
+  }
+  return coins;
+};
+
+/** "USDC", "USDC and USDT": the coins named once each, in order. */
+export const joinCoins = (symbols: string[], conjunction: 'and' | 'or' = 'and'): string => {
+  const unique = symbols.filter((symbol, index) => symbols.indexOf(symbol) === index);
+  if (unique.length <= 1) return unique[0] ?? 'USDC';
+  return `${unique.slice(0, -1).join(', ')} ${conjunction} ${unique[unique.length - 1]}`;
+};
 
 /** Phases nothing further happens to on its own (the backend's TERMINAL_QR_PAY_PHASES). */
 export const TERMINAL_QR_PAY_PHASES: readonly QrPayPhase[] = ['paid', 'refunded', 'expired'];
@@ -23,8 +82,8 @@ export const isTerminalQrPayPhase = (phase: QrPayPhase | undefined): boolean =>
 export type QrPayOutcome = 'paying' | 'paid' | 'refunding' | 'refunded' | 'expired';
 
 /**
- * awaiting_funds, funded and paying are all "Paying…" to the user: the USDC
- * has left, and the merchant isn't paid yet. An expired payment we sent USDC
+ * awaiting_funds, funded and paying are all "Paying…" to the user: the coins
+ * have left, and the merchant isn't paid yet. An expired payment we sent coins
  * for is still "Paying…": the backend accepts a late transfer and pays it out
  * or gives it back.
  */
@@ -82,14 +141,14 @@ export const formatLocalAmount = (
   }
 };
 
-/** A USDC amount to the cent, as the review shows it: "3.12 USDC". */
-export const formatUsdc = (amount: string | number | undefined): string => {
+/** A coin amount to the cent, as the review shows it: "3.12 USDC", "3.12 USDT". */
+export const formatCoin = (amount: string | number | undefined, symbol = 'USDC'): string => {
   const value = typeof amount === 'string' ? Number(amount) : amount;
-  if (value == null || !Number.isFinite(value)) return '— USDC';
+  if (value == null || !Number.isFinite(value)) return `— ${symbol}`;
   return `${new Intl.NumberFormat('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: USDC_DECIMALS,
-  }).format(value)} USDC`;
+  }).format(value)} ${symbol}`;
 };
 
 /**
@@ -100,13 +159,14 @@ export const formatUsdc = (amount: string | number | undefined): string => {
 export const formatQrPayRate = (
   quote: Pick<QrPayQuote, 'localAmount' | 'usdcAmount'>,
   currency: string,
+  symbol = 'USDC',
 ): string => {
   const usdc = Number(quote.usdcAmount);
   const local = Number(quote.localAmount);
   if (!(usdc > 0) || !(local > 0)) return 'Not available';
   const rate = local / usdc;
   const digits = rate >= 100 ? 0 : rate >= 1 ? 2 : 4;
-  return `1 USDC ≈ ${new Intl.NumberFormat('en-US', { maximumFractionDigits: digits }).format(rate)} ${currency}`;
+  return `1 ${symbol} ≈ ${new Intl.NumberFormat('en-US', { maximumFractionDigits: digits }).format(rate)} ${currency}`;
 };
 
 /** The rail's name for a currency, "PIX" for BRL; the currency itself when unknown. */
@@ -132,11 +192,11 @@ export const sanitizeLocalAmountInput = (text: string, currency: string): string
 export const isQuotableLocalAmount = (amount: string): boolean =>
   /^\d+(\.\d+)?$/.test(amount) && Number(amount) > 0;
 
-/** A USDC decimal string in token units, or undefined if it isn't one. */
+/** A dollar amount in USDC or USDT token units, or undefined if it isn't one. */
 export const toUsdcWei = (amount: string | undefined): bigint | undefined => {
   if (!amount || !/^\d+(\.\d+)?$/.test(amount.trim())) return undefined;
   const [whole, fraction = ''] = amount.trim().split('.');
-  // Past USDC's precision is rounded up: sending a fraction less is an underpayment.
+  // Past the coins' precision is rounded up: sending a fraction less is an underpayment.
   const truncated = parseUnits(
     `${whole}.${fraction.slice(0, USDC_DECIMALS) || '0'}`,
     USDC_DECIMALS,
@@ -144,36 +204,46 @@ export const toUsdcWei = (amount: string | undefined): bigint | undefined => {
   return /[1-9]/.test(fraction.slice(USDC_DECIMALS)) ? truncated + 1n : truncated;
 };
 
-export interface ChainBalance {
-  chainId: number;
-  /** USDC in token units; undefined while it is loading. */
+/** The user's balance of one coin on one chain a payment can leave from. */
+export interface QrPaySource extends QrPayCoin {
+  /** In token units; undefined while it is loading. */
   balanceWei?: bigint;
 }
 
-export type ChainPick =
+export type SourcePick =
   | { status: 'loading' }
-  | { status: 'covered'; chainId: number }
-  /** No single chain holds enough; `shortfallWei` is what the best one lacks. */
+  | { status: 'covered'; source: QrPaySource }
+  /**
+   * No single coin on one chain holds enough. `shortfallWei` is what the best
+   * one lacks, and `totalWei` the user's balance across all of them.
+   */
   | { status: 'short'; shortfallWei: bigint; totalWei: bigint };
 
 /**
- * The chain the payment leaves from: the first in the server's order of
- * preference whose USDC covers the whole amount. A payment is never split
- * across chains or bridged — nobody waits minutes at a till — so when none
- * covers it alone the user is told how much more they need.
+ * The coin and chain the payment leaves from: the first, in the server's order
+ * of chains and each chain's order of coins (USDC before USDT), whose balance
+ * covers the whole amount. A payment is never split across coins or chains,
+ * or bridged — nobody waits minutes at a till — so when none covers it alone
+ * the user is told how much more they need.
  */
-export const pickQrPayChain = (chains: ChainBalance[], amountWei: bigint): ChainPick => {
-  if (!chains.length) return { status: 'short', shortfallWei: amountWei, totalWei: 0n };
-  for (const chain of chains) {
-    if (chain.balanceWei === undefined) return { status: 'loading' };
-    if (chain.balanceWei >= amountWei) return { status: 'covered', chainId: chain.chainId };
+export const pickQrPaySource = (sources: QrPaySource[], amountWei: bigint): SourcePick => {
+  if (!sources.length) return { status: 'short', shortfallWei: amountWei, totalWei: 0n };
+  for (const source of sources) {
+    if (source.balanceWei === undefined) return { status: 'loading' };
+    if (source.balanceWei >= amountWei) return { status: 'covered', source };
   }
-  const best = chains.reduce(
-    (max, chain) => ((chain.balanceWei ?? 0n) > max ? (chain.balanceWei ?? 0n) : max),
+  const best = sources.reduce(
+    (max, source) => ((source.balanceWei ?? 0n) > max ? (source.balanceWei ?? 0n) : max),
     0n,
   );
-  const totalWei = chains.reduce((sum, chain) => sum + (chain.balanceWei ?? 0n), 0n);
+  const totalWei = sources.reduce((sum, source) => sum + (source.balanceWei ?? 0n), 0n);
   return { status: 'short', shortfallWei: amountWei - best, totalWei };
+};
+
+/** The coins the user holds any of, in order; every coin on offer when none. */
+export const heldCoins = (sources: QrPaySource[]): string[] => {
+  const held = sources.filter(source => (source.balanceWei ?? 0n) > 0n);
+  return (held.length ? held : sources).map(source => source.symbol);
 };
 
 /** Raised by {@link checkPaymentInstructions}: why nothing will be sent. Its message is user copy. */
@@ -186,9 +256,10 @@ export const isAlreadyFunded = (payment: QrPayPayment): boolean =>
 
 /**
  * Everything checked before the user is asked to sign: the payment is the one
- * confirmed (same chain, same amount as the quote on screen), the token is
- * USDC on that chain, the address is a real one, the deadline hasn't passed,
- * and the balance covers it. Returns the amount to send, in token units.
+ * confirmed (same chain, same amount as the quote on screen), the token is the
+ * coin picked on that chain, the address is a real one, the deadline hasn't
+ * passed, and the balance covers it. Returns the amount to send, in token
+ * units.
  *
  * The address and amount are only ever the ones in this response: never
  * typed, pasted or kept from an earlier payment.
@@ -199,23 +270,29 @@ export const checkPaymentInstructions = (
     chainId: number;
     usdcAmount: string;
     tokenAddress: string;
+    /** The coin picked, "USDC" or "USDT". */
+    tokenSymbol: string;
     balanceWei?: bigint;
     now?: number;
   },
 ): bigint => {
+  const coin = expected.tokenSymbol;
   if (payment.chainId !== expected.chainId) {
     throw new QrPayInstructionsError(
       'This payment was set up for a different network. Nothing was sent.',
     );
   }
-  if (payment.tokenAddress.toLowerCase() !== expected.tokenAddress.toLowerCase()) {
+  if (
+    payment.tokenAddress.toLowerCase() !== expected.tokenAddress.toLowerCase() ||
+    (payment.tokenSymbol ?? 'USDC') !== coin
+  ) {
     throw new QrPayInstructionsError(
-      'This payment asked for a token other than USDC. Nothing was sent.',
+      `This payment asked for a token other than ${coin}. Nothing was sent.`,
     );
   }
   if (!isAddress(payment.collectAddress)) {
     throw new QrPayInstructionsError(
-      'We couldn’t verify where to send your USDC. Nothing was sent.',
+      `We couldn’t verify where to send your ${coin}. Nothing was sent.`,
     );
   }
   const amountWei = toUsdcWei(payment.usdcAmount);
@@ -232,7 +309,9 @@ export const checkPaymentInstructions = (
     throw new QrPayInstructionsError('This payment timed out. Nothing was sent — try again.');
   }
   if (expected.balanceWei !== undefined && amountWei > expected.balanceWei) {
-    throw new QrPayInstructionsError('You no longer have enough USDC for this. Nothing was sent.');
+    throw new QrPayInstructionsError(
+      `You no longer have enough ${coin} for this. Nothing was sent.`,
+    );
   }
   return amountWei;
 };
@@ -290,7 +369,16 @@ export const readQrPayConfig = (body: unknown): QrPayConfig | undefined => {
       isRecord(entry) &&
       typeof entry.chainId === 'number' &&
       Number.isInteger(entry.chainId) &&
-      typeof entry.tokenSymbol === 'string',
+      typeof entry.tokenSymbol === 'string' &&
+      (entry.tokens === undefined ||
+        (Array.isArray(entry.tokens) &&
+          entry.tokens.every(
+            token =>
+              isRecord(token) &&
+              typeof token.symbol === 'string' &&
+              typeof token.address === 'string' &&
+              typeof token.decimals === 'number',
+          ))),
   );
   if (!currenciesOk || !chainsOk || typeof body.quoteTtlSeconds !== 'number') return undefined;
   return body as unknown as QrPayConfig;

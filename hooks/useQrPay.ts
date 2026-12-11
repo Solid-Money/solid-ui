@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { getUsdcAddress } from '@/constants/bridge';
 import { SEND_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useBuyCryptoEntry } from '@/hooks/useBuyCryptoEntry';
@@ -16,7 +15,12 @@ import {
   getQrPayment,
   getQrPayQuote,
 } from '@/lib/api';
-import { ChainBalance, isQuotableLocalAmount, isTerminalQrPayPhase } from '@/lib/qrPay';
+import {
+  isQuotableLocalAmount,
+  isTerminalQrPayPhase,
+  qrPayCoins,
+  type QrPaySource,
+} from '@/lib/qrPay';
 import { selectedQrPayUserId, settleQrPayFunding } from '@/lib/qrPayFunding';
 import { TransfiError } from '@/lib/transfiErrors';
 import { withRefreshToken } from '@/lib/utils';
@@ -24,7 +28,7 @@ import { usePendingQrPayFundingStore } from '@/store/usePendingQrPayFundingStore
 import { QrPayEntry, useQrPayStore } from '@/store/useQrPayStore';
 import { useSendStore } from '@/store/useSendStore';
 
-import type { DepositModal, QrPayPayment } from '@/lib/types';
+import type { DepositModal, QrPayConfig, QrPayPayment } from '@/lib/types';
 
 export {
   isQrPayNonceCurrent,
@@ -97,12 +101,16 @@ export function useCreateQrPayment() {
     mutationFn: ({
       quoteId,
       chainId,
+      tokenSymbol,
       idempotencyKey,
     }: {
       quoteId: string;
       chainId: number;
+      /** The coin picked, "USDC" or "USDT". */
+      tokenSymbol: string;
       idempotencyKey: string;
-    }) => withRefreshToken(() => createQrPayment({ quoteId, chainId }, idempotencyKey)),
+    }) =>
+      withRefreshToken(() => createQrPayment({ quoteId, chainId, tokenSymbol }, idempotencyKey)),
   });
 }
 
@@ -191,32 +199,26 @@ export const useQrPayFundingReconciler = (userId: string | undefined) => {
   }, [applyPayment, userId, hasPending]);
 };
 
-/** The USDC on one of the chains a payment can leave from. */
-export interface QrPayChainUsdc extends ChainBalance {
-  tokenAddress?: `0x${string}`;
-}
-
 /**
- * The user's USDC on each chain Scan to Pay collects on, in the server's
- * order of preference. `balanceWei` is undefined while balances load.
+ * The user's balance of each coin Scan to Pay takes, chain by chain in the
+ * server's order of preference and coin by coin in each chain's (USDC, then
+ * USDT). `balanceWei` is undefined while balances load.
  */
-export const useQrPayUsdc = (chainIds: number[] | undefined): QrPayChainUsdc[] => {
+export const useQrPaySources = (chains: QrPayConfig['chains'] | undefined): QrPaySource[] => {
   const { tokens, isLoading } = useWalletTokens();
 
-  // Two chains at most: cheap enough to work out on every render.
-  return (chainIds ?? []).map(chainId => {
-    let tokenAddress: `0x${string}` | undefined;
-    try {
-      tokenAddress = getUsdcAddress(chainId) as `0x${string}`;
-    } catch {
-      return { chainId, balanceWei: 0n };
-    }
-    if (isLoading && !tokens.length) return { chainId, tokenAddress };
-    const token = tokens.find(
-      t => t.chainId === chainId && t.contractAddress.toLowerCase() === tokenAddress?.toLowerCase(),
-    );
-    return { chainId, tokenAddress, balanceWei: BigInt(token?.balance || '0') };
-  });
+  // Two chains and two coins at most: cheap enough to work out on every render.
+  return (chains ?? []).flatMap(chain =>
+    qrPayCoins(chain).map(coin => {
+      if (isLoading && !tokens.length) return coin;
+      const token = tokens.find(
+        t =>
+          t.chainId === coin.chainId &&
+          t.contractAddress.toLowerCase() === coin.tokenAddress.toLowerCase(),
+      );
+      return { ...coin, balanceWei: BigInt(token?.balance || '0') };
+    }),
+  );
 };
 
 /**
