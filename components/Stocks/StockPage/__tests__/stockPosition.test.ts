@@ -2,6 +2,7 @@ import {
   activityTimeMs,
   stockActivityRows,
   stockCostBasis,
+  stockUnrealizedReturn,
   stockYieldEarned,
 } from '@/components/Stocks/StockPage/stockPosition';
 import { getStockVault } from '@/constants/stockVaults';
@@ -101,6 +102,71 @@ describe('stockCostBasis', () => {
         }),
       ]),
     ).toBeUndefined();
+  });
+
+  it('removes sold units before combining the remaining basis with a later buy', () => {
+    const sale = event({
+      timestamp: '200',
+      metadata: { inputToken: 'AAPLc', inputAmount: '2', outputToken: 'USDC' },
+    });
+    const basis = stockCostBasis(AAPL, [
+      buy('USDC', '300', '1', '300'),
+      sale,
+      buy('USDC', '600', '3', '100'),
+    ]);
+
+    expect(basis).toEqual({ averagePrice: 250, units: 2, buys: 2 });
+    expect(stockUnrealizedReturn(basis, 5, 300)).toEqual({ gainUsd: 100, gainPercent: 20 });
+  });
+
+  it('counts duplicate activity records for the same purchase and sale once', () => {
+    const purchase = { ...buy('USDC', '600', '3', '100'), hash: '0x123' };
+    const sale = event({
+      hash: '0x456',
+      timestamp: '200',
+      metadata: { inputToken: 'AAPLc', inputAmount: '1', outputToken: 'USDC' },
+    });
+    const saleTransfer = event({
+      hash: sale.hash,
+      timestamp: '200',
+      type: TransactionType.SEND,
+      symbol: 'AAPLc',
+      amount: '1',
+    });
+
+    const basis = stockCostBasis(AAPL, [
+      saleTransfer,
+      sale,
+      purchase,
+      { ...purchase, clientTxId: 'duplicate-purchase' },
+    ]);
+
+    expect(basis).toEqual({ averagePrice: 200, units: 2, buys: 1 });
+  });
+
+  it('keeps a closed position closed when tokens are received later', () => {
+    const send = event({
+      timestamp: '200',
+      type: TransactionType.SEND,
+      symbol: 'AAPLc',
+      amount: '3',
+    });
+    const receive = event({
+      timestamp: '300',
+      type: TransactionType.RECEIVE,
+      symbol: 'AAPLc',
+      amount: '3',
+    });
+    const basis = stockCostBasis(AAPL, [receive, send, buy('USDC', '600', '3', '100')]);
+
+    expect(stockUnrealizedReturn(basis, 3, 300)).toBeUndefined();
+  });
+
+  it('caps return at current units and waits for a price', () => {
+    const basis = stockCostBasis(AAPL, [buy('USDC', '600', '3')]);
+
+    expect(stockUnrealizedReturn(basis, 1, 180)).toEqual({ gainUsd: -20, gainPercent: -10 });
+    expect(stockUnrealizedReturn(basis, 1, undefined)).toBeUndefined();
   });
 });
 
