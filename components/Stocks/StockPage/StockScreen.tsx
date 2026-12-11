@@ -11,10 +11,15 @@ import PageLayout from '@/components/PageLayout';
 import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
 import YieldHowItWorksSheet from '@/components/Savings/NewSavings/YieldHowItWorksSheet';
 import SendModal from '@/components/Send/SendModal';
+import {
+  StocksTurnOnProvider,
+  useRequireStocks,
+} from '@/components/Stocks/TurnOn/StocksTurnOnProvider';
 import { Text } from '@/components/ui/text';
 import { STOCK_ABOUT } from '@/constants/stockAbout';
 import { type StockVault } from '@/constants/stockVaults';
 import { useActivity } from '@/hooks/useActivity';
+import { useScreenSettled } from '@/hooks/useScreenSettled';
 import { useStockChart, useStockMarkets } from '@/hooks/useStockMarket';
 import { useStockPrices } from '@/hooks/useStockPrices';
 import { useStockVaultHoldings } from '@/hooks/useStockVaultHoldings';
@@ -53,8 +58,25 @@ const YEAR_MS = 360 * 24 * 60 * 60 * 1000;
 
 /**
  * Stock detail (Figma 32839:1672), including the position and the tokens that make it up.
+ *
+ * It asks for the Stocks consent as it opens while the Safe is not on the v3 core, whichever row
+ * led here (Earn, all stocks, Assets, a link), and again on Buy. "Not now" leaves the page usable:
+ * Sell, Send and the yield never ask. The open prompt waits until the page is on top and its
+ * transition in has ended, so it never presents mid-push or over a screen opened from here.
  */
 export default function StockScreen({ stock }: { stock: StockVault }) {
+  const isSettled = useScreenSettled();
+  return (
+    <StocksTurnOnProvider
+      promptOnOpen={isSettled ? { source: 'stock_page', continueLabel: 'Done' } : undefined}
+    >
+      <StockScreenContent stock={stock} />
+    </StocksTurnOnProvider>
+  );
+}
+
+function StockScreenContent({ stock }: { stock: StockVault }) {
+  const requireStocks = useRequireStocks();
   const [helpSheet, setHelpSheet] = useState<'stocks' | 'yield' | null>(null);
   const [isStartOpen, setIsStartOpen] = useState(false);
   const { user } = useUser();
@@ -189,7 +211,13 @@ export default function StockScreen({ stock }: { stock: StockVault }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Buy ${stock.displayName}`}
-            onPress={() => openBuyStock(stock)}
+            onPress={() =>
+              requireStocks({
+                source: 'stock_page',
+                continueLabel: `Buy ${stock.displayName}`,
+                action: () => openBuyStock(stock),
+              })
+            }
             className="h-[52px] flex-1 items-center justify-center rounded-full bg-white active:opacity-80"
           >
             <Text className="text-[16px] font-semibold leading-5 text-black">Buy</Text>

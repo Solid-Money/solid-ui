@@ -89,9 +89,8 @@ export interface ResponsiveModalProps {
   >;
   hideHeader?: boolean;
   /**
-   * Web only: cap the modal to the viewport height and flex the body, so the
-   * header stays fixed and only the content scrolls (instead of the whole card
-   * overflowing and the overlay scrolling the header away).
+   * Use a bounded, flexible body on web or in a drawer with an explicit height.
+   * The body can scroll while controls outside it stay in place.
    */
   fillViewportHeight?: boolean;
   /** Height of the card on wide screens, capped to fit the viewport. */
@@ -158,12 +157,14 @@ const ResponsiveModal = ({
   // On web, opt into the flex layout (header fixed, body scrolls) that native
   // small screens already use, capping the card to the viewport (see below).
   const webFill = fillViewportHeight && Platform.OS === 'web';
+  const boundedDrawer = fillViewportHeight && mobilePresentation === 'drawer';
   const useNativeFullScreen = nativeFullScreen && Platform.OS !== 'web';
   const fixedCardHeight =
     isScreenMedium && wideScreenHeight !== undefined
       ? Math.min(wideScreenHeight, windowHeight * 0.9)
       : undefined;
-  const useFlexLayout = isNativeSmallScreen || webFill || fixedCardHeight !== undefined;
+  const useFlexLayout =
+    isNativeSmallScreen || boundedDrawer || webFill || fixedCardHeight !== undefined;
   const useFixedHeightLayout = useFlexLayout && !disableScroll;
   const dialogHeight = useSharedValue(0);
   const [showBottomFade, setShowBottomFade] = React.useState(false);

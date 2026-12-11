@@ -1,3 +1,7 @@
+import { type PurchaseLimitNotice, purchaseLimitShort } from '@/lib/cashbackPurchaseLimit';
+
+import type { CashbackBandsSummary } from '@/lib/cashbackBands';
+
 /** The benefit cards the rewards screen can show, in the order it shows them. */
 export type TierBenefitKey = 'cashback' | 'referrals' | 'yield-boost' | 'subscription';
 
@@ -99,4 +103,25 @@ export const chunkIntoRows = <T>(items: T[], perRow = 2): T[][] => {
     rows.push(items.slice(index, index + perRow));
   }
   return rows;
+};
+
+/**
+ * What the cashback card says the rate applies to. On bands, the first part of
+ * the month's spend (Figma 31658:17751); under a per-purchase limit, the first
+ * part of each purchase — both, on both. A limit that has not started yet is
+ * left to the sheet on bands, where the card has no room for its date.
+ */
+export const cashbackBenefitDescription = ({
+  bands,
+  purchaseLimit,
+}: {
+  bands?: Pick<CashbackBandsSummary, 'limitLabel'>;
+  purchaseLimit?: PurchaseLimitNotice;
+}): string => {
+  if (bands) {
+    return purchaseLimit && !purchaseLimit.startsLabel
+      ? `On your first ${bands.limitLabel}, ${purchaseLimit.amountLabel} per purchase`
+      : `On your first ${bands.limitLabel}`;
+  }
+  return purchaseLimit ? purchaseLimitShort(purchaseLimit) : 'On every purchase';
 };

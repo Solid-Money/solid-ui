@@ -32,11 +32,14 @@ import { routesToNewCard } from '@/lib/utils/rainSunset';
 import { useCardHeroStore } from '@/store/useCardHeroStore';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
 
+import type { RewardsTier } from '@/lib/types';
+
 interface HomeWalletCardProps {
   /** When true the card links to card details; otherwise it's shown but inert. */
   hasCard: boolean;
   /** Last 4 digits shown on the card's glyph badge (omitted when unknown). */
   last4?: string;
+  tier: RewardsTier;
   /** Whether the user has already funded their account (deposit step). */
   depositCompleted: boolean;
   /**
@@ -95,7 +98,7 @@ const CARDLESS_STACK_ASPECT_RATIO =
     GET_CARD_CTA_TOP_GAP);
 
 /**
- * The merged green VISA Platinum "glass" card shown on the wallet page. Always
+ * The Visa Platinum card shown on the wallet page. Always
  * displayed; only opens the card-details pane once the user actually has a card.
  *
  * Tapping is a state change on this same screen — no navigation — so the card can
@@ -109,6 +112,7 @@ const CARDLESS_STACK_ASPECT_RATIO =
 const HomeWalletCard = ({
   hasCard,
   last4,
+  tier,
   depositCompleted,
   hasCtaBanner,
   spendMode = null,
@@ -147,7 +151,7 @@ const HomeWalletCard = ({
         ? 'Your card is on its way'
         : 'Get your card';
 
-  const card = <NewCardArt last4={last4} />;
+  const card = <NewCardArt last4={last4} tier={tier} />;
 
   /**
    * Tapping the card with no card yet.
@@ -264,6 +268,7 @@ const HomeWalletCard = ({
           centerX: x + width / 2,
         }),
         last4 ?? '',
+        tier,
       );
       openPane(from);
     };

@@ -32,6 +32,7 @@ import {
   formatBandRate,
   formatBandUsd,
 } from '@/lib/cashbackBands';
+import { type PurchaseLimitNotice, purchaseLimitSentence } from '@/lib/cashbackPurchaseLimit';
 import { trackNeedsTopUp, trackProgress, trackStatusLine } from '@/lib/tierBalance';
 import { formatTierCashbackRate } from '@/lib/tierCashback';
 import { formatPriceUsd, offerLockInviteDiscount } from '@/lib/tierUpgrade';
@@ -1106,6 +1107,7 @@ export function TierBenefitsPage({
   balanceTrack,
   onAddToEarn,
   cashbackBands,
+  purchaseLimit,
 }: {
   tier: RewardsTier;
   active: boolean;
@@ -1147,6 +1149,11 @@ export function TierBenefitsPage({
    * the page is today's, caps and all.
    */
   cashbackBands?: RewardsCashbackBands;
+  /**
+   * The cardholder's per-purchase cashback limit, active or upcoming. It is
+   * the user's own, not the tier's, so every page carries the same footnote.
+   */
+  purchaseLimit?: PurchaseLimitNotice;
 }) {
   const s = scaleFor(width);
   const table = tierPresentationFees(tier, fees);
@@ -1200,12 +1207,13 @@ export function TierBenefitsPage({
     : standardOffers;
   const showsOffers = tier !== RewardsTier.CORE && offers.length > 0;
   // The card FX note, then — on bands — the cashback rule in full (Figma
-  // 31651:18531-18532), 7pt apart.
+  // 31651:18531-18532), then the per-purchase limit, 7pt apart.
   const footnoteLines = [
     cardFx ? CARD_FX_FOOTNOTE : null,
     cashbackBand && cashbackBands
       ? cashbackBandsFootnote(cashbackBand, cashbackBands.baseRate)
       : null,
+    purchaseLimit ? purchaseLimitSentence(purchaseLimit) : null,
   ].filter((line): line is string => line !== null);
   const pageFootnotes = footnoteLines.length
     ? footnoteLines.map((line, index) => (

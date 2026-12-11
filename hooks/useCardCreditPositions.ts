@@ -275,10 +275,9 @@ export const useBaseCollateralCatalog = (moduleAddress: Address | undefined) =>
 /**
  * One instance's credit position, or null when the Safe has none there.
  *
- * Null covers every way an instance can have nothing to say: a Safe not operated by v2 there
- * (the Base lens reverts outright for a Safe it has not registered), and a lens paired with some
- * other module than the one the backend names. A read the chain never answered throws instead,
- * so the query retries it rather than caching it as a Safe with no line.
+ * An unregistered Safe on Base can make the lens revert. Check module registration before
+ * treating that as no position. Unanswered reads and failures for registered Safes reach the
+ * query as errors so the catalog can be retried.
  *
  * The lens is read with the whole allowlist, so `debit.perToken` (loose balances) and
  * `credit.perCollateral` (escrowed) both cover every token; which of them count as collateral
@@ -350,20 +349,33 @@ export const readCreditInstance = async (
     pairedV3Module.status === 'success' && isAddressEqual(pairedV3Module.result, moduleAddress);
   const isV2Core =
     pairedModule.status === 'success' && isAddressEqual(pairedModule.result, moduleAddress);
+  if (!isV2Core && !isV3Core) return null;
+
+  if (availability.status === 'failure') {
+    const registered = await client.readContract({
+      ...module,
+      functionName: 'isRegistered',
+      args: [safeAddress],
+      blockNumber,
+    });
+    if (!registered) return null;
+    throw availability.error;
+  }
+
   if (
     params.status !== 'success' ||
     totalDebtUsd.status !== 'success' ||
     borrowApyPerSecond.status !== 'success' ||
-    healthFactor.status !== 'success' ||
-    !(isV2Core || isV3Core)
+    healthFactor.status !== 'success'
   ) {
     return null;
   }
 
-  const lens = availability.status === 'success' ? availability.result : undefined;
-  const credit = lensCredit(availability);
+  const lens = availability.result;
   const expectedCohort = isV3Core ? SpendCohort.V3 : SpendCohort.V2;
-  if (!lens || !credit || Number(lens.cohort) !== expectedCohort) return null;
+  if (Number(lens.cohort) !== expectedCohort) return null;
+  const credit = lensCredit(availability);
+  if (!credit) throw new Error('Credit lens returned incomplete credit data');
 
   const loose = lens.debit.perToken as readonly TokenAvailability[];
   const perCollateral = lens.credit.perCollateral as readonly TokenAvailability[];
@@ -733,7 +745,7 @@ export const creditInstanceQuery = (
   ],
   queryFn: () => readCreditInstance(chainId, moduleAddress!, lensAddress!, safeAddress!),
   enabled: enabled && !!safeAddress && !!moduleAddress && !!lensAddress,
-  // Only reads the chain never answered get here; a Safe with no position resolves to null.
+  // A Safe with no position resolves to null. Read failures can be retried.
   retry: 2,
   staleTime: 15_000,
   refetchInterval,

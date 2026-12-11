@@ -17,7 +17,10 @@ const tokenValueUSD = (token: TokenBalance, usdRate = token.quoteRate ?? 0): num
   return Number.isFinite(value) && value > 0 ? value : 0;
 };
 
-export const matchesAsset = (token: TokenBalance, asset: CardSpendableAsset): boolean => {
+export const matchesAsset = (
+  token: Pick<TokenBalance, 'chainId' | 'contractAddress' | 'contractTickerSymbol'>,
+  asset: CardSpendableAsset,
+): boolean => {
   if (asset.chainIds && !asset.chainIds.includes(token.chainId)) return false;
 
   // Address wins outright where one is configured, and the ticker is not consulted at

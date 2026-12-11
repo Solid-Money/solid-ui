@@ -29,4 +29,15 @@ describe('isTabBarHidden', () => {
     expect(isTabBarHidden('card', 'closing-withdraw')).toBe(true);
     expect(isTabBarHidden('card', 'new-card')).toBe(true);
   });
+
+  // Card assets and the cashback asset screens bring their own header, list or closing button.
+  it.each([
+    ['card', 'assets'],
+    ['card', 'cashback-asset'],
+    ['rewards', 'cashback-asset'],
+    ['rewards', 'cashback-rewards'],
+    ['rewards', 'cashback-rewards-history'],
+  ])('hides the bar on %s/%s', (tabRoute, nestedRoute) => {
+    expect(isTabBarHidden(tabRoute, nestedRoute)).toBe(true);
+  });
 });

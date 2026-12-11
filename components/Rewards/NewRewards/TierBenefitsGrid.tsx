@@ -9,7 +9,12 @@ import { cn, formatNumber } from '@/lib/utils';
 
 import CashbackDetailsSheet from './CashbackDetailsSheet';
 import SubscriptionCashbackSheet from './SubscriptionCashbackSheet';
-import { chunkIntoRows, resolveTierBenefitKeys, type TierBenefitKey } from './tierBenefitCards';
+import {
+  cashbackBenefitDescription,
+  chunkIntoRows,
+  resolveTierBenefitKeys,
+  type TierBenefitKey,
+} from './tierBenefitCards';
 import { CashbackIcon, ReferralsIcon, SubscriptionIcon, YieldBoostIcon } from './tierBenefitIcons';
 import YieldBoostSheet from './YieldBoostSheet';
 
@@ -111,13 +116,7 @@ const TierBenefitsGrid = ({
         trigger={
           <BenefitCard
             title={`${formatNumber(cashbackData.cashbackRate || 0, 2, 0)}% Cashback`}
-            // On bands the rate holds for the first part of the month's spend
-            // only, so the card says how much (Figma 31658:17751).
-            description={
-              cashbackData.bands
-                ? `On your first ${cashbackData.bands.limitLabel}`
-                : 'On every purchase'
-            }
+            description={cashbackBenefitDescription(cashbackData)}
             icon={<CashbackIcon />}
           />
         }
@@ -141,7 +140,7 @@ const TierBenefitsGrid = ({
         trigger={
           <BenefitCard
             title={`+${formatNumber(yieldBoostPercentage || 0, 2, 0)}% Yield Boost`}
-            description="On your savings"
+            description="On your Earn balance"
             icon={<YieldBoostIcon />}
           />
         }

@@ -1,7 +1,10 @@
 import React from 'react';
+import { ContractFunctionZeroDataError } from 'viem';
+import { base } from 'viem/chains';
 
 import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
-import { useBaseSpendMode } from '@/hooks/useCardCreditPositions';
+import { readCreditInstance, useBaseSpendMode } from '@/hooks/useCardCreditPositions';
+import { publicClient } from '@/lib/wagmi';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 
@@ -9,7 +12,7 @@ let mockAccess: any;
 let mockDeployments: any;
 let mockModeQuery: any;
 
-jest.mock('@/lib/wagmi', () => ({}));
+jest.mock('@/lib/wagmi', () => ({ publicClient: jest.fn() }));
 jest.mock('@tanstack/react-query', () => ({ useQuery: () => mockModeQuery }));
 jest.mock('@/hooks/useUser', () => ({
   __esModule: true,
@@ -122,3 +125,39 @@ it('is unreadable when the gate failed before it ever answered', () => {
 
   expect(readBaseMode()).toMatchObject({ mode: null, isLoading: false, isError: true });
 });
+
+it.each([true, false])(
+  'handles a failed credit lens read with registration %s',
+  async registered => {
+    const safe = '0x00000000000000000000000000000000000000aa';
+    const moduleAddress = '0x00000000000000000000000000000000000000bb';
+    const lens = '0x00000000000000000000000000000000000000cc';
+    const error = new ContractFunctionZeroDataError({ functionName: 'availableToSpend' });
+    const client = {
+      getBlockNumber: jest.fn().mockResolvedValue(10n),
+      multicall: jest
+        .fn()
+        .mockResolvedValue([
+          { status: 'success', result: moduleAddress },
+          { status: 'success', result: lens },
+          { status: 'failure', error },
+          ...Array.from({ length: 8 }, () => ({ status: 'success', result: 0n })),
+        ]),
+      readContract: jest.fn().mockResolvedValue(registered),
+    };
+    jest.mocked(publicClient).mockReturnValue(client as unknown as ReturnType<typeof publicClient>);
+
+    const read = readCreditInstance(base.id, moduleAddress, lens, safe);
+    if (registered) await expect(read).rejects.toBe(error);
+    else await expect(read).resolves.toBeNull();
+
+    expect(client.readContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: moduleAddress,
+        functionName: 'isRegistered',
+        args: [safe],
+        blockNumber: 10n,
+      }),
+    );
+  },
+);

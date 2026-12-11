@@ -350,6 +350,27 @@ export const SEND_MODAL = {
     name: 'open_cashout_status',
     number: 1.7,
   },
+  // Scan to Pay (TransFi QR payouts): numbered after cash-out's steps, in flow
+  // order, so each slides forward from the last. Its KYC screens are cash-out's
+  // (OPEN_CASHOUT_KYC), which return here when Scan to Pay opened them.
+  OPEN_QR_PAY_SCAN: {
+    name: 'open_qr_pay_scan',
+    number: 1.8,
+  },
+  /** Static codes only: a dynamic code fixes its own amount. */
+  OPEN_QR_PAY_AMOUNT: {
+    name: 'open_qr_pay_amount',
+    number: 1.82,
+  },
+  OPEN_QR_PAY_REVIEW: {
+    name: 'open_qr_pay_review',
+    number: 1.84,
+  },
+  /** Paying, then the receipt or the refund. */
+  OPEN_QR_PAY_STATUS: {
+    name: 'open_qr_pay_status',
+    number: 1.86,
+  },
 };
 
 export const WITHDRAW_MODAL = {
@@ -443,6 +464,10 @@ export const SWAP_MODAL = {
   },
   OPEN_BUY_FUSE: {
     name: 'open_buy_fuse',
+    number: 1,
+  },
+  OPEN_MOVE_TO_BASE: {
+    name: 'open_move_to_base',
     number: 1,
   },
   OPEN_TRANSACTION_STATUS: {

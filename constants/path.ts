@@ -76,8 +76,9 @@ type Path = {
   CARD_MAIN_CURRENCY: Href;
   /** The credit page: total borrowed, loan statuses, available spending, collateral and interest. */
   CARD_CREDIT: Href;
+  CARD_ASSETS: Href;
   CARD_LOAN_SAFETY: Href;
-  /** The order a Wirex card spends balances in, from "Edit order" on the Cash panel. */
+  /** The order a Wirex card spends balances in, from "Edit order" on Card assets. */
   CARD_SPEND_ORDER: Href;
   /** The order a Wirex card locks collateral in, from "Edit order" on the Credit panel. */
   CARD_COLLATERAL_ORDER: Href;
@@ -116,6 +117,16 @@ type Path = {
   AI_API: Href;
   AI_API_KEY: Href;
   AI_API_SETUP: Href;
+  /** The cashback asset picker (T-505), for users the server gives it to. */
+  CASHBACK_ASSET: Href;
+  /** Your rewards (T-506): what is ready to claim, per asset, and what is pending. */
+  CASHBACK_REWARDS: Href;
+  /** Every cashback and referral reward, with its status. */
+  CASHBACK_REWARDS_HISTORY: Href;
+  /** The cashback asset picker, once, in card onboarding. */
+  CARD_CASHBACK_ASSET: Href;
+  /** The cashback asset picker, from its row in Settings. */
+  SETTINGS_CASHBACK_ASSET: Href;
   OVERVIEW: Href;
   /**
    * @deprecated Same story as `CARD` — `/card-onboard` served the standalone card
@@ -170,6 +181,7 @@ export const path: Path = {
   CARD_3DS: '/card/3ds' as Href,
   CARD_MAIN_CURRENCY: '/card/main-currency' as Href,
   CARD_CREDIT: '/card/credit' as Href,
+  CARD_ASSETS: '/card/assets' as Href,
   CARD_LOAN_SAFETY: '/card/credit/loan-safety' as Href,
   CARD_SPEND_ORDER: '/card/spend-order' as Href,
   CARD_COLLATERAL_ORDER: '/card/collateral-order' as Href,
@@ -197,6 +209,12 @@ export const path: Path = {
   // The new key, shown once. Never carries the key itself — see useAiApiRevealStore.
   AI_API_KEY: '/rewards/ai-api-key' as Href,
   AI_API_SETUP: '/rewards/ai-api-setup' as Href,
+  // The cashback asset picker (T-505), for users the server gives it to.
+  CASHBACK_ASSET: '/rewards/cashback-asset' as Href,
+  CASHBACK_REWARDS: '/rewards/cashback-rewards' as Href,
+  CASHBACK_REWARDS_HISTORY: '/rewards/cashback-rewards-history' as Href,
+  CARD_CASHBACK_ASSET: '/card/cashback-asset' as Href,
+  SETTINGS_CASHBACK_ASSET: '/settings/cashback-asset' as Href,
   OVERVIEW: '/overview',
   CARD_WAITLIST: '/card-onboard',
   CARD_WAITLIST_SUCCESS: '/card-onboard/success',

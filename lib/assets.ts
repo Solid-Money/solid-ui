@@ -1935,6 +1935,26 @@ export const ASSETS = {
     hash: '7663ac41',
   },
   'images/star.png': { module: require('@/assets/images/star.png'), hash: 'ed4389a9' },
+  'images/stock-detail/help-chevron.svg': {
+    module: require('@/assets/images/stock-detail/help-chevron.svg'),
+    hash: '012bf1eb',
+  },
+  'images/stock-detail/live-dot.svg': {
+    module: require('@/assets/images/stock-detail/live-dot.svg'),
+    hash: 'f4974f47',
+  },
+  'images/stock-detail/stock-chevron.svg': {
+    module: require('@/assets/images/stock-detail/stock-chevron.svg'),
+    hash: '7b2ac6eb',
+  },
+  'images/stock-detail/yield-chevron.svg': {
+    module: require('@/assets/images/stock-detail/yield-chevron.svg'),
+    hash: 'a254d1b0',
+  },
+  'images/stock-earning-dot.svg': {
+    module: require('@/assets/images/stock-earning-dot.svg'),
+    hash: '061656d7',
+  },
   'images/stock-yield.svg': {
     module: require('@/assets/images/stock-yield.svg'),
     hash: 'df363b56',
@@ -2223,6 +2243,34 @@ export const ASSETS = {
   'images/virtual-account-settlement.svg': {
     module: require('@/assets/images/virtual-account-settlement.svg'),
     hash: '39517475',
+  },
+  'images/visa-platinum/core-back.webp': {
+    module: require('@/assets/images/visa-platinum/core-back.webp'),
+    hash: '7bd5e97e',
+  },
+  'images/visa-platinum/core.webp': {
+    module: require('@/assets/images/visa-platinum/core.webp'),
+    hash: 'bcc6fc07',
+  },
+  'images/visa-platinum/mask-dots.svg': {
+    module: require('@/assets/images/visa-platinum/mask-dots.svg'),
+    hash: '0bbcb668',
+  },
+  'images/visa-platinum/prime-back.webp': {
+    module: require('@/assets/images/visa-platinum/prime-back.webp'),
+    hash: 'b0c15f3e',
+  },
+  'images/visa-platinum/prime.webp': {
+    module: require('@/assets/images/visa-platinum/prime.webp'),
+    hash: '7012d172',
+  },
+  'images/visa-platinum/ultra-back.webp': {
+    module: require('@/assets/images/visa-platinum/ultra-back.webp'),
+    hash: '0c7e8155',
+  },
+  'images/visa-platinum/ultra.webp': {
+    module: require('@/assets/images/visa-platinum/ultra.webp'),
+    hash: '57dda9cc',
   },
   'images/visa-platinum-card.png': {
     module: require('@/assets/images/visa-platinum-card.png'),

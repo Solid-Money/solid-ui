@@ -26,10 +26,15 @@ import { useKycStore } from '@/store/useKycStore';
  *
  * Shared by the entry point and by the mid-flow recovery paths — TransFi can
  * reject a share as needs_kyc if the verification it received was incomplete.
+ *
+ * `isActive`, when given, is asked before anything is changed and again once
+ * the country lookup returns: a screen that has closed meanwhile sends no one
+ * to verification.
  */
 export const useBuyCryptoKycRoute = (
   navigateOverride?: BuyCryptoNavigate,
   kycFlowOverride?: TransfiKycFlow,
+  isActive?: () => boolean,
 ) => {
   const contextNavigate = useBuyCryptoNavigation();
   const setModal = navigateOverride ?? contextNavigate;
@@ -43,11 +48,13 @@ export const useBuyCryptoKycRoute = (
 
   return useCallback(
     async (fallbackProvider?: KycProvider) => {
+      if (isActive && !isActive()) return;
       setKycFlow(kycFlow);
 
       // 'onramp': this identity is for TransFi, which uses Sumsub independently of
       // the Wirex card, so it must not be switched off with the card's kill switch.
       const { kycProvider, countryCode } = await resolveKycProvider(fallbackProvider, 'onramp');
+      if (isActive && !isActive()) return;
 
       setKycProvider(kycProvider);
       track(TRACKING_EVENTS.CARD_KYC_FLOW_TRIGGERED, {
@@ -60,7 +67,7 @@ export const useBuyCryptoKycRoute = (
       setModal(DEPOSIT_MODAL.CLOSE);
       router.push((kycProvider === KycProvider.SUMSUB ? path.SUMSUB_KYC : path.KYC) as any);
     },
-    [kycFlow, router, setKycFlow, setKycProvider, setModal],
+    [isActive, kycFlow, router, setKycFlow, setKycProvider, setModal],
   );
 };
 

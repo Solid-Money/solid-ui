@@ -1,12 +1,12 @@
 import { useCallback, useMemo } from 'react';
 
+import { useCardAssetLists } from '@/components/Card/CardAssets/useCardAssetLists';
 import CardBottomSheet from '@/components/Card/NewCardDetails/SpendMode/CardBottomSheet';
 import SpendModeSheetContent, {
   SPEND_MODE_SHEET_BOTTOM,
   SPEND_MODE_SHEET_TOP,
 } from '@/components/Card/NewCardDetails/SpendMode/SpendModeSheetContent';
 import { useCreditModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useCreditModeFigures';
-import { useSpendableAssetRows } from '@/components/Card/NewCardDetails/SpendMode/useSpendableAssetRows';
 import { useSpendModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
 import { useBaseSpendMode } from '@/hooks/useCardCreditPositions';
 import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
@@ -32,7 +32,7 @@ const SpendModeSheet = ({
   activeMode = 'cash',
   initialMode = activeMode,
   onAddFunds,
-  onEditOrder,
+  onViewCardAssets,
 }: SpendModeSheetProps) => {
   const figures = useSpendModeFigures();
   // The combined loan figures for Fuse and Base, read while the sheet is open.
@@ -41,17 +41,15 @@ const SpendModeSheet = ({
   const baseMode = useBaseSpendMode({ enabled: isOpen && !isSuspended });
   const retryBase = useCallback(() => void baseMode.refetch(), [baseMode]);
   const { switchMode, isSwitchingMode, error } = useCardSpendRegistration();
-  // The assets the balance is made of — EURC among them once it is on for the card.
-  const assets = useSpendableAssetRows();
+  const assets = useCardAssetLists(isOpen && !isSuspended);
   const { formatUsdAmount } = useCardDisplayCurrency();
 
   const balance = useMemo(
     () => ({
-      // In the cardholder's main currency; the rows below keep each asset's own.
-      total: formatUsdAmount(assets.totalUsd),
-      rows: assets.rows,
+      total: formatUsdAmount(assets.lists.cash.totalUsd),
+      rows: assets.spendableRows,
     }),
-    [assets, formatUsdAmount],
+    [assets.lists.cash.totalUsd, assets.spendableRows, formatUsdAmount],
   );
 
   const dismiss = useCallback(() => onOpenChange(false), [onOpenChange]);
@@ -95,7 +93,12 @@ const SpendModeSheet = ({
           onHelpPress={onHelpPress}
           onViewCreditDetails={onViewCreditDetails}
           onAddFunds={onAddFunds}
-          onEditOrder={onEditOrder}
+          onViewCardAssets={onViewCardAssets}
+          assetLists={assets.lists}
+          isAssetLoading={assets.isLoading}
+          isCreditAssetLoading={assets.isCreditLoading}
+          cashAssetsUnread={assets.walletUnread || assets.spendRulesFailed}
+          creditAssetsUnread={assets.walletUnread || assets.creditRulesFailed}
           topPadding={topPadding}
           presentation={presentation}
         />

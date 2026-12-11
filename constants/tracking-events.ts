@@ -212,6 +212,25 @@ export const TRACKING_EVENTS = {
   CASH_OUT_BRIDGE_SENT: 'cash_out_bridge_sent',
   CASH_OUT_BRIDGE_DELIVERED: 'cash_out_bridge_delivered',
   CASH_OUT_BRIDGE_FAILED: 'cash_out_bridge_failed',
+  // Scan to Pay (TransFi QR payouts), from the Send drawer. The backend sends
+  // the server-side ones (qr_pay_decode_failed, _quote_failed,
+  // _payment_created, _funded, _paid, _refunded, _expired…), so these names
+  // stay clear of them and cover only what the server can't see.
+  QR_PAY_STARTED: 'qr_pay_started',
+  QR_PAY_CODE_SCANNED: 'qr_pay_code_scanned',
+  /** A code turned away, on the phone or by decode; `reason` says which. */
+  QR_PAY_CODE_REJECTED: 'qr_pay_code_rejected',
+  QR_PAY_AMOUNT_SUBMITTED: 'qr_pay_amount_submitted',
+  QR_PAY_REVIEW_VIEWED: 'qr_pay_review_viewed',
+  QR_PAY_QUOTE_REFRESHED: 'qr_pay_quote_refreshed',
+  QR_PAY_INSUFFICIENT_BALANCE: 'qr_pay_insufficient_balance',
+  QR_PAY_CONFIRMED: 'qr_pay_confirmed',
+  QR_PAY_PAYMENT_REFUSED: 'qr_pay_payment_refused',
+  QR_PAY_FUNDING_SENT: 'qr_pay_funding_sent',
+  QR_PAY_FUNDING_FAILED: 'qr_pay_funding_failed',
+  QR_PAY_FUNDING_REPORT_FAILED: 'qr_pay_funding_report_failed',
+  QR_PAY_TAKING_LONGER: 'qr_pay_taking_longer',
+  QR_PAY_OUTCOME_VIEWED: 'qr_pay_outcome_viewed',
   BUY_CRYPTO_KYC_CONSENT_VIEWED: 'buy_crypto_kyc_consent_viewed',
   BUY_CRYPTO_KYC_CONSENT_ACCEPTED: 'buy_crypto_kyc_consent_accepted',
   BUY_CRYPTO_KYC_SHARE_RESULT: 'buy_crypto_kyc_share_result',
@@ -497,8 +516,9 @@ export const TRACKING_EVENTS = {
   CARD_EURO_SPEND_ENABLE_FAILED: 'card_euro_spend_enable_failed',
   CARD_EURO_SPEND_ENABLE_CANCELLED: 'card_euro_spend_enable_cancelled',
   // Turning on Stocks: the consent that moves a Base card from the capped v2 core to v3.
-  // Prompted is the sheet opening on a first stock tap (source: stock_yield_row |
-  // stock_row | see_all); blocked carries the reason (credit | pending | paused).
+  // Prompted is the sheet opening on a first stock tap, or as a stock's page opens (source:
+  // stock_yield_row | stock_row | see_all | stock_page); blocked carries the reason
+  // (credit | pending | paused).
   STOCKS_TURN_ON_PROMPTED: 'stocks_turn_on_prompted',
   STOCKS_TURN_ON_DISMISSED: 'stocks_turn_on_dismissed',
   STOCKS_TURN_ON_BLOCKED: 'stocks_turn_on_blocked',
@@ -713,6 +733,24 @@ export const TRACKING_EVENTS = {
   AI_API_KEY_LIMIT_CHANGED: 'ai_api_key_limit_changed',
   AI_API_KEY_RENAMED: 'ai_api_key_renamed',
   AI_API_ADD_FUNDS_PRESSED: 'ai_api_add_funds_pressed',
+
+  // Cashback asset (T-505): the asset cashback and referral rewards are paid
+  // in, picked from the Rewards tab or Settings. `asset` / `from` are the
+  // asset keys; `entry_pressed` carries `entry`: `rewards_card` or `settings`.
+  CASHBACK_ASSET_ENTRY_PRESSED: 'cashback_asset_entry_pressed',
+  CASHBACK_ASSET_SCREEN_VIEWED: 'cashback_asset_screen_viewed',
+  CASHBACK_ASSET_CHANGE_COMPLETED: 'cashback_asset_change_completed',
+  CASHBACK_ASSET_CHANGE_FAILED: 'cashback_asset_change_failed',
+  // T-506. A first pick (the user had never picked) is `picked`; any later one
+  // is `change_completed`. `source` is `settings` or `onboarding`.
+  CASHBACK_ASSET_PICKED: 'cashback_asset_picked',
+  CASHBACK_ASSET_REWARDS_VIEWED: 'cashback_asset_rewards_viewed',
+  CASHBACK_ASSET_PENDING_INFO_OPENED: 'cashback_asset_pending_info_opened',
+  CASHBACK_ASSET_HISTORY_VIEWED: 'cashback_asset_history_viewed',
+  // `scope` is `all` or `asset`; `assets` the keys claimed; `usd` the total.
+  CASHBACK_ASSET_CLAIM_STARTED: 'cashback_asset_claim_started',
+  CASHBACK_ASSET_CLAIM_COMPLETED: 'cashback_asset_claim_completed',
+  CASHBACK_ASSET_CLAIM_FAILED: 'cashback_asset_claim_failed',
 
   // Referral program v4: invite bonuses paid as card credit, plus a share of what
   // friends spend. The referrer's side first, then card credit itself, then the

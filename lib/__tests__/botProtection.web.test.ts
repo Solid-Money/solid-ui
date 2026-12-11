@@ -5,7 +5,9 @@
  */
 import {
   getBotProtectionHeaders,
+  prefetchBotProtection,
   resetBotProtectionForTests,
+  startBotProtection,
   TURNSTILE_HEADER,
 } from '@/lib/botProtection.web';
 
@@ -138,5 +140,56 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
     scripts[1].onload?.();
 
     await expect(retried).resolves.toEqual({ [TURNSTILE_HEADER]: 'turnstile-1' });
+  });
+
+  describe('getting ready ahead of the request', () => {
+    const withoutLoadedScript = () => {
+      const turnstile = (globals.window as { turnstile?: unknown }).turnstile;
+      delete (globals.window as { turnstile?: unknown }).turnstile;
+      const scripts: { src?: string; onload: (() => void) | null }[] = [];
+      (globals.document as { head: { appendChild: jest.Mock } }).head.appendChild = jest.fn(
+        script => scripts.push(script),
+      );
+      const arrive = (index: number) => {
+        (globals.window as { turnstile?: unknown }).turnstile = turnstile;
+        scripts[index].onload?.();
+      };
+      return { scripts, arrive };
+    };
+
+    it('loads nothing at launch: Cloudflare is fetched only where it is needed', () => {
+      const { scripts } = withoutLoadedScript();
+      startBotProtection();
+      expect(scripts).toHaveLength(0);
+    });
+
+    it('prefetch loads the script but solves no challenge, as tokens are single-use', async () => {
+      const { scripts, arrive } = withoutLoadedScript();
+
+      prefetchBotProtection();
+      expect(scripts).toHaveLength(1);
+      expect(scripts[0].src).toContain('challenges.cloudflare.com/turnstile');
+
+      // The request reuses that download.
+      const headers = getBotProtectionHeaders();
+      arrive(0);
+      await expect(headers).resolves.toEqual({ [TURNSTILE_HEADER]: 'turnstile-1' });
+      expect(scripts).toHaveLength(1);
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('never throws from a prefetch whose script fails to load', async () => {
+      const { scripts } = withoutLoadedScript();
+      prefetchBotProtection();
+      (scripts[0] as unknown as { onerror: () => void }).onerror();
+      await Promise.resolve();
+
+      // The request tries the download again.
+      const headers = getBotProtectionHeaders();
+      await Promise.resolve();
+      expect(scripts).toHaveLength(2);
+      (scripts[1] as unknown as { onerror: () => void }).onerror();
+      await expect(headers).resolves.toEqual({});
+    });
   });
 });

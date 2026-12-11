@@ -24,6 +24,11 @@ jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/components/Earn/useStockProducts', () => ({ useStockProducts: jest.fn() }));
 jest.mock('@/hooks/useStockPrices', () => ({ useStockPrices: jest.fn() }));
+// The Turn on Stocks gate, for a Safe already on v3: a row's press goes straight through.
+// Mocked so the sheet and its chain reads stay out of this spec.
+jest.mock('@/components/Stocks/TurnOn/StocksTurnOnProvider', () => ({
+  useRequireStocks: () => (intent: { action: () => void }) => intent.action(),
+}));
 jest.mock('@/lib/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
 }));
@@ -158,7 +163,7 @@ it('shows the wallet-only holding when no stock yields are offered', () => {
   expect(textContent()).toContain('Apple | No yield | 1 share | $271.40');
 });
 
-it('draws a stock yield with its ticker badge', () => {
+it('draws a stock yield with YieldIcon, the company logo', () => {
   render({ products: [product(VaultType.AAPL)] });
   expect(root.root.findAllByType('YieldIcon')).toHaveLength(1);
 });

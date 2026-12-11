@@ -1,8 +1,12 @@
 import { Stack } from 'expo-router';
 
 import PasskeySupportGate from '@/components/PasskeySupportGate';
+import { usePrefetchBotProtection } from '@/hooks/usePrefetchBotProtection';
 
 export default function SignupLayout() {
+  // The email step checks the address and sends a code, both protected.
+  usePrefetchBotProtection();
+
   return (
     <PasskeySupportGate>
       <Stack

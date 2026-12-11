@@ -18,6 +18,7 @@ const HIDDEN_TAB_ROUTES = new Set(['settings', 'sumsub-kyc']);
  * - `spend-order`, `collateral-order`: the card's order editors; the bar covers their Save
  *   button and the bottom band a lifted row auto-scrolls the page in.
  * - `credit`: the card's Credit page; the bar covers its loan actions and the end of the page.
+ * - `assets`: Card assets uses its own header and a full-height scrolling list.
  * - `closing-withdraw`: the closing card's withdraw screen; the bar covers its Withdraw
  *   button, so the balance cannot be moved off the card.
  * - `new-card`: the move to the new card; the bar covers "Not now" and the lower edge of the
@@ -29,6 +30,9 @@ const HIDDEN_TAB_ROUTES = new Set(['settings', 'sumsub-kyc']);
  * - `ai-api`, `ai-api-key`, `ai-api-setup`: the AI API screens end in their own
  *   full-width buttons, which the bar would sit on.
  * - `refer/*`: the referral v4 screens pin their share bar to the bottom edge.
+ * - `cashback-asset`, `cashback-rewards`, `cashback-rewards-history`: the cashback asset
+ *   picker (from Rewards and in card onboarding) ends in its own button, and Your rewards
+ *   and its history in their own buttons and long lists.
  */
 const HIDDEN_NESTED_ROUTES = new Set([
   'benefits',
@@ -37,6 +41,7 @@ const HIDDEN_NESTED_ROUTES = new Set([
   'spend-order',
   'collateral-order',
   'credit',
+  'assets',
   'closing-withdraw',
   'new-card',
   'activate',
@@ -49,6 +54,9 @@ const HIDDEN_NESTED_ROUTES = new Set([
   'refer/index',
   'refer/invites',
   'refer/[friendId]',
+  'cashback-asset',
+  'cashback-rewards',
+  'cashback-rewards-history',
 ]);
 
 /**

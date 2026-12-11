@@ -20,8 +20,9 @@ import { readCashoutLimits } from '@/lib/cashoutLimits';
 import { fetchTokenTransferWithFallback } from '@/lib/data-source';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { readQrPayConfig } from '@/lib/qrPay';
 import { TIER_MEMBERSHIP_PAYMENT_MODES } from '@/lib/tierUpgrade';
-import { toTransfiError } from '@/lib/transfiErrors';
+import { toTransfiError, TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
 import { BridgeApiTransfer } from '@/lib/types/bank-transfer';
 import {
   WalletTopUpAvailability,
@@ -150,6 +151,10 @@ import {
   ProvisioningSessionRequest,
   ProvisioningSessionResponse,
   ProvisioningStepInput,
+  QrPayConfig,
+  QrPayDecodeResult,
+  QrPayPayment,
+  QrPayQuote,
   RainConsumerType,
   RainContractResponseDto,
   RainKycSubmitResponse,
@@ -2256,6 +2261,122 @@ export const getTransfiCashoutOrder = async (
   return response.json();
 };
 
+// -----------------------------------------------------------------------------
+// Scan to Pay (TransFi QR payouts). Same error contract as cash-out:
+// `{ code, message, action }`, read into a TransfiError.
+// -----------------------------------------------------------------------------
+
+const QR_PAY_BASE = () => `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/transfi/qr-pay`;
+
+/**
+ * Currencies open, the chains the USDC can come from, and how long a quote
+ * lasts. A body without those is refused like a failed request.
+ */
+export const getQrPayConfig = async (): Promise<QrPayConfig> => {
+  const response = await fetch(`${QR_PAY_BASE()}/config`, {
+    credentials: 'include',
+    headers: transfiHeaders(),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  const config = readQrPayConfig(await response.json().catch(() => undefined));
+  if (!config) {
+    throw new TransfiError(
+      TRANSFI_ERROR_CODE.UNKNOWN,
+      'retry',
+      'Scan to Pay isn’t available right now. Try again in a moment.',
+      0,
+    );
+  }
+  return config;
+};
+
+/**
+ * Read a scanned code: its rail, merchant, and amount if it fixes one. A POST,
+ * so the raw code never lands in a URL. `currency` is only a hint for a code
+ * that isn't EMVCo (TransFi's `sandbox_qr_…` codes).
+ */
+export const decodeQrPayCode = async (
+  qrCode: string,
+  currency?: string,
+): Promise<QrPayDecodeResult> => {
+  const response = await fetch(`${QR_PAY_BASE()}/decode`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+    body: JSON.stringify(currency ? { qrCode, currency } : { qrCode }),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Price a decoded code. `localAmount` is required for a static code only. */
+export const getQrPayQuote = async (
+  decodeId: string,
+  localAmount?: string,
+  signal?: AbortSignal,
+): Promise<QrPayQuote> => {
+  const response = await fetch(`${QR_PAY_BASE()}/quote`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+    body: JSON.stringify(localAmount ? { decodeId, localAmount } : { decodeId }),
+    signal,
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/**
+ * Open a payment from a live quote; resolves with where to send exactly how
+ * much USDC. The same `idempotencyKey` returns the same payment, so a retried
+ * press never opens a second one.
+ */
+export const createQrPayment = async (
+  body: { quoteId: string; chainId: number },
+  idempotencyKey: string,
+): Promise<QrPayPayment> => {
+  const response = await fetch(`${QR_PAY_BASE()}/payments`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+      ...transfiHeaders(),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Report the on-chain hash of the USDC transfer that funds a payment. */
+export const submitQrPayFunding = async (
+  paymentId: string,
+  txHash: string,
+): Promise<QrPayPayment> => {
+  const response = await fetch(
+    `${QR_PAY_BASE()}/payments/${encodeURIComponent(paymentId)}/funding`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+      body: JSON.stringify({ txHash }),
+    },
+  );
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Poll a payment. */
+export const getQrPayment = async (paymentId: string): Promise<QrPayPayment> => {
+  const response = await fetch(`${QR_PAY_BASE()}/payments/${encodeURIComponent(paymentId)}`, {
+    credentials: 'include',
+    headers: transfiHeaders(),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
 /** Rain MPP: wallet eligibility, or null when there is no card to provision. */
 export const getWalletEligibility = async (): Promise<WalletEligibilityResponse | null> => {
   const jwt = getJWTToken();
@@ -2486,24 +2607,6 @@ export const logRegionInterest = async (payload: RegionInterestPayload): Promise
     console.error('Error logging region interest:', error);
     return false;
   }
-};
-
-export const getSubOrgIdByUsername = async (username: string) => {
-  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/sub-org-id`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getPlatformHeaders(),
-      ...(await getBotProtectionHeaders()),
-    },
-    credentials: 'include',
-    body: JSON.stringify({
-      filterType: 'USERNAME',
-      filterValue: username,
-    }),
-  });
-  if (!response.ok) throw response;
-  return response.json();
 };
 
 export const fetchPoints = async (): Promise<Points> => {

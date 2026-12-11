@@ -27,9 +27,7 @@ import {
   buildSoBtcWithdrawRequestCall,
   isSoBtcConfigured,
   readSoBtcBridgeFee,
-  readSoBtcQueuedShares,
   readSoBtcRate,
-  readSoBtcVaultBalance,
   SOBTC_ADDRESSES,
   SOBTC_DECIMALS,
   SOBTC_WITHDRAW,
@@ -42,50 +40,26 @@ import { useWithdrawSessionStore } from '@/store/useWithdrawSessionStore';
 
 import useUser from './useUser';
 
-/** How often "available now" is re-read while the withdraw form is open. */
-const AVAILABILITY_REFRESH_MS = 30_000;
+/** How often the rate is re-read while the withdraw form is open. */
+const RATE_REFRESH_MS = 30_000;
 
 /** The bridge UserOperation was sent but its outcome couldn't be read (not a confirmed revert). */
 const BRIDGE_OUTCOME_UNKNOWN = Symbol('BRIDGE_OUTCOME_UNKNOWN');
-export type SoBtcAvailability = {
-  /**
-   * What a new request can be paid right now, in satoshis: the Ethereum vault's WBTC minus what
-   * the open requests ahead of it will take when solved.
-   */
-  availableSats: bigint;
-  /** Satoshis the open, unexpired requests in the Ethereum queue will take from the vault. */
-  queuedSats: bigint;
-  /** The Ethereum accountant's share → BTC rate, 8 decimals. */
-  rate: bigint;
-  /** The most shares that vault can redeem right now, at that rate. */
-  maxShares: bigint;
-};
 
 /**
- * What a soBTC withdrawal can be paid right now. Every withdrawal pays WBTC from the Ethereum
- * vault, so this is what that vault holds less what the open requests will take; it is lower
- * while assets are out earning or still sit in the Base vault.
+ * The Ethereum accountant's share → BTC rate (8 decimals), to show what a withdrawal pays.
+ *
+ * A request doesn't need WBTC in the Ethereum vault when it is made, as with every other vault:
+ * the strategist leaves queued shares out of what it deploys, so it unwinds the strategy for them,
+ * and the solver pays once the WBTC is back.
  */
-export const useSoBtcAvailability = (enabled = true) =>
+export const useSoBtcRate = (enabled = true) =>
   useQuery({
-    queryKey: ['soBtcAvailability', SOBTC_WITHDRAW.chainId],
-    queryFn: async (): Promise<SoBtcAvailability> => {
-      const [vaultSats, queuedShares, rate] = await Promise.all([
-        readSoBtcVaultBalance(),
-        readSoBtcQueuedShares(),
-        readSoBtcRate(SOBTC_WITHDRAW.chainId),
-      ]);
-      const oneShare = 10n ** BigInt(SOBTC_DECIMALS);
-      // A solve pays out shares x the rate at solve time (the discount goes to the solver Safe),
-      // so queued requests are valued at today's rate, not at their discounted amountOfAssets.
-      const queuedSats = (queuedShares * rate) / oneShare;
-      const availableSats = vaultSats > queuedSats ? vaultSats - queuedSats : 0n;
-      const maxShares = rate > 0n ? (availableSats * oneShare) / rate : 0n;
-      return { availableSats, queuedSats, rate, maxShares };
-    },
+    queryKey: ['soBtcRate', SOBTC_WITHDRAW.chainId],
+    queryFn: () => readSoBtcRate(SOBTC_WITHDRAW.chainId),
     enabled: enabled && isSoBtcConfigured,
-    staleTime: AVAILABILITY_REFRESH_MS,
-    refetchInterval: AVAILABILITY_REFRESH_MS,
+    staleTime: RATE_REFRESH_MS,
+    refetchInterval: RATE_REFRESH_MS,
   });
 
 /**

@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { EUR_VAULT } from '@/constants/vaults';
+import { type PurchaseLimitNotice, purchaseLimitSentence } from '@/lib/cashbackPurchaseLimit';
 import { cn, formatNumber } from '@/lib/utils';
 
 import CashbackBandsProgress from './CashbackBandsProgress';
@@ -26,6 +27,7 @@ interface CashbackDetailsContentProps extends CashbackDetailsData {
 const CashbackBandsContent = ({
   bands,
   monthlyCashbackLabel,
+  purchaseLimit,
   onGetMoreCashback,
   onClose,
   animationSession,
@@ -33,6 +35,7 @@ const CashbackBandsContent = ({
 }: {
   bands: CashbackBandsSummary;
   monthlyCashbackLabel?: string;
+  purchaseLimit?: PurchaseLimitNotice;
   onGetMoreCashback: () => void;
   onClose?: () => void;
   animationSession: number;
@@ -82,6 +85,15 @@ const CashbackBandsContent = ({
       </View>
       <CashbackBandsProgress bands={bands} />
     </View>
+
+    {purchaseLimit ? (
+      <Text
+        className="w-full text-center text-white/70"
+        style={{ fontFamily: 'MonaSans_400Regular', fontSize: 14, lineHeight: 20 }}
+      >
+        {purchaseLimitSentence(purchaseLimit)}
+      </Text>
+    ) : null}
 
     <Text
       className="w-full text-center text-white/50"
@@ -157,6 +169,7 @@ const CashbackDetailsContent = ({
   tierMonthlyCapLabel,
   allTimeCashbackLabel,
   bands,
+  purchaseLimit,
   onGetMoreCashback,
   onClose,
   animationSession,
@@ -166,6 +179,7 @@ const CashbackDetailsContent = ({
     <CashbackBandsContent
       bands={bands}
       monthlyCashbackLabel={monthlyCashbackLabel}
+      purchaseLimit={purchaseLimit}
       onGetMoreCashback={onGetMoreCashback}
       onClose={onClose}
       animationSession={animationSession}
@@ -191,11 +205,23 @@ const CashbackDetailsContent = ({
       </Text>
 
       <View className="mt-9 w-full overflow-hidden rounded-twice bg-[#2B2B2B]">
-        <StatRow label="Your cashback rate">
-          <Text className="text-lg font-bold text-[#94F27F]">
-            {formatNumber(cashbackRate || 0, 0, 2)}%
-          </Text>
-        </StatRow>
+        {purchaseLimit ? (
+          <View className="gap-0.5 px-[19px] py-3">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-base font-medium text-white/70">Your cashback rate</Text>
+              <Text className="text-lg font-bold text-[#94F27F]">
+                {formatNumber(cashbackRate || 0, 0, 2)}%
+              </Text>
+            </View>
+            <Text className="text-xs text-white/50">{purchaseLimitSentence(purchaseLimit)}</Text>
+          </View>
+        ) : (
+          <StatRow label="Your cashback rate">
+            <Text className="text-lg font-bold text-[#94F27F]">
+              {formatNumber(cashbackRate || 0, 0, 2)}%
+            </Text>
+          </StatRow>
+        )}
         <Divider />
         <View className="gap-0.5 px-[19px] py-3">
           <View className="flex-row items-center gap-x-2">
