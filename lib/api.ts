@@ -1577,26 +1577,55 @@ export class WirexQuestionnaireError extends ApiError {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
-/** Every level of the definition the screen reads: sections, their items, and their options. */
+/** Text the screen may render: a string, or absent (nothing is shown). Never an object. */
+const isOptionalText = (value: unknown): boolean =>
+  value === undefined || value === null || typeof value === 'string';
+
+/**
+ * Every level of the definition the screen reads: sections, their items, and
+ * their options, including the text each one renders.
+ */
 const isQuestionnaireShape = (questionnaire: unknown): boolean =>
   isRecord(questionnaire) &&
+  typeof questionnaire.id === 'string' &&
   Array.isArray(questionnaire.sections) &&
   questionnaire.sections.every(
     (section: unknown) =>
       isRecord(section) &&
       typeof section.id === 'string' &&
+      isOptionalText(section.title) &&
+      isOptionalText(section.description) &&
       Array.isArray(section.items) &&
       section.items.every(
         (item: unknown) =>
           isRecord(item) &&
           typeof item.id === 'string' &&
           typeof item.type === 'string' &&
+          isOptionalText(item.title) &&
+          isOptionalText(item.description) &&
+          isOptionalText(item.placeholder) &&
           Array.isArray(item.options) &&
           item.options.every(
-            (option: unknown) => isRecord(option) && typeof option.value === 'string',
+            (option: unknown) =>
+              isRecord(option) && typeof option.value === 'string' && isOptionalText(option.title),
           ),
       ),
   );
+
+const QUESTIONNAIRE_STATES: unknown[] = ['required', 'processing', 'submitted'];
+
+/** The whole response the screen renders: the questionnaire and the copy and limits around it. */
+const isQuestionnaireResponse = (result: unknown): result is WirexQuestionnaireForUser =>
+  isRecord(result) &&
+  isQuestionnaireShape(result.questionnaire) &&
+  QUESTIONNAIRE_STATES.includes(result.state) &&
+  (result.deadline === null || typeof result.deadline === 'string') &&
+  typeof result.title === 'string' &&
+  typeof result.body === 'string' &&
+  typeof result.dismissible === 'boolean' &&
+  typeof result.textMaxLength === 'number' &&
+  Number.isFinite(result.textMaxLength) &&
+  result.textMaxLength > 0;
 
 /** The questionnaire for this user, or null when they are not asked (404). */
 export const getWirexQuestionnaire = async (): Promise<WirexQuestionnaireForUser | null> => {
@@ -1617,9 +1646,9 @@ export const getWirexQuestionnaire = async (): Promise<WirexQuestionnaireForUser
 
   if (!response.ok) throw await toApiError(response, 'Could not load the questions.');
 
-  const result = await response.json();
-  // Network data is untrusted: a malformed definition fails the query, not the render.
-  if (!isQuestionnaireShape(result?.questionnaire)) {
+  const result: unknown = await response.json();
+  // Network data is untrusted: a malformed response fails the query, not the render.
+  if (!isQuestionnaireResponse(result)) {
     throw new Error('Could not load the questions.');
   }
   return result;

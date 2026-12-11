@@ -79,6 +79,13 @@ describe('getWirexQuestionnaire', () => {
     await expect(getWirexQuestionnaire()).resolves.toEqual(body);
   });
 
+  it('accepts a questionnaire whose optional text is left out', async () => {
+    const bare = { id: 'status', type: 'select', options: [{ value: 'Employed' }] };
+    const body = { ...served([{ id: 'employment', items: [bare] }]), deadline: '2027-03-12' };
+    respond(200, body);
+    await expect(getWirexQuestionnaire()).resolves.toEqual(body);
+  });
+
   it('returns null when the user is not asked', async () => {
     respond(404, {});
     await expect(getWirexQuestionnaire()).resolves.toBeNull();
@@ -92,6 +99,20 @@ describe('getWirexQuestionnaire', () => {
     ['an item with no type', served([section([{ ...item, type: undefined }])])],
     ['an item with no options list', served([section([{ ...item, options: undefined }])])],
     ['an empty option', served([section([{ ...item, options: [null] }])])],
+    ['a questionnaire with no id', { ...served([]), questionnaire: { sections: [] } }],
+    ['an object as the title', { ...served([]), title: { text: 'Questions' } }],
+    ['an object as the body', { ...served([]), body: ['Answer'] }],
+    ['an unknown state', { ...served([]), state: 'done' }],
+    ['a deadline that is not text', { ...served([]), deadline: 20270312 }],
+    ['no dismissible flag', { ...served([]), dismissible: 'yes' }],
+    ['no text limit', { ...served([]), textMaxLength: '1000' }],
+    ['an object as a section title', served([{ ...section([item]), title: {} }])],
+    ['an object as a question title', served([section([{ ...item, title: { en: 'x' } }])])],
+    ['an object as a placeholder', served([section([{ ...item, placeholder: {} }])])],
+    [
+      'an object as an option title',
+      served([section([{ ...item, options: [{ value: 'Employed', title: {} }] }])]),
+    ],
   ])('refuses a questionnaire with %s', async (_, body) => {
     respond(200, body);
     await expect(getWirexQuestionnaire()).rejects.toThrow('Could not load the questions.');
