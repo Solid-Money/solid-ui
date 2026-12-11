@@ -4362,12 +4362,23 @@ export interface TransfiCashoutDepositInstructions {
 // transfi/interfaces/transfi-qr-pay.interface.ts.
 // -----------------------------------------------------------------------------
 
+/** A coin a chain takes for Scan to Pay, as the config lists it. */
+export interface QrPayTokenOption {
+  symbol: string;
+  address: string;
+  decimals: number;
+}
+
 /** `GET /transfi/qr-pay/config`. */
 export interface QrPayConfig {
   /** Currencies Scan to Pay is open in, with the rail's name ("PIX"). */
   currencies: { currency: string; rail: string; country?: string }[];
-  /** Chains the USDC can be sent from, in order of preference. */
-  chains: { chainId: number; tokenSymbol: string }[];
+  /**
+   * Chains a payment can be sent from, in order of preference. `tokens`: the
+   * coins taken there, in the order to try them (USDC, then USDT); a server
+   * without it takes only `tokenSymbol`.
+   */
+  chains: { chainId: number; tokenSymbol: string; tokens?: QrPayTokenOption[] }[];
   quoteTtlSeconds: number;
 }
 
@@ -4382,13 +4393,13 @@ export interface QrPayDecodeResult {
   fixedAmount?: string;
 }
 
-/** `POST /transfi/qr-pay/quote`: what the merchant gets and the USDC it costs. */
+/** `POST /transfi/qr-pay/quote`: what the merchant gets and the dollars it costs. */
 export interface QrPayQuote {
   quoteId: string;
   currency: string;
   /** What the merchant receives, in major units. */
   localAmount: string;
-  /** What the user sends. */
+  /** What the user sends, in dollars: paid in USDC or USDT, 1:1. */
   usdcAmount: string;
   exchangeRate?: number;
   totalFee?: number;
@@ -4417,9 +4428,11 @@ export interface QrPayPayment {
   localAmount: string;
   merchantName?: string;
   bankName?: string;
-  /** Exactly what to send. */
+  /** Exactly what to send, in `tokenSymbol`. */
   usdcAmount: string;
   chainId: number;
+  /** "USDC" or "USDT". Unset from a server that only takes USDC. */
+  tokenSymbol?: string;
   tokenAddress: string;
   /** Where to send it. Only ever read from this response. */
   collectAddress: string;

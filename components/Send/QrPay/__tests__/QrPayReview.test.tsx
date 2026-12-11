@@ -47,7 +47,7 @@ jest.mock('@/hooks/useQrPay', () => ({
   }),
   useQrPayEntry: () => ({ startQrPay: mockState.startQrPay }),
   useQrPayScanAgain: () => jest.fn(),
-  useQrPayUsdc: () => mockState.chains,
+  useQrPaySources: () => mockState.chains,
 }));
 jest.mock('@/hooks/useSend', () => ({
   __esModule: true,
@@ -95,6 +95,8 @@ jest.mock('@/store/usePendingQrPayFundingStore', () => ({
 
 const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const FUSE_USDC = '0xc6Bc407706B7140EE8Eef2f86F9504651b63e7f9';
+const BASE_USDT = '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2';
+const FUSE_USDT = '0x3695Dd1D1D43B794C0B13eb8be8419Eb3ac22bf7';
 const COLLECT = '0x52908400098527886E0F7030069857D2E4169EE7';
 const SAFE = '0x1111111111111111111111111111111111111111';
 const TX_HASH = `0x${'ab'.repeat(32)}`;
@@ -102,7 +104,7 @@ const USER_OP_HASH = `0x${'cd'.repeat(32)}`;
 
 const mockState: {
   nextKey: string;
-  chains: { chainId: number; tokenAddress?: string; balanceWei?: bigint }[];
+  chains: { chainId: number; symbol: string; tokenAddress: string; balanceWei?: bigint }[];
   fetchQuery: jest.Mock;
   report: jest.Mock;
   start: jest.Mock;
@@ -194,8 +196,8 @@ beforeEach(() => {
   mockState.nextKey = 'key-1';
   mockState.userError = { silent: false, code: 'UNKNOWN' };
   mockState.chains = [
-    { chainId: 8453, tokenAddress: BASE_USDC, balanceWei: parseUnits('20', 6) },
-    { chainId: 122, tokenAddress: FUSE_USDC, balanceWei: parseUnits('100', 6) },
+    { chainId: 8453, symbol: 'USDC', tokenAddress: BASE_USDC, balanceWei: parseUnits('20', 6) },
+    { chainId: 122, symbol: 'USDC', tokenAddress: FUSE_USDC, balanceWei: parseUnits('100', 6) },
   ];
   mockState.report.mockResolvedValue(payment({ phase: 'funded', fundingTxHash: TX_HASH }));
   mockState.send.mockResolvedValue({ transactionHash: TX_HASH });
@@ -233,7 +235,7 @@ it('shows the merchant’s amount, the USDC it costs and how long the price hold
   expect(shown.some(text => /^Rp\s?50\.000$/.test(text))).toBe(true);
   expect(shown.some(text => /^Price held for (0:5\d|1:00)$/.test(text))).toBe(true);
   expect(shown).toContain('Bank Central Asia');
-  expect(shown).toContain('Wallet on Base');
+  expect(shown).toContain('USDC on Base');
 });
 
 it('opens the payment, sends exactly the quoted USDC to the address it returns, and reports the tx hash', async () => {
@@ -244,6 +246,7 @@ it('opens the payment, sends exactly the quoted USDC to the address it returns, 
   expect(mockState.createPayment).toHaveBeenCalledWith({
     quoteId: 'quote-1',
     chainId: 8453,
+    tokenSymbol: 'USDC',
     idempotencyKey: 'key-1',
   });
   expect(mockState.sendProps).toEqual(
@@ -744,8 +747,8 @@ it('lets the user pay again when nothing was sent', async () => {
 
 it('asks for more USDC, without splitting across networks, when no one chain covers it', () => {
   mockState.chains = [
-    { chainId: 8453, tokenAddress: BASE_USDC, balanceWei: parseUnits('2', 6) },
-    { chainId: 122, tokenAddress: FUSE_USDC, balanceWei: parseUnits('2', 6) },
+    { chainId: 8453, symbol: 'USDC', tokenAddress: BASE_USDC, balanceWei: parseUnits('2', 6) },
+    { chainId: 122, symbol: 'USDC', tokenAddress: FUSE_USDC, balanceWei: parseUnits('2', 6) },
   ];
   render();
   const shown = texts();
@@ -770,4 +773,113 @@ it('sends the user to verification when TransFi needs KYC first', async () => {
   await pressPay();
   expect(mockState.startQrPay).toHaveBeenCalled();
   expect(mockState.send).not.toHaveBeenCalled();
+});
+
+describe('paying in USDT', () => {
+  const usdtFirst = () => {
+    mockState.chains = [
+      { chainId: 8453, symbol: 'USDC', tokenAddress: BASE_USDC, balanceWei: parseUnits('1', 6) },
+      { chainId: 8453, symbol: 'USDT', tokenAddress: BASE_USDT, balanceWei: parseUnits('10', 6) },
+      { chainId: 122, symbol: 'USDC', tokenAddress: FUSE_USDC, balanceWei: parseUnits('50', 6) },
+      { chainId: 122, symbol: 'USDT', tokenAddress: FUSE_USDT, balanceWei: parseUnits('0', 6) },
+    ];
+  };
+
+  it('pays in USDT on Base when Base USDC doesn’t cover it, before trying Fuse', async () => {
+    usdtFirst();
+    mockState.createPayment.mockResolvedValue(
+      payment({ tokenSymbol: 'USDT', tokenAddress: BASE_USDT }),
+    );
+    render();
+    const shown = texts();
+    expect(shown).toEqual(
+      expect.arrayContaining(['3.123456 USDT from your wallet', 'USDT on Base']),
+    );
+    expect(shown.some(text => text.startsWith('Your USDT goes to our payment partner'))).toBe(true);
+
+    await pressPay();
+    expect(mockState.createPayment).toHaveBeenCalledWith({
+      quoteId: 'quote-1',
+      chainId: 8453,
+      tokenSymbol: 'USDT',
+      idempotencyKey: 'key-1',
+    });
+    expect(mockState.sendProps).toEqual(
+      expect.objectContaining({ chainId: 8453, tokenAddress: BASE_USDT, tokenSymbol: 'USDT' }),
+    );
+    expect(mockState.send).toHaveBeenCalledWith(
+      '3.123456',
+      COLLECT,
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('sends nothing when the payment comes back in another coin than the one picked', async () => {
+    usdtFirst();
+    mockState.createPayment.mockResolvedValue(payment());
+    render();
+    await pressPay();
+    expect(mockState.send).not.toHaveBeenCalled();
+    expect(mockState.showFailureSheet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'This payment asked for a token other than USDT. Nothing was sent.',
+      }),
+      expect.objectContaining({
+        title: 'Payment not sent',
+        details: expect.objectContaining({ token: 'USDT' }),
+      }),
+    );
+  });
+
+  it('opens a new payment, not the last one, when the coin picked changes', async () => {
+    usdtFirst();
+    useQrPayStore
+      .getState()
+      .setAttempt({ idempotencyKey: 'key-usdc', chainId: 8453, tokenSymbol: 'USDC' });
+    mockState.createPayment.mockResolvedValue(
+      payment({ tokenSymbol: 'USDT', tokenAddress: BASE_USDT }),
+    );
+    render();
+    await pressPay();
+    expect(mockState.createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ tokenSymbol: 'USDT', idempotencyKey: 'key-1' }),
+    );
+  });
+
+  it('counts USDC and USDT together, but asks for more when no one coin covers it', () => {
+    mockState.chains = [
+      { chainId: 8453, symbol: 'USDC', tokenAddress: BASE_USDC, balanceWei: parseUnits('1', 6) },
+      { chainId: 8453, symbol: 'USDT', tokenAddress: BASE_USDT, balanceWei: parseUnits('2', 6) },
+      { chainId: 122, symbol: 'USDC', tokenAddress: FUSE_USDC, balanceWei: parseUnits('1', 6) },
+      { chainId: 122, symbol: 'USDT', tokenAddress: FUSE_USDT, balanceWei: parseUnits('0', 6) },
+    ];
+    render();
+    const shown = texts();
+    expect(shown).toContain('You need 1.123456 USDC or USDT more');
+    expect(shown).toContain(
+      'Your balance is 4.00 USDC and USDT across Base and Fuse. A payment is sent in one coin from one network.',
+    );
+    expect(payButton().props.disabled).toBe(true);
+  });
+
+  it('names USDT when an earlier USDT payment is being returned', async () => {
+    mockState.createPayment.mockResolvedValue(payment());
+    const earlier = payment({
+      paymentId: 'pay-0',
+      merchantName: 'Toko Lama',
+      phase: 'refunding',
+      tokenSymbol: 'USDT',
+      tokenAddress: BASE_USDT,
+    });
+    mockState.start.mockResolvedValue({ kind: 'held', paid: [earlier] });
+    render();
+    await pressPay();
+    expect(mockState.showFailureSheet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining('Its USDT is on its way back to you.'),
+      }),
+      expect.anything(),
+    );
+  });
 });

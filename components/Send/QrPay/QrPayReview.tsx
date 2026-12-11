@@ -23,7 +23,7 @@ import {
   useQrPayConfig,
   useQrPayEntry,
   useQrPayScanAgain,
-  useQrPayUsdc,
+  useQrPaySources,
 } from '@/hooks/useQrPay';
 import useSend from '@/hooks/useSend';
 import useUser from '@/hooks/useUser';
@@ -32,12 +32,14 @@ import { sanitizeTechnicalMessage, showFailureSheet, toUserError } from '@/lib/e
 import { StoppedBeforeSendError } from '@/lib/errors/StoppedBeforeSendError';
 import {
   checkPaymentInstructions,
+  formatCoin,
   formatCountdown,
   formatLocalAmount,
   formatQrPayRate,
-  formatUsdc,
+  heldCoins,
   isAlreadyFunded,
-  pickQrPayChain,
+  joinCoins,
+  pickQrPaySource,
   QrPayInstructionsError,
   qrPayOutcome,
   quoteSecondsLeft,
@@ -71,7 +73,8 @@ const DRAWER_HANDOFF_MS = 350;
 
 /** Something on Review worth stopping for, and what the user can do about it. */
 type ReviewNote = {
-  message: string;
+  /** Copy, or copy naming the coin the payment would go out in when shown. */
+  message: string | ((coin: string) => string);
   tone: 'info' | 'problem';
   action?: 'refresh' | 'scan';
 };
@@ -80,18 +83,19 @@ type Stage = 'idle' | 'pricing' | 'opening' | 'sending';
 
 /**
  * What became of an earlier payment, for the sheet that shows it before a new
- * one is sent: its USDC left in every case, but only `paid` means the
+ * one is sent: its coins left in every case, but only `paid` means the
  * merchant has the money.
  */
 const earlierPaymentCopy = (earlier: QrPayPayment): string => {
   const what = `Your earlier payment of ${formatLocalAmount(earlier.localAmount, earlier.currency)} to ${earlier.merchantName || 'a merchant'}`;
+  const coin = earlier.tokenSymbol ?? 'USDC';
   switch (qrPayOutcome(earlier.phase, true)) {
     case 'paid':
       return `${what} went through.`;
     case 'refunding':
-      return `${what} was sent, but the merchant couldn’t be paid. Its USDC is on its way back to you.`;
+      return `${what} was sent, but the merchant couldn’t be paid. Its ${coin} is on its way back to you.`;
     case 'refunded':
-      return `${what} was sent, but the merchant couldn’t be paid. Its USDC was returned to you.`;
+      return `${what} was sent, but the merchant couldn’t be paid. Its ${coin} was returned to you.`;
     default:
       return `${what} was sent and is being paid to the merchant.`;
   }
@@ -101,12 +105,13 @@ const earlierPaymentCopy = (earlier: QrPayPayment): string => {
  * Last Scan to Pay step: the price the user agrees to, held for under a
  * minute, and the press that pays.
  *
- * Pay opens the payment and sends the USDC in one go, so the collection
+ * Pay opens the payment and sends the coins in one go, so the collection
  * address is only ever the one the backend just returned for this payment —
- * never typed, pasted or kept from an earlier one. Before anything is signed
- * the instructions are checked against what is on screen: chain, token, a real
- * address, the exact amount quoted, a deadline still ahead, and a balance that
- * covers it.
+ * never typed, pasted or kept from an earlier one. The coin is picked here,
+ * never asked: the first of USDC then USDT, chain by chain, that covers the
+ * whole amount. Before anything is signed the instructions are checked
+ * against what is on screen: chain, coin, a real address, the exact amount
+ * quoted, a deadline still ahead, and a balance that covers it.
  */
 export const QrPayReview = () => {
   const queryClient = useQueryClient();
@@ -129,18 +134,19 @@ export const QrPayReview = () => {
   const applyPayment = useApplyQrPayment();
 
   const { data: config } = useQrPayConfig();
-  const chains = useQrPayUsdc(config?.chains.map(chain => chain.chainId));
+  const sources = useQrPaySources(config?.chains);
   const usdcWei = toUsdcWei(quote?.usdcAmount);
   const pick =
-    usdcWei === undefined ? ({ status: 'loading' } as const) : pickQrPayChain(chains, usdcWei);
-  const chain =
-    pick.status === 'covered' ? chains.find(entry => entry.chainId === pick.chainId) : undefined;
+    usdcWei === undefined ? ({ status: 'loading' } as const) : pickQrPaySource(sources, usdcWei);
+  const source = pick.status === 'covered' ? pick.source : undefined;
+  // The coin the payment goes out in, or the ones it could while none is picked.
+  const coin = source?.symbol ?? joinCoins(heldCoins(sources), 'or');
 
   const { send, totpModal } = useSend({
-    tokenAddress: (chain?.tokenAddress ?? '0x') as Address,
+    tokenAddress: (source?.tokenAddress ?? '0x') as Address,
     tokenDecimals: USDC_DECIMALS,
-    tokenSymbol: 'USDC',
-    chainId: chain?.chainId ?? 0,
+    tokenSymbol: source?.symbol ?? 'USDC',
+    chainId: source?.chainId ?? 0,
     tokenType: TokenType.ERC20,
   });
   const createPayment = useCreateQrPayment();
@@ -198,7 +204,9 @@ export const QrPayReview = () => {
           previous && previous.usdcAmount !== fresh.usdcAmount
             ? {
                 tone: 'info',
-                message: `The price moved: it’s now ${formatUsdc(fresh.usdcAmount)}. Check it and pay again.`,
+                // The new price may be paid in another coin: named when shown.
+                message: coin =>
+                  `The price moved: it’s now ${formatCoin(fresh.usdcAmount, coin)}. Check it and pay again.`,
               }
             : undefined,
         );
@@ -287,7 +295,7 @@ export const QrPayReview = () => {
     void showFailureSheet(error, {
       action: 'qr_pay',
       title: 'Payment not sent',
-      details: { amount: quote?.usdcAmount, token: 'USDC' },
+      details: { amount: quote?.usdcAmount, token: coin },
       onRetry: refused && refused.action !== 'retry' ? undefined : retry,
     });
   };
@@ -301,7 +309,7 @@ export const QrPayReview = () => {
     acknowledged = false,
     rerun = false,
   }: { acknowledged?: boolean; rerun?: boolean } = {}) => {
-    if (stage !== 'idle' || unconfirmedSend || !decode || !quote || !chain?.tokenAddress) return;
+    if (stage !== 'idle' || unconfirmedSend || !decode || !quote || !source) return;
     setNote(undefined);
 
     // A price about to run out is renewed first; the user confirms the new one.
@@ -310,17 +318,20 @@ export const QrPayReview = () => {
       return;
     }
 
-    // One key per attempt at this price and chain: a retry after a dropped
-    // response gets the same payment back, never a second one.
+    // One key per attempt at this price, chain and coin: a retry after a
+    // dropped response gets the same payment back, never a second one.
     const attempt = useQrPayStore.getState();
     const idempotencyKey =
-      attempt.idempotencyKey && attempt.chainId === chain.chainId
+      attempt.idempotencyKey &&
+      attempt.chainId === source.chainId &&
+      attempt.tokenSymbol === source.symbol
         ? attempt.idempotencyKey
         : Crypto.randomUUID();
-    setAttempt({ idempotencyKey, chainId: chain.chainId });
+    setAttempt({ idempotencyKey, chainId: source.chainId, tokenSymbol: source.symbol });
     track(TRACKING_EVENTS.QR_PAY_CONFIRMED, {
       currency,
-      chain_id: chain.chainId,
+      chain_id: source.chainId,
+      token_symbol: source.symbol,
       local_amount: Number(quote.localAmount),
       usdc_amount: Number(quote.usdcAmount),
     });
@@ -344,7 +355,8 @@ export const QrPayReview = () => {
       setStage('opening');
       payment = await createPayment.mutateAsync({
         quoteId: quote.quoteId,
-        chainId: chain.chainId,
+        chainId: source.chainId,
+        tokenSymbol: source.symbol,
         idempotencyKey,
       });
     } catch (error) {
@@ -369,10 +381,11 @@ export const QrPayReview = () => {
     try {
       amount = formatUnits(
         checkPaymentInstructions(payment, {
-          chainId: chain.chainId,
+          chainId: source.chainId,
           usdcAmount: quote.usdcAmount,
-          tokenAddress: chain.tokenAddress,
-          balanceWei: chain.balanceWei,
+          tokenAddress: source.tokenAddress,
+          tokenSymbol: source.symbol,
+          balanceWei: source.balanceWei,
         }),
         USDC_DECIMALS,
       );
@@ -386,7 +399,7 @@ export const QrPayReview = () => {
       void showFailureSheet(error, {
         action: 'qr_pay',
         title: 'Payment not sent',
-        details: { amount: quote.usdcAmount, token: 'USDC' },
+        details: { amount: quote.usdcAmount, token: coin },
       });
       return;
     }
@@ -399,7 +412,7 @@ export const QrPayReview = () => {
     setStage('sending');
     const sender = user?.safeAddress;
     const start: QrPayFundingStart = sender
-      ? await startQrPayFunding(chain.chainId, sender)
+      ? await startQrPayFunding(source.chainId, sender)
       : { kind: 'unreachable', paid: [] };
     if (!stillOurs()) {
       setStage('idle');
@@ -440,7 +453,7 @@ export const QrPayReview = () => {
             qrPayOutcome(earlier.phase, true) === 'paid'
               ? 'Earlier payment went through'
               : 'Earlier payment sent',
-          details: { amount: quote.usdcAmount, token: 'USDC' },
+          details: { amount: quote.usdcAmount, token: coin },
           onRetry: again(),
         },
       );
@@ -457,7 +470,7 @@ export const QrPayReview = () => {
         {
           action: 'qr_pay',
           title: 'Payment not sent',
-          details: { amount: quote.usdcAmount, token: 'USDC' },
+          details: { amount: quote.usdcAmount, token: coin },
           onRetry: again(),
         },
       );
@@ -477,7 +490,7 @@ export const QrPayReview = () => {
         {
           action: 'qr_pay',
           title: 'Earlier payment not confirmed',
-          details: { amount: quote.usdcAmount, token: 'USDC' },
+          details: { amount: quote.usdcAmount, token: coin },
           onRetry: again({ acknowledged: true }),
           retryLabel: 'Pay anyway',
         },
@@ -491,7 +504,7 @@ export const QrPayReview = () => {
     const record = {
       paymentId: payment.paymentId,
       userId: userId ?? '',
-      chainId: chain.chainId,
+      chainId: source.chainId,
       sender,
       block: start.block,
       nonce: start.nonce.toString(),
@@ -530,7 +543,7 @@ export const QrPayReview = () => {
             // exist for, perhaps. Then nothing is sent with it, and the
             // checks run again. If it can't be read, nothing is sent either:
             // a nonce that can't be confirmed may be a stale one.
-            const current = await isQrPayNonceCurrent(chain.chainId, sender ?? '', start.nonce);
+            const current = await isQrPayNonceCurrent(source.chainId, sender ?? '', start.nonce);
             if (current === false) throw new QrPayNonceMovedError();
             if (current !== true) {
               throw new StoppedBeforeSendError(
@@ -570,7 +583,8 @@ export const QrPayReview = () => {
       }
       track(TRACKING_EVENTS.QR_PAY_FUNDING_SENT, {
         payment_id: payment.paymentId,
-        chain_id: chain.chainId,
+        chain_id: source.chainId,
+        token_symbol: source.symbol,
         usdc_amount: Number(amount),
         currency,
       });
@@ -640,7 +654,7 @@ export const QrPayReview = () => {
         setModal(SEND_MODAL.OPEN_QR_PAY_STATUS);
         return;
       }
-      // Otherwise it can't be told whether the USDC left, and a second press
+      // Otherwise it can't be told whether the coins left, and a second press
       // could send it twice: Pay stays off, and the sheet points to Activity.
       if (!nothingSent) setUnconfirmedSend();
       void showFailureSheet(error, {
@@ -648,8 +662,8 @@ export const QrPayReview = () => {
         title: nothingSent ? 'Payment not sent' : undefined,
         details: {
           amount,
-          token: 'USDC',
-          network: CHAIN_NAMES[chain.chainId],
+          token: coin,
+          network: CHAIN_NAMES[source.chainId],
         },
         onRetry: nothingSent ? again() : undefined,
       });
@@ -673,16 +687,39 @@ export const QrPayReview = () => {
   const chainNames = (config?.chains ?? [])
     .map(entry => CHAIN_NAMES[entry.chainId] ?? `chain ${entry.chainId}`)
     .join(' and ');
+  /**
+   * What the user holds when no one coin on one chain covers the amount, and
+   * why it isn't enough when the total would be.
+   */
+  const shortBalanceCopy = (totalWei: bigint): string => {
+    const balance = `Your balance is ${formatCoin(formatUnits(totalWei, USDC_DECIMALS), joinCoins(heldCoins(sources)))}`;
+    if (totalWei === 0n || sources.length < 2) return `${balance}.`;
+    const chainCount = config?.chains.length ?? 0;
+    const coinCount = new Set(sources.map(entry => entry.symbol)).size;
+    const spread = chainCount > 1 ? ` across ${chainNames}` : '';
+    const rule =
+      chainCount > 1 && coinCount > 1
+        ? 'A payment is sent in one coin from one network.'
+        : chainCount > 1
+          ? 'A payment is sent from one network.'
+          : 'A payment is sent in one coin.';
+    return `${balance}${spread}. ${rule}`;
+  };
 
   const rows = [
     decode.bankName ? { label: 'Bank', value: decode.bankName } : null,
     { label: 'Network', value: <RailLabel currency={currency} rail={decode.rail} /> },
-    chain ? { label: 'From', value: `Wallet on ${CHAIN_NAMES[chain.chainId] ?? 'chain'}` } : null,
-    quote ? { label: 'Rate', value: formatQrPayRate(quote, currency) } : null,
+    source
+      ? {
+          label: 'From',
+          value: `${source.symbol} on ${CHAIN_NAMES[source.chainId] ?? 'chain'}`,
+        }
+      : null,
+    quote ? { label: 'Rate', value: formatQrPayRate(quote, currency, coin) } : null,
     quote?.totalFee != null
       ? { label: 'Fees', value: `${formatLocalAmount(quote.totalFee, currency)} (included)` }
       : null,
-    quote ? { label: 'Total', value: formatUsdc(quote.usdcAmount) } : null,
+    quote ? { label: 'Total', value: formatCoin(quote.usdcAmount, coin) } : null,
   ].filter(row => row !== null);
 
   const canPay =
@@ -703,7 +740,7 @@ export const QrPayReview = () => {
           {formatLocalAmount(quote?.localAmount ?? localAmount, currency)}
         </Text>
         <Text className="text-sm text-white/70">
-          {quote ? `${formatUsdc(quote.usdcAmount)} from your wallet` : 'Getting the price…'}
+          {quote ? `${formatCoin(quote.usdcAmount, coin)} from your wallet` : 'Getting the price…'}
         </Text>
       </View>
 
@@ -737,13 +774,9 @@ export const QrPayReview = () => {
         <View className="gap-3 rounded-2xl bg-warning/10 p-4">
           <View className="gap-1">
             <Text className="text-base font-semibold text-warning">
-              You need {formatUsdc(formatUnits(pick.shortfallWei, USDC_DECIMALS))} more
+              You need {formatCoin(formatUnits(pick.shortfallWei, USDC_DECIMALS), coin)} more
             </Text>
-            <Text className="text-sm text-white/70">
-              {pick.totalWei > 0n && (config?.chains.length ?? 0) > 1
-                ? `Your balance is ${formatUsdc(formatUnits(pick.totalWei, USDC_DECIMALS))} across ${chainNames}. A payment is sent from one network.`
-                : `Your balance is ${formatUsdc(formatUnits(pick.totalWei, USDC_DECIMALS))}.`}
-            </Text>
+            <Text className="text-sm text-white/70">{shortBalanceCopy(pick.totalWei)}</Text>
           </View>
           <Button variant="secondary" className="h-11 rounded-xl" onPress={addFunds}>
             <Text className="text-base font-semibold">Add funds</Text>
@@ -767,7 +800,7 @@ export const QrPayReview = () => {
           <Text
             className={cn('text-sm', note.tone === 'problem' ? 'text-red-300' : 'text-white/80')}
           >
-            {note.message}
+            {typeof note.message === 'function' ? note.message(coin) : note.message}
           </Text>
           {note.action === 'scan' ? (
             <Button variant="ghost" onPress={scanAgain}>
@@ -785,8 +818,8 @@ export const QrPayReview = () => {
       <View className="flex-row items-start gap-2 px-1">
         <Info size={16} color="rgba(255,255,255,0.5)" />
         <Text className="flex-1 text-xs text-white/50">
-          Your USDC goes to our payment partner, who pays {merchant} in {currency}. If the
-          merchant’s bank declines it, we return your USDC.
+          Your {coin} goes to our payment partner, who pays {merchant} in {currency}. If the
+          merchant’s bank declines it, we return your {coin}.
         </Text>
       </View>
 
