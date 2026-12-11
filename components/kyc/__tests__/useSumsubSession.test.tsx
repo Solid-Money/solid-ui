@@ -1,7 +1,9 @@
 import React, { useEffect } from 'react';
+import Toast from 'react-native-toast-message';
 
 import { useSumsubSession } from '@/components/kyc/useSumsubSession';
-import { createSumsubSession } from '@/lib/api';
+import { createSumsubSession, getSumsubVerificationStatus } from '@/lib/api';
+import { KycStatus } from '@/lib/types';
 
 import type { SumsubSessionState } from '@/components/kyc/useSumsubSession';
 
@@ -17,6 +19,10 @@ jest.mock('expo-router', () => ({
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
   useQueryClient: () => mockQueryClient,
+}));
+jest.mock('react-native-toast-message', () => ({
+  __esModule: true,
+  default: { show: jest.fn() },
 }));
 jest.mock('@/hooks/useCardStatus', () => ({ CARD_STATUS_QUERY_KEY: 'cardStatus' }));
 jest.mock('@/hooks/useTransfi', () => ({ TRANSFI_STATUS_KEY: 'transfiStatus' }));
@@ -75,4 +81,59 @@ it.each([
   });
   expect(seen[seen.length - 1]).toEqual({ phase: 'unavailable', message: expected });
   act(() => tree.unmount());
+});
+
+describe('when the widget reports a completed check', () => {
+  // Sumsub hands a returning user their earlier, already-approved check, and
+  // sends no new result for it — so the widget's "approved" is not the card's
+  // status. The hand-off routes on what the backend recorded instead.
+  const complete = async () => {
+    jest.mocked(createSumsubSession).mockResolvedValueOnce({
+      token: 'token',
+      levelName: 'Wirex',
+    } as never);
+    const handle: { current?: ReturnType<typeof useSumsubSession> } = {};
+    const Probe = () => {
+      const api = useSumsubSession();
+      useEffect(() => {
+        handle.current = api;
+      }, [api]);
+      return null;
+    };
+    let tree: any;
+    await act(async () => {
+      tree = create(<Probe />);
+    });
+    mockRouter.replace.mockClear();
+    jest.mocked(Toast.show).mockClear();
+    await act(async () => {
+      handle.current!.onVerificationComplete();
+    });
+    act(() => tree.unmount());
+  };
+
+  it.each([
+    [KycStatus.APPROVED, '/card/activate', 'Identity verified'],
+    [KycStatus.UNDER_REVIEW, '/card/pending', 'Verification submitted'],
+    [KycStatus.NOT_STARTED, '/card/pending', 'Verification submitted'],
+    [KycStatus.INCOMPLETE, '/card/activate?kycStatus=incomplete', 'Verification submitted'],
+    [KycStatus.REJECTED, '/card/activate?kycStatus=rejected', 'Verification declined'],
+  ])('routes a recorded %s to %s', async (recorded, destination, title) => {
+    jest.mocked(getSumsubVerificationStatus).mockResolvedValueOnce({
+      kycStatus: recorded,
+    } as never);
+
+    await complete();
+
+    expect(mockRouter.replace).toHaveBeenCalledWith(destination);
+    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: title }));
+  });
+
+  it('falls back to under review when the status cannot be read', async () => {
+    jest.mocked(getSumsubVerificationStatus).mockRejectedValueOnce(new Error('offline'));
+
+    await complete();
+
+    expect(mockRouter.replace).toHaveBeenCalledWith('/card/pending');
+  });
 });

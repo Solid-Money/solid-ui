@@ -373,18 +373,58 @@ export function useSumsubSession() {
     setSession({ phase: 'started' });
   }, [sumsubFlow]);
 
+  /**
+   * The card status the backend has actually recorded, or undefined when there
+   * is none or it could not be read. Card flows only: the status endpoint reads
+   * the card verification, which says nothing about a buy-crypto or bank check.
+   */
+  const readRecordedCardStatus = useCallback(async (): Promise<KycStatus | undefined> => {
+    if (sumsubFlow !== 'card') return undefined;
+    try {
+      const status = await withRefreshToken(() => getSumsubVerificationStatus());
+      return status?.kycStatus ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }, [sumsubFlow]);
+
   const onVerificationComplete = useCallback(() => {
-    Toast.show({
-      type: 'success',
-      text1: 'Verification submitted',
-      text2: 'Your identity is being finalised.',
-      props: { badgeText: '' },
-    });
-    // Sumsub done → the partner hand-off (Wirex for the card, TransFi for
-    // buy-crypto) is in progress on the backend, so land on the review/pending
-    // screen for whichever flow we're in.
-    redirectBasedOnKycStatus(KycStatus.UNDER_REVIEW);
-  }, [redirectBasedOnKycStatus]);
+    // Leave 'started' first so the status poll stops while we decide.
+    setSession({ phase: 'completed', outcome: 'submitted' });
+    void (async () => {
+      // The widget's own "approved" is not the card's status: Sumsub keeps one
+      // check per person, so a user who verified before (for buy-crypto, say)
+      // is shown that earlier approval again, and Sumsub sends no new result
+      // for it. Route on what the backend recorded; only when it has nothing
+      // to say do we assume the hand-off is in review, as before.
+      const recorded = await readRecordedCardStatus();
+      if (recorded === KycStatus.REJECTED) {
+        Toast.show({
+          type: 'error',
+          text1: 'Verification declined',
+          text2: 'Review the details and try again with a valid document.',
+          props: { badgeText: '' },
+        });
+        await redirectBasedOnKycStatus(KycStatus.REJECTED, 'declined');
+        return;
+      }
+      const kycStatus =
+        recorded && recorded !== KycStatus.NOT_STARTED ? recorded : KycStatus.UNDER_REVIEW;
+      Toast.show({
+        type: 'success',
+        text1: kycStatus === KycStatus.APPROVED ? 'Identity verified' : 'Verification submitted',
+        text2:
+          kycStatus === KycStatus.APPROVED
+            ? 'You can continue with your card.'
+            : 'Your identity is being finalised.',
+        props: { badgeText: '' },
+      });
+      // Sumsub done → the partner hand-off (Wirex for the card, TransFi for
+      // buy-crypto) is in progress on the backend, so land on the screen for
+      // whichever flow we're in.
+      await redirectBasedOnKycStatus(kycStatus);
+    })();
+  }, [readRecordedCardStatus, redirectBasedOnKycStatus]);
 
   const onVerificationPending = useCallback(() => {
     Toast.show({
