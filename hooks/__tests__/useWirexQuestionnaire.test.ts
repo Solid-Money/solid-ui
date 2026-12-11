@@ -11,6 +11,7 @@ import { UserCopyError } from '@/lib/errors';
  */
 let mockSelected = 'account-a';
 let mockDuringRefresh: () => void = () => {};
+let mockBeforeRetry: () => void = () => {};
 
 jest.mock('@tanstack/react-query', () => ({
   useMutation: (options: unknown) => options,
@@ -31,10 +32,17 @@ jest.mock('@/lib/errors', () => {
   class UserCopyError extends Error {}
   return { UserCopyError };
 });
+// Like the real wrapper: refresh first, then on a 401 refresh again and retry once.
 jest.mock('@/lib/utils', () => ({
   withRefreshToken: async (call: () => Promise<unknown>) => {
     mockDuringRefresh();
-    return call();
+    try {
+      return await call();
+    } catch (error) {
+      if ((error as { status?: number }).status !== 401) throw error;
+      mockBeforeRetry();
+      return call();
+    }
   },
 }));
 
@@ -51,6 +59,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockSelected = 'account-a';
   mockDuringRefresh = () => {};
+  mockBeforeRetry = () => {};
 });
 
 it('sends the answers for the account that is still selected', async () => {
@@ -65,4 +74,15 @@ it('does not send them once another account is selected', async () => {
   };
   await expect(send(body)).rejects.toBeInstanceOf(UserCopyError);
   expect(submitWirexQuestionnaire).not.toHaveBeenCalled();
+});
+
+it('does not retry them once another account is selected after a 401', async () => {
+  jest
+    .mocked(submitWirexQuestionnaire)
+    .mockRejectedValueOnce(Object.assign(new Error(), { status: 401 }));
+  mockBeforeRetry = () => {
+    mockSelected = 'account-b';
+  };
+  await expect(useSendAnswers()(body)).rejects.toBeInstanceOf(UserCopyError);
+  expect(submitWirexQuestionnaire).toHaveBeenCalledTimes(1);
 });
