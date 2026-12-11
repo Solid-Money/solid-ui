@@ -1582,6 +1582,19 @@ const isOptionalText = (value: unknown): boolean =>
   value === undefined || value === null || typeof value === 'string';
 
 /**
+ * A condition the visibility rules can evaluate, or none. A partial one would
+ * never hold, hiding its section or question without a word.
+ */
+const isCondition = (value: unknown): boolean =>
+  value === undefined ||
+  value === null ||
+  (isRecord(value) &&
+    typeof value.sectionId === 'string' &&
+    typeof value.itemId === 'string' &&
+    (value.operator === 'equals' || value.operator === 'notEquals') &&
+    typeof value.value === 'string');
+
+/**
  * Every level of the definition the screen reads: sections, their items, and
  * their options, including the text each one renders.
  */
@@ -1595,12 +1608,15 @@ const isQuestionnaireShape = (questionnaire: unknown): boolean =>
       typeof section.id === 'string' &&
       isOptionalText(section.title) &&
       isOptionalText(section.description) &&
+      isCondition(section.condition) &&
       Array.isArray(section.items) &&
       section.items.every(
         (item: unknown) =>
           isRecord(item) &&
           typeof item.id === 'string' &&
           typeof item.type === 'string' &&
+          typeof item.required === 'boolean' &&
+          isCondition(item.condition) &&
           isOptionalText(item.title) &&
           isOptionalText(item.description) &&
           isOptionalText(item.placeholder) &&

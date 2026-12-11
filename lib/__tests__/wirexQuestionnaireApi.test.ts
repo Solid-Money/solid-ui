@@ -80,8 +80,28 @@ describe('getWirexQuestionnaire', () => {
   });
 
   it('accepts a questionnaire whose optional text is left out', async () => {
-    const bare = { id: 'status', type: 'select', options: [{ value: 'Employed' }] };
+    const bare = {
+      id: 'status',
+      type: 'select',
+      required: false,
+      options: [{ value: 'Employed' }],
+    };
     const body = { ...served([{ id: 'employment', items: [bare] }]), deadline: '2027-03-12' };
+    respond(200, body);
+    await expect(getWirexQuestionnaire()).resolves.toEqual(body);
+  });
+
+  it('accepts complete conditions on sections and questions', async () => {
+    const shown = {
+      sectionId: 'employment',
+      itemId: 'status',
+      operator: 'notEquals',
+      value: 'Retired',
+    };
+    const body = served([
+      section([item, { ...item, id: 'role', required: false, condition: shown }]),
+      { ...section([item]), id: 'income', condition: { ...shown, operator: 'equals' } },
+    ]);
     respond(200, body);
     await expect(getWirexQuestionnaire()).resolves.toEqual(body);
   });
@@ -98,6 +118,19 @@ describe('getWirexQuestionnaire', () => {
     ['an empty item', served([section([null])])],
     ['an item with no type', served([section([{ ...item, type: undefined }])])],
     ['an item with no options list', served([section([{ ...item, options: undefined }])])],
+    ['an item with no required flag', served([section([{ ...item, required: undefined }])])],
+    [
+      'a question condition with no operator',
+      served([
+        section([
+          { ...item, condition: { sectionId: 'employment', itemId: 'status', value: 'Employed' } },
+        ]),
+      ]),
+    ],
+    [
+      'a section condition written as text',
+      served([{ ...section([item]), condition: 'employment.status = Employed' }]),
+    ],
     ['an empty option', served([section([{ ...item, options: [null] }])])],
     ['a questionnaire with no id', { ...served([]), questionnaire: { sections: [] } }],
     ['an object as the title', { ...served([]), title: { text: 'Questions' } }],
