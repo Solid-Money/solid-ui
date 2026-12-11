@@ -14,6 +14,7 @@ import {
 } from '@/constants/alchemy';
 import { MOCK_REWARDS_USER_DATA, MOCK_TIER_BENEFITS } from '@/constants/rewards';
 import { isStockVaultType } from '@/constants/stockVaults';
+import { authorizeAlchemyAxiosRequest, forgetRefusedAlchemyToken } from '@/lib/alchemyAuth';
 import { Cooldown, createBatchedLoader } from '@/lib/batchedLoader';
 import { getBotProtectionHeaders } from '@/lib/botProtection';
 import { readCashoutLimits } from '@/lib/cashoutLimits';
@@ -355,14 +356,19 @@ axios.interceptors.response.use(response => response, captureAxiosError);
  * returns null on web and no header is attached there.
  *
  * `axios.create()` starts with no interceptors, so this instance sends neither
- * the JWT nor the platform headers. Error reporting is kept so failures against
- * these hosts stay visible in Sentry.
+ * the JWT nor the platform headers; Alchemy requests get the Alchemy JWT (or
+ * the fallback API key) from lib/alchemyAuth.ts instead. Error reporting is
+ * kept so failures against these hosts stay visible in Sentry.
  *
  * Same reasoning as the dedicated instance in `lib/alchemy.ts`.
  */
 export const externalAxios = axios.create();
 
-externalAxios.interceptors.response.use(response => response, captureAxiosError);
+externalAxios.interceptors.request.use(authorizeAlchemyAxiosRequest);
+externalAxios.interceptors.response.use(
+  response => response,
+  error => forgetRefusedAlchemyToken(error).catch(captureAxiosError),
+);
 
 export const refreshToken = async () => {
   const refreshTokenValue = getRefreshToken();
@@ -664,7 +670,8 @@ const fetchBackendPrices = async (body: {
 
 const fetchAlchemyPricesBySymbol = async (symbols: string[]) => {
   // externalAxios (not the global axios): Alchemy 401s when the Solid JWT is
-  // attached, which zeroes out every price on native builds.
+  // attached, which zeroes out every price on native builds. Its own
+  // interceptor attaches the Alchemy JWT instead.
   const response = await externalAxios.get<TokenPriceUsd>(
     `${ALCHEMY_PRICES_URL}/by-symbol?${symbols.map(s => `symbols=${encodeURIComponent(s)}`).join('&')}`,
     { timeout: ALCHEMY_REQUEST_TIMEOUT_MS },

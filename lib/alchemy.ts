@@ -1,14 +1,18 @@
 import axios from 'axios';
 
 import { ALCHEMY_CHAIN_URLS, ALCHEMY_REQUEST_TIMEOUT_MS } from '@/constants/alchemy';
+import { authorizeAlchemyAxiosRequest, forgetRefusedAlchemyToken } from '@/lib/alchemyAuth';
 import { BlockscoutTransaction, BlockscoutTransactions, TokenType } from '@/lib/types';
 
 import type { BlockscoutTokenBalance } from '@/hooks/useBalances';
 
 // Dedicated axios instance: the global axios in lib/api.ts has a request
 // interceptor that injects the Solid backend Bearer JWT on iOS/Android, which
-// Alchemy rejects with 401. Using axios.create() bypasses that interceptor.
+// Alchemy rejects with 401. Using axios.create() bypasses that interceptor;
+// this one's own interceptor gives each request the Alchemy JWT instead.
 const alchemyAxios = axios.create();
+alchemyAxios.interceptors.request.use(authorizeAlchemyAxiosRequest);
+alchemyAxios.interceptors.response.use(response => response, forgetRefusedAlchemyToken);
 
 /**
  * Thin Alchemy JSON-RPC client plus mappers that shape responses into the

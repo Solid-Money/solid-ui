@@ -4,7 +4,8 @@ import { createConfig, http } from 'wagmi';
 import { getWalletClient } from 'wagmi/actions';
 import { arbitrum, base, baseSepolia, bsc, fuse, mainnet, optimism, polygon } from 'wagmi/chains';
 
-import { EXPO_PUBLIC_ALCHEMY_API_KEY } from './config';
+import { ALCHEMY_CHAIN_URLS } from '@/constants/alchemy';
+import { alchemyFetch, isAlchemyUrl } from '@/lib/alchemyAuth';
 
 polyfill();
 
@@ -23,34 +24,36 @@ export const getChain = (chainId: number): Chain | undefined => {
   return chains.find((chain: Chain) => chain.id === chainId);
 };
 
-export const rpcUrls: Record<number, string> = {
+/**
+ * Keyless: Alchemy URLs here carry no API key, and are only useful through
+ * `chainTransport`, which authorizes each request (lib/alchemyAuth.ts).
+ * Optimism is a deposit chain only (see `WALLET_ONLY_CHAINS`): read for
+ * balances, and sent from like any other chain the Safe holds tokens on.
+ */
+const rpcUrls: Record<number, string> = {
+  ...ALCHEMY_CHAIN_URLS,
   [fuse.id]: fuse.rpcUrls.default.http[0],
-  [mainnet.id]: `https://eth-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [polygon.id]: `https://polygon-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [base.id]: `https://base-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [baseSepolia.id]: `https://base-sepolia.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [arbitrum.id]: `https://arb-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [bsc.id]: `https://bnb-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  // A deposit chain only (see `WALLET_ONLY_CHAINS`): read for balances, and
-  // sent from like any other chain the Safe holds tokens on.
-  [optimism.id]: `https://opt-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
+  [baseSepolia.id]: 'https://base-sepolia.g.alchemy.com/v2',
 };
 
-const transports: Record<number, ReturnType<typeof http>> = {
-  [fuse.id]: http(rpcUrls[fuse.id]),
-  [mainnet.id]: http(rpcUrls[mainnet.id]),
-  [polygon.id]: http(rpcUrls[polygon.id]),
-  [base.id]: http(rpcUrls[base.id]),
-  [baseSepolia.id]: http(rpcUrls[baseSepolia.id]),
-  [arbitrum.id]: http(rpcUrls[arbitrum.id]),
-  [bsc.id]: http(rpcUrls[bsc.id]),
-  [optimism.id]: http(rpcUrls[optimism.id]),
+/**
+ * The http transport for a chain: Alchemy chains send the Alchemy JWT (or the
+ * fallback API key) with every request. Use it for any client built outside
+ * this module rather than `http(url)`, which would reach Alchemy unauthorized.
+ */
+export const chainTransport = (chainId: number): ReturnType<typeof http> => {
+  const url = rpcUrls[chainId];
+  return url && isAlchemyUrl(url) ? http(url, { fetchFn: alchemyFetch }) : http(url);
 };
+
+const transports: Record<number, ReturnType<typeof http>> = Object.fromEntries(
+  chains.map(chain => [chain.id, chainTransport(chain.id)]),
+);
 
 const createChainClient = (chainId: number) =>
   createPublicClient({
     chain: chains.find(chain => chain.id === chainId),
-    transport: http(rpcUrls[chainId]),
+    transport: chainTransport(chainId),
     // Contract reads made in the same tick go out as one Multicall3 eth_call,
     // billed by Alchemy as a single 26 CU call however many reads it carries.
     // viem only batches plain reads (no account, value or gas) and falls back
@@ -86,7 +89,7 @@ export const config = createConfig({
 export const fuseConfig = createConfig({
   chains: [fuse],
   transports: {
-    [fuse.id]: http(rpcUrls[fuse.id]),
+    [fuse.id]: chainTransport(fuse.id),
   },
 });
 
