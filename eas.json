@@ -33,7 +33,6 @@
         "image": "macos-tahoe-26.5-xcode-26.6"
       },
       "env": {
-        "SENTRY_AUTH_TOKEN": "$SENTRY_AUTH_TOKEN",
         "SENTRY_ALLOW_FAILURE": "true"
       }
     }
