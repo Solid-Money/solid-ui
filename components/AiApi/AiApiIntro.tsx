@@ -19,7 +19,7 @@ import { AiApiIntroFaq, AiApiIntroSteps } from './AiApiIntroDetails';
 import AiApiIntroModels from './AiApiIntroModels';
 import { AI_API_ICON_STROKE } from './AiApiPrimitives';
 
-import type { AiApiCashbackTier, AiApiModel } from '@/lib/types/ai-api';
+import type { AiApiCashbackTier, AiApiModel, AiApiModelList } from '@/lib/types/ai-api';
 
 const FOOTER_BACKGROUND = '#0F0F10';
 
@@ -120,6 +120,7 @@ const AiApiIntro = ({
   cashbackMonthlyCapUsd,
   settlementDays,
   models,
+  modelList,
   billingTokens,
   onOpenSetup,
 }: {
@@ -133,6 +134,8 @@ const AiApiIntro = ({
   settlementDays: number;
   /** The models a key can call, most used first. */
   models: AiApiModel[];
+  /** How the Models card lays them out, from the admin dashboard; missing on an older backend. */
+  modelList?: AiApiModelList;
   billingTokens: string[];
   onOpenSetup: () => void;
 }) => {
@@ -157,6 +160,7 @@ const AiApiIntro = ({
 
       <AiApiIntroModels
         models={models}
+        modelList={modelList}
         cashbackRate={cashbackRate}
         isCapped={cashbackMonthlyCapUsd > 0}
       />

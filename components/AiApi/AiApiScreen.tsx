@@ -189,6 +189,7 @@ export default function AiApiScreen() {
         cashbackMonthlyCapUsd={overview.cashbackMonthlyCapUsd}
         settlementDays={overview.cashbackSettlementDays}
         models={overview.models}
+        modelList={overview.modelList}
         billingTokens={overview.billing.billingTokens}
         onOpenSetup={openSetup}
       />
