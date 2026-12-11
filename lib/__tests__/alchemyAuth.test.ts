@@ -281,6 +281,39 @@ describe('getAlchemyToken', () => {
     await expect(auth.getAlchemyToken()).resolves.toBe('two.p.s');
   });
 
+  it("keeps each account's refusal to itself", async () => {
+    let answerFirst!: (value: unknown) => void;
+    mockFetchWithTimeout
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            answerFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(failedResponse(503))
+      .mockResolvedValue(tokenResponse('two.p.s'));
+
+    // user-2 is refused while user-1's request is still out; user-1's
+    // refusal lands after it and must not replace user-2's wait.
+    const forFirst = auth.getAlchemyToken();
+    await Promise.resolve();
+    signIn('user-2');
+    await expect(auth.getAlchemyToken()).resolves.toBeNull();
+    answerFirst(failedResponse(503));
+    await expect(forFirst).resolves.toBeNull();
+
+    now += 30 * 1000;
+    await expect(auth.getAlchemyToken()).resolves.toBeNull();
+    signIn('user-1');
+    await expect(auth.getAlchemyToken()).resolves.toBeNull();
+    expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
+
+    now += 31 * 1000;
+    signIn('user-2');
+    await expect(auth.getAlchemyToken()).resolves.toBe('two.p.s');
+    expect(mockFetchWithTimeout).toHaveBeenCalledTimes(3);
+  });
+
   it('renews the session first', async () => {
     const order: string[] = [];
     auth.setAlchemyAuthPreflight(async () => {

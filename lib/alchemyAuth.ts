@@ -44,8 +44,12 @@ interface CachedToken {
 let cached: CachedToken | null = null;
 /** Token requests in progress, by the session each is for. */
 const inFlight = new Map<string, Promise<CachedToken | null>>();
-/** After the backend gave a session no token: when to ask again for it. */
-let backoff: { session: string; until: number } | null = null;
+/**
+ * Sessions the backend gave no token, and when to ask again for each. Kept
+ * per session so one account's refusal neither delays another account nor
+ * cuts another's wait short.
+ */
+const refusedUntil = new Map<string, number>();
 let preflight: (() => Promise<void>) | null = null;
 
 /**
@@ -119,7 +123,7 @@ const requestToken = async (sessionId: string): Promise<CachedToken | null> => {
     // so a device clock that is off can't keep a dead token in use.
     const receivedAt = Date.now();
     const lifetime = expiresIn * 1000;
-    if (backoff?.session === sessionId) backoff = null;
+    refusedUntil.delete(sessionId);
     return {
       token,
       session: sessionId,
@@ -129,7 +133,7 @@ const requestToken = async (sessionId: string): Promise<CachedToken | null> => {
   } catch {
     // Signed out on the server, offline, or no signing key for this platform
     // (503): use the API key, if any, and ask again in a minute.
-    backoff = { session: sessionId, until: Date.now() + RETRY_AFTER_FAILURE_MS };
+    refusedUntil.set(sessionId, Date.now() + RETRY_AFTER_FAILURE_MS);
     return null;
   }
 };
@@ -146,7 +150,8 @@ export const getAlchemyToken = async (): Promise<string | null> => {
   const now = Date.now();
   if (cached && now < cached.refreshAt) return cached.token;
 
-  const waiting = backoff?.session === session.id && now < backoff.until;
+  const retryAt = refusedUntil.get(session.id);
+  const waiting = retryAt !== undefined && now < retryAt;
   if (!waiting) {
     // Shared with callers for the same account only: one that signed in while
     // another account's request was out asks for its own token, and switching
@@ -270,9 +275,9 @@ export const forgetRefusedAlchemyToken = (error: AxiosError) => {
   return Promise.reject(error);
 };
 
-/** For tests: forget every token and backoff. */
+/** For tests: forget every token, request and refusal. */
 export const resetAlchemyAuth = () => {
   cached = null;
   inFlight.clear();
-  backoff = null;
+  refusedUntil.clear();
 };
