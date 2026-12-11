@@ -42,8 +42,10 @@ interface CachedToken {
 }
 
 let cached: CachedToken | null = null;
-let inFlight: Promise<CachedToken | null> | null = null;
-let retryAfter = 0;
+/** The token request in progress, and whose session it is for. */
+let inFlight: { session: string; promise: Promise<CachedToken | null> } | null = null;
+/** After the backend gave a session no token: when to ask again for it. */
+let backoff: { session: string; until: number } | null = null;
 let preflight: (() => Promise<void>) | null = null;
 
 /**
@@ -83,7 +85,9 @@ const requestToken = async (sessionId: string): Promise<CachedToken | null> => {
     const session = currentSession();
     if (!session || session.id !== sessionId) return null;
 
-    const response = await fetchWithTimeout(
+    // The body is read inside the timeout too: a response that stalls after its
+    // headers would otherwise hold every caller waiting on this request.
+    const body = await fetchWithTimeout(
       `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/alchemy/token`,
       {
         method: 'POST',
@@ -96,10 +100,11 @@ const requestToken = async (sessionId: string): Promise<CachedToken | null> => {
         body: JSON.stringify({ platform: alchemyPlatform() }),
       },
       TOKEN_REQUEST_TIMEOUT_MS,
+      async response => {
+        if (!response.ok) throw new Error(`Alchemy token request answered ${response.status}`);
+        return (await response.json()) as { token?: unknown; expiresIn?: unknown } | null;
+      },
     );
-    if (!response.ok) throw new Error(`Alchemy token request answered ${response.status}`);
-
-    const body = (await response.json()) as { token?: unknown; expiresIn?: unknown };
     const { token, expiresIn } = body ?? {};
     if (
       typeof token !== 'string' ||
@@ -114,7 +119,7 @@ const requestToken = async (sessionId: string): Promise<CachedToken | null> => {
     // so a device clock that is off can't keep a dead token in use.
     const receivedAt = Date.now();
     const lifetime = expiresIn * 1000;
-    retryAfter = 0;
+    if (backoff?.session === sessionId) backoff = null;
     return {
       token,
       session: sessionId,
@@ -124,7 +129,7 @@ const requestToken = async (sessionId: string): Promise<CachedToken | null> => {
   } catch {
     // Signed out on the server, offline, or no signing key for this platform
     // (503): use the API key, if any, and ask again in a minute.
-    retryAfter = Date.now() + RETRY_AFTER_FAILURE_MS;
+    backoff = { session: sessionId, until: Date.now() + RETRY_AFTER_FAILURE_MS };
     return null;
   }
 };
@@ -141,13 +146,19 @@ export const getAlchemyToken = async (): Promise<string | null> => {
   const now = Date.now();
   if (cached && now < cached.refreshAt) return cached.token;
 
-  if (now >= retryAfter) {
-    if (!inFlight) {
-      inFlight = requestToken(session.id).finally(() => {
-        inFlight = null;
+  const waiting = backoff?.session === session.id && now < backoff.until;
+  if (!waiting) {
+    // Shared with callers for the same account only: one that signed in while
+    // another account's request was out asks for its own token.
+    let request = inFlight?.session === session.id ? inFlight.promise : null;
+    if (!request) {
+      const promise = requestToken(session.id).finally(() => {
+        if (inFlight?.promise === promise) inFlight = null;
       });
+      inFlight = { session: session.id, promise };
+      request = promise;
     }
-    const fresh = await inFlight;
+    const fresh = await request;
     if (fresh && fresh.session === currentSession()?.id) cached = fresh;
   }
 
@@ -177,17 +188,43 @@ export const authorizeAlchemyRequest = async (
 const requestUrl = (input: string | URL | Request): string =>
   typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 
+const abortError = () => Object.assign(new Error('Aborted'), { name: 'AbortError' });
+
+/**
+ * `promise`, or an AbortError as soon as `signal` aborts. The work behind
+ * `promise` (a token request other callers may share) carries on regardless.
+ */
+const untilAborted = <T>(promise: Promise<T>, signal?: AbortSignal | null): Promise<T> => {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      value => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      error => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+};
+
 /**
  * `fetch` for viem's http transport (`http(url, { fetchFn: alchemyFetch })`).
  * A request Alchemy answers 401 is sent once more with a new token: the key
- * may have been rotated, or this token revoked.
+ * may have been rotated, or this token revoked. Waiting for a token stops when
+ * the caller's signal aborts, so viem's own timeout still holds.
  */
 export const alchemyFetch = async (
   input: string | URL | Request,
   init?: RequestInit,
 ): Promise<Response> => {
   const send = async () => {
-    const auth = await authorizeAlchemyRequest(requestUrl(input));
+    const auth = await untilAborted(authorizeAlchemyRequest(requestUrl(input)), init?.signal);
     const headers = new Headers(init?.headers);
     for (const [name, value] of Object.entries(auth.headers)) headers.set(name, value);
     return { auth, response: await fetch(auth.url, { ...init, headers }) };
@@ -196,7 +233,14 @@ export const alchemyFetch = async (
   const first = await send();
   if (first.response.status !== 401 || !first.auth.token) return first.response;
   invalidateAlchemyToken(first.auth.token);
-  return (await send()).response;
+
+  // One retry only. A token refused again is dropped too, so the next request
+  // asks for a new one rather than sending it a third time.
+  const second = await send();
+  if (second.response.status === 401 && second.auth.token) {
+    invalidateAlchemyToken(second.auth.token);
+  }
+  return second.response;
 };
 
 /** Request interceptor for axios instances that call Alchemy. */
@@ -229,5 +273,5 @@ export const forgetRefusedAlchemyToken = (error: AxiosError) => {
 export const resetAlchemyAuth = () => {
   cached = null;
   inFlight = null;
-  retryAfter = 0;
+  backoff = null;
 };

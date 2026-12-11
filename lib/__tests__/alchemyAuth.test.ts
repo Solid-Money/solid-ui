@@ -29,9 +29,21 @@ jest.mock('@/store/useUserStore', () => ({
   useUserStore: { getState: () => ({ users: mockUsers }) },
 }));
 
+// Stands in for the network: resolves with the response. The wrapper applies
+// the caller's reader the way fetchWithTimeout does, inside its timeout.
 const mockFetchWithTimeout = jest.fn();
+const mockReaders: unknown[] = [];
 jest.mock('@/lib/fetchWithTimeout', () => ({
-  fetchWithTimeout: (...args: unknown[]) => mockFetchWithTimeout(...args),
+  fetchWithTimeout: async (
+    input: string,
+    init: RequestInit,
+    timeoutMs: number,
+    read?: (response: unknown) => Promise<unknown>,
+  ) => {
+    mockReaders.push(read);
+    const response = await mockFetchWithTimeout(input, init, timeoutMs);
+    return read ? read(response) : response;
+  },
 }));
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -65,6 +77,7 @@ beforeEach(() => {
   mockPlatform.OS = 'ios';
   mockConfig.apiKey = 'fallback-key';
   mockFetchWithTimeout.mockReset();
+  mockReaders.length = 0;
   auth.resetAlchemyAuth();
   auth.setAlchemyAuthPreflight(async () => {});
   signIn('user-1');
@@ -108,6 +121,16 @@ describe('getAlchemyToken', () => {
       Authorization: 'Bearer session-user-1',
       'X-Platform': 'mobile',
     });
+  });
+
+  it('reads the response body inside the request timeout', async () => {
+    mockFetchWithTimeout.mockResolvedValueOnce(tokenResponse('h.p.s'));
+
+    await auth.getAlchemyToken();
+
+    // A body that stalls after its headers then times out like the request.
+    expect(mockReaders).toHaveLength(1);
+    expect(typeof mockReaders[0]).toBe('function');
   });
 
   it('on web, relies on the session cookie and asks for the web key', async () => {
@@ -200,6 +223,38 @@ describe('getAlchemyToken', () => {
     );
   });
 
+  it('gives an account that signs in mid-request its own token', async () => {
+    let answerFirst!: (value: unknown) => void;
+    mockFetchWithTimeout
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            answerFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(tokenResponse('two.p.s'));
+
+    const forFirst = auth.getAlchemyToken();
+    await Promise.resolve();
+    signIn('user-2');
+    const forSecond = auth.getAlchemyToken();
+    answerFirst(tokenResponse('one.p.s'));
+
+    await expect(forFirst).resolves.toBeNull();
+    await expect(forSecond).resolves.toBe('two.p.s');
+    expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't hold one account's refusal against the next", async () => {
+    mockFetchWithTimeout
+      .mockResolvedValueOnce(failedResponse(503))
+      .mockResolvedValueOnce(tokenResponse('two.p.s'));
+
+    await expect(auth.getAlchemyToken()).resolves.toBeNull();
+    signIn('user-2');
+    await expect(auth.getAlchemyToken()).resolves.toBe('two.p.s');
+  });
+
   it('renews the session first', async () => {
     const order: string[] = [];
     auth.setAlchemyAuthPreflight(async () => {
@@ -277,6 +332,45 @@ describe('alchemyFetch', () => {
     expect((fetchMock.mock.calls[0][1].headers as Headers).get('Content-Type')).toBe(
       'application/json',
     );
+  });
+
+  it('drops a token refused on the retry too, and sends no third time', async () => {
+    mockFetchWithTimeout
+      .mockResolvedValueOnce(tokenResponse('old.p.s'))
+      .mockResolvedValueOnce(tokenResponse('new.p.s'))
+      .mockResolvedValueOnce(tokenResponse('newer.p.s'));
+    const fetchMock = jest.fn().mockResolvedValue({ status: 401 });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const response = await auth.alchemyFetch(NODE_URL, { method: 'POST' });
+
+    expect(response.status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await expect(auth.getAlchemyToken()).resolves.toBe('newer.p.s');
+  });
+
+  it("stops waiting for a token when the caller's signal aborts", async () => {
+    let answer!: (value: unknown) => void;
+    mockFetchWithTimeout.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          answer = resolve;
+        }),
+    );
+    const fetchMock = jest.fn().mockResolvedValue({ status: 200 });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const controller = new AbortController();
+
+    const request = auth.alchemyFetch(NODE_URL, { method: 'POST', signal: controller.signal });
+    const other = auth.getAlchemyToken();
+    controller.abort();
+
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    // The shared token request carries on for everyone else.
+    answer(tokenResponse('h.p.s'));
+    await expect(other).resolves.toBe('h.p.s');
+    expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
   });
 
   it('does not retry a request sent with the API key', async () => {
