@@ -90,6 +90,49 @@ describe('visibility', () => {
       employment: { status: ['Unemployed'] },
     });
   });
+
+  it('keeps a follow-up hidden while the question it looks at is hidden', () => {
+    // "Not in finance?" follows the industry question, which only employed
+    // users see: the same rule the backend applies when it checks answers.
+    const withFollowUp: WirexQuestionnaireDefinition = {
+      ...definition,
+      sections: [
+        ...definition.sections,
+        {
+          id: 'source',
+          title: 'Source of funds',
+          description: '',
+          condition: null,
+          items: [
+            item({
+              id: 'detail',
+              type: 'text',
+              condition: {
+                sectionId: 'work',
+                itemId: 'industry',
+                operator: 'notEquals',
+                value: 'Finance',
+              },
+            }),
+          ],
+        },
+      ],
+    };
+    const unemployed = chooseOption({}, 'employment', employment, 'Unemployed');
+    const typed = typeAnswer(unemployed, 'source', 'detail', 'Savings');
+    expect(visibleSections(withFollowUp, typed).map(s => s.id)).toEqual(['use', 'employment']);
+    expect(visibleAnswers(withFollowUp, typed)).toEqual({
+      employment: { status: ['Unemployed'] },
+    });
+    expect(Object.keys(answerErrors(withFollowUp, typed, 100))).not.toContain(
+      answerKey('source', 'detail'),
+    );
+
+    // Shown again once the industry question is shown and answered otherwise.
+    let employed = chooseOption({}, 'employment', employment, 'Employed');
+    employed = chooseOption(employed, 'work', definition.sections[2].items[0], 'Retail');
+    expect(visibleSections(withFollowUp, employed).map(s => s.id)).toContain('source');
+  });
 });
 
 describe('answers', () => {

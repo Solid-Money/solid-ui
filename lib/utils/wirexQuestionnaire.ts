@@ -22,11 +22,17 @@ export const answerKey = (sectionId: string, itemId: string) => `${sectionId}/${
 
 const isTyped = (item: WirexQuestionnaireItem) => item.type === 'text' || item.type === 'textArea';
 
+/**
+ * Whether a condition holds. Never while the question it looks at is hidden:
+ * a hidden question has no answer, and `notEquals` must not read that as met.
+ */
 function conditionHolds(
   condition: WirexQuestionnaireCondition | null,
   answers: WirexQuestionnaireAnswers,
+  shown: ReadonlySet<string>,
 ): boolean {
   if (!condition) return true;
+  if (!shown.has(answerKey(condition.sectionId, condition.itemId))) return false;
   const has = (answers[condition.sectionId]?.[condition.itemId] ?? []).includes(condition.value);
   return condition.operator === 'equals' ? has : !has;
 }
@@ -51,25 +57,37 @@ function cleaned(
 }
 
 /**
- * The answers to questions on screen, in questionnaire order: a hidden
- * question's answer is dropped, so it cannot open a later question either.
+ * Which questions are on screen (by {@link answerKey}) and their answers, in
+ * questionnaire order. A condition only looks at an earlier question, so one
+ * pass is enough. A question in a hidden section is hidden, as is one whose
+ * condition looks at a hidden question; a hidden question's answer is dropped.
  */
-export function visibleAnswers(
+function resolveVisibility(
   definition: WirexQuestionnaireDefinition,
   answers: WirexQuestionnaireAnswers,
-): WirexQuestionnaireAnswers {
+): { kept: WirexQuestionnaireAnswers; shown: Set<string> } {
   const source = cleaned(definition, answers);
   const kept: WirexQuestionnaireAnswers = {};
+  const shown = new Set<string>();
   for (const section of definition.sections) {
-    if (!conditionHolds(section.condition, kept)) continue;
+    if (!conditionHolds(section.condition, kept, shown)) continue;
     for (const item of section.items) {
-      if (!conditionHolds(item.condition, kept)) continue;
+      if (!conditionHolds(item.condition, kept, shown)) continue;
+      shown.add(answerKey(section.id, item.id));
       const values = source[section.id]?.[item.id];
       if (values === undefined) continue;
       kept[section.id] = { ...(kept[section.id] ?? {}), [item.id]: values };
     }
   }
-  return kept;
+  return { kept, shown };
+}
+
+/** The answers to questions on screen, in questionnaire order. */
+export function visibleAnswers(
+  definition: WirexQuestionnaireDefinition,
+  answers: WirexQuestionnaireAnswers,
+): WirexQuestionnaireAnswers {
+  return resolveVisibility(definition, answers).kept;
 }
 
 /** The sections on screen, each with only its questions on screen. */
@@ -77,10 +95,9 @@ export function visibleSections(
   definition: WirexQuestionnaireDefinition,
   answers: WirexQuestionnaireAnswers,
 ): WirexQuestionnaireSection[] {
-  const kept = visibleAnswers(definition, answers);
+  const { shown } = resolveVisibility(definition, answers);
   return definition.sections.flatMap(section => {
-    if (!conditionHolds(section.condition, kept)) return [];
-    const items = section.items.filter(item => conditionHolds(item.condition, kept));
+    const items = section.items.filter(item => shown.has(answerKey(section.id, item.id)));
     return items.length > 0 ? [{ ...section, items }] : [];
   });
 }
