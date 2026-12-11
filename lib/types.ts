@@ -4586,6 +4586,13 @@ export interface ReferralRewardListItem {
    * hits zero hours before the money moves.
    */
   payoutEtaAt?: string;
+  /**
+   * Still unpaid well past `payoutEtaAt` for a reason on Solid's side (the
+   * payout wallet, typically): the daily sweep keeps retrying, and the user is
+   * pushed when it lands. Never set while the payout waits on the friend
+   * (`awaitingActivity`). Absent on backends that predate it.
+   */
+  payoutDelayed?: boolean;
   paidAt?: string;
   spendUsd: number;
   /** Merchants that count toward the target: those with the per-merchant minimum spent there. */
