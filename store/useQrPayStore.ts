@@ -35,11 +35,13 @@ interface QrPayState {
   idempotencyKey?: string;
   /** The chain chosen for this attempt's payment. */
   chainId?: number;
+  /** The coin chosen for this attempt's payment, "USDC" or "USDT". */
+  tokenSymbol?: string;
   payment: QrPayPayment | null;
-  /** The on-chain hash of the USDC transfer, once it has a receipt. */
+  /** The on-chain hash of the payment's transfer, once it has a receipt. */
   fundingTxHash?: string;
   /**
-   * A send failed in a way that doesn't say whether the USDC left. Pay stays
+   * A send failed in a way that doesn't say whether the coins left. Pay stays
    * off for this code until it is scanned again or the drawer is closed: a
    * second press could send the money twice. A new price or amount doesn't
    * clear it.
@@ -52,7 +54,7 @@ interface QrPayState {
   setDecode: (decode: QrPayDecodeResult) => void;
   setLocalAmount: (amount: string) => void;
   setQuote: (quote: QrPayQuote | null) => void;
-  setAttempt: (attempt: { idempotencyKey: string; chainId: number }) => void;
+  setAttempt: (attempt: { idempotencyKey: string; chainId: number; tokenSymbol: string }) => void;
   setPayment: (payment: QrPayPayment | null) => void;
   setFundingTxHash: (hash: string) => void;
   setUnconfirmedSend: () => void;
@@ -68,6 +70,7 @@ const ATTEMPT = {
   quote: null,
   idempotencyKey: undefined,
   chainId: undefined,
+  tokenSymbol: undefined,
   payment: null,
   fundingTxHash: undefined,
 };
@@ -97,9 +100,16 @@ export const useQrPayStore = create<QrPayState>()(set => ({
     set(state =>
       state.quote?.quoteId === quote?.quoteId
         ? { quote }
-        : { quote, idempotencyKey: undefined, chainId: undefined, payment: null },
+        : {
+            quote,
+            idempotencyKey: undefined,
+            chainId: undefined,
+            tokenSymbol: undefined,
+            payment: null,
+          },
     ),
-  setAttempt: ({ idempotencyKey, chainId }) => set({ idempotencyKey, chainId }),
+  setAttempt: ({ idempotencyKey, chainId, tokenSymbol }) =>
+    set({ idempotencyKey, chainId, tokenSymbol }),
   setPayment: payment => set({ payment }),
   setFundingTxHash: fundingTxHash => set({ fundingTxHash }),
   setUnconfirmedSend: () => set({ unconfirmedSend: true }),

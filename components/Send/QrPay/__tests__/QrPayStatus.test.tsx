@@ -217,6 +217,25 @@ it('says the USDC is on its way back when the merchant’s bank declines', () =>
   ]);
 });
 
+it('names USDT, not USDC, for a payment sent in USDT', () => {
+  useQrPayStore.getState().setFundingTxHash(TX_HASH);
+  mockState.polled = payment({
+    phase: 'refunding',
+    fundingTxHash: TX_HASH,
+    tokenSymbol: 'USDT',
+    tokenAddress: '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2',
+  });
+  render();
+  const shown = texts();
+  expect(shown.some(text => text.includes('3.123456 USDT is being returned'))).toBe(true);
+  expect(shown.some(text => text.includes('USDC'))).toBe(false);
+  expect(stepper().map((row: { label: string }) => row.label)).toEqual([
+    'USDT sent',
+    'Warung Bu Sri wasn’t paid',
+    'Returning your USDT',
+  ]);
+});
+
 it('says nothing was taken when a payment times out unfunded', () => {
   mockState.polled = payment({ phase: 'expired' });
   render();
