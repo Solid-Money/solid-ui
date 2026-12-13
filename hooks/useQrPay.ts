@@ -16,8 +16,8 @@ import {
   getQrPayQuote,
 } from '@/lib/api';
 import {
+  isQrPaymentSettled,
   isQuotableLocalAmount,
-  isTerminalQrPayPhase,
   qrPayCoins,
   type QrPaySource,
 } from '@/lib/qrPay';
@@ -121,9 +121,9 @@ export function useQrPayment(paymentId?: string) {
     queryFn: () => withRefreshToken(() => getQrPayment(paymentId as string)),
     enabled: Boolean(paymentId),
     refetchInterval: query => {
-      const phase = query.state.data?.phase;
-      if (isTerminalQrPayPhase(phase)) return false;
-      return phase === 'refunding' ? REFUNDING_POLL_MS : POLL_MS;
+      const payment = query.state.data;
+      if (isQrPaymentSettled(payment)) return false;
+      return payment?.phase === 'refunding' ? REFUNDING_POLL_MS : POLL_MS;
     },
     meta: { errorToast: false },
   });

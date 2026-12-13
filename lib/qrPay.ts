@@ -73,11 +73,26 @@ export const joinCoins = (symbols: string[], conjunction: 'and' | 'or' = 'and'):
   return `${unique.slice(0, -1).join(', ')} ${conjunction} ${unique[unique.length - 1]}`;
 };
 
-/** Phases nothing further happens to on its own (the backend's TERMINAL_QR_PAY_PHASES). */
-export const TERMINAL_QR_PAY_PHASES: readonly QrPayPhase[] = ['paid', 'refunded', 'expired'];
+/**
+ * Phases nothing further happens to (the backend's TERMINAL_QR_PAY_PHASES).
+ * Expired is not one: a transfer that lands late still funds the payment.
+ */
+export const TERMINAL_QR_PAY_PHASES: readonly QrPayPhase[] = ['paid', 'refunded'];
 
 export const isTerminalQrPayPhase = (phase: QrPayPhase | undefined): boolean =>
   phase !== undefined && TERMINAL_QR_PAY_PHASES.includes(phase);
+
+/**
+ * Whether the payment has stopped moving, so polling it can stop: paid,
+ * refunded, or expired with no transfer reported. An expired payment the
+ * backend holds a transfer for is still paid out, or given back, once the
+ * transfer confirms.
+ */
+export const isQrPaymentSettled = (
+  payment: Pick<QrPayPayment, 'phase' | 'fundingTxHash'> | undefined,
+): boolean =>
+  payment !== undefined &&
+  (isTerminalQrPayPhase(payment.phase) || (payment.phase === 'expired' && !payment.fundingTxHash));
 
 /** How a payment's phase reads on the status screen. */
 export type QrPayOutcome = 'paying' | 'paid' | 'refunding' | 'refunded' | 'expired';

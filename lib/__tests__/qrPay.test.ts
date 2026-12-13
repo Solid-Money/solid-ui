@@ -9,6 +9,7 @@ import {
   formatQrPayRate,
   heldCoins,
   isAlreadyFunded,
+  isQrPaymentSettled,
   isQuotableLocalAmount,
   joinCoins,
   pickQrPaySource,
@@ -315,6 +316,15 @@ describe('payment phases', () => {
   it('treats an expired payment as paying only when USDC was sent for it', () => {
     expect(qrPayOutcome('expired', true)).toBe('paying');
     expect(qrPayOutcome('expired', false)).toBe('expired');
+  });
+
+  it('keeps polling an expired payment the backend holds a transfer for', () => {
+    expect(isQrPaymentSettled(payment({ phase: 'expired' }))).toBe(true);
+    expect(isQrPaymentSettled(payment({ phase: 'expired', fundingTxHash: '0xabc' }))).toBe(false);
+    expect(isQrPaymentSettled(payment({ phase: 'paid', fundingTxHash: '0xabc' }))).toBe(true);
+    expect(isQrPaymentSettled(payment({ phase: 'refunded', fundingTxHash: '0xabc' }))).toBe(true);
+    expect(isQrPaymentSettled(payment({ phase: 'refunding', fundingTxHash: '0xabc' }))).toBe(false);
+    expect(isQrPaymentSettled(undefined)).toBe(false);
   });
 
   it('never funds a payment twice', () => {
