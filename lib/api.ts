@@ -226,6 +226,9 @@ import {
   WhatsNew,
   WirexCardRegistrationConfirmRequest,
   WirexCardRegistrationResponse,
+  WirexQuestionnaireAnswerError,
+  WirexQuestionnaireAnswers,
+  WirexQuestionnaireForUser,
   WirexRevealSessionResponse,
   WirexThreeDsDecisionResponse,
   WirexThreeDsRequestsResponse,
@@ -1555,6 +1558,160 @@ export const getPhysicalCardShippingData = async (): Promise<{
   );
 
   if (!response.ok) throw response;
+
+  return response.json();
+};
+
+// --- Wirex KYC questionnaire ---
+
+/**
+ * A refused questionnaire submission: the {@link ApiError} with the server's
+ * per-question errors (`WIREX_QUESTIONNAIRE_INVALID`), so the screen can put
+ * each message under its question.
+ */
+export class WirexQuestionnaireError extends ApiError {
+  readonly answerErrors: WirexQuestionnaireAnswerError[];
+
+  constructor(base: ApiError, answerErrors: WirexQuestionnaireAnswerError[]) {
+    super(base.status, base.message, base.code, base.requestId);
+    this.name = 'WirexQuestionnaireError';
+    this.answerErrors = answerErrors;
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/** Text the screen may render: a string, or absent (nothing is shown). Never an object. */
+const isOptionalText = (value: unknown): boolean =>
+  value === undefined || value === null || typeof value === 'string';
+
+/**
+ * A condition the visibility rules can evaluate, or none. A partial one would
+ * never hold, hiding its section or question without a word.
+ */
+const isCondition = (value: unknown): boolean =>
+  value === undefined ||
+  value === null ||
+  (isRecord(value) &&
+    typeof value.sectionId === 'string' &&
+    typeof value.itemId === 'string' &&
+    (value.operator === 'equals' || value.operator === 'notEquals') &&
+    typeof value.value === 'string');
+
+/**
+ * Every level of the definition the screen reads: sections, their items, and
+ * their options, including the text each one renders.
+ */
+const isQuestionnaireShape = (questionnaire: unknown): boolean =>
+  isRecord(questionnaire) &&
+  typeof questionnaire.id === 'string' &&
+  Array.isArray(questionnaire.sections) &&
+  questionnaire.sections.every(
+    (section: unknown) =>
+      isRecord(section) &&
+      typeof section.id === 'string' &&
+      isOptionalText(section.title) &&
+      isOptionalText(section.description) &&
+      isCondition(section.condition) &&
+      Array.isArray(section.items) &&
+      section.items.every(
+        (item: unknown) =>
+          isRecord(item) &&
+          typeof item.id === 'string' &&
+          typeof item.type === 'string' &&
+          typeof item.required === 'boolean' &&
+          isCondition(item.condition) &&
+          isOptionalText(item.title) &&
+          isOptionalText(item.description) &&
+          isOptionalText(item.placeholder) &&
+          Array.isArray(item.options) &&
+          item.options.every(
+            (option: unknown) =>
+              isRecord(option) && typeof option.value === 'string' && isOptionalText(option.title),
+          ),
+      ),
+  );
+
+const QUESTIONNAIRE_STATES: unknown[] = ['required', 'processing', 'submitted'];
+
+/** The whole response the screen renders: the questionnaire and the copy and limits around it. */
+const isQuestionnaireResponse = (result: unknown): result is WirexQuestionnaireForUser =>
+  isRecord(result) &&
+  isQuestionnaireShape(result.questionnaire) &&
+  QUESTIONNAIRE_STATES.includes(result.state) &&
+  (result.deadline === null || typeof result.deadline === 'string') &&
+  typeof result.title === 'string' &&
+  typeof result.body === 'string' &&
+  typeof result.dismissible === 'boolean' &&
+  typeof result.textMaxLength === 'number' &&
+  Number.isFinite(result.textMaxLength) &&
+  result.textMaxLength > 0;
+
+/** The questionnaire for this user, or null when they are not asked (404). */
+export const getWirexQuestionnaire = async (): Promise<WirexQuestionnaireForUser | null> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/cards/wirex-questionnaire`,
+    {
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+    },
+  );
+
+  if (response.status === 404) return null;
+
+  if (!response.ok) throw await toApiError(response, 'Could not load the questions.');
+
+  const result: unknown = await response.json();
+  // Network data is untrusted: a malformed response fails the query, not the render.
+  if (!isQuestionnaireResponse(result)) {
+    throw new Error('Could not load the questions.');
+  }
+  return result;
+};
+
+/** Send the answers. `submitted`: Wirex has them; `processing`: they are on their way. */
+export const submitWirexQuestionnaire = async (body: {
+  questionnaireId: string;
+  answers: WirexQuestionnaireAnswers;
+}): Promise<{ state: 'submitted' | 'processing' }> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/cards/wirex-questionnaire`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        'Content-Type': 'application/json',
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      body: JSON.stringify(body),
+    },
+  );
+
+  if (!response.ok) {
+    const details = await response
+      .clone()
+      .json()
+      .catch(() => null);
+    const base = await toApiError(response, 'Could not send your answers.');
+    const answerErrors: WirexQuestionnaireAnswerError[] = Array.isArray(details?.errors)
+      ? details.errors.filter(
+          (entry: Partial<WirexQuestionnaireAnswerError> | null) =>
+            typeof entry?.sectionId === 'string' &&
+            typeof entry.itemId === 'string' &&
+            typeof entry.message === 'string',
+        )
+      : [];
+    throw new WirexQuestionnaireError(base, answerErrors);
+  }
 
   return response.json();
 };

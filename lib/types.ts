@@ -1041,9 +1041,90 @@ export interface RainSunsetStatus {
   maxLeftoverUsd: number;
 }
 
+/**
+ * Wirex's KYC questionnaire, for a Wirex cardholder who has to answer it.
+ * Present on `/cards/status` only while it asks something of the user:
+ * `required` (not answered) or `processing` (answered, on its way to Wirex).
+ * Gone once Wirex has the answers, or when the rollout does not cover them.
+ */
+export interface WirexQuestionnaireStatus {
+  questionnaireId: string;
+  state: 'required' | 'processing';
+  /** The last day to answer (YYYY-MM-DD), or null when none is set. */
+  deadline: string | null;
+  /** The notice's copy, deadline already filled in. */
+  title: string;
+  body: string;
+  /** The notice may be closed for the session. */
+  dismissible: boolean;
+}
+
+export interface WirexQuestionnaireCondition {
+  sectionId: string;
+  itemId: string;
+  operator: 'equals' | 'notEquals';
+  value: string;
+}
+
+export type WirexQuestionnaireItemType =
+  | 'select'
+  | 'selectDropdown'
+  | 'multiSelect'
+  | 'text'
+  | 'textArea';
+
+export interface WirexQuestionnaireItem {
+  id: string;
+  title: string;
+  description: string;
+  placeholder: string;
+  type: WirexQuestionnaireItemType;
+  required: boolean;
+  condition: WirexQuestionnaireCondition | null;
+  options: { value: string; title: string }[];
+}
+
+export interface WirexQuestionnaireSection {
+  id: string;
+  title: string;
+  description: string;
+  condition: WirexQuestionnaireCondition | null;
+  items: WirexQuestionnaireItem[];
+}
+
+export interface WirexQuestionnaireDefinition {
+  id: string;
+  title: string;
+  sections: WirexQuestionnaireSection[];
+}
+
+/** Answers by section id, then item id: always a list, one entry for a single choice. */
+export type WirexQuestionnaireAnswers = Record<string, Record<string, string[]>>;
+
+/** `GET /cards/wirex-questionnaire`. */
+export interface WirexQuestionnaireForUser {
+  questionnaire: WirexQuestionnaireDefinition;
+  state: 'required' | 'processing' | 'submitted';
+  deadline: string | null;
+  title: string;
+  body: string;
+  dismissible: boolean;
+  /** The longest a typed answer may be. */
+  textMaxLength: number;
+}
+
+/** One answer the server refused, by question. */
+export interface WirexQuestionnaireAnswerError {
+  sectionId: string;
+  itemId: string;
+  message: string;
+}
+
 export interface CardStatusResponse {
   /** Rain sunset — see {@link RainSunsetStatus}. */
   rainSunset?: RainSunsetStatus;
+  /** Wirex's KYC questionnaire — see {@link WirexQuestionnaireStatus}. */
+  wirexQuestionnaire?: WirexQuestionnaireStatus;
   status?: CardStatus;
   activationBlocked?: boolean;
   activationBlockedReason?: string;

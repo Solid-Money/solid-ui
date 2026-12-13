@@ -14,6 +14,8 @@ export default function CardLayout() {
       <Stack.Screen name="new-card" />
       <Stack.Screen name="closing-withdraw" />
       <Stack.Screen name="closed" />
+      {/* Wirex's KYC questionnaire, for cardholders Wirex needs it from. */}
+      <Stack.Screen name="questionnaire" />
       <Stack.Screen name="credit" />
       <Stack.Screen name="assets" />
       <Stack.Screen name="credit/loan-safety" />
