@@ -42,6 +42,7 @@ import {
   pickQrPaySource,
   QrPayInstructionsError,
   qrPayOutcome,
+  type QrPaySource,
   quoteSecondsLeft,
   toUsdcWei,
   USDC_DECIMALS,
@@ -688,6 +689,22 @@ export const QrPayReview = () => {
     .map(entry => CHAIN_NAMES[entry.chainId] ?? `chain ${entry.chainId}`)
     .join(' and ');
   /**
+   * What more is needed, in the coin and on the network that lack least: adding
+   * it to any other would not be enough. With nothing held, any one coin will do.
+   */
+  const shortfallCopy = ({
+    closest,
+    shortfallWei,
+  }: {
+    closest?: QrPaySource;
+    shortfallWei: bigint;
+  }) => {
+    const amount = formatUnits(shortfallWei, USDC_DECIMALS);
+    if (!closest) return `You need ${formatCoin(amount, coin)} more`;
+    const network = CHAIN_NAMES[closest.chainId] ?? 'that network';
+    return `You need ${formatCoin(amount, closest.symbol)} more on ${network}`;
+  };
+  /**
    * What the user holds when no one coin on one chain covers the amount, and
    * why it isn't enough when the total would be.
    */
@@ -773,9 +790,7 @@ export const QrPayReview = () => {
       {pick.status === 'short' && quote ? (
         <View className="gap-3 rounded-2xl bg-warning/10 p-4">
           <View className="gap-1">
-            <Text className="text-base font-semibold text-warning">
-              You need {formatCoin(formatUnits(pick.shortfallWei, USDC_DECIMALS), coin)} more
-            </Text>
+            <Text className="text-base font-semibold text-warning">{shortfallCopy(pick)}</Text>
             <Text className="text-sm text-white/70">{shortBalanceCopy(pick.totalWei)}</Text>
           </View>
           <Button variant="secondary" className="h-11 rounded-xl" onPress={addFunds}>

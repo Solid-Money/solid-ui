@@ -102,6 +102,23 @@ describe('qrPayCoins', () => {
     ).toEqual([{ chainId: BASE, symbol: 'USDC', tokenAddress: BASE_USDC }]);
     expect(qrPayCoins({ chainId: 1, tokenSymbol: 'USDC' })).toEqual([]);
   });
+
+  it('takes no name an object inherits for a coin', () => {
+    const inherited = ['constructor', 'toString', '__proto__', 'hasOwnProperty'];
+    expect(
+      qrPayCoins({
+        chainId: BASE,
+        tokenSymbol: 'USDC',
+        tokens: [
+          ...inherited.map(symbol => ({ symbol, address: BASE_USDC, decimals: 6 })),
+          { symbol: 'USDC', address: BASE_USDC, decimals: 6 },
+        ],
+      }),
+    ).toEqual([{ chainId: BASE, symbol: 'USDC', tokenAddress: BASE_USDC }]);
+    for (const symbol of inherited) {
+      expect(qrPayCoins({ chainId: BASE, tokenSymbol: symbol })).toEqual([]);
+    }
+  });
 });
 
 describe('pickQrPaySource', () => {
@@ -124,11 +141,34 @@ describe('pickQrPaySource', () => {
       source(BASE, 'USDT', '3'),
       source(FUSE, 'USDC', '6'),
     ];
+    // USDC on Base and on Fuse lack the same; Base comes first.
     expect(pickQrPaySource(sources, usdc('10'))).toEqual({
       status: 'short',
+      closest: sources[0],
       shortfallWei: usdc('4'),
       totalWei: usdc('15'),
     });
+  });
+
+  it('says which coin on which chain lacks least', () => {
+    const sources = [
+      source(BASE, 'USDC', '6'),
+      source(BASE, 'USDT', '3'),
+      source(FUSE, 'USDT', '8'),
+    ];
+    expect(pickQrPaySource(sources, usdc('10'))).toEqual({
+      status: 'short',
+      closest: sources[2],
+      shortfallWei: usdc('2'),
+      totalWei: usdc('17'),
+    });
+  });
+
+  it('names no coin when nothing is held: any one of them will do', () => {
+    const sources = [source(BASE, 'USDC', '0'), source(BASE, 'USDT', '0')];
+    const pick = pickQrPaySource(sources, usdc('10'));
+    expect(pick).toEqual({ status: 'short', shortfallWei: usdc('10'), totalWei: 0n });
+    expect(pick.status === 'short' && pick.closest).toBeUndefined();
   });
 
   it('waits for a balance still loading before passing over its coin', () => {

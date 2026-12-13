@@ -57,7 +57,8 @@ export const qrPayCoins = (chain: QrPayConfig['chains'][number]): QrPayCoin[] =>
     : [{ symbol: chain.tokenSymbol, address: undefined }];
   const coins: QrPayCoin[] = [];
   for (const { symbol, address } of offered) {
-    const ours = known[symbol];
+    // Own keys only: a symbol such as "constructor" is unknown, not inherited.
+    const ours = Object.prototype.hasOwnProperty.call(known, symbol) ? known[symbol] : undefined;
     if (!ours || coins.some(coin => coin.symbol === symbol)) continue;
     if (address !== undefined && address.toLowerCase() !== ours.toLowerCase()) continue;
     coins.push({ chainId: chain.chainId, symbol, tokenAddress: ours });
@@ -214,10 +215,12 @@ export type SourcePick =
   | { status: 'loading' }
   | { status: 'covered'; source: QrPaySource }
   /**
-   * No single coin on one chain holds enough. `shortfallWei` is what the best
-   * one lacks, and `totalWei` the user's balance across all of them.
+   * No single coin on one chain holds enough. `closest` is the one that lacks
+   * least (the first with the largest balance; none when nothing is held),
+   * `shortfallWei` what it lacks, and `totalWei` the user's balance across all
+   * of them.
    */
-  | { status: 'short'; shortfallWei: bigint; totalWei: bigint };
+  | { status: 'short'; closest?: QrPaySource; shortfallWei: bigint; totalWei: bigint };
 
 /**
  * The coin and chain the payment leaves from: the first, in the server's order
@@ -232,12 +235,17 @@ export const pickQrPaySource = (sources: QrPaySource[], amountWei: bigint): Sour
     if (source.balanceWei === undefined) return { status: 'loading' };
     if (source.balanceWei >= amountWei) return { status: 'covered', source };
   }
-  const best = sources.reduce(
-    (max, source) => ((source.balanceWei ?? 0n) > max ? (source.balanceWei ?? 0n) : max),
-    0n,
-  );
+  let closest: QrPaySource | undefined;
+  for (const source of sources) {
+    if ((source.balanceWei ?? 0n) > (closest?.balanceWei ?? 0n)) closest = source;
+  }
   const totalWei = sources.reduce((sum, source) => sum + (source.balanceWei ?? 0n), 0n);
-  return { status: 'short', shortfallWei: amountWei - best, totalWei };
+  return {
+    status: 'short',
+    closest,
+    shortfallWei: amountWei - (closest?.balanceWei ?? 0n),
+    totalWei,
+  };
 };
 
 /** The coins the user holds any of, in order; every coin on offer when none. */

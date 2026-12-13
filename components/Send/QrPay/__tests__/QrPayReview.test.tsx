@@ -752,7 +752,8 @@ it('asks for more USDC, without splitting across networks, when no one chain cov
   ];
   render();
   const shown = texts();
-  expect(shown).toContain('You need 1.123456 USDC more');
+  // Both lack the same; Base is tried first.
+  expect(shown).toContain('You need 1.123456 USDC more on Base');
   expect(
     shown.some(text => text.startsWith('Your balance is 4.00 USDC across Base and Fuse')),
   ).toBe(true);
@@ -856,7 +857,8 @@ describe('paying in USDT', () => {
     ];
     render();
     const shown = texts();
-    expect(shown).toContain('You need 1.123456 USDC or USDT more');
+    // The 2 USDT on Base lacks least: 1.12 more of anything else would not be enough.
+    expect(shown).toContain('You need 1.123456 USDT more on Base');
     expect(shown).toContain(
       'Your balance is 4.00 USDC and USDT across Base and Fuse. A payment is sent in one coin from one network.',
     );
