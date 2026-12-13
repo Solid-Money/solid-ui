@@ -346,6 +346,19 @@ describe('cashback rewards', () => {
     });
     // Picked, no date, or a server older than the cutoff: nothing to ask.
     expect(cashbackPickPrompt(rewards({ picked: true, legacyPayoutsEndAt: endsAt }))).toBeNull();
+    // Just picked, held rewards not released yet: never asked to pick again.
+    expect(cashbackPickPrompt(rewards({ heldUsd: 3.5, picked: true }))).toBeNull();
+    // Past the end with nothing held: the advance notice is over.
+    expect(
+      cashbackPickPrompt(
+        rewards({
+          heldUsd: 0,
+          picked: false,
+          legacyPayoutsEndAt: endsAt,
+          legacyPayoutsEnded: true,
+        }),
+      ),
+    ).toBeNull();
     expect(cashbackPickPrompt(rewards({ picked: false, legacyPayoutsEndAt: null }))).toBeNull();
     expect(cashbackPickPrompt(rewards())).toBeNull();
     const { heldTitle: _title, ...olderCopy } = copy;
@@ -353,7 +366,8 @@ describe('cashback rewards', () => {
   });
 
   it('writes the cutoff date out, or nothing when it is unreadable', () => {
-    expect(formatCutoffDate('2027-01-15T12:00:00.000Z')).toMatch(/^January 1[45], 2027$/);
+    // Noon on January 15 where the test runs: that date in every time zone.
+    expect(formatCutoffDate(new Date(2027, 0, 15, 12).toISOString())).toBe('January 15, 2027');
     expect(formatCutoffDate('soon')).toBe('');
   });
 

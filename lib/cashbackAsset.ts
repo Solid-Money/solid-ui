@@ -348,7 +348,9 @@ export const cashbackRewardsTotalUsd = (
 /**
  * What the Rewards screen asks of a user who has not picked an asset: to pick
  * one for the rewards held already, or, before the old payouts end, to pick
- * one before they do. Nothing once they picked, or with no end date.
+ * one before they do. Nothing once they picked (rewards held before the pick
+ * are released into their asset shortly), after the end for one with nothing
+ * held, or with no end date.
  */
 export const cashbackPickPrompt = (
   view: AvailableCashbackAssetRewards,
@@ -358,7 +360,8 @@ export const cashbackPickPrompt = (
   | null => {
   const copy = view.copy;
   const heldUsd = view.heldUsd ?? 0;
-  if (heldUsd > 0 && copy.heldTitle && copy.heldBody && copy.heldButton) {
+  // A server older than `picked` sends no field: the held prompt still shows.
+  if (view.picked !== true && heldUsd > 0 && copy.heldTitle && copy.heldBody && copy.heldButton) {
     return {
       kind: 'held',
       title: copy.heldTitle,
@@ -366,7 +369,12 @@ export const cashbackPickPrompt = (
       button: copy.heldButton,
     };
   }
-  if (view.picked === false && view.legacyPayoutsEndAt && copy.cutoffNotice) {
+  if (
+    view.picked === false &&
+    view.legacyPayoutsEnded !== true &&
+    view.legacyPayoutsEndAt &&
+    copy.cutoffNotice
+  ) {
     const date = formatCutoffDate(view.legacyPayoutsEndAt);
     if (date) return { kind: 'cutoff', body: fillCashbackAssetCopy(copy.cutoffNotice, { date }) };
   }
