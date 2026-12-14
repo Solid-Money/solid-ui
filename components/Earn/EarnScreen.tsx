@@ -58,7 +58,7 @@ export default function EarnScreen() {
   };
   const interestOf = (type: YieldHolding['type']) =>
     isStockVaultType(type) ? NO_INTEREST : coreInterest[type];
-  // The rate each product's last 30 days are read from: never a new vault's trailing day.
+  // The rate each product's last 30 days are read from: never a new vault's all-time rate.
   const pastApyOf = (type: YieldHolding['type']) =>
     pastThirtyDaysApy(apysByAsset?.[type] ?? undefined);
   const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
