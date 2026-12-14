@@ -1,6 +1,12 @@
 /// <reference types="jest" />
-import { isSavingsVaultActivity } from '@/constants/transaction';
-import { ActivityEvent, TransactionStatus, TransactionType } from '@/lib/types';
+import { isSavingsVaultActivity, TRANSACTION_DETAILS } from '@/constants/transaction';
+import {
+  ActivityEvent,
+  TransactionCategory,
+  TransactionDirection,
+  TransactionStatus,
+  TransactionType,
+} from '@/lib/types';
 
 function makeActivity(overrides: Partial<ActivityEvent> = {}): ActivityEvent {
   return {
@@ -148,7 +154,18 @@ describe('isSavingsVaultActivity — other surfaces stay out', () => {
     // what changed.
     [TransactionType.TIER_LOCK, 'Locked 50000 FUSE for a membership'],
     [TransactionType.TIER_SUBSCRIPTION, 'Prime membership'],
+    // A refund lands as USDC in the Wallet, not in Savings.
+    [TransactionType.TIER_REFUND, 'Prime membership refund'],
   ])('excludes %s activity', (type, title) => {
     expect(isSavingsVaultActivity(makeActivity({ type, title }))).toBe(false);
+  });
+
+  // The refund shows as money coming in, under the membership, not as a
+  // second membership charge.
+  it('shows a membership refund as inbound tier membership activity', () => {
+    expect(TRANSACTION_DETAILS[TransactionType.TIER_REFUND]).toEqual({
+      sign: TransactionDirection.IN,
+      category: TransactionCategory.TIER_MEMBERSHIP,
+    });
   });
 });
