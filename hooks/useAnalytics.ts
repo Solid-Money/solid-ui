@@ -632,7 +632,7 @@ export const useAPYs = (vault?: VaultType) => {
 export type MaxAPY = { maxAPY: number; maxAPYDays: number; isAPYsLoading: boolean };
 
 /**
- * The APY a vault is shown at: its trailing day while it is under 15 days old,
+ * The APY a vault is shown at: its all-time rate while it is under 15 days old,
  * otherwise the best of its 7, 15 and 30-day windows (see displayApy).
  */
 export const useMaxAPY = (vault?: VaultType): MaxAPY => {
