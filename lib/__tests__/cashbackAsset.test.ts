@@ -238,6 +238,44 @@ describe('cashback asset picker', () => {
     });
   });
 
+  it('lets a user who never picked confirm the default they are shown (T-665)', () => {
+    const [fuse, btc] = state().assets;
+    const unpicked = state({
+      current: {
+        ...state().current,
+        asset: 'FUSE',
+        label: 'FUSE',
+        isDefault: true,
+        chosenAt: null,
+      },
+    });
+    expect(cashbackAssetButton(unpicked, fuse)).toEqual({
+      kind: 'confirm',
+      label: 'Get cashback in soFUSE',
+      disabled: false,
+    });
+    expect(cashbackAssetButton(unpicked, btc)).toEqual({
+      kind: 'confirm',
+      label: 'Get cashback in soBTC',
+      disabled: false,
+    });
+    // A first pick is free: the month's changes don't hold it.
+    const usedUp = state({
+      current: unpicked.current,
+      change: { allowed: false, remaining: 0, limit: 1, resetsAt: '2027-04-01T00:00:00.000Z' },
+    });
+    expect(cashbackAssetButton(usedUp, fuse).kind).toBe('confirm');
+    // Once they picked, their asset reads as selected again.
+    const picked = state({
+      current: { ...unpicked.current, isDefault: false, chosenAt: '2027-03-02T00:00:00.000Z' },
+    });
+    expect(cashbackAssetButton(picked, fuse)).toEqual({
+      kind: 'selected',
+      label: 'You get cashback in soFUSE',
+      disabled: true,
+    });
+  });
+
   it('continues in onboarding on any asset the user may pick', () => {
     const [, btc, nvda] = state().assets;
     expect(cashbackAssetButton(state(), btc, 'onboarding')).toEqual({

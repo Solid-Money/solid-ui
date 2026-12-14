@@ -170,7 +170,8 @@ export type CashbackAssetButton =
  *
  * - Settings: "Get cashback in soUSD", or dimmed: the user's current payout token
  *   ("You get cashback in soFUSE"), the month's changes used ("You can change
- *   again on…"), or an asset blocked where they live.
+ *   again on…"), or an asset blocked where they live. A user who never picked
+ *   can confirm the default they are shown, which records their first pick.
  * - Onboarding: "Continue", which takes the card in view, even the current
  *   one (a first pick is free); dimmed on a blocked asset, and for a user who
  *   picked before, on a different asset once the month's changes are used.
@@ -210,6 +211,17 @@ export const cashbackAssetButton = (
       : { kind: 'continue', label: copy.onboardingConfirmLabel, disabled: false };
   }
   if (!inView || inView.key === state.current.asset) {
+    // A user who never picked sees the default as their current asset. They
+    // must still be able to pick it: otherwise the only way to release their
+    // held rewards is another asset, at 90%. A first pick is free, so the
+    // month's changes don't apply.
+    if (inView && state.current.chosenAt === null) {
+      return {
+        kind: 'confirm',
+        label: fillCashbackAssetCopy(copy.confirmLabel, { asset }),
+        disabled: false,
+      };
+    }
     return {
       kind: 'selected',
       label: asset ? fillCashbackAssetCopy(copy.selectedLabel, { asset }) : copy.unavailableBadge,
