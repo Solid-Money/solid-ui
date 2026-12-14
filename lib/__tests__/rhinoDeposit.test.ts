@@ -1238,11 +1238,24 @@ describe('native BTC on Bitcoin', () => {
     ).toBe('Converted to USDC for your card');
   });
 
-  it('warns that Bitcoin takes longer, and nothing else does', () => {
+  it('warns that Bitcoin takes longer, and no other chain does', () => {
     expect(getRhinoChainNote('BITCOIN')).toBe(
+      'Arrives after 1 Bitcoin confirmation, usually 5–20 min',
+    );
+    expect(getRhinoChainNote('BITCOIN', 'BTC')).toBe(
       'Arrives after 1 Bitcoin confirmation, usually 5–20 min',
     );
     expect(getRhinoChainNote('TRON')).toBeUndefined();
     expect(getRhinoChainNote(undefined)).toBeUndefined();
+  });
+
+  it('tells a Polygon USDC sender to send native USDC, not USDC.e', () => {
+    const note = 'Native USDC only, not USDC.e (bridged USDC), which won’t arrive';
+    expect(getRhinoChainNote('MATIC_POS', 'USDC')).toBe(note);
+    // Only USDC on Polygon has two look-alikes; other tokens there, and USDC
+    // elsewhere, get no note.
+    expect(getRhinoChainNote('MATIC_POS', 'USDT')).toBeUndefined();
+    expect(getRhinoChainNote('MATIC_POS')).toBeUndefined();
+    expect(getRhinoChainNote('BASE', 'USDC')).toBeUndefined();
   });
 });
