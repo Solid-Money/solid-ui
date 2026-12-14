@@ -6,6 +6,7 @@
  * ESM build, which Jest cannot parse. Same split as transferFormState.ts.
  */
 import {
+  WirexBankAccountStatus,
   WirexBankAccountType,
   WirexBankOverviewDto,
   WirexBankRailStatusDto,
@@ -88,6 +89,39 @@ export function unavailableReason(capabilityStatus: string, label: string): stri
       return `${label} accounts aren't offered in your country of residence.`;
     default:
       return 'Check back later, or contact support if you were expecting access.';
+  }
+}
+
+/**
+ * What to say about an account Wirex has ended: closed, failed or blocked.
+ *
+ * Such an account will never receive its details, so it must not sit on the
+ * "Setting up" spinner, and the rail's capability status ("not offered in your
+ * country") would misexplain it. Null for any account still live or pending.
+ */
+export function endedAccountNotice(
+  rail: WirexBankRailStatusDto,
+): { title: string; body: string } | null {
+  const { label } = RAIL_PRESENTATION[rail.accountType];
+  const followUp = "Contact support and we'll look into it with them.";
+  switch (rail.account?.status) {
+    case WirexBankAccountStatus.CLOSED:
+      return {
+        title: `Your ${label} account was closed`,
+        body: `Our banking partner closed this account. ${followUp}`,
+      };
+    case WirexBankAccountStatus.FAILED:
+      return {
+        title: `Your ${label} account couldn't be opened`,
+        body: `Our banking partner couldn't finish setting up this account. ${followUp}`,
+      };
+    case WirexBankAccountStatus.BLOCKED:
+      return {
+        title: `Your ${label} account is on hold`,
+        body: `Our banking partner has paused this account. ${followUp}`,
+      };
+    default:
+      return null;
   }
 }
 
