@@ -44,7 +44,7 @@ const RhinoDepositDetails = ({
   maximumUsd,
 }: RhinoDepositDetailsProps) => {
   const limits = formatRhinoUsdLimits(minimumUsd, maximumUsd);
-  const chainNote = getRhinoChainNote(chain);
+  const chainNote = getRhinoChainNote(chain, tokenSymbol);
 
   return (
     <View className="gap-y-2">
