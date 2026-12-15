@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { BalanceAmount } from '@/components/BalanceHeadline';
+import PointsHeadline from '@/components/Rewards/NewRewards/PointsHeadline';
 import TierHeadline from '@/components/Rewards/NewRewards/TierHeadline';
 import { RewardsTier, type TierTrial } from '@/lib/types';
 
@@ -15,10 +16,17 @@ jest.mock('@/components/BalanceHeadline', () => ({
 jest.mock('@/components/ui/dialog', () => ({ Dialog: 'Dialog', DialogContent: 'DialogContent' }));
 jest.mock('@/components/ui/skeleton', () => 'Skeleton');
 jest.mock('@/lib/assets', () => ({ getAsset: jest.fn() }));
-jest.mock('@/lib/utils', () => ({ cn: jest.fn(), formatNumber: String }));
+jest.mock('@/lib/utils', () => ({
+  cn: jest.fn(),
+  compactNumberFormat: String,
+  formatNumber: String,
+}));
 
-it('shows total rewards and keeps active trial details accessible', () => {
+it('keeps the points, rewards, and trial details accessible in the same headline', () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const openPoints = jest.fn();
+  const openMembership = jest.fn();
+  const openClaim = jest.fn();
   const trial: TierTrial = {
     id: 'prime-trial',
     tier: RewardsTier.PRIME,
@@ -36,8 +44,9 @@ it('shows total rewards and keeps active trial details accessible', () => {
         tier={RewardsTier.PRIME}
         points={100}
         trial={trial}
-        onPressTier={jest.fn()}
-        claim={{ totalUsd: 56.32, onPress: jest.fn() }}
+        onPressTier={openMembership}
+        onPressPoints={openPoints}
+        claim={{ totalUsd: 56.32, onPress: openClaim }}
       />,
     );
   });
@@ -55,6 +64,45 @@ it('shows total rewards and keeps active trial details accessible', () => {
         accessibilityLabel: 'Prime trial, 2d 0h left. Tap for details.',
       }).length,
     ).toBeGreaterThan(0);
+
+    const pointsButton = renderer!.root.findAllByProps({
+      accessibilityRole: 'button',
+      accessibilityLabel: '100 points',
+    })[0];
+    act(() => pointsButton.props.onPress());
+    expect(openPoints).toHaveBeenCalledTimes(1);
+    expect(openMembership).toHaveBeenCalledTimes(0);
+    expect(openClaim).toHaveBeenCalledTimes(0);
+  } finally {
+    act(() => renderer!.unmount());
+  }
+});
+
+it('opens points details from the headline shown without the UI refresh', () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const openPoints = jest.fn();
+  const openMembership = jest.fn();
+  let renderer: ReturnType<typeof create>;
+
+  act(() => {
+    renderer = create(
+      <PointsHeadline
+        tier={RewardsTier.CORE}
+        points={0}
+        onPressTier={openMembership}
+        onPressPoints={openPoints}
+      />,
+    );
+  });
+
+  try {
+    const pointsButton = renderer!.root.findAllByProps({
+      accessibilityRole: 'button',
+      accessibilityLabel: '0 points',
+    })[0];
+    act(() => pointsButton.props.onPress());
+    expect(openPoints).toHaveBeenCalledTimes(1);
+    expect(openMembership).toHaveBeenCalledTimes(0);
   } finally {
     act(() => renderer!.unmount());
   }
