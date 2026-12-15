@@ -100,6 +100,10 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> = 
     sign: TransactionDirection.IN,
     category: TransactionCategory.REWARD,
   },
+  [TransactionType.REWARD_CLAIM]: {
+    sign: TransactionDirection.IN,
+    category: TransactionCategory.REWARD,
+  },
   [TransactionType.YIELD_BOOST_CLAIM]: {
     sign: TransactionDirection.IN,
     category: TransactionCategory.REWARD,
@@ -165,6 +169,11 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> = 
   },
   [TransactionType.TIER_SUBSCRIPTION]: {
     sign: TransactionDirection.OUT,
+    category: TransactionCategory.TIER_MEMBERSHIP,
+  },
+  // A refunded membership's USDC coming back.
+  [TransactionType.TIER_REFUND]: {
+    sign: TransactionDirection.IN,
     category: TransactionCategory.TIER_MEMBERSHIP,
   },
   [TransactionType.AI_API_CHARGE]: {

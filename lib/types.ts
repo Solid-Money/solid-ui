@@ -2087,6 +2087,12 @@ export enum TransactionType {
    * wallet, so the row is written server-side and carries no user operation.
    */
   YIELD_BOOST_CLAIM = 'yield_boost_claim',
+  /**
+   * Rewards claimed from Your rewards (card cashback, referral rewards, AI API
+   * cashback in the asset the user picked): sent from the payout wallet, so
+   * the row is written server-side once the transfer is confirmed.
+   */
+  REWARD_CLAIM = 'reward_claim',
   CARD_WELCOME_BONUS = 'card_welcome_bonus',
   DEPOSIT_BONUS = 'deposit_bonus',
   FUND = 'fund',
@@ -2108,6 +2114,11 @@ export enum TransactionType {
    */
   TIER_LOCK = 'tier_lock',
   TIER_SUBSCRIPTION = 'tier_subscription',
+  /**
+   * A paid membership refunded by Solid: the USDC sent back to the Safe on
+   * Fuse from the Tier Refund Payout Wallet. Incoming money.
+   */
+  TIER_REFUND = 'tier_refund',
   /**
    * One day of AI API usage, charged from the Wallet's USDC by the AI API's
    * billing module. Every key's usage that day is one row.
@@ -4443,12 +4454,23 @@ export interface TransfiCashoutDepositInstructions {
 // transfi/interfaces/transfi-qr-pay.interface.ts.
 // -----------------------------------------------------------------------------
 
+/** A coin a chain takes for Scan to Pay, as the config lists it. */
+export interface QrPayTokenOption {
+  symbol: string;
+  address: string;
+  decimals: number;
+}
+
 /** `GET /transfi/qr-pay/config`. */
 export interface QrPayConfig {
   /** Currencies Scan to Pay is open in, with the rail's name ("PIX"). */
   currencies: { currency: string; rail: string; country?: string }[];
-  /** Chains the USDC can be sent from, in order of preference. */
-  chains: { chainId: number; tokenSymbol: string }[];
+  /**
+   * Chains a payment can be sent from, in order of preference. `tokens`: the
+   * coins taken there, in the order to try them (USDC, then USDT); a server
+   * without it takes only `tokenSymbol`.
+   */
+  chains: { chainId: number; tokenSymbol: string; tokens?: QrPayTokenOption[] }[];
   quoteTtlSeconds: number;
 }
 
@@ -4463,13 +4485,13 @@ export interface QrPayDecodeResult {
   fixedAmount?: string;
 }
 
-/** `POST /transfi/qr-pay/quote`: what the merchant gets and the USDC it costs. */
+/** `POST /transfi/qr-pay/quote`: what the merchant gets and the dollars it costs. */
 export interface QrPayQuote {
   quoteId: string;
   currency: string;
   /** What the merchant receives, in major units. */
   localAmount: string;
-  /** What the user sends. */
+  /** What the user sends, in dollars: paid in USDC or USDT, 1:1. */
   usdcAmount: string;
   exchangeRate?: number;
   totalFee?: number;
@@ -4498,9 +4520,11 @@ export interface QrPayPayment {
   localAmount: string;
   merchantName?: string;
   bankName?: string;
-  /** Exactly what to send. */
+  /** Exactly what to send, in `tokenSymbol`. */
   usdcAmount: string;
   chainId: number;
+  /** "USDC" or "USDT". Unset from a server that only takes USDC. */
+  tokenSymbol?: string;
   tokenAddress: string;
   /** Where to send it. Only ever read from this response. */
   collectAddress: string;

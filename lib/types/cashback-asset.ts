@@ -80,11 +80,16 @@ export interface CashbackAssetCopy {
   filterAll: string;
   filterCard: string;
   filterReferral: string;
+  /** Absent from a server older than AI API cashback in rewards. */
+  filterAiApi?: string;
   sourceCard: string;
   sourceReferral: string;
+  sourceAiApi?: string;
   statusReady: string;
   statusClaimed: string;
   statusProcessing: string;
+  /** A reward held until the user picks an asset. */
+  statusHeld?: string;
   historyEmpty: string;
   claimTitle: string;
   claimAllSubtitle: string;
@@ -110,6 +115,17 @@ export interface CashbackAssetCopy {
   marketClosedBody: string;
   convertingBody: string;
   gotItLabel: string;
+  /**
+   * Rewards held because the old payouts ended before the user picked an
+   * asset; `heldBody` takes `{amount}`. Absent from an older server.
+   */
+  heldTitle?: string;
+  heldBody?: string;
+  heldButton?: string;
+  /** Before the old payouts end, to users who have not picked; takes `{date}`. */
+  cutoffNotice?: string;
+  /** The Activity row a claim writes (shown by the server, not here). */
+  claimActivityTitle?: string;
 }
 
 export interface CashbackAssetChange {
@@ -168,7 +184,7 @@ export const CASHBACK_ASSET_ERROR_CODES = {
 // --- Rewards (T-506) --------------------------------------------------------
 
 export type CashbackAssetPendingReason = 'converting' | 'market_closed';
-export type CashbackAssetRewardSource = 'card_cashback' | 'referral';
+export type CashbackAssetRewardSource = 'card_cashback' | 'referral' | 'ai_api_cashback';
 
 /** One asset's rewards ready to claim (or claimed and confirming), added up. */
 export interface CashbackAssetRewardGroup {
@@ -204,6 +220,18 @@ export type CashbackAssetRewardsView =
       readyUsd: number;
       pendingUsd: number;
       processingUsd: number;
+      /**
+       * Held until the user picks an asset: the old payouts ended before they
+       * did. Not in any asset yet, so neither ready nor pending. These five
+       * are absent from a server older than the cutoff.
+       */
+      heldUsd?: number;
+      heldCount?: number;
+      /** Whether the user has picked an asset. */
+      picked?: boolean;
+      /** When the old payouts end for users who have not picked (ISO 8601); null: never. */
+      legacyPayoutsEndAt?: string | null;
+      legacyPayoutsEnded?: boolean;
       /** The asset new cashback is paid in, and the user's share of it (100, 90). */
       current: {
         asset: CashbackAssetKey;
@@ -222,7 +250,7 @@ export type CashbackAssetRewardsView =
 
 export type AvailableCashbackAssetRewards = Extract<CashbackAssetRewardsView, { available: true }>;
 
-export type CashbackAssetHistoryStatus = 'pending' | 'ready' | 'processing' | 'claimed';
+export type CashbackAssetHistoryStatus = 'held' | 'pending' | 'ready' | 'processing' | 'claimed';
 
 /** One row of the rewards history. */
 export interface CashbackAssetHistoryItem {

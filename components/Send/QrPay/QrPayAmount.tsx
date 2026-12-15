@@ -14,14 +14,18 @@ import {
   useQrPayConfig,
   useQrPayQuote,
   useQrPayScanAgain,
-  useQrPayUsdc,
+  useQrPaySources,
 } from '@/hooks/useQrPay';
 import { track } from '@/lib/analytics';
 import {
-  formatUsdc,
+  formatCoin,
+  heldCoins,
   isQuotableLocalAmount,
+  joinCoins,
+  pickQrPaySource,
   quoteSecondsLeft,
   sanitizeLocalAmountInput,
+  toUsdcWei,
   USDC_DECIMALS,
 } from '@/lib/qrPay';
 import { asTransfiError, TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
@@ -32,7 +36,7 @@ import { useSendStore } from '@/store/useSendStore';
 import type { QrPayQuote } from '@/lib/types';
 import type { TextInputProps } from 'react-native';
 
-/** As cash-out quotes: the USDC cost is asked for once typing settles. */
+/** As cash-out quotes: the dollar cost is asked for once typing settles. */
 const QUOTE_DEBOUNCE_MS = 500;
 /** A quote with less left than this is fetched again before Review shows it. */
 const MIN_QUOTE_SECONDS_FOR_REVIEW = 20;
@@ -49,7 +53,7 @@ const amountFieldA11y = (error: string | undefined): Partial<TextInputProps> =>
 /**
  * Scan to Pay, static codes: the amount the merchant asked for, typed in their
  * currency — the till says Rp 50.000, not 3.12 USDC — with what it costs in
- * USDC once typing settles.
+ * USDC or USDT once typing settles.
  */
 export const QrPayAmount = () => {
   const queryClient = useQueryClient();
@@ -63,9 +67,9 @@ export const QrPayAmount = () => {
   const currency = decode?.currency ?? '';
   const { data: config } = useQrPayConfig();
   const country = config?.currencies.find(entry => entry.currency === currency)?.country;
-  const chains = useQrPayUsdc(config?.chains.map(chain => chain.chainId));
-  const loadingBalance = chains.some(chain => chain.balanceWei === undefined);
-  const totalWei = chains.reduce((sum, chain) => sum + (chain.balanceWei ?? 0n), 0n);
+  const sources = useQrPaySources(config?.chains);
+  const loadingBalance = sources.some(source => source.balanceWei === undefined);
+  const totalWei = sources.reduce((sum, source) => sum + (source.balanceWei ?? 0n), 0n);
 
   const debounced = useDebounce(amount, QUOTE_DEBOUNCE_MS);
   const {
@@ -89,6 +93,12 @@ export const QrPayAmount = () => {
     quoteError && settled && !fieldError ? asTransfiError(quoteError).message : undefined;
   const pending =
     isQuotableLocalAmount(amount) && !quoteError && (!settled || isFetching || !isCurrent);
+
+  // The coin this price would be paid in; the ones it could be while none covers it.
+  const liveWei = toUsdcWei(live?.usdcAmount);
+  const livePick = liveWei === undefined ? undefined : pickQrPaySource(sources, liveWei);
+  const payCoin =
+    livePick?.status === 'covered' ? livePick.source.symbol : joinCoins(heldCoins(sources), 'or');
 
   const [checking, setChecking] = useState(false);
   const canReview = !!live && !pending && !fieldError && !failure && !checking;
@@ -170,21 +180,23 @@ export const QrPayAmount = () => {
           {fieldError ??
             (loadingBalance
               ? 'Loading balance…'
-              : `Balance ${formatUsdc(formatUnits(totalWei, USDC_DECIMALS))}`)}
+              : `Balance ${formatCoin(formatUnits(totalWei, USDC_DECIMALS), joinCoins(heldCoins(sources)))}`)}
         </Text>
       </View>
 
       <View className="min-h-[72px] justify-center gap-1 rounded-2xl bg-card p-4">
         <Text className="text-sm text-white/70">You pay</Text>
         {live ? (
-          <Text className="text-2xl font-semibold text-brand">≈ {formatUsdc(live.usdcAmount)}</Text>
+          <Text className="text-2xl font-semibold text-brand">
+            ≈ {formatCoin(live.usdcAmount, payCoin)}
+          </Text>
         ) : pending ? (
           <View className="flex-row items-center gap-2">
             <ActivityIndicator size="small" color="#94F27F" />
             <Text className="text-sm text-white/70">Getting the price…</Text>
           </View>
         ) : fieldError ? (
-          <Text className="text-2xl font-semibold text-muted-foreground">— USDC</Text>
+          <Text className="text-2xl font-semibold text-muted-foreground">— {payCoin}</Text>
         ) : (
           <Text className="text-sm text-white/70">Enter the amount the merchant asked for.</Text>
         )}

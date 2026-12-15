@@ -29,6 +29,7 @@ import { track } from '@/lib/analytics';
 import {
   type CashbackClaimPlan,
   cashbackClaimPlan,
+  cashbackPickPrompt,
   cashbackRewardsTotalUsd,
   cashbackTxUrl,
   fillCashbackAssetCopy,
@@ -87,6 +88,7 @@ export default function CashbackRewardsScreen() {
       ready_usd: rewards.readyUsd,
       pending_usd: rewards.pendingUsd,
       processing_usd: rewards.processingUsd,
+      held_usd: rewards.heldUsd ?? 0,
       current: rewards.current.asset,
       empty: isCashbackRewardsEmpty(rewards),
     });
@@ -215,6 +217,8 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
   const [pendingInfo, setPendingInfo] = useState<CashbackAssetPendingGroup | null>(null);
 
   const all = cashbackClaimPlan(rewards);
+  const prompt = cashbackPickPrompt(rewards);
+  const openPicker = () => router.push(path.CASHBACK_ASSET);
   const claimAllLabel =
     all.usd > 0
       ? fillCashbackAssetCopy(copy.claimConfirmLabel, { amount: formatRewardUsd(all.usd) })
@@ -294,6 +298,36 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
             Preview data. Claims are disabled.
           </Text>
         )}
+        {prompt?.kind === 'held' ? (
+          <View className="gap-4 rounded-[20px] bg-card px-4 py-4">
+            <View className="flex-row items-start gap-3">
+              <View className="h-10 w-10 items-center justify-center rounded-full bg-[#FFD151]/20">
+                <Clock size={18} color={AMBER} />
+              </View>
+              <View className="min-w-0 flex-1 gap-1">
+                <Text
+                  className="text-base font-semibold leading-[22px] text-white"
+                  style={styles.semibold}
+                >
+                  {prompt.title}
+                </Text>
+                <Text className="text-[13px] leading-[18px] text-white/60" style={styles.regular}>
+                  {prompt.body}
+                </Text>
+              </View>
+            </View>
+            <Button
+              variant="brand"
+              className="h-12 rounded-full"
+              disabled={!canPick}
+              onPress={openPicker}
+            >
+              <Text className="text-base font-semibold text-black" style={styles.semibold}>
+                {prompt.button}
+              </Text>
+            </Button>
+          </View>
+        ) : null}
         <RewardAmounts rewards={rewards} />
 
         {/* Keyed by state: on web a changed class can keep the old one beside it. */}
@@ -323,8 +357,26 @@ function RewardsBody({ rewards }: { rewards: AvailableCashbackAssetRewards }) {
           </Text>
         ) : null}
 
+        {prompt?.kind === 'cutoff' ? (
+          <Pressable
+            onPress={openPicker}
+            disabled={!canPick}
+            accessibilityRole={canPick ? 'button' : undefined}
+            className="flex-row items-center gap-3 rounded-[20px] bg-[#FFD151]/10 px-4 py-3.5 active:opacity-80"
+          >
+            <Clock size={18} color={AMBER} />
+            <Text
+              className="min-w-0 flex-1 text-[13px] leading-[18px] text-white/80"
+              style={styles.regular}
+            >
+              {prompt.body}
+            </Text>
+            {canPick ? <ChevronRight size={18} color="rgba(255,255,255,0.6)" /> : null}
+          </Pressable>
+        ) : null}
+
         <Pressable
-          onPress={() => router.push(path.CASHBACK_ASSET)}
+          onPress={openPicker}
           disabled={!canPick}
           accessibilityRole={canPick ? 'button' : undefined}
           className="flex-row items-center gap-3 rounded-[20px] bg-card px-4 py-4 active:opacity-80"

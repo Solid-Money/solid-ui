@@ -19,7 +19,7 @@ import {
   useQrPayScanAgain,
 } from '@/hooks/useQrPay';
 import { track } from '@/lib/analytics';
-import { formatLocalAmount, formatReceiptTime, formatUsdc, qrPayOutcome } from '@/lib/qrPay';
+import { formatCoin, formatLocalAmount, formatReceiptTime, qrPayOutcome } from '@/lib/qrPay';
 import { cn } from '@/lib/utils';
 import { usePendingQrPayFundingStore } from '@/store/usePendingQrPayFundingStore';
 import { useQrPayStore } from '@/store/useQrPayStore';
@@ -34,7 +34,7 @@ const TAKING_LONGER_MS = 2 * 60 * 1000;
 const REPORT_AGAIN_MS = 15 * 1000;
 
 /**
- * After the USDC has gone: the payment, polled until it is paid, returned or
+ * After the coins have gone: the payment, polled until it is paid, returned or
  * timed out. "Paying…" covers every phase in which the merchant isn't paid
  * yet; the receipt is the screen a cashier looks at, so it carries the time to
  * the second and TransFi's reference.
@@ -138,7 +138,9 @@ export const QrPayStatus = () => {
   const currency = payment?.currency ?? decode?.currency ?? '';
   const merchant = payment?.merchantName || decode?.merchantName || 'the merchant';
   const localLine = formatLocalAmount(payment?.localAmount, currency);
-  const usdcLine = formatUsdc(payment?.usdcAmount);
+  // A payment from a server that only took USDC names no coin.
+  const coin = payment?.tokenSymbol ?? 'USDC';
+  const usdcLine = formatCoin(payment?.usdcAmount, coin);
 
   if (outcome === 'expired') {
     return (
@@ -159,13 +161,13 @@ export const QrPayStatus = () => {
 
   if (outcome === 'refunding' || outcome === 'refunded') {
     const returned = outcome === 'refunded';
-    const refund = formatUsdc(payment?.refundAmount ?? payment?.usdcAmount);
+    const refund = formatCoin(payment?.refundAmount ?? payment?.usdcAmount, coin);
     const rows: DepositProgressRow[] = [
-      { key: 'received', label: 'USDC sent', state: 'complete' },
+      { key: 'received', label: `${coin} sent`, state: 'complete' },
       { key: 'confirmed', label: `${merchant} wasn’t paid`, state: 'failed' },
       {
         key: 'depositing',
-        label: returned ? 'USDC returned' : 'Returning your USDC',
+        label: returned ? `${coin} returned` : `Returning your ${coin}`,
         state: returned ? 'complete' : 'active',
       },
     ];
@@ -261,12 +263,12 @@ export const QrPayStatus = () => {
     );
   }
 
-  // Paying: the USDC has left the wallet; the merchant isn't paid yet.
+  // Paying: the coins have left the wallet; the merchant isn't paid yet.
   const funded = payment
     ? payment.phase !== 'awaiting_funds' && payment.phase !== 'expired'
     : false;
   const rows: DepositProgressRow[] = [
-    { key: 'received', label: 'USDC sent', state: 'complete' },
+    { key: 'received', label: `${coin} sent`, state: 'complete' },
     {
       key: 'confirmed',
       label: funded ? `Paying ${merchant}` : 'Confirming your transfer',
