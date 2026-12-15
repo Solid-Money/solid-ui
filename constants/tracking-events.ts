@@ -496,6 +496,16 @@ export const TRACKING_EVENTS = {
   CARD_EURO_SPEND_ENABLE_COMPLETED: 'card_euro_spend_enable_completed',
   CARD_EURO_SPEND_ENABLE_FAILED: 'card_euro_spend_enable_failed',
   CARD_EURO_SPEND_ENABLE_CANCELLED: 'card_euro_spend_enable_cancelled',
+  // Turning on Stocks: the consent that moves a Base card from the capped v2 core to v3.
+  // Prompted is the sheet opening on a first stock tap (source: stock_yield_row |
+  // stock_row | see_all); blocked carries the reason (credit | pending | paused).
+  STOCKS_TURN_ON_PROMPTED: 'stocks_turn_on_prompted',
+  STOCKS_TURN_ON_DISMISSED: 'stocks_turn_on_dismissed',
+  STOCKS_TURN_ON_BLOCKED: 'stocks_turn_on_blocked',
+  STOCKS_TURN_ON_STARTED: 'stocks_turn_on_started',
+  STOCKS_TURN_ON_COMPLETED: 'stocks_turn_on_completed',
+  STOCKS_TURN_ON_FAILED: 'stocks_turn_on_failed',
+  STOCKS_TURN_ON_CANCELLED: 'stocks_turn_on_cancelled',
   // The "Not enough to pay" card on a declined receipt. Viewed carries the fix it led with
   // (turn_on_euro | turn_on_base | swap | add_funds | view_spend_mode) and whether the balance already covers
   // the payment; pressed carries which button was tapped. Together with the decline push's open they make

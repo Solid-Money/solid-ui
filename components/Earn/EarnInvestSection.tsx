@@ -10,6 +10,7 @@ import {
 import { Href, router } from 'expo-router';
 import { Search, X } from 'lucide-react-native';
 
+import { useRequireStocks } from '@/components/Stocks/TurnOn/StocksTurnOnProvider';
 import { Text } from '@/components/ui/text';
 import { useXStockHoldings } from '@/hooks/useXStockHoldings';
 import { useXStockPrices } from '@/hooks/useXStockPrices';
@@ -86,6 +87,9 @@ export const EarnInvestSection = () => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [renderLimit, setRenderLimit] = useState(EXPANDED_PAGE_SIZE);
   const inputRef = useRef<TextInput>(null);
+  // The first stock tap, or Browse all, asks for the Stocks consent (see StocksTurnOnProvider).
+  // Selling a position the user already holds never does.
+  const requireStocks = useRequireStocks();
 
   const { tokens } = useXStocksTokens();
   const { holdings, isLoading: isHoldingsLoading } = useXStockHoldings();
@@ -282,7 +286,13 @@ export const EarnInvestSection = () => {
               caption={getAssetSector(token.symbol)}
               logoUrl={token.logoUrl}
               value={prices[token.symbol]}
-              onPress={() => openStock(token)}
+              onPress={() =>
+                requireStocks({
+                  source: 'stock_row',
+                  continueLabel: `Buy ${formatAssetName(token.symbol, token.name)}`,
+                  action: () => openStock(token),
+                })
+              }
             />
           ))}
 
@@ -298,7 +308,16 @@ export const EarnInvestSection = () => {
         accessibilityLabel={isExpanded ? 'Show fewer assets' : `Browse all ${tokens.length} assets`}
         accessibilityRole="button"
         accessibilityState={{ expanded: isExpanded }}
-        onPress={isExpanded ? collapse : expand}
+        onPress={
+          isExpanded
+            ? collapse
+            : () =>
+                requireStocks({
+                  source: 'see_all',
+                  continueLabel: 'See all stocks',
+                  action: expand,
+                })
+        }
         className="mt-4 h-[52px] items-center justify-center rounded-full bg-[#1C1C1C] transition-all active:scale-[0.98] active:opacity-90"
       >
         <Text className="text-[15px] font-medium leading-5 text-white">
