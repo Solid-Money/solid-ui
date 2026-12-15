@@ -100,6 +100,13 @@ export function useActivity() {
   // one started (a user switch, a retry) must not set the status: an earlier
   // user's page arriving would end the wait for the current user's.
   const initialFetchRun = useRef(0);
+  // The user this hook serves now. A page that comes back after a user switch
+  // still files its rows under its own user, but its cursor must not replace
+  // the current user's: it could hide Load More when they have another page.
+  const activeUserId = useRef(user?.userId);
+  useEffect(() => {
+    activeUserId.current = user?.userId;
+  }, [user?.userId]);
 
   const { refetchAll, isRefreshing, isSyncing, isSyncStale, canSync } = useActivityRefresh({
     syncOnAppActive: true,
@@ -162,8 +169,10 @@ export function useActivity() {
           bulkUpsertEvent(user.userId, events);
         }
 
-        setHasNextPage(!!result.hasNextPage);
-        setCurrentPage(page);
+        if (activeUserId.current === user.userId) {
+          setHasNextPage(!!result.hasNextPage);
+          setCurrentPage(page);
+        }
         return true;
       } catch (error) {
         console.error('Failed to fetch activity page:', error);
