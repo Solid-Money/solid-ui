@@ -101,7 +101,7 @@ const PointsBalance = ({ totalPoints, progress }: TierPointsSummary) => (
     <Text className="text-center text-[36px] font-semibold leading-[42px] text-white">
       {formatNumber(totalPoints, 2, 0)}
     </Text>
-    {progress && (
+    {progress ? (
       <View className="mt-3 w-full gap-2 rounded-2xl bg-white/5 px-4 py-3">
         <Text className="text-sm font-medium text-white">
           {getTierDisplayName(progress.nextTier)} progress
@@ -113,7 +113,7 @@ const PointsBalance = ({ totalPoints, progress }: TierPointsSummary) => (
           {formatNumber(totalPoints, 2, 0)} of {formatNumber(progress.targetPoints, 2, 0)} points
         </Text>
       </View>
-    )}
+    ) : null}
   </View>
 );
 
