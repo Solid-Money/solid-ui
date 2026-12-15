@@ -41,6 +41,7 @@ import { ApiError, createCard, submitCardConsents } from '@/lib/api';
 import { showErrorToast } from '@/lib/errors';
 import { CardStatus, CardStatusResponse, KycStatus, MainCurrency } from '@/lib/types';
 import { getActiveCardRoute, hasCard, hasPendingCard, withRefreshToken } from '@/lib/utils';
+import { isOtherProviderCardRefusal } from '@/lib/utils/cardActivationRetry';
 import { suggestedCardCurrency } from '@/lib/utils/wirexOnboarding';
 import { useCardWelcomePopupStore } from '@/store/useCardWelcomePopupStore';
 import { useCountryStore } from '@/store/useCountryStore';
@@ -376,6 +377,17 @@ export function WirexCardApproval({
           text2: error.message,
         });
         router.push(path.CARD_CLOSING_WITHDRAW);
+        return;
+      }
+      // The account already holds a live card from another issuer. Another tap cannot change
+      // that, so no toast inviting one: the refusal is recorded on the application, and the card
+      // screen shows it with what to do. Read first, or the card screen would open on the stale
+      // "approved" status and send the applicant straight back here.
+      if (isOtherProviderCardRefusal(error)) {
+        await queryClient
+          .refetchQueries({ queryKey: [CARD_STATUS_QUERY_KEY] })
+          .catch(() => undefined);
+        router.replace(path.CARD_ACTIVATE);
         return;
       }
       void showErrorToast(error, { action: 'card_activate' });
