@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -41,6 +42,8 @@ const figmaScaleEasing = (value: number) => {
 };
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
+const AnimatedBlur = Animated.createAnimatedComponent(FeGaussianBlur);
+const isWeb = Platform.OS === 'web';
 
 /**
  * The outlined Solid diamond that heads every rewards details sheet — cashback,
@@ -51,15 +54,30 @@ const AnimatedPath = Animated.createAnimatedComponent(Path);
  * Remount it to replay the animation — the sheets bump an `animationSession`
  * key each time they open.
  */
-const RewardsDiamondIcon = ({ loop = false }: { loop?: boolean }) => {
+const RewardsDiamondIcon = ({
+  loop = false,
+  variant,
+}: {
+  loop?: boolean;
+  variant?: 'cashback-bands';
+}) => {
   const reduceMotion = useReducedMotion();
-  const diamondPath = loop ? CATEGORY_DIAMOND_PATH : DIAMOND_PATH;
-  const slashPath = loop ? CATEGORY_SLASH_PATH : SLASH_PATH;
-  const diamondTransform = loop ? 'translate(8 8.7)' : undefined;
-  const slashTransform = loop ? 'translate(24.5155 15.32)' : undefined;
+  const isCashbackBands = variant === 'cashback-bands';
+  const timelineDuration = isCashbackBands ? 3200 : 2000;
+  const usesCategoryTimeline = loop || isCashbackBands;
+  const repeatCount = loop ? -1 : 1;
+  const diamondPath = usesCategoryTimeline ? CATEGORY_DIAMOND_PATH : DIAMOND_PATH;
+  const slashPath = usesCategoryTimeline ? CATEGORY_SLASH_PATH : SLASH_PATH;
+  const diamondTransform = loop && !isCashbackBands ? 'translate(8 8.7)' : undefined;
+  const slashTransform = isCashbackBands
+    ? 'translate(16.47 6.61)'
+    : loop
+      ? 'translate(24.5155 15.32)'
+      : undefined;
   const opacity = useSharedValue(0);
   const scale = useSharedValue(0.92);
   const glowOpacity = useSharedValue(0);
+  const glowBlur = useSharedValue(1);
   const slashProgress = useSharedValue(0);
 
   useEffect(() => {
@@ -75,44 +93,56 @@ const RewardsDiamondIcon = ({ loop = false }: { loop?: boolean }) => {
     glowOpacity.value = 0;
     slashProgress.value = 0;
 
-    if (loop) {
+    if (usesCategoryTimeline) {
       const easeOut = Easing.bezier(0, 0, 0.58, 1);
       const easeInOut = Easing.bezier(0.42, 0, 0.58, 1);
-      // All four tracks share the two-second loop exported by Figma.
+      // Keep each track on the same Figma timeline.
       opacity.value = withRepeat(
         withSequence(
           withTiming(0, { duration: 0 }),
           withDelay(80, withTiming(1, { duration: 440, easing: easeOut })),
-          withDelay(1480, withTiming(1, { duration: 0 })),
+          withDelay(timelineDuration - 520, withTiming(1, { duration: 0 })),
         ),
-        -1,
+        repeatCount,
       );
       scale.value = withRepeat(
         withSequence(
           withTiming(0.92, { duration: 0 }),
           withDelay(80, withTiming(1, { duration: 870, easing: figmaScaleEasing })),
-          withDelay(1050, withTiming(1, { duration: 0 })),
+          withDelay(timelineDuration - 950, withTiming(1, { duration: 0 })),
         ),
-        -1,
+        repeatCount,
       );
       glowOpacity.value = withRepeat(
         withSequence(
           withTiming(0, { duration: 0 }),
           withDelay(620, withTiming(0.5, { duration: 380, easing: easeOut })),
           withTiming(0, { duration: 600, easing: easeInOut }),
-          withDelay(400, withTiming(0, { duration: 0 })),
+          withDelay(timelineDuration - 1600, withTiming(0, { duration: 0 })),
         ),
-        -1,
+        repeatCount,
       );
       slashProgress.value = withRepeat(
         withSequence(
           withTiming(0, { duration: 0 }),
           withDelay(520, withTiming(1, { duration: 420, easing: easeOut })),
-          withDelay(1060, withTiming(1, { duration: 0 })),
+          withDelay(timelineDuration - 940, withTiming(1, { duration: 0 })),
         ),
-        -1,
+        repeatCount,
       );
+      if (isCashbackBands) {
+        glowBlur.value = withRepeat(
+          withSequence(
+            withTiming(1, { duration: 0 }),
+            withDelay(620, withTiming(11, { duration: 380, easing: easeOut })),
+            withTiming(5, { duration: 600, easing: easeInOut }),
+            withDelay(timelineDuration - 1600, withTiming(5, { duration: 0 })),
+          ),
+          repeatCount,
+        );
+      }
       return () => {
+        cancelAnimation(glowBlur);
         cancelAnimation(opacity);
         cancelAnimation(scale);
         cancelAnimation(glowOpacity);
@@ -142,7 +172,18 @@ const RewardsDiamondIcon = ({ loop = false }: { loop?: boolean }) => {
       520,
       withTiming(1, { duration: 420, easing: Easing.out(Easing.cubic) }),
     );
-  }, [glowOpacity, opacity, scale, slashProgress, loop, reduceMotion]);
+  }, [
+    glowBlur,
+    glowOpacity,
+    isCashbackBands,
+    timelineDuration,
+    opacity,
+    reduceMotion,
+    repeatCount,
+    scale,
+    usesCategoryTimeline,
+    slashProgress,
+  ]);
 
   const wrapperStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
@@ -151,23 +192,44 @@ const RewardsDiamondIcon = ({ loop = false }: { loop?: boolean }) => {
   const glowProps = useAnimatedProps(() => ({
     strokeOpacity: glowOpacity.value,
   }));
+  const blurProps = useAnimatedProps<{
+    stdDeviation?: number;
+    stdDeviationX?: number;
+    stdDeviationY?: number;
+  }>(() =>
+    isWeb
+      ? { stdDeviation: glowBlur.value }
+      : { stdDeviationX: glowBlur.value, stdDeviationY: glowBlur.value },
+  );
   const slashProps = useAnimatedProps(() => ({
     opacity: slashProgress.value === 0 ? 0 : 1,
     strokeDasharray: `${slashProgress.value * SLASH_LENGTH} ${SLASH_LENGTH}`,
   }));
 
   return (
-    <Animated.View style={wrapperStyle}>
+    <Animated.View
+      style={[wrapperStyle, isCashbackBands && { width: 83.0913, height: 65.8851 }]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
       <Svg
-        width={101.091}
-        height={87}
-        viewBox="0 0 101.091 87"
+        width={isCashbackBands ? 85.0913 : 101.091}
+        height={isCashbackBands ? 67.8851 : 87}
+        viewBox={isCashbackBands ? '0 0 85.0913 67.8851' : '0 0 101.091 87'}
         fill="none"
-        style={{ overflow: 'visible' }}
+        style={
+          isCashbackBands
+            ? { position: 'absolute', top: -1, left: -1, overflow: 'visible' }
+            : { overflow: 'visible' }
+        }
       >
         <Defs>
           <Filter id="diamondGlow" x="-40%" y="-40%" width="180%" height="180%">
-            <FeGaussianBlur stdDeviation={11} />
+            {isCashbackBands ? (
+              <AnimatedBlur animatedProps={blurProps} />
+            ) : (
+              <FeGaussianBlur stdDeviation={11} />
+            )}
           </Filter>
           <Filter id="slashGlow" x="-40%" y="-40%" width="180%" height="180%">
             <FeGaussianBlur stdDeviation={4} />

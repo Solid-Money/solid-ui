@@ -9,6 +9,9 @@ import { DigitalWalletType } from '@/constants/digital-wallet';
  */
 export const CARD_INFO_SCREEN = 'card-info';
 
+/** Identifies a Credit page opened from the Spend mode drawer on Home. */
+export const CREDIT_SOURCE_SPEND_MODE = 'spend-mode';
+
 /**
  * Name of the query param that, alongside `screen=card-info`, opens the
  * "Add to Wallet" guide on the card details pane with the right tab selected —
@@ -39,13 +42,7 @@ type Path = {
   /** Spending by month and category, opened from the Activity summary card. */
   ACTIVITY_INSIGHTS: Href;
   DEPOSIT: Href;
-  /**
-   * @deprecated Not a page any more — `/card` is a redirect shim that branches on
-   * card status (details / activate / country selection) so old deep links keep
-   * working. New navigation should name the destination directly:
-   * `CARD_COUNTRY_SELECTION` to start onboarding, `CARD_ACTIVATE` to resume
-   * issuance, `CARD_DETAILS` for an existing card.
-   */
+  /** The Card tab landing page. */
   CARD: Href;
   USER_KYC_INFO: Href;
   BANK_TRANSFER: Href;
@@ -77,9 +74,29 @@ type Path = {
    */
   CARD_3DS: Href;
   CARD_MAIN_CURRENCY: Href;
+  /** The credit page: total borrowed, loan statuses, available spending, collateral and interest. */
+  CARD_CREDIT: Href;
+  CARD_ASSETS: Href;
+  CARD_LOAN_SAFETY: Href;
+  /** The order a Wirex card spends balances in, from "Edit order" on Card assets. */
+  CARD_SPEND_ORDER: Href;
+  /** The order a Wirex card locks collateral in, from "Edit order" on the Credit panel. */
+  CARD_COLLATERAL_ORDER: Href;
   CARD_ACTIVATE: Href;
+  /**
+   * Rain sunset: a Rain cardholder's move to their new (Wirex) card — the
+   * "Get your new Solid card" screen, then the Wirex verification and issuance.
+   */
+  CARD_NEW_CARD: Href;
+  /** Rain sunset: withdraw the whole balance on a closing card to the wallet. */
+  CARD_CLOSING_WITHDRAW: Href;
+  CARD_QUESTIONNAIRE: Href;
+  /** Rain sunset: the card the sunset closed, for a holder with no new card to go to. */
+  CARD_CLOSED: Href;
   CARD_COUNTRY_SELECTION: Href;
   EARN: Href;
+  /** Every stock and stock yield, from See all under Earn's Stocks. */
+  EARN_STOCKS: Href;
   SETTINGS: Href;
   NOTIFICATIONS: Href;
   PASSKEY_NOT_SUPPORTED: Href;
@@ -101,12 +118,20 @@ type Path = {
   AI_API: Href;
   AI_API_KEY: Href;
   AI_API_SETUP: Href;
+  /** The cashback asset picker (T-505), for users the server gives it to. */
+  CASHBACK_ASSET: Href;
+  /** Your rewards (T-506): what is ready to claim, per asset, and what is pending. */
+  CASHBACK_REWARDS: Href;
+  /** Every cashback and referral reward, with its status. */
+  CASHBACK_REWARDS_HISTORY: Href;
+  /** The cashback asset picker, once, in card onboarding. */
+  CARD_CASHBACK_ASSET: Href;
+  /** The cashback asset picker, from its row in Settings. */
+  SETTINGS_CASHBACK_ASSET: Href;
   OVERVIEW: Href;
   /**
    * @deprecated Same story as `CARD` — `/card-onboard` served the standalone card
-   * waitlist page and is now a shim that hands off to `/card`. Name a real
-   * destination instead: `CARD_COUNTRY_SELECTION`, `CARD_ACTIVATE` or
-   * `CARD_DETAILS`.
+   * waitlist page and is now a shim that resumes the current setup flow.
    */
   CARD_WAITLIST: Href;
   CARD_WAITLIST_SUCCESS: Href;
@@ -156,9 +181,19 @@ export const path: Path = {
   CARD_PENDING: '/card/pending' as Href,
   CARD_3DS: '/card/3ds' as Href,
   CARD_MAIN_CURRENCY: '/card/main-currency' as Href,
+  CARD_CREDIT: '/card/credit' as Href,
+  CARD_ASSETS: '/card/assets' as Href,
+  CARD_LOAN_SAFETY: '/card/credit/loan-safety' as Href,
+  CARD_SPEND_ORDER: '/card/spend-order' as Href,
+  CARD_COLLATERAL_ORDER: '/card/collateral-order' as Href,
   CARD_ACTIVATE: '/card/activate',
+  CARD_NEW_CARD: '/card/new-card' as Href,
+  CARD_CLOSING_WITHDRAW: '/card/closing-withdraw' as Href,
+  CARD_QUESTIONNAIRE: '/card/questionnaire' as Href,
+  CARD_CLOSED: '/card/closed' as Href,
   CARD_COUNTRY_SELECTION: '/card-onboard/country_selection',
   EARN: '/earn',
+  EARN_STOCKS: '/earn/stocks' as Href,
   SETTINGS: '/settings',
   NOTIFICATIONS: '/notifications',
   PASSKEY_NOT_SUPPORTED: '/passkey-not-supported',
@@ -176,6 +211,12 @@ export const path: Path = {
   // The new key, shown once. Never carries the key itself — see useAiApiRevealStore.
   AI_API_KEY: '/rewards/ai-api-key' as Href,
   AI_API_SETUP: '/rewards/ai-api-setup' as Href,
+  // The cashback asset picker (T-505), for users the server gives it to.
+  CASHBACK_ASSET: '/rewards/cashback-asset' as Href,
+  CASHBACK_REWARDS: '/rewards/cashback-rewards' as Href,
+  CASHBACK_REWARDS_HISTORY: '/rewards/cashback-rewards-history' as Href,
+  CARD_CASHBACK_ASSET: '/card/cashback-asset' as Href,
+  SETTINGS_CASHBACK_ASSET: '/settings/cashback-asset' as Href,
   OVERVIEW: '/overview',
   CARD_WAITLIST: '/card-onboard',
   CARD_WAITLIST_SUCCESS: '/card-onboard/success',
@@ -282,3 +323,6 @@ export const cardThreeDsRequestPath = (
     // Expo Router's generated route types are rebuilt when the dev server
     // starts, so a route added in the same change is not in them yet.
   }) as unknown as Href;
+
+/** A stock's page (`/earn/stocks/AAPL`): its token and its yield, together. */
+export const stockPagePath = (ticker: string): Href => `/earn/stocks/${ticker}` as Href;

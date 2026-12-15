@@ -9,7 +9,12 @@ import { cn, formatNumber } from '@/lib/utils';
 
 import CashbackDetailsSheet from './CashbackDetailsSheet';
 import SubscriptionCashbackSheet from './SubscriptionCashbackSheet';
-import { chunkIntoRows, resolveTierBenefitKeys, type TierBenefitKey } from './tierBenefitCards';
+import {
+  cashbackBenefitDescription,
+  chunkIntoRows,
+  resolveTierBenefitKeys,
+  type TierBenefitKey,
+} from './tierBenefitCards';
 import { CashbackIcon, ReferralsIcon, SubscriptionIcon, YieldBoostIcon } from './tierBenefitIcons';
 import YieldBoostSheet from './YieldBoostSheet';
 
@@ -70,7 +75,7 @@ interface TierBenefitsGridProps extends CashbackDetailsData, YieldBoostData {
   onReferralsPress: () => void;
   onUpgradeSubscriptionTier: (tier: RewardsTier.PRIME | RewardsTier.ULTRA) => void;
   /**
-   * The AI API card, full width above the grid. Left out for anyone the AI
+   * The AI API card, full width below the grid. Left out for anyone the AI
    * API is not open to.
    */
   aiApi?: { cashbackRate: number; isNew: boolean; onPress: () => void };
@@ -111,7 +116,7 @@ const TierBenefitsGrid = ({
         trigger={
           <BenefitCard
             title={`${formatNumber(cashbackData.cashbackRate || 0, 2, 0)}% Cashback`}
-            description="On every purchase"
+            description={cashbackBenefitDescription(cashbackData)}
             icon={<CashbackIcon />}
           />
         }
@@ -135,7 +140,7 @@ const TierBenefitsGrid = ({
         trigger={
           <BenefitCard
             title={`+${formatNumber(yieldBoostPercentage || 0, 2, 0)}% Yield Boost`}
-            description="On your savings"
+            description="On your Earn balance"
             icon={<YieldBoostIcon />}
           />
         }
@@ -173,13 +178,13 @@ const TierBenefitsGrid = ({
   return (
     <View className="gap-[15px] px-4">
       <Text className="text-base text-white/50">Your tier benefits</Text>
-      {aiApi ? <AiApiBenefitCard {...aiApi} /> : null}
       {rows.map((row, index) => (
         <View key={index} className="flex-row gap-[15px]">
           {row}
           {row.length === 1 ? <View className="flex-1" /> : null}
         </View>
       ))}
+      {aiApi ? <AiApiBenefitCard {...aiApi} /> : null}
     </View>
   );
 };

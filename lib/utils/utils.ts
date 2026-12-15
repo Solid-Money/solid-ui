@@ -6,6 +6,8 @@ import { twMerge } from 'tailwind-merge';
 import { Address, keccak256, toHex, zeroAddress } from 'viem';
 
 import { getUsdcAddress } from '@/constants/bridge';
+import { getStockVaultByShareAddress } from '@/constants/stockVaults';
+import { setAlchemyAuthPreflight } from '@/lib/alchemyAuth';
 import { refreshToken, setAuthPreflight } from '@/lib/api';
 import {
   ADDRESSES,
@@ -14,6 +16,8 @@ import {
   EXPO_PUBLIC_RAIN_CARD_DEPOSIT_TOKEN_SYMBOL,
 } from '@/lib/config';
 import { readAccountSuspended } from '@/lib/errors/accountSuspended';
+import { noteAuthRefresh } from '@/lib/telemetry/authTiming';
+import { perfNow } from '@/lib/telemetry/perfClock';
 import { AuthTokens, CardProvider, CardResponse, RainContractResponseDto, User } from '@/lib/types';
 import { useUserStore } from '@/store/useUserStore';
 
@@ -216,6 +220,7 @@ export const refreshSessionTokens = async (): Promise<void> => {
     const isNative = Platform.OS === 'ios' || Platform.OS === 'android';
     // Read in the same tick as refreshToken() reads the token it sends.
     const sender = isNative ? refreshingAccount() : null;
+    const startedAt = perfNow();
     refreshTokenPromise = refreshToken()
       .then(async response => {
         const data: { tokens: AuthTokens } = await response.json();
@@ -231,6 +236,11 @@ export const refreshSessionTokens = async (): Promise<void> => {
       .finally(() => {
         refreshTokenPromise = null;
       });
+    // How long launches and returns to the app waited on the session (lib/homeLoadTiming).
+    refreshTokenPromise.then(
+      () => noteAuthRefresh(startedAt, true),
+      () => noteAuthRefresh(startedAt, false),
+    );
   } else {
     console.warn('[TokenRefresh] Reusing in-flight token refresh');
   }
@@ -336,6 +346,8 @@ export const ensureFreshAccessToken = async (): Promise<void> => {
 // from here because lib/api.ts can't import this module (this one imports it).
 // Optional call: test suites that mock lib/api don't provide it.
 setAuthPreflight?.(ensureFreshAccessToken);
+// And so does the Alchemy token request, before it is sent.
+setAlchemyAuthPreflight?.(ensureFreshAccessToken);
 
 /**
  * Ends the session as suspended when `error` is the backend's suspension
@@ -462,7 +474,7 @@ export const isSoFUSEToken = (contractAddress: string): boolean => {
   return contractAddress.toLowerCase() === ADDRESSES.fuse.fuseVault.toLowerCase();
 };
 
-/** soUSD on Base, where withdrawals bridge to once the vault moved off Ethereum. */
+/** soUSD on Base: deposits made on Base keep their shares there, where the card spends them. */
 export const isSoUSDBase = (contractAddress: string): boolean => {
   if (!contractAddress || ADDRESSES.base.vault === zeroAddress) return false;
   return contractAddress.toLowerCase() === ADDRESSES.base.vault.toLowerCase();
@@ -485,8 +497,16 @@ export const isSoETHFuse = (contractAddress: string): boolean => {
   return contractAddress.toLowerCase() === ADDRESSES.fuse.soEthVault.toLowerCase();
 };
 
+/** soETH on Base: Base deposits and Ethereum deposits mint here, and the card spends it. */
+export const isSoETHBase = (contractAddress: string): boolean => {
+  if (!contractAddress || ADDRESSES.base.soEthVault === zeroAddress) return false;
+  return contractAddress.toLowerCase() === ADDRESSES.base.soEthVault.toLowerCase();
+};
+
 export const isSoETHToken = (contractAddress: string): boolean => {
-  return isSoETHEthereum(contractAddress) || isSoETHFuse(contractAddress);
+  return (
+    isSoETHEthereum(contractAddress) || isSoETHFuse(contractAddress) || isSoETHBase(contractAddress)
+  );
 };
 
 /**
@@ -501,15 +521,17 @@ export const isSoEURCToken = (contractAddress: string): boolean => {
 
 /**
  * Vault tokens excluded from the home WalletCard total (soUSD + soFUSE + soETH +
- * soEURC). The USD shares are counted by Savings instead, so including them would
- * count them twice; soEURC is held in EUR and never enters a USD total at all.
+ * soEURC + the stock vault shares). The USD shares are counted by Savings instead,
+ * so including them would count them twice; soEURC is held in EUR and never enters
+ * a USD total at all.
  */
 export const isWalletCardExcludedToken = (contractAddress: string): boolean => {
   return (
     isSoUSDToken(contractAddress) ||
     isSoFUSEToken(contractAddress) ||
     isSoETHToken(contractAddress) ||
-    isSoEURCToken(contractAddress)
+    isSoEURCToken(contractAddress) ||
+    !!getStockVaultByShareAddress(contractAddress)
   );
 };
 

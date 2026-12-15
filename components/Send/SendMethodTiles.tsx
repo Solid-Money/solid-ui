@@ -1,16 +1,20 @@
 import { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 import { Image } from 'expo-image';
 
+import { QR_PAY_RAILS, RailFlag } from '@/components/Send/QrPay/QrPayRail';
 import { Text } from '@/components/ui/text';
 import { SEND_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useCashoutEntry } from '@/hooks/useCashout';
 import { useHasFeature } from '@/hooks/useFeatureAccess';
+import { useQrPayEntry } from '@/hooks/useQrPay';
 import { useTransfiCountryAvailability } from '@/hooks/useTransfiCountryAvailability';
 import { track } from '@/lib/analytics';
 import { getAsset } from '@/lib/assets';
+import { QR_PAY_RAILS_LINE } from '@/lib/transfiErrors';
 import { useCashoutStore } from '@/store/useCashoutStore';
+import { useQrPayStore } from '@/store/useQrPayStore';
 import { useSendStore } from '@/store/useSendStore';
 
 const ICONS = {
@@ -24,6 +28,23 @@ const ICONS = {
 };
 
 const SHOW_ADDITIONAL_METHODS = false;
+
+/** The four rails' flags, overlapping like the other tiles' icons. */
+function RailFlagStack() {
+  return (
+    <View className="flex-row items-center">
+      {QR_PAY_RAILS.map(({ currency }, index) => (
+        <View
+          key={currency}
+          className="overflow-hidden rounded-full border-[2.5px] border-card"
+          style={{ marginLeft: index ? -8 : 0 }}
+        >
+          <RailFlag currency={currency} size={25} />
+        </View>
+      ))}
+    </View>
+  );
+}
 
 function IconStack({ icons }: { icons: (keyof typeof ICONS)[] }) {
   return (
@@ -120,6 +141,11 @@ export function SendMethodTiles() {
   const { isAvailable, isResolving } = useTransfiCountryAvailability();
   const { startCashout, isChecking } = useCashoutEntry();
   const resetCashout = useCashoutStore(state => state.reset);
+  // Scan to Pay needs the camera, so it is a phone feature; whitelist-only
+  // while TransFi's QR payouts are new.
+  const hasQrPay = useHasFeature('qrPay') && Platform.OS !== 'web';
+  const { startQrPay, isChecking: isCheckingQrPay } = useQrPayEntry();
+  const resetQrPay = useQrPayStore(state => state.reset);
 
   return (
     <View className="gap-4">
@@ -148,6 +174,23 @@ export function SendMethodTiles() {
           />
         )}
       </View>
+      {hasQrPay && (
+        <View className="flex-row items-stretch">
+          <MethodTile
+            title="Scan to pay"
+            description={`Pay shops with a ${QR_PAY_RAILS_LINE} code`}
+            badge="New"
+            icons={<RailFlagStack />}
+            disabled={!isAvailable}
+            hint={!isAvailable ? 'Scan to Pay is not available in your country.' : undefined}
+            loading={isCheckingQrPay || isResolving}
+            onPress={() => {
+              resetQrPay();
+              void startQrPay('tile');
+            }}
+          />
+        </View>
+      )}
       {SHOW_ADDITIONAL_METHODS && (
         <View className="flex-row items-stretch gap-3">
           <MethodTile

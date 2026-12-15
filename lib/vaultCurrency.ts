@@ -4,12 +4,11 @@ import { CURRENCY_SYMBOLS } from '@/lib/utils/cardHelpers';
 /**
  * The currency a savings vault is shown in.
  *
- * Every vault is valued in USD except soEURC, which is held and shown in EUR and is
- * never converted into a USD total — not the home headline, not
- * `useTotalSavingsUSD`, not the portfolio. Adding it would need a live EUR/USD
- * rate, and one that failed or went stale would silently mis-state the most
- * important number on screen; `balanceTotals.ts` keeps the Wirex EUR balance out
- * of the headline for the same reason.
+ * Every vault is valued in USD except soEURC, which is held and shown in EUR. Its
+ * dollar value (EURC's USD price) does count in the portfolio's totals — the home
+ * headline, total assets, the Earn headline — and a missing price flags those totals
+ * incomplete rather than counting it at $0 (`usePortfolio`). `useTotalSavingsUSD`'s
+ * own USD figures still leave it out.
  *
  * A leaf module (no `lib/utils` barrel, no assets) so pure tests can import it.
  */

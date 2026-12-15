@@ -1,5 +1,7 @@
 import { toUserError } from '@/lib/errors/classify';
 import { showError, showErrorToast } from '@/lib/errors/index';
+import { isPortfolioQuery } from '@/lib/portfolioHealth';
+import { devLog } from '@/lib/telemetry/devLog';
 
 import type { Mutation, Query } from '@tanstack/react-query';
 
@@ -23,6 +25,16 @@ const toastedQueries = new Set<string>();
  * repeat it.
  */
 export const handleQueryError = (error: unknown, query: Query<unknown, unknown, unknown>) => {
+  // Balance reads never toast: the figures already on screen stay, the read is retried quietly
+  // (lib/portfolioHealth), and the failure is kept for developers only.
+  if (isPortfolioQuery(query)) {
+    devLog.breadcrumb('query', 'Balance read failed', {
+      family: String(query.queryKey[0]),
+      hadData: query.state.data !== undefined,
+      error: error instanceof Error ? `${error.name}: ${error.message}`.slice(0, 200) : undefined,
+    });
+    return;
+  }
   if (query.state.data === undefined || query.meta?.errorToast === false) return;
   if (toastedQueries.has(query.queryHash)) return;
 

@@ -1,8 +1,12 @@
 import {
+  ADD_REFERRER_WINDOW_DAYS,
+  addReferrerCaption,
+  addReferrerDeadline,
   asFriendProgressLine,
   asFriendReversedLine,
   bigSpenderStepLine,
   capProgress,
+  cardBonusPhrase,
   closedNote,
   debtLine,
   formatPayoutDay,
@@ -90,6 +94,21 @@ describe('formatting', () => {
     expect(formatUsdShort(1820)).toBe('$1,820');
     expect(formatRate(0.01)).toBe('1%');
     expect(formatRate(0.015)).toBe('1.5%');
+  });
+
+  it('names a card bonus with the article its amount is read with', () => {
+    expect(cardBonusPhrase(10)).toBe('a $10 card bonus');
+    expect(cardBonusPhrase(100)).toBe('a $100 card bonus');
+    expect(cardBonusPhrase(1800)).toBe('a $1,800 card bonus');
+    // Eight, eleven and eighteen start with a vowel sound.
+    expect(cardBonusPhrase(8)).toBe('an $8 card bonus');
+    expect(cardBonusPhrase(11)).toBe('an $11 card bonus');
+    expect(cardBonusPhrase(18)).toBe('an $18 card bonus');
+    expect(cardBonusPhrase(80)).toBe('an $80 card bonus');
+    expect(cardBonusPhrase(850)).toBe('an $850 card bonus');
+    expect(cardBonusPhrase(18000)).toBe('an $18,000 card bonus');
+    // "One hundred ten", not "eleven".
+    expect(cardBonusPhrase(110)).toBe('a $110 card bonus');
   });
 
   it('formats the payout day', () => {
@@ -494,7 +513,7 @@ describe('asFriendProgressLine', () => {
         terms,
         NOW,
       ),
-    ).toBe('Spend $54 more at 2 more shops in 9 days to get $10 card credit');
+    ).toBe('Spend $54 more at 2 more shops in 9 days to get a $10 card bonus');
   });
 
   it('stays quiet once the bonus is earned or out of reach', () => {
@@ -539,5 +558,45 @@ describe('debtLine', () => {
   it('never shows a date', () => {
     const line = debtLine({ remainingUsd: 10, reversedCount: 1 }) ?? '';
     expect(line).not.toMatch(/\d{4}|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|day/);
+  });
+});
+
+describe('addReferrerDeadline', () => {
+  const signedUp = '2026-10-25T12:00:00Z';
+  const at = (days: number) => Date.parse(signedUp) + days * 24 * 60 * 60 * 1000;
+
+  it('gives the end of the window to a new user without a referrer', () => {
+    const deadline = addReferrerDeadline({ createdAt: signedUp, hasReferrer: false }, at(3));
+    expect(deadline?.toISOString()).toBe('2026-11-01T12:00:00.000Z');
+    expect(ADD_REFERRER_WINDOW_DAYS).toBe(7);
+  });
+
+  it('is open until the last moment of the window and closed from then on', () => {
+    const input = { createdAt: signedUp, hasReferrer: false };
+    expect(addReferrerDeadline(input, at(7) - 1)).not.toBeNull();
+    expect(addReferrerDeadline(input, at(7))).toBeNull();
+    expect(addReferrerDeadline(input, at(30))).toBeNull();
+  });
+
+  it('is closed to someone who already has a referrer', () => {
+    expect(addReferrerDeadline({ createdAt: signedUp, hasReferrer: true }, at(1))).toBeNull();
+  });
+
+  it('is closed when the sign-up date is missing or unreadable', () => {
+    expect(addReferrerDeadline({ createdAt: undefined, hasReferrer: false }, at(1))).toBeNull();
+    expect(addReferrerDeadline({ createdAt: null, hasReferrer: false }, at(1))).toBeNull();
+    expect(addReferrerDeadline({ createdAt: 'not a date', hasReferrer: false }, at(1))).toBeNull();
+  });
+
+  it('accepts a Date as the sign-up date', () => {
+    const input = { createdAt: new Date(signedUp), hasReferrer: false };
+    expect(addReferrerDeadline(input, at(6))).not.toBeNull();
+  });
+
+  it('words the caption with the last day', () => {
+    // Local midday on 1 Nov is 1 Nov in every time zone.
+    expect(addReferrerCaption(new Date(2026, 10, 1, 12))).toBe(
+      'Invited by a friend? Enter their code by 1 Nov.',
+    );
   });
 });

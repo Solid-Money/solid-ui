@@ -1,6 +1,7 @@
 import React from 'react';
 
 import EarnView, { type EarnProduct } from '@/components/Earn/EarnView';
+import GreenStatsCard from '@/components/GreenStatsCard';
 import { VaultType } from '@/lib/types';
 
 const { act, create } = jest.requireActual('react-test-renderer');
@@ -9,14 +10,14 @@ jest.mock('@/components/ui/skeleton', () => 'Skeleton');
 jest.mock('@/components/Earn/YieldIcon', () => 'YieldIcon');
 jest.mock('@/components/Savings/NewSavings/SavingsFundedActions', () => 'FundedActions');
 jest.mock('@/components/Savings/NewSavings/StartEarningButton', () => 'StartEarning');
+jest.mock('@/lib/wagmi', () => ({}));
 jest.mock('@/components/BalanceHeadline', () => ({
-  BalanceHeadline: ({ balance, label }: any) =>
-    jest.requireActual('react').createElement('Text', null, `${label} $${balance.toFixed(2)}`),
+  BalanceAmount: ({ balance }: { balance: number }) =>
+    jest.requireActual('react').createElement('Text', null, `$${balance.toFixed(2)}`),
 }));
 jest.mock('@/components/Earn/EarnChips', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    EarnChip: ({ label }: { label: string }) => createElement('Text', null, label),
     ApyTag: ({ apy, emptyLabel }: { apy?: number; emptyLabel?: string }) =>
       apy
         ? createElement('Text', null, `${apy.toFixed(1)}% APY`)
@@ -76,10 +77,42 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
+it('shows the two balances and Yield boost in one card above the tier banner', () => {
+  render({
+    uiRefresh: true,
+    total: 5.17,
+    totalEarned: 0,
+    past30: 0.02,
+    boost: React.createElement('Text', null, 'Yield boost'),
+    tierBanner: React.createElement('Text', null, 'Hold $35,000 to unlock Ultra'),
+  });
+
+  const summaryCard = root.root.findByType(GreenStatsCard);
+  expect(summaryCard.findByProps({ children: 'Yield boost' })).toBeDefined();
+  expect(summaryCard.findAllByProps({ children: 'Hold $35,000 to unlock Ultra' })).toHaveLength(0);
+  expect(textContent()).toContain(
+    'Total earned | $0.00 | Last 30 days | +$0.02 | Yield boost | Hold $35,000 to unlock Ultra | Yields',
+  );
+  expect(textContent()).not.toContain('Balances');
+  expect(textContent()).not.toContain('Interest added');
+  expect(root.root.findAllByType('FundedActions')).toHaveLength(0);
+});
+
+it('lists stock products in the Stocks section, not under Yields (Figma 30349:14250)', () => {
+  render({
+    products: [...funded, product(VaultType.AAPL)],
+    stocks: React.createElement('Text', null, 'Stocks section'),
+  });
+  const text = textContent();
+  expect(text).not.toContain('AAPL Yield');
+  expect(text).toContain('Stocks section');
+  expect(text).toContain('Stock prices can go up or down.');
+});
+
 it('shows what is in Earn, what it earned and each product (5d)', () => {
   render();
   const text = textContent();
-  expect(text).toContain('Total in Earn $2990.00');
+  expect(text).toContain('Total in Earn | $2990.00');
   expect(text).toContain('4.5% avg APY');
   expect(text).toContain('$104.20');
   expect(text).toContain('+$10.95');
@@ -106,7 +139,7 @@ it('invites a first deposit when nothing is in Earn (5e)', () => {
     products: empty,
   });
   const text = textContent();
-  expect(text).toContain('Total in Earn $0.00');
+  expect(text).toContain('Total in Earn | $0.00');
   expect(text).toContain('Up to 7.5% APY');
   expect(text).not.toContain('+$');
   expect(text).toContain('7.5% APY');
@@ -137,7 +170,7 @@ it('shows EUR Yield in euros at 0% APY', () => {
     ],
   });
   const text = textContent();
-  expect(text).toContain('Total in Earn $2990.00');
+  expect(text).toContain('Total in Earn | $2990.00');
   expect(text).toContain('€1,500.00');
   expect(text).toContain('1,500.00 soEURC');
   expect(text).toContain('0.0% APY');

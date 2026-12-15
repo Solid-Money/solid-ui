@@ -26,11 +26,13 @@ import type { CardBottomSheetProps } from './CardBottomSheet.types';
  */
 const CardBottomSheet = ({
   isOpen,
+  isSuspended = false,
   onOpenChange,
   designTop,
   designBottom,
   scrollable = false,
   stackBehavior,
+  fullBleed,
   children,
 }: CardBottomSheetProps) => {
   const insets = useSafeAreaInsets();
@@ -40,15 +42,54 @@ const CardBottomSheet = ({
   const [session, setSession] = useState(0);
 
   useEffect(() => {
-    if (isOpen) {
-      setSession(current => current + 1);
-      sheetRef.current?.present();
-    } else {
-      sheetRef.current?.dismiss();
-    }
+    if (isOpen) setSession(current => current + 1);
   }, [isOpen]);
 
-  const dismiss = useCallback(() => onOpenChange(false), [onOpenChange]);
+  const shouldPresent = isOpen && !isSuspended;
+  const wantsPresentation = useRef(false);
+  const isOpenRef = useRef(false);
+  const presentation = useRef<'idle' | 'presenting' | 'presented' | 'dismissing'>('idle');
+  const present = useCallback(() => {
+    if (presentation.current !== 'idle' || !sheetRef.current) return;
+    presentation.current = 'presenting';
+    sheetRef.current.present();
+  }, []);
+
+  const dismissIfHidden = useCallback(() => {
+    if (wantsPresentation.current || presentation.current !== 'presented') return;
+    presentation.current = 'dismissing';
+    sheetRef.current?.dismiss(isOpenRef.current ? { duration: 0 } : undefined);
+  }, []);
+
+  useEffect(() => {
+    wantsPresentation.current = shouldPresent;
+    isOpenRef.current = isOpen;
+    if (shouldPresent) present();
+    else dismissIfHidden();
+  }, [dismissIfHidden, isOpen, present, shouldPresent]);
+
+  const onSheetIndex = useCallback(
+    (index: number) => {
+      // present() queues the mount. Gorhom can dismiss only once opening has started.
+      if (index < 0 || presentation.current !== 'presenting') return;
+      presentation.current = 'presented';
+      dismissIfHidden();
+    },
+    [dismissIfHidden],
+  );
+
+  const dismiss = useCallback(() => {
+    const wasProgrammatic = presentation.current === 'dismissing';
+    presentation.current = 'idle';
+    if (wasProgrammatic) {
+      // Gorhom reports a programmatic dismissal asynchronously. If Back already
+      // restored focus, wait for the old portal to be removed before presenting.
+      if (wantsPresentation.current) present();
+      return;
+    }
+    onOpenChange(false);
+  }, [onOpenChange, present]);
+  const topPadding = fullBleed ? designTop : Math.max(designTop - SHEET_HANDLE_SPACE, 0);
 
   const renderBackdrop = useCallback(
     (props: React.ComponentProps<typeof BottomSheetBackdrop>) => (
@@ -69,16 +110,20 @@ const CardBottomSheet = ({
       stackBehavior={stackBehavior}
       enableDynamicSizing
       enablePanDownToClose
+      topInset={scrollable ? insets.top : undefined}
       // The repay step has a field. Without this the sheet stays lifted after the keyboard
       // is dismissed, floating over a gap where the keyboard used to be.
       keyboardBlurBehavior="restore"
+      onAnimate={(_, toIndex) => onSheetIndex(toIndex)}
+      onChange={onSheetIndex}
       onDismiss={dismiss}
       backdropComponent={renderBackdrop}
       backgroundStyle={{
-        backgroundColor: '#1C1C1C',
-        borderTopLeftRadius: 40,
-        borderTopRightRadius: 40,
+        backgroundColor: fullBleed?.backgroundColor ?? '#1C1C1C',
+        borderTopLeftRadius: fullBleed?.radius ?? 40,
+        borderTopRightRadius: fullBleed?.radius ?? 40,
       }}
+      handleComponent={fullBleed ? null : undefined}
       handleStyle={{ paddingBottom: 0, paddingTop: SHEET_HANDLE_PADDING }}
       handleIndicatorStyle={{
         backgroundColor: 'rgba(255,255,255,0.2)',
@@ -95,11 +140,11 @@ const CardBottomSheet = ({
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: designBottom + insets.bottom }}
         >
-          {children({ session, topPadding: Math.max(designTop - SHEET_HANDLE_SPACE, 0) })}
+          {children({ session, topPadding })}
         </BottomSheetScrollView>
       ) : (
         <BottomSheetView style={{ paddingBottom: designBottom + insets.bottom }}>
-          {children({ session, topPadding: Math.max(designTop - SHEET_HANDLE_SPACE, 0) })}
+          {children({ session, topPadding })}
         </BottomSheetView>
       )}
     </BottomSheetModal>

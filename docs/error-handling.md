@@ -128,7 +128,8 @@ Actions live in `lib/errors/actions.ts`:
 
 - **Money actions (failure sheet):** `move_to_card`, `card_deposit`,
   `card_withdraw`, `card_repay`, `credit_line`, `deposit`, `savings_deposit`,
-  `withdraw`, `send`, `swap`, `bridge`, `claim`, `agent_fund`, `rescue_token`.
+  `withdraw`, `send`, `swap`, `bridge`, `claim`, `agent_fund`, `rescue_token`,
+  `qr_pay` (Scan to Pay).
 - **Everything else (toast or inline):** `card_order`, `card_activate`,
   `card_reveal`, `card_settings`, `add_to_wallet`, `kyc`, `sign_in`, `sign_up`,
   `passkey`, `account`, `referral`, `subscription`, `load`, `refresh`,

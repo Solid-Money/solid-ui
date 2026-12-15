@@ -57,6 +57,7 @@ import { useTrackingTransparency } from '@/hooks/useTrackingTransparency';
 import { useTrackUserPlatform } from '@/hooks/useTrackUserPlatform';
 import { useWhatsNew } from '@/hooks/useWhatsNew';
 import { initAnalytics, track, trackScreen } from '@/lib/analytics';
+import { startBotProtection } from '@/lib/botProtection';
 import {
   EXPO_PUBLIC_ENVIRONMENT,
   EXPO_PUBLIC_SENTRY_DSN,
@@ -68,6 +69,8 @@ import {
   handleQueryError,
   handleQuerySuccess,
 } from '@/lib/errors/queryErrors';
+import { installHomeLoadTiming } from '@/lib/homeLoadTiming';
+import { guardHomeSnapshotOwner } from '@/lib/homeSnapshot';
 import { configureObserve, markAppInteractive, withObserve } from '@/lib/observe';
 import { pushNotificationData } from '@/lib/pushNotificationData';
 import {
@@ -77,6 +80,7 @@ import {
 } from '@/lib/queryPersistence';
 import { markStartup } from '@/lib/startupTiming';
 import { isSupportChatFocused, SUPPORT_PUSH_TYPE } from '@/lib/support/focus';
+import { installDevLog } from '@/lib/telemetry/devLogSink';
 import { installShownErrorReporter } from '@/lib/telemetry/installShownErrorReporter';
 import { installToastReporter } from '@/lib/telemetry/installToastReporter';
 import { setCurrentScreen } from '@/lib/telemetry/reportError';
@@ -179,6 +183,8 @@ configureObserve();
 installShownErrorReporter();
 installToastReporter();
 installSentryUserSync();
+// Developer-only diagnostics (lib/telemetry/devLog) go to GlitchTip and Amplitude from here on.
+installDevLog();
 
 export function ErrorBoundary(props: ErrorBoundaryProps) {
   return <AppErrorBoundary {...props} />;
@@ -214,11 +220,11 @@ SplashScreen.setOptions({
 // WhatsNew wrapper component - must be inside QueryClientProvider
 // since useWhatsNew uses React Query hooks.
 // Note: Only rendered when hasSelectedUser is true (see conditional render below)
-// Uses LazyWhatsNewModal to defer react-native-reanimated-carousel bundle
+// Uses LazyWhatsNewModal to keep both What's New formats out of the main bundle
 function WhatsNewWrapper() {
   const pathname = usePathname();
   const isHomeReady = useWhatsNewStore(state => state.isHomeReady);
-  const { whatsNew, isVisible, initialStep, closeWhatsNew } = useWhatsNew(
+  const { whatsNew, isVisible, initialStep, closeWhatsNew, abandonWhatsNew } = useWhatsNew(
     pathname === path.HOME && isHomeReady,
   );
 
@@ -230,8 +236,30 @@ function WhatsNewWrapper() {
       isOpen={isVisible}
       onClose={closeWhatsNew}
       initialStep={initialStep}
+      onFailed={abandonWhatsNew}
     />
   );
+}
+
+function WhatsNewRouteGate() {
+  const { notificationPermission } = useGlobalSearchParams();
+  return notificationPermission === 'open' ? null : <WhatsNewWrapper />;
+}
+
+function RouteTracking({ analyticsReady }: { analyticsReady: boolean }) {
+  const pathname = usePathname();
+  const params = useGlobalSearchParams();
+
+  useEffect(() => {
+    // Wait for the analytics SDK so the first page view has the configured endpoint.
+    if (analyticsReady) trackScreen(pathname, params);
+  }, [pathname, params, analyticsReady]);
+
+  useEffect(() => {
+    setCurrentScreen(pathname);
+  }, [pathname]);
+
+  return null;
 }
 
 // On native, React Query's focus and online managers have no default wiring:
@@ -275,10 +303,19 @@ export const queryClient = new QueryClient({
 restoreQueryCache(queryClient);
 persistQueryCache(queryClient);
 clearPersistedQueryCacheOnFatalError();
+// The last balances home showed, drawn while live ones load; dropped when the account changes.
+guardHomeSnapshotOwner();
+// Times how long home waits for balances on launches and returns to the app, and what it
+// waits on (lib/homeLoadTiming).
+installHomeLoadTiming(queryClient);
 
 // Start renewing an expired session now, while the bundle finishes loading, so
 // the first requests go out with a valid token instead of failing with 401.
 void ensureFreshAccessToken();
+
+// Start App Check now (native only; no token is fetched), so its App Attest /
+// Play Integrity provider is in place before sign-up or recovery asks for one.
+startBotProtection();
 
 function RootLayout() {
   const [appIsReady, setAppIsReady] = useState(false);
@@ -357,9 +394,6 @@ function RootLayout() {
       }).catch(e => console.warn('Error loading secondary fonts:', e));
     }
   }, [criticalFontsLoaded]);
-  const pathname = usePathname();
-  const params = useGlobalSearchParams();
-
   useEffect(() => {
     // Only run on Web and only in production
     if (Platform.OS === 'web' && isProduction) {
@@ -416,36 +450,13 @@ function RootLayout() {
     }
   }, [splashScreenHidden]);
 
-  // Track screen views on all platforms (web, iOS, Android)
-  // trackScreen() handles platform-specific routing internally:
-  // - Amplitude: tracks on all platforms
-  // - Firebase: tracks on web only
-  useEffect(() => {
-    // Wait until analytics is initialized before tracking screen views. On
-    // web the SDK has no proxy/serverUrl configured until init() runs, so an
-    // early Page Viewed would be queued and flushed to the wrong endpoint (or
-    // lost). Gating on analyticsReady also re-fires this effect once init
-    // completes, capturing the landing screen with full attribution context.
-    if (!analyticsReady) return;
-    trackScreen(pathname, params);
-  }, [pathname, params, analyticsReady]);
-
-  // Error reports carry the screen the user was on.
-  useEffect(() => {
-    setCurrentScreen(pathname);
-  }, [pathname]);
-
   useEffect(() => {
     if (fontError) {
       console.error('Error loading fonts:', fontError);
     }
   }, [fontError]);
 
-  if (!appIsReady || !criticalFontsLoaded) {
-    return null;
-  }
-
-  return (
+  const app = appIsReady && criticalFontsLoaded && (
     <SafeAreaProvider style={{ flex: 1 }}>
       {Platform.OS === 'android' && (
         <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
@@ -545,9 +556,7 @@ function RootLayout() {
                       </Stack>
                       <PortalHost />
                       <DeferredModalProviders />
-                      {hasSelectedUser && params.notificationPermission !== 'open' && (
-                        <WhatsNewWrapper />
-                      )}
+                      {hasSelectedUser && <WhatsNewRouteGate />}
                       {hasSelectedUser && Platform.OS !== 'web' && (
                         <>
                           <CashbackStoreReviewTrigger />
@@ -565,6 +574,13 @@ function RootLayout() {
         <AppToast />
       </TurnkeyProvider>
     </SafeAreaProvider>
+  );
+
+  return (
+    <>
+      <RouteTracking analyticsReady={analyticsReady} />
+      {app}
+    </>
   );
 }
 

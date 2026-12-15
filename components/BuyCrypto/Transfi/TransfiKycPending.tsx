@@ -3,7 +3,10 @@ import { ActivityIndicator, Platform, View } from 'react-native';
 import { openBrowserAsync } from 'expo-web-browser';
 import { ExternalLink, XCircle } from 'lucide-react-native';
 
-import { useBuyCryptoNavigation } from '@/components/BuyCrypto/Transfi/BuyCryptoNavigation';
+import {
+  useBuyCryptoKycFlow,
+  useBuyCryptoNavigation,
+} from '@/components/BuyCrypto/Transfi/BuyCryptoNavigation';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { DEPOSIT_MODAL } from '@/constants/modals';
@@ -11,7 +14,7 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useBuyCryptoKycRoute } from '@/hooks/useBuyCryptoKycRoute';
 import { useRetryTransfiKyc, useShareTransfiKyc, useTransfiStatus } from '@/hooks/useTransfi';
 import { track } from '@/lib/analytics';
-import { asTransfiError } from '@/lib/transfiErrors';
+import { asTransfiError, unsupportedCountryError } from '@/lib/transfiErrors';
 import { useTransfiStore } from '@/store/useTransfiStore';
 
 /**
@@ -37,9 +40,12 @@ const SLOW_VERIFICATION_MS = 45_000;
  */
 export const TransfiKycPending = () => {
   const setModal = useBuyCryptoNavigation();
+  const isCashout = useBuyCryptoKycFlow() === 'transfi_cashout';
   const setError = useTransfiStore(state => state.setError);
   const routeToKyc = useBuyCryptoKycRoute();
   const { data: status } = useTransfiStatus({ poll: true });
+  /** Set when TransFi won't serve the country the profile would be opened under. */
+  const unsupportedCountry = status?.unsupportedCountry;
   const { mutate: share, isPending: isSharing } = useShareTransfiKyc();
   const { mutateAsync: retryKyc, isPending: isRetrying } = useRetryTransfiKyc();
   const attemptsRef = useRef(0);
@@ -60,11 +66,23 @@ export const TransfiKycPending = () => {
     return () => clearTimeout(timer);
   }, []);
 
+  // A user just back from verification can turn out to live somewhere TransFi
+  // doesn't serve. Say so now, rather than firing a share that can only be
+  // refused or sending them round the identity flow again.
+  useEffect(() => {
+    if (!unsupportedCountry) return;
+    setError(
+      unsupportedCountryError(unsupportedCountry, isCashout),
+      DEPOSIT_MODAL.OPEN_BUY_CRYPTO_KYC_PENDING,
+    );
+    setModal(DEPOSIT_MODAL.OPEN_BUY_CRYPTO_ERROR);
+  }, [unsupportedCountry, isCashout, setError, setModal]);
+
   // If we can share but haven't succeeded yet (e.g. just returned from the
   // identity flow), fire it. Self-limiting: the effect only re-runs while the
   // status is still can_share, and we stop after MAX_SHARE_ATTEMPTS.
   useEffect(() => {
-    if (status?.status !== 'can_share' || isSharing) return;
+    if (status?.status !== 'can_share' || unsupportedCountry || isSharing) return;
     if (attemptsRef.current >= MAX_SHARE_ATTEMPTS) {
       setExhausted(true);
       return;
@@ -81,7 +99,7 @@ export const TransfiKycPending = () => {
         setModal(DEPOSIT_MODAL.OPEN_BUY_CRYPTO_ERROR);
       },
     });
-  }, [status?.status, isSharing, share, setError, setModal]);
+  }, [status?.status, unsupportedCountry, isSharing, share, setError, setModal]);
 
   useEffect(() => {
     if (status?.status === 'ready') {
@@ -101,10 +119,10 @@ export const TransfiKycPending = () => {
   // TransFi couldn't use the verification we shared — the user has to verify
   // again rather than wait on a decision that will never come.
   useEffect(() => {
-    if (status?.status === 'needs_kyc') {
+    if (status?.status === 'needs_kyc' && !unsupportedCountry) {
       void routeToKyc(status.kycProvider);
     }
-  }, [status?.status, status?.kycProvider, routeToKyc]);
+  }, [status?.status, status?.kycProvider, unsupportedCountry, routeToKyc]);
 
   const handleRetry = useCallback(() => {
     track(TRACKING_EVENTS.BUY_CRYPTO_KYC_RETRY_PRESSED);

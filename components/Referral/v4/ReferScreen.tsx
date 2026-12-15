@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
-import { Redirect, router } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Pressable, ScrollView, View } from 'react-native';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 
 import CardCreditSheet from '@/components/CardCredit/CardCreditSheet';
 import PageLayout from '@/components/PageLayout';
@@ -8,11 +8,13 @@ import ReferralHeroAnimation from '@/components/Referral/ReferralHeroAnimation';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
-import { useCardCredit } from '@/hooks/useCardCredit';
+import { usePoints } from '@/hooks/usePoints';
 import { useReferralV4Summary } from '@/hooks/useRewards';
 import useUser from '@/hooks/useUser';
 import { track } from '@/lib/analytics';
 import {
+  addReferrerCaption,
+  addReferrerDeadline,
   asFriendProgressLine,
   asFriendReversedLine,
   closedNote,
@@ -26,6 +28,7 @@ import {
   REVERSED_REASON,
 } from '@/lib/referral/referralV4';
 import { cn } from '@/lib/utils';
+import { usePointsStore } from '@/store/usePointsStore';
 
 import ReferAllRewardsSheet from './ReferAllRewardsSheet';
 import ReferRewardSheet from './ReferRewardSheet';
@@ -171,6 +174,25 @@ const AsFriendCard = ({ summary }: { summary: ReferralV4Summary }) => {
 };
 
 /**
+ * The way to add a friend's code after signing up without one. Only while it
+ * can still count: see `addReferrerDeadline`.
+ */
+const AddReferrerRow = ({ deadline }: { deadline: Date }) => (
+  <Pressable
+    onPress={() => router.push(path.ADD_REFERRER)}
+    accessibilityRole="button"
+    accessibilityLabel="Add a referrer"
+    className="mt-2 flex-row items-center gap-3 overflow-hidden rounded-[20px] bg-card px-4 py-[14px] active:opacity-80 web:hover:bg-card-hover"
+  >
+    <View className="min-w-0 flex-1 gap-0.5">
+      <Text className="text-[15px] font-medium text-white">Add a referrer</Text>
+      <Text className="text-[13px] text-white/50">{addReferrerCaption(deadline)}</Text>
+    </View>
+    <ReferIcon asset="images/referral-v4/chevron.svg" size={14} />
+  </Pressable>
+);
+
+/**
  * What the user has earned, first: this month and in total on its own card
  * (Figma 30229:14240), and once they have invites, the way into them on the
  * same card under a hairline (30305:14266).
@@ -202,16 +224,46 @@ const EarningsCard = ({
 export default function ReferScreen() {
   const { user } = useUser();
   const { data: summary, isLoading } = useReferralV4Summary();
+  const { points, isLoading: isPointsLoading } = usePoints();
   const [rewardSheet, setRewardSheet] = useState<ReferRewardKind | null>(null);
   const [isAllRewardsOpen, setIsAllRewardsOpen] = useState(false);
   const [isCardCreditOpen, setIsCardCreditOpen] = useState(false);
-  // Read once "How you earn" opens, the only way to the sheet that shows it,
-  // so it is usually in by the time that sheet opens.
-  const { data: cardCredit } = useCardCredit({ enabled: isAllRewardsOpen || isCardCreditOpen });
   const hasTrackedView = useRef(false);
 
   const isLive = isReferralV4Live(summary);
   const hasInvites = (summary?.friends.length ?? 0) > 0;
+
+  // New users without a referrer can still add one for a few days. Hidden
+  // while the referrer is being read, so it never shows to someone who has one.
+  const referrerAdded = usePointsStore(state => state.referrerAdded);
+  const hasReferrer = referrerAdded || !!points.userRefferer || !!summary?.asFriend;
+  // The time the window is checked against. It moves when the window ends and
+  // when the screen or the app comes back, so the entry goes away on time.
+  const [checkedAt, setCheckedAt] = useState(() => Date.now());
+  const addReferrerBy = useMemo(
+    () =>
+      isPointsLoading
+        ? null
+        : addReferrerDeadline({ createdAt: user?.createdAt, hasReferrer }, checkedAt),
+    [isPointsLoading, user?.createdAt, hasReferrer, checkedAt],
+  );
+  const addReferrerByMs = addReferrerBy?.getTime() ?? null;
+
+  useFocusEffect(useCallback(() => setCheckedAt(Date.now()), []));
+
+  useEffect(() => {
+    if (addReferrerByMs === null) return;
+    const recheck = () => setCheckedAt(Date.now());
+    const timer = setTimeout(recheck, Math.max(0, addReferrerByMs - Date.now()));
+    // Timers do not run while the app is in the background.
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') recheck();
+    });
+    return () => {
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [addReferrerByMs]);
 
   useEffect(() => {
     if (!isLive || hasTrackedView.current) return;
@@ -233,8 +285,9 @@ export default function ReferScreen() {
     [openReward],
   );
 
-  const openCardCreditFromList = useCallback(() => {
+  const openCardBonus = useCallback(() => {
     setIsAllRewardsOpen(false);
+    setRewardSheet(null);
     setIsCardCreditOpen(true);
   }, []);
 
@@ -355,6 +408,8 @@ export default function ReferScreen() {
                 onPress={openReward}
               />
             </View>
+
+            {addReferrerBy ? <AddReferrerRow deadline={addReferrerBy} /> : null}
           </View>
         </ScrollView>
 
@@ -368,20 +423,21 @@ export default function ReferScreen() {
         ) : null}
       </View>
 
-      {/* Before the sheets its rows open, so its close runs before their open. */}
+      {/* A sheet closes before the sheet its row opens. */}
       <ReferAllRewardsSheet
         isOpen={isAllRewardsOpen}
         onOpenChange={setIsAllRewardsOpen}
         terms={terms}
         onOpenReward={openRewardFromList}
-        onOpenCardCredit={openCardCreditFromList}
+        onOpenCardCredit={openCardBonus}
       />
-      <ReferRewardSheet kind={rewardSheet} onClose={() => setRewardSheet(null)} summary={summary} />
-      <CardCreditSheet
-        isOpen={isCardCreditOpen}
-        onOpenChange={setIsCardCreditOpen}
-        credit={cardCredit}
+      <ReferRewardSheet
+        kind={rewardSheet}
+        onClose={() => setRewardSheet(null)}
+        onOpenCardBonus={openCardBonus}
+        summary={summary}
       />
+      <CardCreditSheet isOpen={isCardCreditOpen} onOpenChange={setIsCardCreditOpen} />
     </PageLayout>
   );
 }

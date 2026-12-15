@@ -1,5 +1,6 @@
 /// <reference types="jest" />
 import {
+  cashbackBenefitDescription,
   chunkIntoRows,
   PREVIEW_BENEFIT_RATES,
   resolveTierBenefitKeys,
@@ -135,5 +136,36 @@ describe('chunkIntoRows', () => {
 
   it('handles the empty case', () => {
     expect(chunkIntoRows([])).toEqual([]);
+  });
+});
+
+describe('cashbackBenefitDescription', () => {
+  const bands = { limitLabel: '$1,000' };
+
+  it('says every purchase when nothing limits it', () => {
+    expect(cashbackBenefitDescription({})).toBe('On every purchase');
+  });
+
+  it('says the per-purchase limit, and from when while it has not started', () => {
+    expect(cashbackBenefitDescription({ purchaseLimit: { amountLabel: '$500' } })).toBe(
+      'On the first $500 of each purchase',
+    );
+    expect(
+      cashbackBenefitDescription({ purchaseLimit: { amountLabel: '€500', startsLabel: 'Dec 20' } }),
+    ).toBe('From Dec 20: first €500 of each purchase');
+  });
+
+  it('says the band, and the per-purchase limit beside it once it applies', () => {
+    expect(cashbackBenefitDescription({ bands })).toBe('On your first $1,000');
+    expect(cashbackBenefitDescription({ bands, purchaseLimit: { amountLabel: '$500' } })).toBe(
+      'On your first $1,000, $500 per purchase',
+    );
+    // No room for a date on the card: the sheet says it.
+    expect(
+      cashbackBenefitDescription({
+        bands,
+        purchaseLimit: { amountLabel: '$500', startsLabel: 'Dec 20' },
+      }),
+    ).toBe('On your first $1,000');
   });
 });

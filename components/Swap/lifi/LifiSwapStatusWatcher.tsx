@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { formatUnits } from 'viem';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useActivityActions } from '@/hooks/useActivityActions';
+import { CARD_SPEND_REGISTRATION_QUERY_KEY } from '@/hooks/useCardSpendRegistration';
 import useUser from '@/hooks/useUser';
 import { fetchLifiSwapStatus } from '@/lib/api/lifi-swap';
 import { TransactionStatus } from '@/lib/types';
@@ -28,6 +30,7 @@ function toActivityStatus(status: LifiSwapStatus): TransactionStatus | undefined
  * restart from the persisted list.
  */
 const LifiSwapStatusWatcher = () => {
+  const queryClient = useQueryClient();
   const { user } = useUser();
   const userId = user?.userId;
   const { updateActivity } = useActivityActions();
@@ -79,13 +82,24 @@ const LifiSwapStatusWatcher = () => {
           receivingTxLink: status.receivingTxLink,
           ...(delivered ? { toAmount: delivered } : {}),
           ...(status.receivingToken ? { toSymbol: status.receivingToken.symbol } : {}),
+          // Only unsettled swaps are polled, so this is stamped once: the
+          // moment the app learned of the outcome, which is what a balance
+          // read is checked against to know it can include the delivery.
+          ...(isLifiSwapSettled(status) ? { settledAt: Date.now() } : {}),
         });
 
         const activityStatus = toActivityStatus(status);
         if (activityStatus) {
+          if (swap.purpose === 'card_assets') {
+            void queryClient.invalidateQueries({ queryKey: ['tokenBalances'] });
+            void queryClient.invalidateQueries({ queryKey: ['balance'] });
+            void queryClient.invalidateQueries({ queryKey: [CARD_SPEND_REGISTRATION_QUERY_KEY] });
+          }
           updateActivity(swap.clientTxId, {
             status: activityStatus,
             metadata: {
+              inputToken: swap.fromSymbol,
+              inputAmount: swap.fromAmount,
               lifiStatus: status.status,
               lifiSubstatus: status.substatus,
               destinationTxHash: status.receivingTxHash,
@@ -115,7 +129,7 @@ const LifiSwapStatusWatcher = () => {
     tick();
     const interval = setInterval(tick, POLL_MS);
     return () => clearInterval(interval);
-  }, [pendingKey, userId, update, updateActivity]);
+  }, [pendingKey, userId, update, updateActivity, queryClient]);
 
   return null;
 };

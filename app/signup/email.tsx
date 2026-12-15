@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { ActivityIndicator, Platform, Pressable, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
@@ -18,8 +18,11 @@ import { Checkbox } from '@/components/ui/checkbox';
 import Input from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import {
+  BOT_CHECK_FAILED_CODE,
+  BOT_CHECK_FAILED_MESSAGE,
   EMAIL_DOMAIN_NOT_ALLOWED_CODE,
   EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE,
+  isRateLimitedError,
 } from '@/constants/errors';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
@@ -258,6 +261,7 @@ export default function SignupEmail() {
 
       const errorMessage = err?.message || err?.toString() || '';
       const isRateLimitError =
+        isRateLimitedError(err) ||
         errorMessage.includes('Max number of OTPs have been initiated') ||
         errorMessage.includes('please wait and try again') ||
         errorMessage.includes('Turnkey error 3');
@@ -265,6 +269,8 @@ export default function SignupEmail() {
       if (err?.code === EMAIL_DOMAIN_NOT_ALLOWED_CODE) {
         // Retrying this address can't succeed; another one can.
         setError(EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE);
+      } else if (err?.code === BOT_CHECK_FAILED_CODE) {
+        setError(BOT_CHECK_FAILED_MESSAGE);
       } else if (isRateLimitError) {
         setRateLimitError(
           'Too many verification codes requested. Please wait a few minutes before trying again.',
@@ -449,8 +455,15 @@ export default function SignupEmail() {
             <BackButton variant="header" onPress={handleBack} />
           </View>
 
-          {/* Content - flex between to push button to bottom */}
-          <View className="flex-1 justify-between px-6 pb-8">
+          {/* Content - flex between to push button to bottom. It scrolls: the
+              open invite field and the keyboard push the button below the
+              screen on most iPhones, and there was no way to reach it. */}
+          <ScrollView
+            className="flex-1"
+            contentContainerClassName="flex-grow justify-between gap-8 px-6 pb-8"
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+          >
             {/* Top section: Form content */}
             <View className="w-full">
               {/* Header */}
@@ -505,13 +518,6 @@ export default function SignupEmail() {
                 />
 
                 {inviteField}
-
-                {displayError ? (
-                  <View className="flex-row items-center gap-2">
-                    <InfoError />
-                    <Text className="text-sm text-red-400">{displayError}</Text>
-                  </View>
-                ) : null}
               </View>
             </View>
 
@@ -539,6 +545,15 @@ export default function SignupEmail() {
                 </Text>
               </View>
 
+              {/* Right above the button: the form scrolls, so an error shown
+                  higher up can sit offscreen when a submit fails. */}
+              {displayError ? (
+                <View className="mb-3 flex-row items-center justify-center gap-2">
+                  <InfoError />
+                  <Text className="text-sm text-red-400">{displayError}</Text>
+                </View>
+              ) : null}
+
               <Button
                 variant="brand"
                 onPress={handleSubmit(handleSendOtp)}
@@ -551,7 +566,7 @@ export default function SignupEmail() {
                 )}
               </Button>
             </View>
-          </View>
+          </ScrollView>
         </View>
       </SafeAreaView>
     );

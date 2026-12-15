@@ -1,15 +1,19 @@
 import React from 'react';
 
+import { byStockVaultType } from '@/constants/stockVaults';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
+import { stockVaultHolding } from '@/lib/stockVaults';
 import { VaultType } from '@/lib/types';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 type Query = { data: number | undefined; isLoading: boolean; isError: boolean };
-// Keyed by vault name (USDC / FUSE / ETH / EUR), so the order the hook reads
+// Keyed by vault name (USDC / FUSE / ETH / EUR / BTC), so the order the hook reads
 // the vaults in does not matter.
 let mockBalances: Record<string, Query>;
 let mockRates: Record<string, Query>;
 let mockPrice: any;
+// The stock vault positions, keyed by vault type, as useStockVaultHoldings reads them.
+let mockStocks: { data: Record<string, unknown> | undefined; isLoading: boolean; isError: boolean };
 let model: ReturnType<typeof useTotalSavingsUSD>;
 let root: any;
 jest.mock('@/hooks/useUser', () => ({
@@ -23,6 +27,23 @@ jest.mock('@/hooks/useVaultExchangeRate', () => ({
   useVaultExchangeRate: (name: string) => mockRates[name],
 }));
 jest.mock('@/hooks/useNativePriceUsd', () => ({ useNativePriceQuery: () => mockPrice }));
+jest.mock('@/hooks/useBtcPriceUsd', () => ({ useBtcPriceQuery: () => mockPrice }));
+jest.mock('@/hooks/useStockVaultHoldings', () => ({ useStockVaultHoldings: () => mockStocks }));
+// The real valuation, without the reads behind it.
+jest.mock('@/lib/stockVaults', () => {
+  // Jest factories resolve mocks before ES imports.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { savingsUsdValue } = require('@/lib/portfolio');
+  return {
+    stockVaultHolding: (shares: number, rate: number, priceUsd: number | undefined) => ({
+      shares,
+      rate,
+      priceUsd,
+      underlying: shares * rate,
+      valueUsd: savingsUsdValue(shares, rate, priceUsd ?? 0),
+    }),
+  };
+});
 function Probe() {
   const value = useTotalSavingsUSD();
   React.useEffect(() => {
@@ -34,14 +55,27 @@ const success = (data: number): Query => ({ data, isLoading: false, isError: fal
 const loading: Query = { data: undefined, isLoading: true, isError: false };
 const failed: Query = { data: undefined, isLoading: false, isError: true };
 beforeEach(() => {
-  mockBalances = { USDC: success(10), FUSE: success(0), ETH: success(0), EUR: success(0) };
+  mockBalances = {
+    USDC: success(10),
+    FUSE: success(0),
+    ETH: success(0),
+    EUR: success(0),
+    BTC: success(0),
+  };
   mockRates = {
     USDC: success(1.2),
     FUSE: success(1.1),
     ETH: success(1.1),
     EUR: success(1),
+    BTC: success(1),
   };
   mockPrice = success(2);
+  // None held: every stock vault read, at par, with nothing to price.
+  mockStocks = {
+    data: byStockVaultType(() => stockVaultHolding(0, 1, undefined)),
+    isLoading: false,
+    isError: false,
+  };
   act(() => {
     root = create(<Probe />);
   });
@@ -59,6 +93,8 @@ it('keeps the lenient total other screens rely on when a funded rate is unavaila
   // Savings and Earn render this; undefined would hold them on a skeleton forever.
   expect(model.data).toBe(10);
   expect(model.exactValuesByVault?.[VaultType.USDC]).toBeUndefined();
+  // For diagnostics: which part is missing.
+  expect(model.exactGapsByVault).toEqual({ [VaultType.USDC]: 'rate' });
   expect(model.isError).toBe(true);
 });
 it('marks only the failed vault unavailable in the exact values', () => {
@@ -66,6 +102,7 @@ it('marks only the failed vault unavailable in the exact values', () => {
   act(() => root.update(<Probe />));
   expect(model.exactValuesByVault?.[VaultType.FUSE]).toBeUndefined();
   expect(model.exactValuesByVault?.[VaultType.USDC]).toBe(12);
+  expect(model.exactGapsByVault).toEqual({ [VaultType.FUSE]: 'balance' });
   expect(model.data).toBe(12);
   expect(model.isError).toBe(true);
 });
@@ -74,6 +111,7 @@ it('leaves funded native shares unpriced in the exact values when the price fail
   mockPrice = failed;
   act(() => root.update(<Probe />));
   expect(model.exactValuesByVault?.[VaultType.FUSE]).toBeUndefined();
+  expect(model.exactGapsByVault).toEqual({ [VaultType.FUSE]: 'price' });
   expect(model.data).toBe(12);
   expect(model.isError).toBe(true);
 });
@@ -83,6 +121,7 @@ it('does not need a price or rate to value a confirmed empty vault', () => {
   act(() => root.update(<Probe />));
   expect(model.data).toBe(12);
   expect(model.exactValuesByVault?.[VaultType.FUSE]).toBe(0);
+  expect(model.exactGapsByVault).toEqual({});
   expect(model.isError).toBe(false);
 });
 
@@ -119,5 +158,42 @@ describe('the EUR vault (soEURC)', () => {
     act(() => root.update(<Probe />));
     expect(model.eurValue).toBe(40);
     expect(model.isEurError).toBe(true);
+  });
+});
+
+describe('the stock vaults', () => {
+  it('values a position as shares × rate × the stock price, in the USD total', () => {
+    // 2 soAAPL at 1.01 AAPLc each, AAPLc at $230.
+    mockStocks.data = { ...mockStocks.data, [VaultType.AAPL]: stockVaultHolding(2, 1.01, 230) };
+    act(() => root.update(<Probe />));
+
+    expect(model.valuesByVault?.[VaultType.AAPL]).toBeCloseTo(464.6);
+    expect(model.exactValuesByVault?.[VaultType.AAPL]).toBeCloseTo(464.6);
+    expect(model.valuesByVault?.[VaultType.NVDA]).toBe(0);
+    expect(model.data).toBeCloseTo(12 + 464.6);
+    expect(model.isError).toBe(false);
+  });
+
+  it('never values a held stock it has no price for', () => {
+    mockStocks.data = { ...mockStocks.data, [VaultType.TSLA]: stockVaultHolding(3, 1, undefined) };
+    act(() => root.update(<Probe />));
+
+    expect(model.exactValuesByVault?.[VaultType.TSLA]).toBeUndefined();
+    // The lenient total leaves it out rather than guessing.
+    expect(model.data).toBe(12);
+    expect(model.isError).toBe(true);
+  });
+
+  it('holds the totals while the stock positions load, and flags a failed read', () => {
+    mockStocks = { data: undefined, isLoading: true, isError: false };
+    act(() => root.update(<Probe />));
+    expect(model.isLoading).toBe(true);
+    expect(model.data).toBeUndefined();
+
+    mockStocks = { data: undefined, isLoading: false, isError: true };
+    act(() => root.update(<Probe />));
+    expect(model.exactValuesByVault?.[VaultType.AAPL]).toBeUndefined();
+    expect(model.data).toBe(12);
+    expect(model.isError).toBe(true);
   });
 });

@@ -26,6 +26,7 @@ import { OtpInput } from '@/components/ui/otp-input';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { useDimension } from '@/hooks/useDimension';
+import { usePrefetchBotProtection } from '@/hooks/usePrefetchBotProtection';
 import { initRecoveryOtp, verifyRecoveryOtp } from '@/lib/api';
 import { getAsset } from '@/lib/assets';
 import { getUserErrorMessage } from '@/lib/errors';
@@ -98,6 +99,8 @@ function RecoveryPasskey() {
   const { createApiKeyPair, addPasskey, storeSession, httpClient, session } = useTurnkey();
   const setCredentialIdsForIdentity = useUserStore(state => state.setCredentialIdsForIdentity);
   const lastKnownIdentity = useUserStore(selectLastKnownIdentity);
+  // Sending the recovery code is protected.
+  usePrefetchBotProtection();
 
   const [step, setStep] = useState<Step>(STEPS.EMAIL_INPUT);
   const [apiError, setApiError] = useState('');

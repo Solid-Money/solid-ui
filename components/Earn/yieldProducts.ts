@@ -1,17 +1,30 @@
+import { Href } from 'expo-router';
+
+import { stockPagePath } from '@/constants/path';
+import { byStockVaultType, getStockVault, STOCK_VAULT_TYPES } from '@/constants/stockVaults';
 import { VAULTS } from '@/constants/vaults';
+import { isSoBtcConfigured } from '@/lib/soBtc';
 import { Vault, VaultType } from '@/lib/types';
-import { getVaultCurrencySymbol } from '@/lib/vaultCurrency';
+import { getVaultCurrencySymbol, type UsdVaultType } from '@/lib/vaultCurrency';
 
 /**
- * Earn's USD-valued products in the order the app lists them: dollars first. EUR Yield
- * (soEURC) is held in euros and listed after them, apart from every dollar total.
+ * Earn's USD-valued products in the order the app lists them: dollars first, then the
+ * stock vaults. BTC Yield is listed only in a build with both soBTC deployments. EUR
+ * Yield (soEURC) is held in euros and listed apart from every dollar total (see
+ * EarnScreen for where its row goes).
  */
-export const YIELD_PRODUCT_ORDER = [VaultType.USDC, VaultType.ETH, VaultType.FUSE] as const;
+export const YIELD_PRODUCT_ORDER: readonly UsdVaultType[] = [
+  VaultType.USDC,
+  VaultType.ETH,
+  ...(isSoBtcConfigured ? [VaultType.BTC as const] : []),
+  VaultType.FUSE,
+  ...STOCK_VAULT_TYPES,
+];
 
 export const yieldVault = (type: VaultType): Vault =>
   VAULTS.find(vault => vault.type === type) ?? VAULTS[0];
 
-/** "USD Yield", "ETH Yield", "FUSE Yield", "EUR Yield". The share token is never the product's name. */
+/** "USD Yield", "ETH Yield", "FUSE Yield", "EUR Yield", "AAPL Yield". The share token is never the product's name. */
 export const yieldProductName = (type: VaultType) => yieldVault(type).vaultName ?? type;
 
 /** What a user puts in, for a product they have not funded yet. */
@@ -20,6 +33,8 @@ export const YIELD_DEPOSIT_ASSETS: Record<VaultType, string> = {
   [VaultType.ETH]: 'ETH',
   [VaultType.FUSE]: 'FUSE',
   [VaultType.EUR]: 'EURC',
+  [VaultType.BTC]: 'WBTC',
+  ...byStockVaultType(stock => stock.stockToken.symbol),
 };
 
 /** What the deposit is worth in, for the no-funds headline: "On your dollars." */
@@ -28,17 +43,35 @@ export const YIELD_ASSET_NOUN: Record<VaultType, string> = {
   [VaultType.ETH]: 'ETH',
   [VaultType.FUSE]: 'FUSE',
   [VaultType.EUR]: 'euros',
+  [VaultType.BTC]: 'bitcoin',
+  ...byStockVaultType(stock => `${stock.ticker} shares`),
 };
 
-export const openYieldProduct = (type: VaultType) =>
-  ({ pathname: '/savings', params: { vault: type } }) as const;
+/** The dedicated yield page, where withdrawals and other yield actions live. */
+export const yieldManagementPath = (type: VaultType): Href => ({
+  pathname: '/savings',
+  params: { vault: type },
+});
+
+/**
+ * Where a product opens: its savings page, or for a stock vault the stock's own page,
+ * which holds the stock token and its yield together (Figma 32604:1123).
+ */
+export const openYieldProduct = (type: VaultType): Href => {
+  const stock = getStockVault(type);
+  return stock ? stockPagePath(stock.ticker) : yieldManagementPath(type);
+};
 
 /** The share token's exchange rate, in what the product is worth in. */
 export const formatShareRate = (type: VaultType, rate: number | undefined) => {
   if (rate === undefined || !Number.isFinite(rate) || rate <= 0) return undefined;
   const token = yieldVault(type).vaultToken;
   if (type === VaultType.USDC) return `1 ${token} = $${rate.toFixed(4)}`;
-  const underlying = type === VaultType.ETH ? 'ETH' : type === VaultType.EUR ? 'EURC' : 'FUSE';
+  // BTC shows eight places: four would hide a year's yield on a rate near 1.
+  if (type === VaultType.BTC) return `1 ${token} = ${rate.toFixed(8)} BTC`;
+  const underlying =
+    getStockVault(type)?.stockToken.symbol ??
+    (type === VaultType.ETH ? 'ETH' : type === VaultType.EUR ? 'EURC' : 'FUSE');
   return `1 ${token} = ${rate.toFixed(4)} ${underlying}`;
 };
 

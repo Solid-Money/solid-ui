@@ -4,6 +4,7 @@ import { type Address, type Chain, TransactionReceipt, zeroAddress } from 'viem'
 import { base, mainnet } from 'viem/chains';
 import { encodeFunctionData } from 'viem/utils';
 
+import { byStockTicker } from '@/constants/stockVaults';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { getVaultKey, VaultKey } from '@/constants/withdraw';
 import { useActivityActions } from '@/hooks/useActivityActions';
@@ -12,6 +13,8 @@ import BoringQueue_ABI from '@/lib/abis/BoringQueue';
 import { track } from '@/lib/analytics';
 import { ADDRESSES } from '@/lib/config';
 import { executeTransactions, USER_CANCELLED_TRANSACTION } from '@/lib/execute';
+import { isSoBtcConfigured, SOBTC_ADDRESSES } from '@/lib/soBtc';
+import { isSoEthBaseConfigured } from '@/lib/soEthWithdraw';
 import { getSoUsdWithdrawChain, SOUSD_WITHDRAW_CHAINS } from '@/lib/soUsdWithdraw';
 import { Status, TransactionType } from '@/lib/types';
 
@@ -36,7 +39,8 @@ type CancelWithdrawTarget = {
  * offers no Cancel button: the soFUSE queue does not make
  * `cancelOnChainWithdrawUsingRequestId` a public capability (read from its
  * RolesAuthority on 2026-10-14), so a cancel there can only revert. The soEURC
- * queues on Base, QA's and production's, both do (read 2026-10-15).
+ * queues on Base, QA's and production's, both do (read 2026-10-15), and so do the
+ * eight stock vault queues (read 2026-11-01).
  */
 const CANCEL_TARGETS: Record<Exclude<VaultKey, 'USD'>, CancelWithdrawTarget | undefined> = {
   ETH:
@@ -55,6 +59,22 @@ const CANCEL_TARGETS: Record<Exclude<VaultKey, 'USD'>, CancelWithdrawTarget | un
     shareSymbol: 'soEURC',
     shareAddress: ADDRESSES.base.soEurcVault,
   },
+  // soBTC's only queue is on Ethereum: every request is for WBTC there, made after the shares
+  // were bridged from Base.
+  BTC: isSoBtcConfigured
+    ? {
+        chain: mainnet,
+        queue: SOBTC_ADDRESSES.ethereum.boringQueue,
+        shareSymbol: 'soBTC',
+        shareAddress: SOBTC_ADDRESSES.ethereum.vault,
+      }
+    : undefined,
+  ...byStockTicker<CancelWithdrawTarget>(stock => ({
+    chain: base,
+    queue: stock.boringQueue,
+    shareSymbol: stock.shareSymbol,
+    shareAddress: stock.vault,
+  })),
 };
 
 /** soUSD's queue on the chain the request was queued on; Ethereum when it names none. */
@@ -63,6 +83,19 @@ const soUsdCancelTarget = (chainId: number | undefined): CancelWithdrawTarget =>
     SOUSD_WITHDRAW_CHAINS[getSoUsdWithdrawChain(chainId) ?? mainnet.id];
   return { chain, queue: boringQueue, shareSymbol: 'soUSD', shareAddress: vault };
 };
+
+/**
+ * soETH's queue on Base, for a request made on Base (shares held there). Its
+ * `cancelOnChainWithdrawUsingRequestId` is public, as on the soEURC queue.
+ */
+const SOETH_BASE_CANCEL_TARGET: CancelWithdrawTarget | undefined = isSoEthBaseConfigured
+  ? {
+      chain: base,
+      queue: ADDRESSES.base.soEthBoringQueue,
+      shareSymbol: 'soETH',
+      shareAddress: ADDRESSES.base.soEthVault,
+    }
+  : undefined;
 
 /**
  * Where a withdraw activity's request can be cancelled, from the share symbol it
@@ -76,7 +109,11 @@ export const getCancelWithdrawTarget = (
   chainId?: number,
 ): CancelWithdrawTarget | undefined => {
   const key = getVaultKey(symbol) ?? 'USD';
-  return key === 'USD' ? soUsdCancelTarget(chainId) : CANCEL_TARGETS[key];
+  if (key === 'USD') return soUsdCancelTarget(chainId);
+  if (key === 'ETH' && chainId === base.id) return SOETH_BASE_CANCEL_TARGET;
+  // A soBTC request from the retired Base queue (cbBTC) has nowhere to be cancelled from here.
+  if (key === 'BTC' && chainId !== mainnet.id) return undefined;
+  return CANCEL_TARGETS[key];
 };
 
 type CancelOnChainWithdrawResult = {

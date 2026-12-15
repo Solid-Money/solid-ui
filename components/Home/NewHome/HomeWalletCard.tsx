@@ -28,14 +28,18 @@ import { track } from '@/lib/analytics';
 import { getAsset } from '@/lib/assets';
 import { canReplaceClosedCard } from '@/lib/utils/cardStatusRouting';
 import { isKycAwaitingDecision } from '@/lib/utils/kyc/verificationProgress';
+import { routesToNewCard } from '@/lib/utils/rainSunset';
 import { useCardHeroStore } from '@/store/useCardHeroStore';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
+
+import type { RewardsTier } from '@/lib/types';
 
 interface HomeWalletCardProps {
   /** When true the card links to card details; otherwise it's shown but inert. */
   hasCard: boolean;
   /** Last 4 digits shown on the card's glyph badge (omitted when unknown). */
   last4?: string;
+  tier: RewardsTier;
   /** Whether the user has already funded their account (deposit step). */
   depositCompleted: boolean;
   /**
@@ -94,7 +98,7 @@ const CARDLESS_STACK_ASPECT_RATIO =
     GET_CARD_CTA_TOP_GAP);
 
 /**
- * The merged green VISA Platinum "glass" card shown on the wallet page. Always
+ * The Visa Platinum card shown on the wallet page. Always
  * displayed; only opens the card-details pane once the user actually has a card.
  *
  * Tapping is a state change on this same screen — no navigation — so the card can
@@ -108,6 +112,7 @@ const CARDLESS_STACK_ASPECT_RATIO =
 const HomeWalletCard = ({
   hasCard,
   last4,
+  tier,
   depositCompleted,
   hasCtaBanner,
   spendMode = null,
@@ -130,16 +135,23 @@ const HomeWalletCard = ({
   const awaitingKycDecision = isKycAwaitingDecision(cardStatus);
   // The card was closed and its holder can order the next one themselves.
   const replacingClosedCard = canReplaceClosedCard(cardStatus);
+  // Rain sunset: the sunset closed their card. Its screens (the new card, or why
+  // it closed) are where a tap goes, not the "Your card is waiting" prompt.
+  const closedBySunset = Boolean(cardStatus?.rainSunset?.cardClosed);
   // What the cardless card says it does. A closed card's holder is not getting
   // their first card, so "Get your card" would misdescribe the replacement
   // flow the tap opens — and it is the whole label for a screen reader.
-  const cardlessLabel = replacingClosedCard
-    ? 'Get a new card'
-    : awaitingKycDecision
-      ? 'Your card is on its way'
-      : 'Get your card';
+  const cardlessLabel = closedBySunset
+    ? routesToNewCard(cardStatus)
+      ? 'Get your new card'
+      : 'Card closed'
+    : replacingClosedCard
+      ? 'Get a new card'
+      : awaitingKycDecision
+        ? 'Your card is on its way'
+        : 'Get your card';
 
-  const card = <NewCardArt last4={last4} />;
+  const card = <NewCardArt last4={last4} tier={tier} />;
 
   /**
    * Tapping the card with no card yet.
@@ -153,6 +165,10 @@ const HomeWalletCard = ({
    * activate step orders the replacement.
    */
   const handleCardlessPress = () => {
+    if (closedBySunset) {
+      router.push(routesToNewCard(cardStatus) ? path.CARD_NEW_CARD : path.CARD_CLOSED);
+      return;
+    }
     if (awaitingKycDecision || replacingClosedCard) {
       track(TRACKING_EVENTS.CARD_GET_CARD_PRESSED, {
         source: 'home_wallet_card',
@@ -252,6 +268,7 @@ const HomeWalletCard = ({
           centerX: x + width / 2,
         }),
         last4 ?? '',
+        tier,
       );
       openPane(from);
     };

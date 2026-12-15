@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import useUser from '@/hooks/useUser';
 import { getFeatureAccess } from '@/lib/api';
 import { WhitelistedFeature } from '@/lib/types';
+import { useUserStore } from '@/store/useUserStore';
 
 export const FEATURE_ACCESS_QUERY_KEY = 'featureAccess';
 
@@ -16,7 +17,8 @@ const STALE_MS = 5 * 60 * 1000;
  * ## Why the server owns this
  *
  * One whitelist on the server (`FEATURE_WHITELIST_USERNAMES`) grants all of
- * them, and qa opens them to everyone (`FEATURE_WHITELIST_ENFORCED=false`). A
+ * them, Scan to Pay included, and qa opens them to everyone
+ * (`FEATURE_WHITELIST_ENFORCED=false`). A
  * build flag could express neither, and the routes behind these features refuse
  * non-whitelisted users anyway, so the app only mirrors that answer. The swap
  * is the exception: both forms use the same routes, so it only picks the form.
@@ -34,31 +36,56 @@ const STALE_MS = 5 * 60 * 1000;
 export const useHasFeature = (feature: Exclude<WhitelistedFeature, 'cashApp'>): boolean =>
   useFeatureAccess(feature).hasFeature;
 
-/**
- * The same answer, plus whether it is known yet: `ready` is false while the
- * request is out, for a screen that must not decide "no" before it hears back,
- * and `isError` when it failed with nothing cached (unknown, not "no").
- */
-export const useFeatureAccess = (
-  feature: Exclude<WhitelistedFeature, 'cashApp'>,
-): { hasFeature: boolean; ready: boolean; isError: boolean; retry: () => void } => {
+const useFeatureAccessQuery = () => {
   const { user } = useUser();
-
+  const pendingAuthUserId = useUserStore(state => state.pendingAuthUserId);
+  // The welcome screen selects the incoming account before its passkey replaces
+  // the session. Do not cache the outgoing session's grant under that account.
+  const accountId = pendingAuthUserId ? undefined : user?.userId;
   const { data, isError, refetch } = useQuery({
-    queryKey: [FEATURE_ACCESS_QUERY_KEY, user?.userId],
+    queryKey: [FEATURE_ACCESS_QUERY_KEY, accountId],
     queryFn: getFeatureAccess,
-    // Nothing to ask about without a signed-in user, and the request would 401.
-    enabled: !!user?.userId,
+    enabled: !!accountId,
     staleTime: STALE_MS,
     retry: 1,
   });
 
   return {
-    hasFeature: data?.features?.[feature] === true,
-    ready: data !== undefined || isError || !user?.userId,
+    accountId,
+    data,
+    isError,
+    ready: !pendingAuthUserId && (data !== undefined || isError || !accountId),
+    refetch,
+  };
+};
+
+/**
+ * The same answer, plus whether it is known yet: `ready` is false while the
+ * request is out, and `isError` means it failed with nothing cached.
+ */
+export const useFeatureAccess = (
+  feature: Exclude<WhitelistedFeature, 'cashApp'>,
+): { hasFeature: boolean; ready: boolean; isError: boolean; retry: () => void } => {
+  const { accountId, data, isError, ready, refetch } = useFeatureAccessQuery();
+
+  return {
+    hasFeature: !!accountId && data?.features?.[feature] === true,
+    ready,
     isError: isError && data === undefined,
     retry: () => void refetch(),
   };
 };
+
+/** The UI pilot uses the existing production Onramper cohort. */
+export const useUiRefreshAccess = (): { hasFeature: boolean; ready: boolean } => {
+  const { accountId, data, isError, ready } = useFeatureAccessQuery();
+
+  return {
+    hasFeature: !!accountId && !isError && data?.features?.onramper === true,
+    ready,
+  };
+};
+
+export const useUiRefresh = (): boolean => useUiRefreshAccess().hasFeature;
 
 export default useHasFeature;

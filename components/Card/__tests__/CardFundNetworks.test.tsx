@@ -2,7 +2,11 @@ import React from 'react';
 import { arbitrum, base, fuse, polygon } from 'viem/chains';
 
 import CardFundNetworks from '@/components/Card/CardFund/CardFundNetworks';
-import { RHINO_ASSETS, RHINO_ASSETS_WITH_BITCOIN } from '@/lib/__tests__/rhinoFixtures';
+import {
+  RHINO_ASSETS,
+  RHINO_ASSETS_WITH_AI_API,
+  RHINO_ASSETS_WITH_BITCOIN,
+} from '@/lib/__tests__/rhinoFixtures';
 import { CardProvider } from '@/lib/types';
 
 import type { OfferedRhinoDepositAssets } from '@/hooks/useRhinoDepositAssets';
@@ -24,8 +28,26 @@ jest.mock('@/components/Card/CardFund/CardFundGroup', () => 'CardFundGroup');
 jest.mock('@/components/Card/CardFund/CardFundRow', () => 'CardFundRow');
 jest.mock('@/components/ui/button', () => ({ Button: 'Button' }));
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
-// "More networks" is tested on its own; here, only what it is asked for.
-jest.mock('@/components/DepositOption/RhinoDeposit/RhinoNetworkGroup', () => 'RhinoNetworkGroup');
+// rhino.fi's other chains are tested on their own; here, a stand-in row for
+// each, in the list with the rest.
+jest.mock('@/components/DepositOption/RhinoDeposit/useRhinoExtraNetworkRows', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    useRhinoExtraNetworkRows: (options: { destinationType: string; symbol: string }) => {
+      const { getRhinoExtraChains } = jest.requireActual('@/lib/rhinoDeposit');
+      const chains =
+        mockRhino.current.status === 'ready'
+          ? getRhinoExtraChains(mockRhino.current.assets, options)
+          : [];
+      return chains.map((chain: { chain: string; name: string }) =>
+        createElement('RhinoExtraRow', { key: chain.chain, title: chain.name, ...options }),
+      );
+    },
+  };
+});
+// `cardFunding`'s vault lookups reach wagmi's ESM build, which does not load
+// under jest-expo; nothing here touches a chain.
+jest.mock('@/lib/wagmi', () => ({}));
 // Its barrel reaches wagmi's ESM build, which does not load under jest-expo.
 jest.mock('@/lib/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
@@ -188,17 +210,32 @@ describe('CardFundNetworks', () => {
     expect(rows()[0].props.chips).not.toContain(RHINO_TAG);
   });
 
-  // BTC has no row of the list's own: Bitcoin, under "More networks", alone.
-  it('offers BTC from "More networks" alone, with no empty state over it', () => {
+  // BTC has no row of the list's own: Bitcoin alone, in the list itself.
+  it('offers BTC on Bitcoin alone, with no empty state over it', () => {
     mockRhino.current = { ...READY, assets: RHINO_ASSETS_WITH_BITCOIN };
     render('BTC');
 
     expect(rows()).toHaveLength(0);
     expect(texts()).not.toContain('No network takes BTC right now.');
-    expect(root.root.findByType('RhinoNetworkGroup').props).toMatchObject({
-      destinationType: 'RAIN_CARD',
-      symbol: 'BTC',
-    });
+    const extra = root.root.findAllByType('RhinoExtraRow');
+    expect(extra.map((row: any) => row.props.title)).toEqual(['Bitcoin']);
+    expect(extra[0].props).toMatchObject({ destinationType: 'RAIN_CARD', symbol: 'BTC' });
+    // In the same group as the list's own rows, with no section of its own.
+    expect(root.root.findAllByType('CardFundGroup')).toHaveLength(1);
+    expect(root.root.findByType('CardFundGroup').props.label).toBeUndefined();
+  });
+
+  // Tron, Solana and the rest sit after the list's own rows, in the same group.
+  it('lists rhino.fi’s other chains with the list’s own rows', () => {
+    mockRhino.current = READY;
+    render('USDT');
+
+    const group = root.root.findByType('CardFundGroup');
+    const own = group.findAllByType('CardFundRow').map((row: any) => row.props.title);
+    const extra = group.findAllByType('RhinoExtraRow').map((row: any) => row.props.title);
+    expect(own.length).toBeGreaterThan(0);
+    expect(extra).toEqual(expect.arrayContaining(['Tron', 'Solana']));
+    expect(root.root.findAllByType('CardFundGroup')).toHaveLength(1);
   });
 
   it('waits for rhino.fi’s routes for BTC, and offers a retry if they cannot be had', () => {
@@ -265,14 +302,14 @@ describe('CardFundNetworks', () => {
   it('matches a Wirex cardholder’s USDC against the wallet route, and Rain’s the card’s', () => {
     render('USDC', CardProvider.WIREX);
     expect(titles()).toEqual(['Polygon', 'Base', 'Arbitrum', 'Fuse']);
-    expect(root.root.findByType('RhinoNetworkGroup').props).toMatchObject({
+    expect(root.root.findAllByType('RhinoExtraRow')[0].props).toMatchObject({
       destinationType: 'WALLET',
       symbol: 'USDC',
     });
     act(() => root.unmount());
 
     render('USDC', CardProvider.RAIN);
-    expect(root.root.findByType('RhinoNetworkGroup').props).toMatchObject({
+    expect(root.root.findAllByType('RhinoExtraRow')[0].props).toMatchObject({
       destinationType: 'RAIN_CARD',
       symbol: 'USDC',
     });
@@ -298,5 +335,54 @@ describe('CardFundNetworks', () => {
 
     render('USDC', CardProvider.RAIN);
     expect(titles()).toEqual(['Base', 'Fuse']);
+  });
+});
+
+// The AI API's funding flow lists the same networks for its own route, and
+// takes nothing at an address of ours but USDC on Base, which is already what
+// pays for it.
+describe('CardFundNetworks for the AI API', () => {
+  const NETWORKS = [
+    { chainId: polygon.id, name: 'Polygon', icon: { uri: 'polygon' } },
+    { chainId: base.id, name: 'Base', icon: { uri: 'base' } },
+    { chainId: arbitrum.id, name: 'Arbitrum', icon: { uri: 'arbitrum' } },
+    // The real flow never lists Fuse; here to show an own row it can't use stays out.
+    { chainId: fuse.id, name: 'Fuse', icon: { uri: 'fuse' } },
+  ];
+  const renderForAiApi = (symbol: string) => {
+    act(() => {
+      root = create(
+        <CardFundNetworks
+          symbol={symbol}
+          destinationType="AI_API"
+          networks={NETWORKS}
+          isOwnRowOffered={chainId => chainId === base.id && symbol === 'USDC'}
+          onSelect={jest.fn()}
+          onSelectRhino={jest.fn()}
+        />,
+      );
+    });
+  };
+
+  it('matches rows against the AI API route, with Base’s USDC at our own address', () => {
+    mockRhino.current = { ...READY, assets: RHINO_ASSETS_WITH_AI_API };
+    renderForAiApi('USDC');
+    expect(titles()).toEqual(['Polygon', 'Base', 'Arbitrum']);
+  });
+
+  it('offers no USDT on Base, and no own row the AI API cannot use', () => {
+    mockRhino.current = { ...READY, assets: RHINO_ASSETS_WITH_AI_API };
+    renderForAiApi('USDT');
+    expect(titles()).toEqual(['Polygon', 'Arbitrum']);
+  });
+
+  it('offers only USDC on Base while rhino.fi is off', () => {
+    mockRhino.current = { status: 'disabled', retry: mockRetry };
+    renderForAiApi('USDC');
+    expect(titles()).toEqual(['Base']);
+    act(() => root.unmount());
+
+    renderForAiApi('ETH');
+    expect(titles()).toEqual([]);
   });
 });

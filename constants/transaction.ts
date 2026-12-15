@@ -58,9 +58,19 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> = 
     sign: TransactionDirection.OUT,
     category: TransactionCategory.BANK_WITHDRAWAL,
   },
+  // Shown like a Wirex bank deposit: money in, from outside Solid.
+  [TransactionType.WIREX_WALLET_TOPUP]: {
+    sign: TransactionDirection.IN,
+    category: TransactionCategory.BANK_DEPOSIT,
+  },
   [TransactionType.CASH_OUT]: {
     sign: TransactionDirection.OUT,
     category: TransactionCategory.BANK_WITHDRAWAL,
+  },
+  // An outgoing merchant payment: the USDC sent to pay a scanned QR code.
+  [TransactionType.QR_PAYMENT]: {
+    sign: TransactionDirection.OUT,
+    category: TransactionCategory.SCAN_TO_PAY,
   },
   [TransactionType.CARD_TRANSACTION]: {
     sign: TransactionDirection.OUT,
@@ -87,6 +97,10 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> = 
     category: TransactionCategory.SWAP,
   },
   [TransactionType.MERKL_CLAIM]: {
+    sign: TransactionDirection.IN,
+    category: TransactionCategory.REWARD,
+  },
+  [TransactionType.REWARD_CLAIM]: {
     sign: TransactionDirection.IN,
     category: TransactionCategory.REWARD,
   },
@@ -155,6 +169,11 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> = 
   },
   [TransactionType.TIER_SUBSCRIPTION]: {
     sign: TransactionDirection.OUT,
+    category: TransactionCategory.TIER_MEMBERSHIP,
+  },
+  // A refunded membership's USDC coming back.
+  [TransactionType.TIER_REFUND]: {
+    sign: TransactionDirection.IN,
     category: TransactionCategory.TIER_MEMBERSHIP,
   },
   [TransactionType.AI_API_CHARGE]: {

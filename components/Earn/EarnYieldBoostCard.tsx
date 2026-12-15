@@ -38,6 +38,7 @@ const claimToast = (claim: YieldBoostClaim) => {
 
 interface EarnYieldBoostCardProps {
   className?: string;
+  embedded?: boolean;
 }
 
 /**
@@ -46,9 +47,9 @@ interface EarnYieldBoostCardProps {
  * and the claim.
  *
  * It sits on the Earn page rather than on a vault because it is earned on the
- * user's savings across every yield together — EUR Yield included, valued in
- * dollars against the same cap — and paid in soFUSE whichever yield the money
- * is in. It renders nothing for a user with no boost and
+ * user's savings across every yield together — EUR Yield and BTC Yield
+ * included, valued in dollars against the same cap — and paid in soFUSE
+ * whichever yield the money is in. It renders nothing for a user with no boost and
  * nothing to claim, so Core users don't see an empty box for a perk they
  * haven't unlocked — while someone who dropped a tier can still collect what
  * they earned at the old one.
@@ -58,7 +59,7 @@ interface EarnYieldBoostCardProps {
  * a Claim button, so a borrowed rate would tell a Core user they are earning a
  * boost they are not.
  */
-const EarnYieldBoostCard = ({ className }: EarnYieldBoostCardProps) => {
+const EarnYieldBoostCard = ({ className, embedded = false }: EarnYieldBoostCardProps) => {
   const { data: summary, isLoading } = useYieldBoostSummary();
   const { mutateAsync: claim, isPending: isClaiming } = useClaimYieldBoost();
 
@@ -90,7 +91,12 @@ const EarnYieldBoostCard = ({ className }: EarnYieldBoostCardProps) => {
         : undefined;
 
   return (
-    <View className={cn('overflow-hidden rounded-[20px] bg-card', className)}>
+    <View
+      className={cn(
+        embedded ? 'border-t border-white/10' : 'overflow-hidden rounded-[20px] bg-card',
+        className,
+      )}
+    >
       <View className="flex-row items-center gap-3 px-4 py-[18px]">
         <View className="min-w-0 flex-1 gap-[5px]">
           <View className="flex-row items-center gap-2">
@@ -119,9 +125,7 @@ const EarnYieldBoostCard = ({ className }: EarnYieldBoostCardProps) => {
           disabled={!canClaim}
           onPress={handleClaim}
           className={`h-[37px] min-w-[80px] items-center justify-center rounded-full px-[21px] ${
-            canClaim
-              ? 'bg-[#94F27F] transition-all active:scale-95 active:opacity-80'
-              : 'bg-white/10'
+            canClaim ? 'bg-white transition-all active:scale-95 active:opacity-80' : 'bg-white/10'
           }`}
         >
           {isPaying ? (

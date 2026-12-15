@@ -14,7 +14,6 @@ jest.mock('@/components/Send/CrossChain/shared', () => ({
   DetailCard: 'DetailCard',
   StepTracker: 'StepTracker',
 }));
-jest.mock('@/components/Swap/flow/sendReceived', () => ({ openSendWithReceived: jest.fn() }));
 jest.mock('@/constants/chains', () => ({ CHAIN_NAMES: { 1: 'Ethereum', 122: 'Fuse' } }));
 jest.mock('@/lib/api/cross-chain-send', () => ({ fetchCrossChainSend: jest.fn() }));
 jest.mock('@/lib/utils', () => ({ withRefreshToken: (fn: () => unknown) => fn() }));

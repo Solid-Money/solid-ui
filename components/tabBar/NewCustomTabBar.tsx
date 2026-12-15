@@ -18,12 +18,21 @@ import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { CommonActions, getFocusedRouteNameFromRoute } from '@react-navigation/native';
+import { PlatformPressable } from '@react-navigation/elements';
+import {
+  CommonActions,
+  getFocusedRouteNameFromRoute,
+  useLinkBuilder,
+} from '@react-navigation/native';
 
 import { Text } from '@/components/ui/text';
-import { WHITELIST_TAB_LABELS, WHITELIST_TAB_NAMES } from '@/constants/tabs';
-import { useCardHeroStore } from '@/store/useCardHeroStore';
-import { useCardPaneStore } from '@/store/useCardPaneStore';
+import {
+  ACCOUNT_TAB_LABELS,
+  ACCOUNT_TAB_NAMES,
+  REFRESHED_ACCOUNT_TAB_NAMES,
+} from '@/constants/tabs';
+import { useUiRefresh } from '@/hooks/useFeatureAccess';
+import { closeCardPaneForNavigation } from '@/store/useCardPaneStore';
 
 import { useTabBarBlurTarget } from './TabBarBlurContext';
 
@@ -60,7 +69,6 @@ const PILL_EXTRA_HEIGHT = 16;
 
 // Matches NavbarMobile's GLASS_TRANSITION so the app's glass motion feels of a piece.
 const SLIDE_TIMING = { duration: 320, easing: Easing.out(Easing.cubic) };
-const VISIBLE_TAB_NAMES = WHITELIST_TAB_NAMES as readonly string[];
 
 /**
  * Tab routes that render without the bottom bar.
@@ -79,20 +87,42 @@ const HIDDEN_TAB_ROUTES = new Set(['settings', 'sumsub-kyc']);
  * - `ready`: the card consent screen is a tall single-purpose form, and the bar
  *   covers its last checkbox on short screens.
  * - `main-currency`: the card's main currency picker; the bar covers its Switch button.
+ * - `spend-order`, `collateral-order`: the card's order editors; the bar covers their Save
+ *   button and the bottom band a lifted row auto-scrolls the page in.
+ * - `credit`: the card's Credit page; the bar covers its loan actions and the end of the page.
+ * - `assets`: Card assets uses its own header and a full-height scrolling list.
+ * - `closing-withdraw`: the closing card's withdraw screen; the bar covers its Withdraw
+ *   button, so the balance cannot be moved off the card.
+ * - `new-card`: the move to the new card; the bar covers "Not now" and the lower edge of the
+ *   button above it. Same pinned footer as `closing-withdraw`.
+ * - `questionnaire`: Wirex's KYC questionnaire; the bar covers its Send answers button.
  * - `ai-api`, `ai-api-key`, `ai-api-setup`: the AI API screens end in their own
  *   full-width buttons, which the bar would sit on.
  * - `refer/*`: the referral v4 screens pin their share bar to the bottom edge.
+ * - `cashback-asset`, `cashback-rewards`, `cashback-rewards-history`: the cashback asset
+ *   picker (from Rewards and in card onboarding) ends in its own button, and Your rewards
+ *   and its history in their own buttons and long lists.
  */
 const HIDDEN_NESTED_ROUTES = new Set([
   'benefits',
   'ready',
   'main-currency',
+  'spend-order',
+  'collateral-order',
+  'credit',
+  'assets',
+  'closing-withdraw',
+  'new-card',
+  'questionnaire',
   'ai-api',
   'ai-api-key',
   'ai-api-setup',
   'refer/index',
   'refer/invites',
   'refer/[friendId]',
+  'cashback-asset',
+  'cashback-rewards',
+  'cashback-rewards-history',
 ]);
 
 type TabLayout = { x: number; y: number; width: number; height: number };
@@ -101,13 +131,26 @@ type TabButtonProps = {
   label: string;
   icon: React.ReactNode;
   isFocused: boolean;
+  uiRefresh: boolean;
+  href?: string;
   onPress: () => void;
   onLongPress: () => void;
   onLayout: (event: LayoutChangeEvent) => void;
 };
 
-function TabButton({ label, icon, isFocused, onPress, onLongPress, onLayout }: TabButtonProps) {
+function TabButton({
+  label,
+  icon,
+  isFocused,
+  uiRefresh,
+  href,
+  onPress,
+  onLongPress,
+  onLayout,
+}: TabButtonProps) {
   const [pressed, setPressed] = useState(false);
+  const webLink = uiRefresh && Platform.OS === 'web';
+  const Control = webLink ? PlatformPressable : Pressable;
   const labelColor = isFocused ? ACTIVE_TAB_COLOR : INACTIVE_TAB_COLOR;
 
   const handlePressIn = () => {
@@ -128,7 +171,13 @@ function TabButton({ label, icon, isFocused, onPress, onLongPress, onLayout }: T
       : ({ opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.92 : 1 }] } as ViewStyle);
 
   return (
-    <Pressable
+    <Control
+      {...(webLink
+        ? { href, pressOpacity: 1, 'aria-current': isFocused ? ('page' as const) : undefined }
+        : {})}
+      accessibilityLabel={uiRefresh ? label : undefined}
+      accessibilityRole={webLink ? 'link' : uiRefresh ? 'tab' : undefined}
+      accessibilityState={uiRefresh && !webLink ? { selected: isFocused } : undefined}
       onPress={onPress}
       onLongPress={onLongPress}
       onPressIn={handlePressIn}
@@ -138,9 +187,11 @@ function TabButton({ label, icon, isFocused, onPress, onLongPress, onLayout }: T
     >
       <View style={[styles.tabContent, pressStyle]}>
         <View style={styles.iconWrapper}>{icon}</View>
-        <Text style={[styles.tabLabel, { color: labelColor }]}>{label}</Text>
+        <Text style={[styles.tabLabel, !uiRefresh && styles.legacyTabLabel, { color: labelColor }]}>
+          {label}
+        </Text>
       </View>
-    </Pressable>
+    </Control>
   );
 }
 
@@ -151,6 +202,8 @@ function TabButton({ label, icon, isFocused, onPress, onLongPress, onLayout }: T
  * from the previously active tab to the tapped one.
  */
 export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
+  const uiRefresh = useUiRefresh();
+  const { buildHref } = useLinkBuilder();
   const insets = useSafeAreaInsets();
   const blurTarget = useTabBarBlurTarget();
   const activeRoute = state.routes[state.index];
@@ -167,10 +220,14 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
   const gradientHeight = tabBarHeight + TAB_BAR_GRADIENT_EXTENSION;
   const gradientFadeEnd = (gradientHeight * 0.6) / (gradientHeight + TAB_BAR_GRADIENT_OFFSET);
 
-  const visibleRoutes = useMemo(
-    () => state.routes.filter(route => VISIBLE_TAB_NAMES.includes(route.name)),
-    [state.routes],
-  );
+  const visibleRoutes = useMemo(() => {
+    const accountTabs: readonly string[] = ACCOUNT_TAB_NAMES;
+    return uiRefresh
+      ? REFRESHED_ACCOUNT_TAB_NAMES.flatMap(name =>
+          state.routes.filter(route => route.name === name),
+        )
+      : state.routes.filter(route => accountTabs.includes(route.name));
+  }, [state.routes, uiRefresh]);
 
   // Index within visibleRoutes of the currently focused tab.
   const activeVisibleIndex = visibleRoutes.findIndex(
@@ -278,7 +335,7 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
           { top: -(TAB_BAR_GRADIENT_EXTENSION + TAB_BAR_GRADIENT_OFFSET) },
         ]}
       />
-      <View style={styles.row}>
+      <View style={[styles.row, uiRefresh && styles.refreshedRow]}>
         <Animated.View pointerEvents="none" style={[styles.pill, WEB_ACTIVE_PILL, pillStyle]}>
           {Platform.OS !== 'web' && (
             <>
@@ -296,8 +353,16 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
         {visibleRoutes.map((route, visibleIndex) => {
           const { options } = descriptors[route.key];
           const originalIndex = state.routes.findIndex(r => r.key === route.key);
+          const isCardTab = uiRefresh && route.name === 'card';
+          let params = route.params;
+          if (isCardTab && params && 'legacyEntry' in params) {
+            const cardParams: Record<string, unknown> = { ...params };
+            delete cardParams.legacyEntry;
+            params = cardParams;
+          }
 
-          const label = WHITELIST_TAB_LABELS[route.name] ?? options.title ?? route.name;
+          const label =
+            (uiRefresh ? undefined : ACCOUNT_TAB_LABELS[route.name]) ?? options.title ?? route.name;
           const isFocused =
             state.index === originalIndex ||
             (currentRouteName === 'savings' && route.name === 'earn');
@@ -309,19 +374,13 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
               canPreventDefault: true,
             });
 
-            if (route.name === 'index' && !event.defaultPrevented) {
-              const cardPane = useCardPaneStore.getState();
-              if (cardPane.isOpen) {
-                // Wallet scrolls to the top on this tap, so its card's saved
-                // position is no longer a destination for the return flight.
-                useCardHeroStore.getState().end();
-                cardPane.close();
-              }
+            if ((route.name === 'index' || isCardTab) && !event.defaultPrevented) {
+              closeCardPaneForNavigation({ clearSpendMode: isCardTab });
             }
 
             if (state.index !== originalIndex && !event.defaultPrevented) {
               navigation.dispatch({
-                ...CommonActions.navigate(route),
+                ...CommonActions.navigate({ ...route, params }),
                 target: state.key,
               });
             }
@@ -343,6 +402,8 @@ export function NewCustomTabBar({ state, descriptors, navigation }: BottomTabBar
               label={label}
               icon={icon}
               isFocused={isFocused}
+              uiRefresh={uiRefresh}
+              href={uiRefresh && Platform.OS === 'web' ? buildHref(route.name, params) : undefined}
               onPress={onPress}
               onLongPress={onLongPress}
               onLayout={e => {
@@ -371,6 +432,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
   },
+  refreshedRow: { marginHorizontal: 12 },
   pill: {
     position: 'absolute',
     left: 0,
@@ -395,8 +457,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabLabel: {
-    fontSize: 12,
-    marginTop: -2,
-  },
+  tabLabel: { fontSize: 12 },
+  legacyTabLabel: { marginTop: -2 },
 });

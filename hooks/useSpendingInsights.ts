@@ -5,7 +5,7 @@ import { spendingHistoryQueryKey } from '@/hooks/useCardTransactions';
 import { useCashbacks } from '@/hooks/useCashbacks';
 import { useRewardsUserData } from '@/hooks/useRewards';
 import { getCardTransactions } from '@/lib/api';
-import { CardTransaction } from '@/lib/types';
+import { CardTransaction, CashbackCurrency } from '@/lib/types';
 import {
   buildSpendingInsights,
   getMonthKey,
@@ -39,7 +39,7 @@ type SpendingHistory = {
  * feed, capped at ten pages in memory, and paging it from here would push the
  * newest rows out of the list the user is looking at.
  */
-const fetchSpendingHistory = async (cutoffMs: number): Promise<SpendingHistory> => {
+export const fetchSpendingHistory = async (cutoffMs: number): Promise<SpendingHistory> => {
   const transactions: CardTransaction[] = [];
   const seen = new Set<string>();
   let token: string | undefined;
@@ -56,8 +56,11 @@ const fetchSpendingHistory = async (cutoffMs: number): Promise<SpendingHistory> 
 
     const hasMore = response.page < response.total_pages;
     // A page with nothing new means the numbered pages ran out (Rain repeats
-    // its issuer rows on every page), which is the end of the history.
-    if (!hasMore || (request > 0 && added === 0)) {
+    // its issuer rows on every page), which is the end of the history. Not when
+    // the page hands back a token, which always moves on: an empty page can sit
+    // in front of one — a Wirex history ending on a full page, or the previous
+    // card's history left behind a token because reading it failed.
+    if (!hasMore || (request > 0 && added === 0 && !response.pagination_token)) {
       return { transactions, historyComplete: true };
     }
 
@@ -86,6 +89,8 @@ export type UseSpendingInsightsResult = SpendingInsights & {
   subscriptionCategoryLimit: number;
   /** The tier's subscription cashback, in percent (0 = none). */
   subscriptionDiscountRate: number;
+  /** The cardholder's cashback currency: listed first wherever cashback is shown per currency. */
+  cashbackCurrency: CashbackCurrency;
 };
 
 /**
@@ -122,6 +127,7 @@ export const useSpendingInsights = (options?: { enabled?: boolean }): UseSpendin
     currentMonth: insights.months[insights.months.length - 1],
     subscriptionCategoryLimit: rewards?.subscriptionCategoryLimit ?? 0,
     subscriptionDiscountRate: rewards?.subscriptionDiscountRate ?? 0,
+    cashbackCurrency: rewards?.cashbackCurrency === 'EUR' ? 'EUR' : 'USD',
     isLoading: enabled && (history.isLoading || isCashbackLoading),
     isError: history.isError,
     refetch: () => void history.refetch(),

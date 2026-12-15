@@ -41,8 +41,15 @@ beforeEach(() => {
     isLoading: false,
     isError: false,
     error: null,
+    refetch: jest.fn().mockResolvedValue({}),
   };
-  mockBalance = { data: { spendingPower: 10000 }, isLoading: false, isError: false, error: null };
+  mockBalance = {
+    data: { spendingPower: 10000 },
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: jest.fn().mockResolvedValue({}),
+  };
   act(() => {
     root = create(<Probe />);
   });
@@ -76,4 +83,21 @@ it('ignores a stale Rain-only balance error after the issuer resolves to Wirex',
   expect(model.isError).toBe(false);
   expect(model.error).toBeNull();
   expect(model.data?.balances.available?.amount).toBe('999');
+});
+
+it('retries the Rain spending-power query with card details', async () => {
+  await model.refetchWithBalance();
+
+  expect(mockDetails.refetch).toHaveBeenCalledTimes(1);
+  expect(mockBalance.refetch).toHaveBeenCalledTimes(1);
+});
+
+it('retries only the card details for Wirex', async () => {
+  mockProvider = CardProvider.WIREX;
+  act(() => root.update(<Probe />));
+
+  await model.refetchWithBalance();
+
+  expect(mockDetails.refetch).toHaveBeenCalledTimes(1);
+  expect(mockBalance.refetch).not.toHaveBeenCalled();
 });

@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sentry from '@sentry/react-native';
@@ -13,6 +14,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react-native';
+import { isAddress as isEvmAddress, isAddressEqual, zeroAddress } from 'viem';
 import { base, mainnet } from 'viem/chains';
 
 import SupportIcon from '@/assets/images/support-svg';
@@ -24,6 +26,7 @@ import CardActivityIcon from '@/components/Activity/CardActivityIcon';
 import CardCreditDetailsCard from '@/components/Activity/CardCreditDetailsCard';
 import CashbackDetailsCard from '@/components/Activity/CashbackDetailsCard';
 import NotEnoughToPayCard from '@/components/Activity/NotEnoughToPayCard';
+import SaveContactButton from '@/components/Activity/SaveContactButton';
 import AiApiChargeDetail from '@/components/AiApi/AiApiChargeDetail';
 import { CashbackDiamondIcon } from '@/components/Card/NewCardDetails/icons';
 import CopyToClipboard from '@/components/CopyToClipboard';
@@ -37,6 +40,7 @@ import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { Underline } from '@/components/ui/underline';
 import { path } from '@/constants/path';
+import { getStockVaultByShareSymbol, getStockVaultByStockSymbol } from '@/constants/stockVaults';
 import { getTransactionCategory, TRANSACTION_DETAILS } from '@/constants/transaction';
 import { useActivity } from '@/hooks/useActivity';
 import useCancelOnchainWithdraw, {
@@ -52,6 +56,7 @@ import { fetchActivityEvent, getCardTransaction } from '@/lib/api';
 import { getAsset } from '@/lib/assets';
 import { cashbackBaseUsd, usedCardCredit } from '@/lib/cardCredit';
 import getTokenIcon from '@/lib/getTokenIcon';
+import { isProtocolAddress } from '@/lib/protocolAddresses';
 import { formatDecimalAmount } from '@/lib/support/formatAmount';
 import {
   CardProvider,
@@ -63,13 +68,14 @@ import {
   TransactionType,
 } from '@/lib/types';
 import { cn, eclipseAddress, formatNumber, toTitleCase, withRefreshToken } from '@/lib/utils';
+import { formatActivitySymbol } from '@/lib/utils/activity';
 import { cardDeclineReason, isInsufficientDecline } from '@/lib/utils/cardDeclineReason';
 import {
   cardRefundExplorerUrl,
-  formatCardRefundPaid,
   cardSweepExplorerUrl,
   cardTransactionExplorerUrl,
   formatCardAmount,
+  formatCardRefundPaid,
   formatCardTransactionAmount,
   getCardMerchantMapsUrl,
   getCardMerchantPlace,
@@ -82,12 +88,15 @@ import {
 } from '@/lib/utils/cardHelpers';
 import { getCashbackPurchaseId } from '@/lib/utils/cashbackActivity';
 import { CROSS_CHAIN_NETWORKS, NETWORK_ICONS } from '@/lib/utils/cross-chain-send';
+import { findSavingsSibling } from '@/lib/utils/deduplicateTransactions';
 import {
   getDepositProgressRows,
   isDepositWithSteps,
   isSavingsDestination,
 } from '@/lib/utils/deposit-steps';
+import { bankDepositFeeLine, readBankDepositFee } from '@/lib/utils/feePromotion';
 import { getMerchantCategory } from '@/lib/utils/merchantCategory';
+import { isPayoutAwaitingFunds } from '@/lib/utils/payoutAwaitingFunds';
 import {
   getMonthKey,
   getSpendingCategory,
@@ -311,6 +320,10 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
   const { data: cashbacks } = useCashbacks();
   const { data: cardDetails } = useCardDetails();
   const last4 = cardDetails?.card_details?.last_4;
+  // Made on the card the user moved off (their old USD card). The current card's
+  // last four digits would name the wrong card, so it is named for what it is.
+  const isPreviousCard = !!transaction.previous_card;
+  const cardLabel = isPreviousCard ? 'Previous card' : last4 ? `****${last4}` : 'Card';
 
   const txHash = transaction.crypto_transaction_details?.tx_hash;
   const explorerUrl = cardTransactionExplorerUrl(transaction.crypto_transaction_details);
@@ -366,9 +379,15 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
   // here. Our own code when the ledger answered; Wirex's reason otherwise, which is
   // the same "insufficient" for a limit decline — the card's live comparison then
   // says the balance already covers it rather than offering money they have.
+  // Never on a previous card's row: that card was Rain's, and topping up the
+  // current one would not have paid it.
   const isNotEnoughToPay = useMemo(
-    () => isDeclined && cardProvider === CardProvider.WIREX && isInsufficientDecline(transaction),
-    [isDeclined, cardProvider, transaction],
+    () =>
+      isDeclined &&
+      !isPreviousCard &&
+      cardProvider === CardProvider.WIREX &&
+      isInsufficientDecline(transaction),
+    [isDeclined, isPreviousCard, cardProvider, transaction],
   );
 
   // Support needs the ledger side to trace a purchase whose sweep is stuck or
@@ -394,7 +413,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
       refund?.tx_hash && `Refund tx: ${refund.tx_hash}`,
       // Card credit changes what left the balance, so support needs the split.
       cardCredit &&
-        `Card credit: ${cardCredit.used_usd} USD used, ${cardCredit.from_balance_usd} USD from balance (${cardCredit.state})`,
+        `Card bonus: ${cardCredit.used_usd} USD used, ${cardCredit.from_balance_usd} USD from balance (${cardCredit.state})`,
     ].filter(Boolean);
     return lines.length ? `\n${lines.join('\n')}` : '';
   }, [spend, sweepHash, refund, transaction.usd_amount, cardCredit]);
@@ -528,7 +547,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
           value: (
             <View className="flex-row items-center gap-2">
               <CreditCard size={20} color="#FFFFFF" />
-              <Value>{last4 ? `****${last4}` : 'Card'}</Value>
+              <Value>{cardLabel}</Value>
             </View>
           ),
         },
@@ -585,7 +604,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
       ].filter(Boolean) as { key: string; label: React.ReactNode; value: React.ReactNode }[],
     [
       isRefund,
-      last4,
+      cardLabel,
       localDetails,
       merchantPlace,
       handleLocationPress,
@@ -855,7 +874,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
             {usdEquivalent && <Text className="text-base text-white/50">{usdEquivalent}</Text>}
             {/* Figma 29602:14103: said under the amount, because it changes
                 what the amount cost the balance. The split is in its own card. */}
-            {cardCredit && <Text className="text-base text-white/70">Paid with card credit</Text>}
+            {cardCredit && <Text className="text-base text-white/70">Paid with card bonus</Text>}
             <Text className="text-base text-white/70">{format(postedDate, CARD_DATE_FORMAT)}</Text>
             {/* Status reads as a chip, the same one the activity row uses
                 (Figma 24781:7724 / 24781:7993), rather than as one more fact in
@@ -953,8 +972,6 @@ const UnknownCardTransaction = memo(function UnknownCardTransaction({
   );
 });
 
-const formatSymbol = (symbol?: string) => (symbol?.toLowerCase() === 'sousd' ? 'soUSD' : symbol);
-
 export default function ActivityDetail() {
   const { clientTxId } = useLocalSearchParams<{ clientTxId: string }>();
   const { cancelOnchainWithdraw } = useCancelOnchainWithdraw();
@@ -1001,7 +1018,11 @@ export default function ActivityDetail() {
   );
 
   // Fetch from backend if not found in cache (fallback for activities not yet loaded)
-  const { data: backendActivity, isLoading: isBackendLoading } = useQuery({
+  const {
+    data: backendActivity,
+    isLoading: isBackendLoading,
+    isError: isBackendError,
+  } = useQuery({
     queryKey: ['activity-event', clientTxId],
     queryFn: () => withRefreshToken(() => fetchActivityEvent(clientTxId)),
     enabled: !activity && !isActivitiesLoading && !!clientTxId && !isCardTransaction,
@@ -1009,12 +1030,42 @@ export default function ActivityDetail() {
 
   const finalActivity = activity || backendActivity;
 
+  // A savings deposit shows once in the feed, as its deposit row; the shares it minted and the
+  // vault transaction are on the backend's `_savings` row, which the feed folds away. Read from the
+  // cached list, or fetched once when the screen was opened without it.
+  const cachedSavingsSibling = useMemo(
+    () => (finalActivity ? findSavingsSibling(finalActivity, cachedActivities) : undefined),
+    [finalActivity, cachedActivities],
+  );
+  const mayHaveSavingsSibling =
+    finalActivity?.type === TransactionType.DEPOSIT &&
+    !!finalActivity.clientTxId &&
+    !finalActivity.clientTxId.endsWith('_savings') &&
+    !/^(direct_deposit_|blockscout_|webhook_)/.test(finalActivity.clientTxId);
+  const { data: fetchedSavingsSibling } = useQuery({
+    queryKey: ['activity-event', `${finalActivity?.clientTxId}_savings`],
+    queryFn: () =>
+      withRefreshToken(() => fetchActivityEvent(`${finalActivity!.clientTxId}_savings`)),
+    enabled: mayHaveSavingsSibling && !cachedSavingsSibling && !isActivitiesLoading,
+    retry: false,
+  });
+  const savingsSibling = cachedSavingsSibling ?? fetchedSavingsSibling;
+
   // Poll blockchain for receipt when activity is stuck at PROCESSING
   useTransactionReceiptPolling(finalActivity);
 
-  // Check if backend query should be loading but hasn't started yet
+  // Check if backend query should be loading but hasn't started yet. Not once
+  // it has failed: `fetchActivityEvent` throws on any failed response (offline,
+  // or a row the backend does not have yet), and a screen opened from a push
+  // with nothing cached would otherwise spin for good instead of reaching
+  // "Transaction not found", which explains and offers support.
   const isBackendQueryPending =
-    !activity && !isActivitiesLoading && !!clientTxId && !isCardTransaction && !backendActivity;
+    !activity &&
+    !isActivitiesLoading &&
+    !!clientTxId &&
+    !isCardTransaction &&
+    !backendActivity &&
+    !isBackendError;
   const isAnyLoading =
     isActivitiesLoading ||
     isBackendLoading ||
@@ -1035,10 +1086,14 @@ export default function ActivityDetail() {
     (isFuseVaultDepositSymbol(symbolLower) ||
       isFuseVaultDepositSymbol(metaInput) ||
       isFuseVaultDepositSymbol(metaOutput));
-  // soEURC deposits are a single teller call on Base, like soFUSE's on Fuse.
+  // soEURC and stock vault deposits are a single teller call on Base, like soFUSE's on Fuse.
   const isSoEurcOnBase =
     Number(chainId) === base.id &&
-    (symbolLower === 'eurc' || symbolLower === 'soeurc' || symbolLower === 'soeur');
+    (symbolLower === 'eurc' ||
+      symbolLower === 'soeurc' ||
+      symbolLower === 'soeur' ||
+      !!getStockVaultByStockSymbol(symbolLower) ||
+      !!getStockVaultByShareSymbol(symbolLower));
 
   const createdAt = useMemo(
     () => (finalActivity?.timestamp ? new Date(Number(finalActivity.timestamp) * 1000) : null),
@@ -1079,6 +1134,9 @@ export default function ActivityDetail() {
     finalActivity?.type === TransactionType.SEND || finalActivity?.type === TransactionType.RECEIVE;
   const contacts = useContactNames({ enabled: isTransfer });
   const displayTitle = finalActivity ? getTransferTitle(finalActivity, contacts) : '';
+  const displayAmount = finalActivity
+    ? `${formatDecimalAmount(finalActivity.amount, Infinity)} ${formatActivitySymbol(finalActivity.symbol)}`
+    : '';
   const transferSummary = finalActivity ? getTransferSummary(finalActivity, contacts) : undefined;
 
   // A cashback payout has no screen of its own: it is shown in the cashback section of the
@@ -1204,10 +1262,75 @@ export default function ActivityDetail() {
     if (finalActivity?.url) Linking.openURL(finalActivity.url);
   }, [finalActivity?.url]);
 
+  // What a savings deposit added, from its `_savings` row (which the feed folds into this one):
+  // the shares and the vault transaction. Only once that row has its hash: until then its amount
+  // is the money put in, not the shares. From the decimal string, never a float.
+  const savingsRows = useMemo(() => {
+    if (!savingsSibling?.hash) return [];
+    const { amount, url, hash, symbol } = savingsSibling;
+    return [
+      amount && {
+        key: 'shares',
+        label: <Label>Added to savings</Label>,
+        value: (
+          <Value>
+            {formatDecimalAmount(amount, 6)} {formatActivitySymbol(symbol)}
+          </Value>
+        ),
+      },
+      url && {
+        key: 'savings-explorer',
+        label: <Label>Savings transaction</Label>,
+        value: (
+          <Pressable
+            onPress={() => {
+              Linking.openURL(url).catch(() =>
+                Toast.show({
+                  type: 'error',
+                  text1: 'Could not open the savings transaction',
+                  text2: 'Please try again',
+                }),
+              );
+            }}
+            className="hover:opacity-70"
+          >
+            <View className="flex-row items-center gap-1">
+              <Underline textClassName={ROW_VALUE_TEXT} borderColor="rgba(255, 255, 255, 1)">
+                {eclipseAddress(hash)}
+              </Underline>
+              <ArrowUpRight color="white" size={16} />
+            </View>
+          </Pressable>
+        ),
+      },
+    ].filter(Boolean) as DetailRow[];
+  }, [savingsSibling]);
+
   const rows = useMemo(() => {
     if (!finalActivity) return [];
 
     const { fromAddress, toAddress, status, metadata, url, hash } = finalActivity;
+    const wirexDepositFee =
+      finalActivity.type === TransactionType.WIREX_BANK_DEPOSIT
+        ? readBankDepositFee(metadata)
+        : null;
+
+    // The other side of a plain send or receive, when nothing names it yet: offer to save it, so
+    // this row and every other transfer with that address read "Sent to Alice" from then on.
+    const counterparty =
+      finalActivity.type === TransactionType.RECEIVE
+        ? fromAddress
+        : finalActivity.type === TransactionType.SEND
+          ? toAddress
+          : undefined;
+    // Not the zero address (a mint's sender, which names no one) nor one of Solid's own contracts
+    // or accounts (sending to one is always refused): neither is a contact to save.
+    const canSaveContact =
+      !!counterparty &&
+      isEvmAddress(counterparty) &&
+      !isAddressEqual(counterparty, zeroAddress) &&
+      !isProtocolAddress(counterparty) &&
+      !contacts.has(counterparty.toLowerCase());
 
     return [
       fromAddress && {
@@ -1217,6 +1340,9 @@ export default function ActivityDetail() {
           <View className="flex-row items-center gap-1">
             <Value>{eclipseAddress(fromAddress)}</Value>
             <CopyToClipboard text={fromAddress} />
+            {canSaveContact && counterparty === fromAddress && (
+              <SaveContactButton address={fromAddress} />
+            )}
           </View>
         ),
       },
@@ -1227,13 +1353,36 @@ export default function ActivityDetail() {
           <View className="flex-row items-center gap-1">
             <Value>{eclipseAddress(toAddress)}</Value>
             <CopyToClipboard text={toAddress} />
+            {canSaveContact && counterparty === toAddress && (
+              <SaveContactButton address={toAddress} />
+            )}
           </View>
         ),
       },
       status && {
         key: 'status',
         label: <Label>Status</Label>,
-        value: <Value>{toTitleCase(status)}</Value>,
+        // Held on our side until our payout wallet is topped up, then sent by
+        // itself: pending, as the list row says, not "Processing".
+        value: (
+          <Value>
+            {status === TransactionStatus.PROCESSING && isPayoutAwaitingFunds(metadata)
+              ? 'Pending'
+              : toTitleCase(status)}
+          </Value>
+        ),
+        // A bank deposit's payout sends a push and an email the moment it
+        // lands, so the row says so rather than leave the user checking back.
+        // A caption, on its own line, so it never crowds the Status label on a
+        // narrow screen or with large text.
+        caption:
+          status === TransactionStatus.PROCESSING &&
+          isPayoutAwaitingFunds(metadata) &&
+          finalActivity.type === TransactionType.WIREX_BANK_DEPOSIT ? (
+            <Text className="mt-2 text-[13px] leading-4 text-white/50">
+              {"We'll notify you when it's in your balance"}
+            </Text>
+          ) : undefined,
       },
       isCrossChainSend &&
         crossChainNetwork && {
@@ -1303,6 +1452,30 @@ export default function ActivityDetail() {
           label: <Label>Reference</Label>,
           value: <Value>{metadata.reference as string}</Value>,
         },
+      // What the deposit was charged, once the payout priced it — €0.00 on a
+      // free one, with why, so the user sees the benefit.
+      wirexDepositFee && {
+        key: 'fee',
+        label: <Label>Fee</Label>,
+        value: (() => {
+          const line = bankDepositFeeLine(wirexDepositFee);
+          return (
+            <View className="items-end">
+              <Value>{line.value}</Value>
+              {line.note ? <Text className="text-xs text-brand">{line.note}</Text> : null}
+            </View>
+          );
+        })(),
+      },
+      wirexDepositFee?.creditedAmount && {
+        key: 'credited',
+        label: <Label>You received</Label>,
+        value: (
+          <Value>
+            {wirexDepositFee.creditedAmount} {wirexDepositFee.creditedToken}
+          </Value>
+        ),
+      },
       metadata?.inputAmount &&
         metadata?.inputToken && {
           key: 'paid',
@@ -1323,6 +1496,7 @@ export default function ActivityDetail() {
             </Value>
           ),
         },
+      ...savingsRows,
       url &&
         hash && {
           key: 'explorer',
@@ -1347,6 +1521,8 @@ export default function ActivityDetail() {
     ].filter(Boolean) as DetailRow[];
   }, [
     finalActivity,
+    contacts,
+    savingsRows,
     isDeposit,
     isFund,
     isBridgeDeposit,
@@ -1485,6 +1661,7 @@ export default function ActivityDetail() {
         label: <Label>Fee</Label>,
         value: <Value>No fees</Value>,
       },
+      ...savingsRows,
       url &&
         hash && {
           key: 'explorer',
@@ -1504,6 +1681,7 @@ export default function ActivityDetail() {
   }, [
     finalActivity,
     depositStatus,
+    savingsRows,
     isPending,
     isDetected,
     isProcessing,
@@ -1513,14 +1691,13 @@ export default function ActivityDetail() {
 
   const transactionContext = useMemo<SupportDrawerRequest | undefined>(() => {
     if (!finalActivity) return undefined;
-    // From the decimal string, not a float, so the card shows the exact digits.
-    const amount = `${statusSign}${formatDecimalAmount(finalActivity.amount)} ${formatSymbol(finalActivity.symbol)}`;
+    const amount = `${statusSign}${displayAmount}`;
     // The title the user is looking at, so the question names the row they tapped.
     return {
       chatMessage: `Question about transaction:\n\nTitle: ${displayTitle}\nAmount: ${amount}\nStatus: ${toTitleCase(finalActivity.status)}\nDate: ${format(Number(finalActivity.timestamp) * 1000, DATE_FORMAT)}\nTransaction ID: ${clientTxId}\n\nMy question: `,
       context: { kind: 'activity', id: clientTxId, label: `${displayTitle} · ${amount}` },
     };
-  }, [finalActivity, statusSign, clientTxId, displayTitle]);
+  }, [finalActivity, statusSign, clientTxId, displayTitle, displayAmount]);
 
   const missingTransactionContext = useMemo<SupportDrawerRequest | undefined>(
     () =>
@@ -1656,9 +1833,14 @@ export default function ActivityDetail() {
                   </Text>
                 )
               ) : (
-                <Text className={cn('text-2xl font-bold text-white', isFailed && 'text-red-400')}>
+                <Text
+                  className={cn(
+                    'text-center text-2xl font-bold text-white',
+                    isFailed && 'text-red-400',
+                  )}
+                >
                   {depositSign}
-                  {formatNumber(Number(finalActivity.amount))} {formatSymbol(finalActivity.symbol)}
+                  {displayAmount}
                 </Text>
               )}
               <Text className="text-base text-white/70">
@@ -1705,9 +1887,9 @@ export default function ActivityDetail() {
                 </Text>
               )
             ) : (
-              <Text className={cn('text-2xl font-bold', statusTextColor)}>
+              <Text className={cn('text-center text-2xl font-bold', statusTextColor)}>
                 {statusSign}
-                {formatNumber(Number(finalActivity.amount))} {formatSymbol(finalActivity.symbol)}
+                {displayAmount}
               </Text>
             )}
             <Text className="mt-2 font-semibold text-muted-foreground">{description}</Text>
@@ -1729,6 +1911,7 @@ export default function ActivityDetail() {
               key={row.key}
               label={row.label}
               value={row.value}
+              caption={row.caption}
               isLast={index === rows.length - 1}
             />
           ))}

@@ -6,6 +6,7 @@ import {
 import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
 import { ADDRESSES } from '@/lib/config';
 import { CardSpendDeployment, TokenBalance } from '@/lib/types';
+import { type SpendAssetKey, spendAssetKeyOf } from '@/lib/utils/spendOrder';
 
 /** USD value of one holding: balance scaled out of its decimals × its USD rate. */
 const tokenValueUSD = (token: TokenBalance, usdRate = token.quoteRate ?? 0): number => {
@@ -16,7 +17,10 @@ const tokenValueUSD = (token: TokenBalance, usdRate = token.quoteRate ?? 0): num
   return Number.isFinite(value) && value > 0 ? value : 0;
 };
 
-export const matchesAsset = (token: TokenBalance, asset: CardSpendableAsset): boolean => {
+export const matchesAsset = (
+  token: Pick<TokenBalance, 'chainId' | 'contractAddress' | 'contractTickerSymbol'>,
+  asset: CardSpendableAsset,
+): boolean => {
   if (asset.chainIds && !asset.chainIds.includes(token.chainId)) return false;
 
   // Address wins outright where one is configured, and the ticker is not consulted at
@@ -123,18 +127,43 @@ export const isCardSpendable = (token: TokenBalance, assets: CardSpendableAsset[
  */
 export const cardSpendableAssetsFor = (
   deployments: CardSpendDeployment[] | undefined,
+  /**
+   * What only Base's v3 core spends (the stocks), for a Safe on v3: drawn after the v2 list. Empty
+   * for every other Safe, which can never spend them.
+   */
+  v3SpendTokens: readonly string[] = [],
 ): CardSpendableAsset[] => {
   const baseDeployment = deployments?.find(
     deployment => deployment.chainId === BASE_SPEND_DEPLOYMENT.chainId,
   );
   if (!baseDeployment?.enabled || !baseDeployment.available) return CARD_SPENDABLE_ASSETS;
 
-  const addresses =
-    baseDeployment.spendTokens ??
-    (BASE_SPEND_DEPLOYMENT.spendTokenAddress ? [BASE_SPEND_DEPLOYMENT.spendTokenAddress] : []);
+  const addresses = [
+    ...new Set([
+      ...(baseDeployment.spendTokens ??
+        (BASE_SPEND_DEPLOYMENT.spendTokenAddress ? [BASE_SPEND_DEPLOYMENT.spendTokenAddress] : [])),
+      ...v3SpendTokens.map(address => address.toLowerCase()),
+    ]),
+  ];
   if (!addresses.length) return CARD_SPENDABLE_ASSETS;
 
   return [...CARD_SPENDABLE_ASSETS, ...baseSpendableAssets(addresses)];
+};
+
+/**
+ * The spendable set less the assets the cardholder excluded on the Spend order screen. Matched on
+ * the asset's spend-order key, so an excluded soUSD leaves on Fuse and on Base alike. An asset with
+ * no key is kept: the card spends it, and leaving it out would under-report.
+ */
+export const withoutExcludedAssets = (
+  assets: CardSpendableAsset[],
+  excluded: readonly SpendAssetKey[],
+): CardSpendableAsset[] => {
+  if (!excluded.length) return assets;
+  return assets.filter(asset => {
+    const key = spendAssetKeyOf(asset.symbol);
+    return !key || !excluded.includes(key);
+  });
 };
 
 /** One holding on Base that the Base instance spends, for a cardholder who has not turned it on. */

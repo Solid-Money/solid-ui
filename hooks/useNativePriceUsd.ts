@@ -11,24 +11,41 @@ import { fetchCoinPricesById, fetchTokenPriceUsd } from '@/lib/api';
 export const NATIVE_PRICE_REFRESH_MS = 60_000;
 
 /**
+ * No price source answered for an asset.
+ *
+ * Thrown rather than returned as `undefined`: React Query refuses an `undefined` result as an
+ * error of its own ("data is undefined") *without* retrying it, so one missed lookup used to leave
+ * a vault unvalued until the next poll a minute later. A thrown error is retried (the client's
+ * default `retry`), and a query that already has a price keeps showing it while it retries.
+ */
+export class PriceUnavailableError extends Error {
+  constructor(readonly asset: string) {
+    super(`No USD price for ${asset}`);
+    this.name = 'PriceUnavailableError';
+  }
+}
+
+/**
  * Native-token USD price fetcher for a chain (Alchemy first, then CoinGecko
  * through the backend's shared cache). Shared by useTotalSavingsUSD (FUSE + ETH
- * terms) and the per-vault savings card.
+ * terms) and the per-vault savings card. Resolves to a positive price or throws.
  */
-export const makeNativePriceFetcher =
-  (chainId: number) => async (): Promise<string | undefined> => {
-    try {
-      const price = await fetchTokenPriceUsd(NATIVE_TOKENS[chainId]);
-      if (price != null && Number(price) > 0) return price;
-    } catch {
-      // fall through to CoinGecko
-    }
+export const makeNativePriceFetcher = (chainId: number) => async (): Promise<string> => {
+  const symbol = NATIVE_TOKENS[chainId];
+  try {
+    const price = await fetchTokenPriceUsd(symbol);
+    if (price != null && Number(price) > 0) return price;
+  } catch {
+    // fall through to CoinGecko
+  }
 
-    const coinId = NATIVE_COINGECKO_TOKENS[chainId];
-    if (!coinId) return undefined;
+  const coinId = NATIVE_COINGECKO_TOKENS[chainId];
+  if (coinId) {
     const usd = (await fetchCoinPricesById([coinId]))[coinId];
-    return usd != null && usd > 0 ? String(usd) : undefined;
-  };
+    if (usd != null && usd > 0) return String(usd);
+  }
+  throw new PriceUnavailableError(symbol ?? `chain ${chainId}`);
+};
 
 /**
  * Query for a chain's native-token USD price. `queryKey` is shared by every

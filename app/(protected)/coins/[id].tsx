@@ -2,16 +2,20 @@ import { useMemo } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { zeroAddress } from 'viem';
+import { base } from 'viem/chains';
 
 import ActivityTransactions from '@/components/Activity/ActivityTransactions';
 import CoinActionPills from '@/components/Coin/CoinActionPills';
 import CoinBackButton from '@/components/Coin/CoinBackButton';
 import CoinBalanceBreakdown from '@/components/Coin/CoinBalanceBreakdown';
+import CoinEarnBanner from '@/components/Coin/CoinEarnBanner';
 import CoinEarnLink from '@/components/Coin/CoinEarnLink';
 import CoinSummary from '@/components/Coin/CoinSummary';
 import CoinGeckoAttribution from '@/components/CoinGeckoAttribution';
 import PageLayout from '@/components/PageLayout';
+import StockPriceChart from '@/components/Stocks/StockPage/StockPriceChart';
 import { Text } from '@/components/ui/text';
+import { getStockVaultByStockAddress } from '@/constants/stockVaults';
 import { useCoinBreakdown, useCoinFamily } from '@/hooks/useCoinBreakdown';
 import { useCrossChainSendConfig } from '@/hooks/useCrossChainSendConfig';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
@@ -34,6 +38,7 @@ function normalizeCoinAddress(contractAddress: string): string {
  * The redesign has no price chart, so the CoinGecko history request, the
  * selected-price store state and the chart-only header (time selector, area chart,
  * balance-breakdown column) are all gone with the desktop layout that used them.
+ * A stock token (AAPLc) is the exception: it shows the stock page's price chart.
  * `CoinSummary` carries the back button, which is why no navbar is rendered here.
  */
 export default function Coin() {
@@ -58,6 +63,11 @@ export default function Coin() {
   // shares included, so a development build still shows a real soUSD as a share.
   const shareVault = useMemo(() => getEarningTokenVault(token), [token]);
   const breakdown = useCoinBreakdown(token);
+  const stock = useMemo(
+    () =>
+      token?.chainId === base.id ? getStockVaultByStockAddress(token.contractAddress) : undefined,
+    [token],
+  );
   // A coin page covers the coin on every chain, but only its Fuse USDC.e / USDT
   // balance can be bridged. When the coin has one, Send starts there (the
   // bridge flow), whichever chain the page was opened from; its token picker
@@ -73,9 +83,15 @@ export default function Coin() {
       <View className="gap-6 pt-6">
         <CoinSummary token={token} breakdown={breakdown} shareVault={shareVault} />
 
+        {stock ? <StockPriceChart ticker={stock.ticker} /> : null}
+
         <CoinActionPills tokenVault={tokenVault} token={sendToken} />
 
-        <CoinEarnLink shareVault={shareVault} />
+        {shareVault ? (
+          <CoinEarnLink shareVault={shareVault} />
+        ) : (
+          <CoinEarnBanner token={token} tokens={tokens} />
+        )}
 
         <CoinBalanceBreakdown breakdown={breakdown} isShare={!!shareVault} />
 
@@ -86,7 +102,7 @@ export default function Coin() {
         )}
       </View>
     ),
-    [token, breakdown, tokenVault, shareVault, sendToken],
+    [token, tokens, breakdown, tokenVault, shareVault, sendToken, stock],
   );
 
   return (

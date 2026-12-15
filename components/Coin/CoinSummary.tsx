@@ -1,10 +1,10 @@
 import { Pressable, View } from 'react-native';
-import { Href, router } from 'expo-router';
+import { router } from 'expo-router';
 
 import CoinBackButton from '@/components/Coin/CoinBackButton';
 import { EarnChip } from '@/components/Earn/EarnChips';
 import YieldIcon from '@/components/Earn/YieldIcon';
-import { formatShareRate, openYieldProduct } from '@/components/Earn/yieldProducts';
+import { formatShareRate, yieldManagementPath } from '@/components/Earn/yieldProducts';
 import RenderTokenIcon from '@/components/RenderTokenIcon';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
@@ -51,7 +51,7 @@ const ShareRateRow = ({ shareVault }: { shareVault: TokenVault }) => {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Open ${vault.vaultName}`}
-          onPress={() => router.push(openYieldProduct(vault.type) as Href)}
+          onPress={() => router.push(yieldManagementPath(vault.type))}
           className="active:opacity-80"
         >
           <EarnChip tone="positive" label={`${formatNumber(maxAPY, 1, 1)}% APY`} />

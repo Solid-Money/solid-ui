@@ -3,6 +3,11 @@ import { formatUnits, parseUnits, zeroAddress } from 'viem';
 import { getBalance, readContract } from 'viem/actions';
 import { arbitrum, base, bsc, fuse, mainnet, optimism, polygon } from 'viem/chains';
 
+import {
+  getStockVaultByShareAddress,
+  getStockVaultByStockAddress,
+  type StockVault,
+} from '@/constants/stockVaults';
 import { NATIVE_COINGECKO_TOKENS } from '@/constants/tokens';
 import { isWalletDepositContract } from '@/constants/walletDepositTokens';
 import {
@@ -13,8 +18,13 @@ import {
 } from '@/lib/api';
 import { ADDRESSES } from '@/lib/config';
 import { fetchTokenBalancesWithFallback } from '@/lib/data-source';
+import { ReadBudgetExceededError, withBudget, withinBudgetOr } from '@/lib/readBudget';
+import { isSoBtcConfigured, SOBTC_ADDRESSES, SOBTC_DECIMALS } from '@/lib/soBtc';
+import { fetchStockTokenPrices, fetchStockVaultRates } from '@/lib/stockVaults';
+import { noteTokenFetchTiming } from '@/lib/telemetry/tokenFetchTiming';
 import { PromiseStatus, SwapTokenResponse, TokenBalance, TokenType } from '@/lib/types';
 import {
+  isSoETHBase,
   isSoETHToken,
   isSoEURCToken,
   isSoFUSEToken,
@@ -24,6 +34,7 @@ import {
 import { publicClient } from '@/lib/wagmi';
 import { selectIsRealtimeLive, useRealtimeStore } from '@/store/useRealtimeStore';
 
+import { fetchBtcPriceUsd } from './useBtcPriceUsd';
 import { makeNativePriceFetcher } from './useNativePriceUsd';
 import useUser from './useUser';
 
@@ -83,6 +94,14 @@ interface BalanceData {
   isLoading: boolean;
   isRefreshing: boolean;
   error: string | null;
+  /** The read failed and nothing is cached: every figure here is unknown, not zero. */
+  isUnavailable: boolean;
+  /**
+   * Chains whose token read failed on the last poll with no recent read carried over: their
+   * holdings are unknown, not the empty list they read. A chain in `failedChainIds` that still
+   * carries its last good read is not here.
+   */
+  unreadChainIds: number[];
   refresh: () => void;
   retry: () => void;
 }
@@ -151,6 +170,19 @@ const parsePrice = (v: unknown): number | undefined => {
 };
 
 /**
+ * soBTC on Base or Ethereum. Its swaptokens rows carry the `bitcoin` price id, so like soETH it
+ * must be priced rate × BTC, never as a bare BTC.
+ */
+const isSoBTCToken = (contractAddress: string | undefined): boolean => {
+  if (!isSoBtcConfigured || !contractAddress) return false;
+  const address = contractAddress.toLowerCase();
+  return (
+    address === SOBTC_ADDRESSES.base.vault.toLowerCase() ||
+    address === SOBTC_ADDRESSES.ethereum.vault.toLowerCase()
+  );
+};
+
+/**
  * A vault share is worth its exchange rate in the underlying asset, never one
  * for one: soFUSE and soETH are listed under the underlying's own price id
  * (`fuse-network-token` / `weth`), so letting them take a price from the generic
@@ -162,28 +194,68 @@ const parsePrice = (v: unknown): number | undefined => {
  * soEURC is on this list too, for a stronger reason: it is held and shown in EUR
  * and has no USD quote at all (see `soEURCQuoteRate`), so no fallback may give it
  * one — a dollar price here would carry it into every USD sum built on quoteRate.
+ *
+ * So are the stock vault shares (soAAPL…), priced off their accountant rate and the
+ * stock's own price (see `priceStockShares`).
  */
 const isUnderlyingPricedShare = (contractAddress: string): boolean =>
-  isSoFUSEToken(contractAddress) || isSoETHToken(contractAddress) || isSoEURCToken(contractAddress);
+  isSoFUSEToken(contractAddress) ||
+  isSoETHToken(contractAddress) ||
+  isSoEURCToken(contractAddress) ||
+  isSoBTCToken(contractAddress) ||
+  !!getStockVaultByShareAddress(contractAddress);
 
 /**
  * soEURC's `quoteRate`, which is a USD quote everywhere it is read: always 0.
  *
- * The EUR vault is never converted into a USD figure (see `lib/vaultCurrency.ts`),
- * and every consumer of `quoteRate` multiplies and sums it as dollars. Its EUR
- * value comes from the soEURC accountant instead (`useVaultExchangeRate('EUR')`).
- * TODO(soEURC): wallet and coin rows that print `balance × quoteRate` show $0 for
- * soEURC until they learn to show a EUR line.
+ * Kept at 0 on purpose: code that swaps or moves funds by value (tier-upgrade
+ * funding, card fund moves) reads `quoteRate`, and must not pick up soEURC. Its
+ * value comes from the soEURC accountant instead (`useVaultExchangeRate('EUR')`),
+ * in dollars at EURC's USD price where it is shown or totalled (`usePortfolio`,
+ * `components/Send/tokenFiatValue.ts`).
+ * TODO(soEURC): other wallet and coin rows that print `balance × quoteRate` show $0
+ * for soEURC until they value it the same way.
  */
 const soEURCQuoteRate = 0;
 
 /**
  * Whether a Base token is kept although the curated token list does not name it.
- * soEURC is kept in every build, so whoever holds it can find and withdraw the
- * position before the backend adds the share to its list.
+ * soEURC, Base soETH and Base soBTC are kept in every build, so whoever holds them can find,
+ * spend and withdraw the position before the backend adds the share to its list. So are the
+ * stock vault shares, and the stock tokens they take, which the deposit form reads from here.
  */
 const isKeptUnlisted = (chainId: number, address: string) =>
-  chainId === BASE_CHAIN_ID && isSoEURCToken(address);
+  chainId === BASE_CHAIN_ID &&
+  (isSoEURCToken(address) ||
+    isSoETHBase(address) ||
+    isSoBTCToken(address) ||
+    !!getStockVaultByShareAddress(address) ||
+    !!getStockVaultByStockAddress(address));
+
+/** The stock vault whose share this token is: on Base, by address. */
+const stockVaultOfShare = (token: TokenBalance): StockVault | undefined =>
+  token.chainId === BASE_CHAIN_ID ? getStockVaultByShareAddress(token.contractAddress) : undefined;
+
+/**
+ * Prices the stock vault shares among `tokens` in USD: the accountant's rate (stock
+ * tokens per share) × the stock token's price. Only the shares held are read. A
+ * share whose rate or price is missing stays at 0, never at a bare stock's price.
+ */
+const priceStockShares = async (tokens: TokenBalance[]): Promise<TokenBalance[]> => {
+  const held = [...new Set(tokens.map(stockVaultOfShare).filter(stock => !!stock))];
+  if (held.length === 0) return tokens;
+  const [rates, prices] = await Promise.allSettled([
+    fetchStockVaultRates(held),
+    fetchStockTokenPrices(held),
+  ]);
+  return tokens.map(token => {
+    const stock = stockVaultOfShare(token);
+    if (!stock) return token;
+    const rate = rates.status === PromiseStatus.FULFILLED ? rates.value[stock.type] : undefined;
+    const price = prices.status === PromiseStatus.FULFILLED ? prices.value[stock.type] : undefined;
+    return { ...token, quoteRate: rate && price ? rate * price : 0 };
+  });
+};
 
 /**
  * How long a chain's token list or a token's price may stand in for a read that failed.
@@ -192,9 +264,11 @@ const isKeptUnlisted = (chainId: number, address: string) =>
  */
 const CARRY_OVER_MAX_AGE_MS = 5 * 60 * 1000;
 
-/** When each chain's token list, and each token's price, was last actually read. */
+/** When each chain's token list, native balance and each token's price were last actually read. */
 interface ReadTimes {
   chainReadAt?: Record<number, number>;
+  /** Separate from `chainReadAt`: a chain's native balance is its own read. */
+  nativeReadAt?: Record<number, number>;
   priceReadAt?: Record<string, number>;
 }
 
@@ -203,9 +277,41 @@ type PreviousBalances = Pick<BalanceData, 'tokens'> & ReadTimes;
 const priceKey = (token: TokenBalance) =>
   `${token.chainId}:${token.type}:${token.contractAddress?.toLowerCase()}`;
 
+/**
+ * The longest any one read may hold up the whole balance result. Without it the
+ * result waited on the slowest of ~28 sources, and an unreachable RPC or a hung
+ * explorer request (viem retries a hung call three times, ten seconds each) kept
+ * the home screen on skeletons for 40 seconds or more. A read past its budget is
+ * handled exactly like a failed one: its chain keeps the last good read for a
+ * while (`lastKnownTokens`) and is named in `failedChainIds`. The request itself
+ * keeps running, so a slow source still warms caches for the next poll.
+ */
+export const READ_BUDGET_MS = 15_000;
+/** The same for each of the first two price lookups (asked together), then the symbol lookup. */
+export const PRICING_BUDGET_MS = 8_000;
+export const SYMBOL_PRICING_BUDGET_MS = 5_000;
+
+const elapsed = (since: number) => Math.round(Date.now() - since);
+
 // Fetch function for token balances. `previous` is the result already in the cache, used
 // only to stand in for a read that failed this time — see `lastKnownTokens`.
 const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalances) => {
+  const startedAt = Date.now();
+  // How long each chain's token list took, to name the slowest one in the timing report.
+  const chainReadMs: Record<number, number> = {};
+  let timedOutReads = 0;
+  const budget = <T>(read: Promise<T>): Promise<T> =>
+    withBudget(read, READ_BUDGET_MS).catch(error => {
+      if (error instanceof ReadBudgetExceededError) timedOutReads += 1;
+      throw error;
+    });
+  const chainTokens = (chainId: number) => {
+    const readStartedAt = Date.now();
+    return budget(fetchTokenBalancesWithFallback(chainId, safeAddress)).finally(() => {
+      chainReadMs[chainId] = elapsed(readStartedAt);
+    });
+  };
+
   const [
     baseResponse,
     ethereumResponse,
@@ -233,75 +339,88 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
     polygonPrice,
     optimismPrice,
     tokenList,
+    soBTCRate,
+    btcPrice,
   ] = await Promise.allSettled([
     // Token balances via the data-source dispatcher (Alchemy primary,
     // Blockscout fallback). Fuse (122) skips Alchemy entirely. BSC (56)
     // is Alchemy-only — Blockscout has no BSC instance and returns [] on
     // Alchemy failure.
-    fetchTokenBalancesWithFallback(BASE_CHAIN_ID, safeAddress),
-    fetchTokenBalancesWithFallback(ETHEREUM_CHAIN_ID, safeAddress),
-    fetchTokenBalancesWithFallback(FUSE_CHAIN_ID, safeAddress),
-    fetchTokenBalancesWithFallback(POLYGON_CHAIN_ID, safeAddress),
-    fetchTokenBalancesWithFallback(ARBITRUM_CHAIN_ID, safeAddress),
-    fetchTokenBalancesWithFallback(BSC_CHAIN_ID, safeAddress),
-    fetchTokenBalancesWithFallback(OPTIMISM_CHAIN_ID, safeAddress),
-    readContract(publicClient(mainnet.id), {
-      address: ADDRESSES.ethereum.accountant,
-      abi: ACCOUNTANT_ABI,
-      functionName: 'getRate',
-    }),
+    chainTokens(BASE_CHAIN_ID),
+    chainTokens(ETHEREUM_CHAIN_ID),
+    chainTokens(FUSE_CHAIN_ID),
+    chainTokens(POLYGON_CHAIN_ID),
+    chainTokens(ARBITRUM_CHAIN_ID),
+    chainTokens(BSC_CHAIN_ID),
+    chainTokens(OPTIMISM_CHAIN_ID),
+    budget(
+      readContract(publicClient(mainnet.id), {
+        address: ADDRESSES.ethereum.accountant,
+        abi: ACCOUNTANT_ABI,
+        functionName: 'getRate',
+      }),
+    ),
     // soUSD on Base redeems through the Base queue, which prices shares off the
     // Base accountant, not Ethereum's.
     ADDRESSES.base.accountant !== zeroAddress
-      ? readContract(publicClient(base.id), {
-          address: ADDRESSES.base.accountant,
-          abi: ACCOUNTANT_ABI,
-          functionName: 'getRate',
-        })
+      ? budget(
+          readContract(publicClient(base.id), {
+            address: ADDRESSES.base.accountant,
+            abi: ACCOUNTANT_ABI,
+            functionName: 'getRate',
+          }),
+        )
       : Promise.reject(new Error('No soUSD accountant on Base in this build')),
-    readContract(publicClient(fuse.id), {
-      address: ADDRESSES.fuse.fuseAccountant,
-      abi: ACCOUNTANT_ABI,
-      functionName: 'getRate',
-    }),
-    // One soETH rate for every chain the share sits on, read from the Ethereum
-    // accountant — the same source the savings screen uses.
-    readContract(publicClient(mainnet.id), {
-      address: ADDRESSES.ethereum.soEthAccountant,
-      abi: ACCOUNTANT_ABI,
-      functionName: 'getRate',
-    }),
-    getBalance(publicClient(mainnet.id), {
-      address: safeAddress as `0x${string}`,
-    }),
-    getBalance(publicClient(fuse.id), {
-      address: safeAddress as `0x${string}`,
-    }),
-    getBalance(publicClient(base.id), {
-      address: safeAddress as `0x${string}`,
-    }),
-    getBalance(publicClient(arbitrum.id), {
-      address: safeAddress as `0x${string}`,
-    }),
-    getBalance(publicClient(bsc.id), {
-      address: safeAddress as `0x${string}`,
-    }),
-    getBalance(publicClient(polygon.id), {
-      address: safeAddress as `0x${string}`,
-    }),
-    getBalance(publicClient(optimism.id), {
-      address: safeAddress as `0x${string}`,
-    }),
-    NATIVE_PRICE_FETCHERS[mainnet.id](),
-    NATIVE_PRICE_FETCHERS[fuse.id](),
-    NATIVE_PRICE_FETCHERS[base.id](),
-    NATIVE_PRICE_FETCHERS[arbitrum.id](),
-    NATIVE_PRICE_FETCHERS[bsc.id](),
-    NATIVE_PRICE_FETCHERS[polygon.id](),
-    NATIVE_PRICE_FETCHERS[optimism.id](),
-    fetchTokenList({
-      isActive: true,
-    }),
+    budget(
+      readContract(publicClient(fuse.id), {
+        address: ADDRESSES.fuse.fuseAccountant,
+        abi: ACCOUNTANT_ABI,
+        functionName: 'getRate',
+      }),
+    ),
+    // One soETH rate for every chain the share sits on (Ethereum, Fuse, Base),
+    // read from the Ethereum accountant — the same source the savings screen
+    // uses. The backend writes the same rate to every chain's accountant.
+    budget(
+      readContract(publicClient(mainnet.id), {
+        address: ADDRESSES.ethereum.soEthAccountant,
+        abi: ACCOUNTANT_ABI,
+        functionName: 'getRate',
+      }),
+    ),
+    budget(getBalance(publicClient(mainnet.id), { address: safeAddress as `0x${string}` })),
+    budget(getBalance(publicClient(fuse.id), { address: safeAddress as `0x${string}` })),
+    budget(getBalance(publicClient(base.id), { address: safeAddress as `0x${string}` })),
+    budget(getBalance(publicClient(arbitrum.id), { address: safeAddress as `0x${string}` })),
+    budget(getBalance(publicClient(bsc.id), { address: safeAddress as `0x${string}` })),
+    budget(getBalance(publicClient(polygon.id), { address: safeAddress as `0x${string}` })),
+    budget(getBalance(publicClient(optimism.id), { address: safeAddress as `0x${string}` })),
+    budget(NATIVE_PRICE_FETCHERS[mainnet.id]()),
+    budget(NATIVE_PRICE_FETCHERS[fuse.id]()),
+    budget(NATIVE_PRICE_FETCHERS[base.id]()),
+    budget(NATIVE_PRICE_FETCHERS[arbitrum.id]()),
+    budget(NATIVE_PRICE_FETCHERS[bsc.id]()),
+    budget(NATIVE_PRICE_FETCHERS[polygon.id]()),
+    budget(NATIVE_PRICE_FETCHERS[optimism.id]()),
+    budget(
+      fetchTokenList({
+        isActive: true,
+      }),
+    ),
+    // One soBTC rate for both chains, from the Base accountant: the backend writes the same rate
+    // to the Ethereum one.
+    isSoBtcConfigured
+      ? budget(
+          readContract(publicClient(base.id), {
+            address: SOBTC_ADDRESSES.base.accountant,
+            abi: ACCOUNTANT_ABI,
+            functionName: 'getRate',
+          }),
+        )
+      : Promise.reject(new Error('soBTC is not configured in this build')),
+    isSoBtcConfigured
+      ? budget(fetchBtcPriceUsd())
+      : Promise.reject(new Error('soBTC is not configured in this build')),
   ]);
 
   let ethereumTokens: TokenBalance[] = [];
@@ -315,11 +434,13 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
   let soUSDBaseRateNum = 0;
   let soFUSEQuoteRateUSD = 0;
   let soETHQuoteRateUSD = 0;
+  let soBTCQuoteRateUSD = 0;
 
   const now = Date.now();
   // Carried values keep the time of the read they came from, never this poll's, so a run of
   // failures ages them out however many polls pass.
   const chainReadAt: Record<number, number> = {};
+  const nativeReadAt: Record<number, number> = {};
   const priceReadAt: Record<string, number> = {};
   const isFresh = (readAt: number | undefined): readAt is number =>
     readAt !== undefined && now - readAt <= CARRY_OVER_MAX_AGE_MS;
@@ -330,12 +451,16 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
   // still names the chain, so nothing reads the carried rows as a confirmed answer. Past
   // CARRY_OVER_MAX_AGE_MS the chain reads as empty again.
   const carriedPriceKeys = new Set<string>();
-  const lastKnownTokens = (chainId: number): TokenBalance[] => {
-    const readAt = previous?.chainReadAt?.[chainId];
+  const carryOver = (
+    chainId: number,
+    type: TokenType,
+    readAt: number | undefined,
+    stamps: Record<number, number>,
+  ): TokenBalance[] => {
     if (!isFresh(readAt)) return [];
-    chainReadAt[chainId] = readAt;
+    stamps[chainId] = readAt;
     return (previous?.tokens ?? [])
-      .filter(token => token.chainId === chainId && token.type === TokenType.ERC20)
+      .filter(token => token.chainId === chainId && token.type === type)
       .map(token => {
         const key = priceKey(token);
         if (isFresh(previous?.priceReadAt?.[key])) {
@@ -346,6 +471,12 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
         return { ...token, quoteRate: 0 };
       });
   };
+  const lastKnownTokens = (chainId: number) =>
+    carryOver(chainId, TokenType.ERC20, previous?.chainReadAt?.[chainId], chainReadAt);
+  // The same for a chain's native coin, on its own read time: a read past its budget (or one
+  // that failed) no longer takes the ETH or POL balance out of the total for that poll.
+  const lastKnownNative = (chainId: number) =>
+    carryOver(chainId, TokenType.NATIVE, previous?.nativeReadAt?.[chainId], nativeReadAt);
 
   // Process soUSD rate (soUSD → USD, 6 decimals)
   if (soUSDRate.status === PromiseStatus.FULFILLED) {
@@ -384,6 +515,15 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
     console.warn('No ETH price — soETH left unpriced rather than valued as bare ETH');
   }
 
+  // Same for soBTC: soBTC→BTC (8 decimals) × BTC price.
+  const btcPriceNum =
+    btcPrice.status === PromiseStatus.FULFILLED ? parsePrice(btcPrice.value) : undefined;
+  if (soBTCRate.status === PromiseStatus.FULFILLED && btcPriceNum) {
+    soBTCQuoteRateUSD = Number(formatUnits(soBTCRate.value, SOBTC_DECIMALS)) * btcPriceNum;
+  } else if (isSoBtcConfigured) {
+    console.warn('soBTC left unpriced rather than valued as bare BTC');
+  }
+
   const getAddress = (item: BlockscoutTokenBalance) => {
     return item.token.address || item.token.address_hash;
   };
@@ -395,19 +535,26 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
   ): TokenBalance => {
     const address = getAddress(item);
     const isSoUSD = isSoUSDToken(address);
-    // soUSD on Base, where withdrawals pass through, is not in the curated list.
-    // It takes another chain's soUSD entry, so it links to the same coin.
+    const isSoETH = isSoETHToken(address);
+    // soUSD and soETH on Base are not in the curated list. Each takes another
+    // chain's entry for the same share, so it links to the same coin.
     const tokenFromList =
       tokenListData.find(
         token =>
           token.chainId === chainId && token.address?.toLowerCase() === address?.toLowerCase(),
-      ) ?? (isSoUSD ? tokenListData.find(token => isSoUSDToken(token.address ?? '')) : undefined);
+      ) ??
+      (isSoUSD
+        ? tokenListData.find(token => isSoUSDToken(token.address ?? ''))
+        : isSoETH
+          ? tokenListData.find(token => isSoETHToken(token.address ?? ''))
+          : undefined);
     const isSoFUSE = isSoFUSEToken(address);
-    const isSoETH = isSoETHToken(address);
     const isSoEURC = isSoEURCToken(address);
+    const isStockShare = chainId === BASE_CHAIN_ID && !!getStockVaultByShareAddress(address);
     // Vault shares are priced off their accountant rate, not off a market quote
     // for the share (Blockscout has none) or for the underlying asset. soEURC
-    // gets no USD quote at all — it is a EUR position.
+    // gets no USD quote at all — it is a EUR position — and a stock vault share
+    // gets its quote further down, once its rate and stock price are read.
     const quoteRate = isSoUSD
       ? chainId === BASE_CHAIN_ID
         ? soUSDBaseRateNum
@@ -416,11 +563,15 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
         ? soFUSEQuoteRateUSD
         : isSoETH
           ? soETHQuoteRateUSD
-          : isSoEURC
-            ? soEURCQuoteRate
-            : item.token.exchange_rate
-              ? parseFloat(item.token.exchange_rate)
-              : 0;
+          : isSoBTCToken(address)
+            ? soBTCQuoteRateUSD
+            : isSoEURC
+              ? soEURCQuoteRate
+              : isStockShare
+                ? 0
+                : item.token.exchange_rate
+                  ? parseFloat(item.token.exchange_rate)
+                  : 0;
     return {
       contractTickerSymbol: String(
         symbols[item.token.symbol as keyof typeof symbols] ?? item.token.symbol,
@@ -552,6 +703,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
       .map(item => convertBlockscoutToTokenBalance(item, OPTIMISM_CHAIN_ID));
   } else {
     console.warn('Failed to fetch Optimism balances:', optimismResponse.reason);
+    optimismTokens = lastKnownTokens(OPTIMISM_CHAIN_ID);
   }
 
   // Process native token balances
@@ -702,6 +854,22 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
     });
   }
 
+  // A native balance read that failed or ran past its budget keeps the last good read for a
+  // while, like the ERC-20s above. A read that answered zero is a real zero: it carries nothing,
+  // and its time is still stamped so a later failure doesn't bring back an older balance.
+  for (const [chainId, result, rows] of [
+    [ETHEREUM_CHAIN_ID, ethBalance, ethereumTokens],
+    [FUSE_CHAIN_ID, fuseBalance, fuseTokens],
+    [BASE_CHAIN_ID, baseBalance, baseTokens],
+    [ARBITRUM_CHAIN_ID, arbitrumBalance, arbitrumTokens],
+    [BSC_CHAIN_ID, bscBalance, bscTokens],
+    [POLYGON_CHAIN_ID, polygonBalance, polygonTokens],
+    [OPTIMISM_CHAIN_ID, optimismBalance, optimismTokens],
+  ] as const) {
+    if (result.status === PromiseStatus.FULFILLED) nativeReadAt[chainId] = now;
+    else rows.push(...lastKnownNative(chainId));
+  }
+
   let allTokens = [
     ...ethereumTokens,
     ...fuseTokens,
@@ -712,10 +880,18 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
     ...optimismTokens,
   ];
 
+  const readsDoneAt = Date.now();
+
+  try {
+    allTokens = await priceStockShares(allTokens);
+  } catch (e) {
+    console.warn('Stock vault share pricing failed:', e);
+  }
+
   // Fallback 1: Alchemy Prices by contract address. Alchemy's token balances
   // carry no exchange rate (only Blockscout's do), so every ERC-20 on an
-  // Alchemy-served chain lands here at 0. Runs ahead of the coin-id and symbol
-  // lookups below because an address names a token exactly, and needs no
+  // Alchemy-served chain lands here at 0. Its answer wins over the coin-id and
+  // symbol lookups below because an address names a token exactly, and needs no
   // swaptokens entry to resolve — a token missing from the curated list still
   // gets a price.
   const addressPriceTokens = allTokens.filter(
@@ -725,53 +901,57 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
       t.contractAddress &&
       !isUnderlyingPricedShare(t.contractAddress),
   );
-  if (addressPriceTokens.length > 0) {
-    try {
-      const priceByAddress = await fetchTokenPricesByAddress(
-        addressPriceTokens.map(t => ({ chainId: t.chainId, address: t.contractAddress })),
-      );
-      allTokens = allTokens.map(t => {
-        if (
-          !isZeroRate(t.quoteRate) ||
-          t.type === TokenType.NATIVE ||
-          isUnderlyingPricedShare(t.contractAddress)
-        )
-          return t;
-        const usd = priceByAddress[`${t.chainId}:${t.contractAddress?.toLowerCase()}`];
-        if (usd != null && usd > 0) return { ...t, quoteRate: usd };
-        return t;
-      });
-    } catch (e) {
-      console.warn('Alchemy by-address price lookup failed:', e);
-    }
-  }
-
   // Fallback 2: CoinGecko by coin id (tokenId for ERC20, NATIVE_COINGECKO_TOKENS for
-  // native), from the backend's shared cache: the app holds no CoinGecko key.
-  const zeroRateTokens = allTokens.filter(
-    t => isZeroRate(t.quoteRate) && !isUnderlyingPricedShare(t.contractAddress),
-  );
+  // native), from the backend's shared cache: the app holds no CoinGecko key. Asked
+  // alongside the address lookup rather than after it, so a token neither prices
+  // costs one round trip instead of two; the address price still wins where both answer.
   const coinIds = [
     ...new Set(
-      zeroRateTokens
+      allTokens
+        .filter(t => isZeroRate(t.quoteRate) && !isUnderlyingPricedShare(t.contractAddress))
         .map(t => (t.type === TokenType.NATIVE ? NATIVE_COINGECKO_TOKENS[t.chainId] : t.tokenId))
         .filter((id): id is string => !!id),
     ),
   ];
-  if (coinIds.length > 0) {
-    try {
-      const priceById = await fetchCoinPricesById(coinIds);
-      allTokens = allTokens.map(t => {
-        if (!isZeroRate(t.quoteRate) || isUnderlyingPricedShare(t.contractAddress)) return t;
-        const id = t.type === TokenType.NATIVE ? NATIVE_COINGECKO_TOKENS[t.chainId] : t.tokenId;
-        const usd = id ? priceById[id] : undefined;
-        if (usd != null && usd > 0) return { ...t, quoteRate: usd };
-        return t;
-      });
-    } catch (e) {
-      console.warn('CoinGecko fallback price failed:', e);
-    }
-  }
+  const noPrices: Record<string, number> = {};
+  const [priceByAddress, priceById] = await Promise.all([
+    addressPriceTokens.length > 0
+      ? withinBudgetOr(
+          fetchTokenPricesByAddress(
+            addressPriceTokens.map(t => ({ chainId: t.chainId, address: t.contractAddress })),
+          ),
+          PRICING_BUDGET_MS,
+          noPrices,
+        ).catch(e => {
+          console.warn('Alchemy by-address price lookup failed:', e);
+          return noPrices;
+        })
+      : noPrices,
+    coinIds.length > 0
+      ? withinBudgetOr(fetchCoinPricesById(coinIds), PRICING_BUDGET_MS, noPrices).catch(e => {
+          console.warn('CoinGecko fallback price failed:', e);
+          return noPrices;
+        })
+      : noPrices,
+  ]);
+  allTokens = allTokens.map(t => {
+    if (
+      !isZeroRate(t.quoteRate) ||
+      t.type === TokenType.NATIVE ||
+      isUnderlyingPricedShare(t.contractAddress)
+    )
+      return t;
+    const usd = priceByAddress[`${t.chainId}:${t.contractAddress?.toLowerCase()}`];
+    if (usd != null && usd > 0) return { ...t, quoteRate: usd };
+    return t;
+  });
+  allTokens = allTokens.map(t => {
+    if (!isZeroRate(t.quoteRate) || isUnderlyingPricedShare(t.contractAddress)) return t;
+    const id = t.type === TokenType.NATIVE ? NATIVE_COINGECKO_TOKENS[t.chainId] : t.tokenId;
+    const usd = id ? priceById[id] : undefined;
+    if (usd != null && usd > 0) return { ...t, quoteRate: usd };
+    return t;
+  });
 
   // Fallback 3: Alchemy by symbol for tokens still at 0 (no tokenId). One
   // request carries up to 25 symbols; this used to be a request per symbol.
@@ -783,7 +963,11 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
   );
   const symbolsToFetch = [...new Set(stillZero.map(t => t.contractTickerSymbol))];
   if (symbolsToFetch.length > 0) {
-    const symbolToPrice = await fetchTokenPricesBySymbol(symbolsToFetch);
+    const symbolToPrice = await withinBudgetOr(
+      fetchTokenPricesBySymbol(symbolsToFetch),
+      SYMBOL_PRICING_BUDGET_MS,
+      noPrices,
+    );
     allTokens = allTokens.map(t => {
       if (!isZeroRate(t.quoteRate) || isUnderlyingPricedShare(t.contractAddress)) return t;
       const p = t.contractTickerSymbol && symbolToPrice[t.contractTickerSymbol];
@@ -791,6 +975,8 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
       return t;
     });
   }
+
+  const pricingDoneAt = Date.now();
 
   // Prices read this poll are stamped now. A carried chain's rows still hold the price of the
   // read they came from, so they keep that read's stamp.
@@ -924,36 +1110,59 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
     [POLYGON_CHAIN_ID, polygonResponse],
     [ARBITRUM_CHAIN_ID, arbitrumResponse],
     [BSC_CHAIN_ID, bscResponse],
+    [OPTIMISM_CHAIN_ID, optimismResponse],
   ] as const) {
     if (response.status === PromiseStatus.FULFILLED) chainReadAt[chainId] = now;
   }
 
+  const failedChainIds = Array.from(
+    new Set(
+      [
+        [BASE_CHAIN_ID, baseResponse],
+        [ETHEREUM_CHAIN_ID, ethereumResponse],
+        [FUSE_CHAIN_ID, fuseResponse],
+        [POLYGON_CHAIN_ID, polygonResponse],
+        [ARBITRUM_CHAIN_ID, arbitrumResponse],
+        [BSC_CHAIN_ID, bscResponse],
+        [OPTIMISM_CHAIN_ID, optimismResponse],
+        [ETHEREUM_CHAIN_ID, ethBalance],
+        [FUSE_CHAIN_ID, fuseBalance],
+        [BASE_CHAIN_ID, baseBalance],
+        [ARBITRUM_CHAIN_ID, arbitrumBalance],
+        [BSC_CHAIN_ID, bscBalance],
+        [POLYGON_CHAIN_ID, polygonBalance],
+        [OPTIMISM_CHAIN_ID, optimismBalance],
+      ]
+        .filter(([, result]) => (result as PromiseSettledResult<unknown>).status === 'rejected')
+        .map(([chainId]) => chainId as number),
+    ),
+  );
+
+  // Where the time went, for launch/resume timing and the slow-read report (lib/telemetry).
+  const slowestChain = Object.entries(chainReadMs).sort(([, a], [, b]) => b - a)[0];
+  noteTokenFetchTiming({
+    totalMs: elapsed(startedAt),
+    readsMs: readsDoneAt - startedAt,
+    pricingMs: pricingDoneAt - readsDoneAt,
+    tokenCount: allTokens.length,
+    unpricedCount: allTokens.filter(
+      t =>
+        isZeroRate(t.quoteRate) &&
+        !isUnderlyingPricedShare(t.contractAddress) &&
+        Number(t.balance) > 0,
+    ).length,
+    timedOutReads,
+    failedChains: failedChainIds,
+    slowestChain: slowestChain ? Number(slowestChain[0]) : undefined,
+    slowestChainMs: slowestChain?.[1],
+  });
+
   return {
     ...totals,
     chainReadAt,
+    nativeReadAt,
     priceReadAt,
-    failedChainIds: Array.from(
-      new Set(
-        [
-          [BASE_CHAIN_ID, baseResponse],
-          [ETHEREUM_CHAIN_ID, ethereumResponse],
-          [FUSE_CHAIN_ID, fuseResponse],
-          [POLYGON_CHAIN_ID, polygonResponse],
-          [ARBITRUM_CHAIN_ID, arbitrumResponse],
-          [BSC_CHAIN_ID, bscResponse],
-          [OPTIMISM_CHAIN_ID, optimismResponse],
-          [ETHEREUM_CHAIN_ID, ethBalance],
-          [FUSE_CHAIN_ID, fuseBalance],
-          [BASE_CHAIN_ID, baseBalance],
-          [ARBITRUM_CHAIN_ID, arbitrumBalance],
-          [BSC_CHAIN_ID, bscBalance],
-          [POLYGON_CHAIN_ID, polygonBalance],
-          [OPTIMISM_CHAIN_ID, optimismBalance],
-        ]
-          .filter(([, result]) => (result as PromiseSettledResult<unknown>).status === 'rejected')
-          .map(([chainId]) => chainId as number),
-      ),
-    ),
+    failedChainIds,
     ethereumTokens: ethereumTokensFinal,
     fuseTokens: fuseTokensFinal,
     polygonTokens: polygonTokensFinal,
@@ -1048,6 +1257,10 @@ export const useBalances = (): BalanceData => {
     isLoading,
     isRefreshing: isRefetching,
     error: error?.message || null,
+    isUnavailable: !!error && data === undefined,
+    unreadChainIds: data
+      ? data.failedChainIds.filter(chainId => data.chainReadAt?.[chainId] === undefined)
+      : [],
     refresh: refetch,
     retry: refetch,
   };
@@ -1072,4 +1285,29 @@ export const useBalancesPolling = (): void => {
     // never re-renders on a poll.
     notifyOnChangeProps: [],
   });
+};
+
+/**
+ * A faster re-read of the same balances for a screen that is waiting on a top-up: the declined
+ * receipt, whose Cash figure is the Available to spend tile's and so comes from these balances.
+ * The app-wide timer above can be a minute apart; this one runs at the screen's own pace, and only
+ * while that screen asks. Renders nothing. `refetch` reads them at once.
+ */
+export const useBalancesRefresh = ({
+  enabled = true,
+  refetchInterval,
+}: { enabled?: boolean; refetchInterval?: number } = {}) => {
+  const { user } = useUser();
+  const options = tokenBalancesQueryOptions(user?.safeAddress);
+
+  const { refetch } = useQuery({
+    ...options,
+    ...balancesObserverOptions,
+    enabled: options.enabled && enabled && !!refetchInterval,
+    refetchInterval,
+    refetchIntervalInBackground: false,
+    notifyOnChangeProps: [],
+  });
+
+  return { refetch };
 };

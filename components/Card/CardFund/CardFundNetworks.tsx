@@ -6,23 +6,21 @@ import CardFundGroup from '@/components/Card/CardFund/CardFundGroup';
 import CardFundRow from '@/components/Card/CardFund/CardFundRow';
 import {
   CARD_FUND_ESTIMATED_TIME,
+  CardFundNetwork,
   getCardFundNetworks,
   getCardFundRhinoDestination,
 } from '@/components/Card/CardFund/constants';
-import RhinoNetworkGroup from '@/components/DepositOption/RhinoDeposit/RhinoNetworkGroup';
 import RhinoNetworksNotice from '@/components/DepositOption/RhinoDeposit/RhinoNetworksNotice';
-import {
-  useOfferedRhinoDepositAssets,
-  useRhinoExtraNetworks,
-  useRhinoNetworkRows,
-} from '@/hooks/useRhinoDepositAssets';
+import { useRhinoExtraNetworkRows } from '@/components/DepositOption/RhinoDeposit/useRhinoExtraNetworkRows';
+import { useOfferedRhinoDepositAssets, useRhinoNetworkRows } from '@/hooks/useRhinoDepositAssets';
 import {
   getRhinoAssetsNotice,
   getRhinoListNotice,
   isOfferedRhinoRow,
   RhinoDepositSelection,
+  RhinoRowState,
 } from '@/lib/rhinoDeposit';
-import { CardProvider } from '@/lib/types';
+import { CardProvider, RhinoDestinationType } from '@/lib/types';
 
 const NETWORK_ICON_STYLE = { width: 36, height: 36, borderRadius: 18 };
 
@@ -31,15 +29,30 @@ type CardFundNetworksProps = {
   symbol: string;
   /**
    * The issuer the flow is for, which decides the rhino.fi route the rows are
-   * matched against (see `getCardFundRhinoDestination`).
+   * matched against (see `getCardFundRhinoDestination`). Not needed when
+   * `destinationType` names the route itself.
    */
-  cardProvider: CardProvider;
+  cardProvider?: CardProvider;
+  /**
+   * The rhino.fi destination the rows are matched against, for a flow that is
+   * not funding the card (the AI API's), in place of the one `cardProvider`
+   * decides.
+   */
+  destinationType?: RhinoDestinationType;
+  /** The list's own chains, in place of the card's for `symbol` (`getCardFundNetworks`). */
+  networks?: CardFundNetwork[];
+  /**
+   * Whether a row our own pipeline serves may be offered. Every one is, unless
+   * this says otherwise: a flow whose own rows would land money where it can't
+   * be used (the AI API's, on Fuse) lists them as rhino.fi's unrouted rows are.
+   */
+  isOwnRowOffered?: (chainId: number) => boolean;
   /**
    * One of the rows listed, which always has an address: rhino.fi's on every
    * chain but Base and Fuse, our own session on Base and Fuse. Every host shows the address of the row picked, and nothing else.
    */
   onSelect: (chainId: number) => void;
-  /** A "More networks" chain from the group under the list. */
+  /** A rhino.fi chain the app has no row of its own for (Tron, Solana, …). */
   onSelectRhino: (selection: RhinoDepositSelection) => void;
   /** Chain whose session is currently being created. */
   loadingChainId?: number;
@@ -52,37 +65,63 @@ type CardFundNetworksProps = {
  * on each chain our pipeline takes it on, and the chains rhino.fi has a route
  * from for this issuer (see `useRhinoNetworkRows`). Until rhino.fi's routes are
  * in, or when they cannot be had, a loader or a retry stands in for its rows
- * rather than an address of ours. Under them, "More networks": the chains the
+ * rather than an address of ours. After them, in the same list: the chains the
  * app has no row for that rhino.fi takes the token from (Tron, Solana, …).
  */
+const NOT_ROUTED: RhinoRowState = { kind: 'none' };
+
 const CardFundNetworks = ({
   symbol,
   cardProvider,
+  destinationType: destinationTypeProp,
+  networks: networksProp,
+  isOwnRowOffered,
   onSelect,
   onSelectRhino,
   loadingChainId,
 }: CardFundNetworksProps) => {
-  const networks = useMemo(() => getCardFundNetworks(symbol), [symbol]);
-  const destinationType = getCardFundRhinoDestination(symbol, cardProvider);
-  const { rows, retry } = useRhinoNetworkRows({ destinationType, symbol }, networks);
+  const networks = useMemo(
+    () => networksProp ?? getCardFundNetworks(symbol),
+    [networksProp, symbol],
+  );
+  const destinationType = destinationTypeProp ?? getCardFundRhinoDestination(symbol, cardProvider);
+  const { rows: resolvedRows, retry } = useRhinoNetworkRows({ destinationType, symbol }, networks);
+  // An own row the flow cannot use is not offered, and is worded as one
+  // rhino.fi has no route for, so an all-own list still says it is empty.
+  const rows = useMemo(
+    () =>
+      isOwnRowOffered
+        ? resolvedRows.map(entry =>
+            entry.state.kind === 'own' && !isOwnRowOffered(entry.row.chainId)
+              ? { ...entry, state: NOT_ROUTED }
+              : entry,
+          )
+        : resolvedRows,
+    [isOwnRowOffered, resolvedRows],
+  );
   const { status: rhinoStatus } = useOfferedRhinoDepositAssets();
-  const extraNetworks = useRhinoExtraNetworks({ destinationType, symbol });
+  const extraRows = useRhinoExtraNetworkRows({
+    destinationType,
+    symbol,
+    onSelect: onSelectRhino,
+    disabled: !!loadingChainId,
+  });
   const offered = rows.filter(({ state }) => isOfferedRhinoRow(state));
   const listNotice = getRhinoListNotice(rows.map(({ state }) => state));
   // A token with no row of the list's own (BTC, only Bitcoin takes) waits on
-  // rhino.fi's routes all the same; and a list "More networks" adds to under it
-  // is not empty.
+  // rhino.fi's routes all the same; and a list with rhino.fi's other chains in
+  // it is not empty.
   const rhinoNotice = getRhinoAssetsNotice(rhinoStatus);
   const notice =
     !networks.length && rhinoNotice
       ? rhinoNotice
-      : listNotice === 'empty' && extraNetworks.length
+      : listNotice === 'empty' && extraRows.length
         ? undefined
         : listNotice;
 
   return (
     <View className="gap-y-4">
-      {offered.length ? (
+      {offered.length || extraRows.length ? (
         <CardFundGroup>
           {offered.map(({ row: network }) => (
             <CardFundRow
@@ -98,6 +137,7 @@ const CardFundNetworks = ({
               isLoading={loadingChainId === network.chainId}
             />
           ))}
+          {extraRows}
         </CardFundGroup>
       ) : null}
       {notice ? (
@@ -109,12 +149,6 @@ const CardFundNetworks = ({
           className="rounded-[15px] bg-card"
         />
       ) : null}
-      <RhinoNetworkGroup
-        destinationType={destinationType}
-        symbol={symbol}
-        onSelect={onSelectRhino}
-        disabled={!!loadingChainId}
-      />
     </View>
   );
 };

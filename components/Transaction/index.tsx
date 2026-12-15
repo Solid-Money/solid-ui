@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as Sentry from '@sentry/react-native';
 
@@ -14,16 +14,33 @@ import { useContactNames } from '@/hooks/useContactNames';
 import { useDimension } from '@/hooks/useDimension';
 import { useDirectDepositSession } from '@/hooks/useDirectDepositSession';
 import { getAsset } from '@/lib/assets';
+import { formatBtcRowAmount } from '@/lib/btcAmount';
 import getTokenIcon from '@/lib/getTokenIcon';
+import { BTC_DISPLAY_DECIMALS } from '@/lib/soBtc';
 import {
   TransactionCategory,
   TransactionDirection,
   TransactionStatus,
   TransactionType,
 } from '@/lib/types';
-import { cn, formatNumber } from '@/lib/utils';
-import { formatActivityTimestamp } from '@/lib/utils/activity';
+import { cn, compactNumberFormat, formatNumber } from '@/lib/utils';
+import { formatActivitySymbol, formatActivityTimestamp } from '@/lib/utils/activity';
+import { isPayoutAwaitingFunds } from '@/lib/utils/payoutAwaitingFunds';
 import { getTransferCategory, getTransferTitle } from '@/lib/utils/transferPresentation';
+
+const isNative = Platform.OS !== 'web';
+
+const formatRowAmount = (amount: string, symbol?: string) => {
+  const value = Number(amount);
+  if (isNative && Number.isFinite(value) && Math.abs(value) >= 10_000) {
+    return compactNumberFormat(value);
+  }
+
+  // BTC amounts need up to six places so fractions of a coin stay visible.
+  return /btc/i.test(symbol ?? '')
+    ? formatBtcRowAmount(amount, BTC_DISPLAY_DECIMALS)
+    : formatNumber(value, 2);
+};
 
 type TransactionClassNames = {
   container?: string;
@@ -253,9 +270,13 @@ const Transaction = ({
   // A direct deposit that has no amount yet is the exception: its whole right
   // column is already the status message, and a chip saying the same thing twice
   // on one row is noise.
+  //
+  // A payout waiting on our payout wallet reads "Pending": it is held on our
+  // side and goes out by itself once the wallet is topped up, with nothing for
+  // the user to do — "Processing" would suggest it is already moving.
   const pendingPill = directDepositStatusMessage
     ? null
-    : isPending
+    : isPending || (isProcessing && isPayoutAwaitingFunds(metadata))
       ? isCardDeposit && isDirectDeposit
         ? 'Processing'
         : 'Pending'
@@ -275,21 +296,24 @@ const Transaction = ({
   };
 
   const formattedTimestamp = timestamp ? formatActivityTimestamp(timestamp) : null;
+  const showsStatusText = Boolean(
+    directDepositStatusMessage || amount === '0' || hideSavingsAmount,
+  );
 
   return (
     <Pressable
       onPress={onPress}
       className={cn(
-        'flex-row items-center justify-between bg-[#1C1C1E] px-4 py-4',
+        'flex-row items-center gap-2 bg-[#1C1C1E] px-4 py-4',
         !isLast && 'border-b border-[#2C2C2E]',
         isFirst && 'rounded-t-[20px]',
         isLast && 'rounded-b-[20px]',
         classNames?.container,
       )}
     >
-      <View className="min-w-0 flex-[1.5] flex-row items-center gap-2 md:gap-4">
+      <View className="min-w-0 flex-1 flex-row items-center gap-2 md:gap-4">
         <ActivityTokenIcon tokenIcon={tokenIcon} size={44} badge={activityBadge} variant="list" />
-        <View className="min-w-0 flex-shrink gap-0.5">
+        <View className="min-w-0 flex-1 gap-0.5">
           <Text className="text-base font-medium web:text-lg" numberOfLines={1}>
             {displayTitle}
           </Text>
@@ -316,15 +340,19 @@ const Transaction = ({
       </View>
 
       {formattedTimestamp && isScreenMedium && showTimestamp && (
-        <View className="flex-[1.5] flex-row items-center justify-center px-2">
-          <Text className="text-center text-sm font-medium text-muted-foreground">
-            {formattedTimestamp}
-          </Text>
-        </View>
+        <Text className="max-w-[40%] shrink-0 text-center text-sm font-medium text-muted-foreground">
+          {formattedTimestamp}
+        </Text>
       )}
 
-      <View className="min-w-0 flex-[1] items-end">
-        {directDepositStatusMessage || amount === '0' || hideSavingsAmount ? (
+      <View
+        className={cn(
+          'shrink-0 items-end',
+          isNative && 'max-w-[50%]',
+          showsStatusText && 'max-w-[40%]',
+        )}
+      >
+        {showsStatusText ? (
           <Text
             className={cn(
               'text-sm font-medium',
@@ -344,11 +372,12 @@ const Transaction = ({
           </Text>
         ) : (
           <Text
-            className={cn('text-base font-medium web:text-lg', statusTextColor)}
+            className={cn('text-right text-base font-medium web:text-lg', statusTextColor)}
             style={statusColorStyle}
+            numberOfLines={1}
           >
             {statusSign}
-            {formatNumber(Number(amount), 2)} {symbol?.toLowerCase() === 'sousd' ? 'soUSD' : symbol}
+            {formatRowAmount(amount, symbol)} {formatActivitySymbol(symbol)}
           </Text>
         )}
         {directDepositIsPendingOrProcessing && !isCardDeposit && (

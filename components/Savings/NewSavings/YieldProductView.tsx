@@ -5,14 +5,20 @@ import WithdrawingRow from '@/components/Assets/WithdrawingRow';
 import CountUp from '@/components/CountUp';
 import { EarnChip } from '@/components/Earn/EarnChips';
 import YieldIcon from '@/components/Earn/YieldIcon';
-import { formatYieldAmount, yieldProductName } from '@/components/Earn/yieldProducts';
+import {
+  formatYieldAmount,
+  YIELD_ASSET_NOUN,
+  yieldProductName,
+} from '@/components/Earn/yieldProducts';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import { BackButton } from '@/components/ui/back-button';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
+import { byStockVaultType, getStockVault } from '@/constants/stockVaults';
 import { PendingWithdrawal } from '@/hooks/useBaseWithdrawRequests';
-import { yieldEstimate } from '@/lib/portfolio';
-import { VaultType } from '@/lib/types';
+import { formatApyPercent } from '@/lib/displayApy';
+import { formatTokenAmount, yieldEstimate } from '@/lib/portfolio';
+import { TokenBalance, VaultType } from '@/lib/types';
 import { getVaultCurrencySymbol, isEurVault } from '@/lib/vaultCurrency';
 
 import SavingsFundedActions from './SavingsFundedActions';
@@ -37,6 +43,12 @@ const INTRO: Record<VaultType, string> = {
   [VaultType.FUSE]: 'On your FUSE. Interest is added all the time, and it counts toward your tier.',
   [VaultType.EUR]:
     'On your euros. Your EURC is held and shown in euros, and you can withdraw it whenever you want.',
+  [VaultType.BTC]:
+    'On your bitcoin. Deposit WBTC on Ethereum or Base, earn in BTC, and keep your BTC exposure.',
+  ...byStockVaultType(
+    stock =>
+      `On your ${stock.ticker} shares. Deposit ${stock.stockToken.symbol} from your wallet: you keep your exposure to the stock, and earn on top of it.`,
+  ),
 };
 
 const HowItWorksRow = ({ onPress }: { onPress: () => void }) => (
@@ -71,8 +83,10 @@ export interface YieldProductViewProps {
   isLoading: boolean;
   isFunded: boolean;
   balanceUsd: number;
-  /** Undefined while the rate loads. */
+  /** Undefined while the rate loads, or when there is none. */
   apy: number | undefined;
+  /** Whether `apy` is still loading: once it isn't, a missing rate is shown as missing. */
+  isApyLoading?: boolean;
   interestUsd: number;
   isInterestLoading: boolean;
   /** Interest added over the last 30 days; undefined while it can't be worked out. */
@@ -84,6 +98,9 @@ export interface YieldProductViewProps {
   debtUsd: number | undefined;
   /** Native units per share, for the "1 soUSD = $1.0830" line. */
   exchangeRate: number | undefined;
+  /** A stock vault only: the stock tokens the balance redeems for, shown under it. */
+  underlyingAmount?: number;
+  sendToken?: TokenBalance;
   onOpenHelp: () => void;
   onOpenWallet?: () => void;
   onOpenCredit?: () => void;
@@ -105,6 +122,7 @@ export default function YieldProductView({
   isFunded,
   balanceUsd,
   apy,
+  isApyLoading = false,
   interestUsd,
   isInterestLoading,
   past30Usd,
@@ -114,6 +132,8 @@ export default function YieldProductView({
   escrowedUsd,
   debtUsd,
   exchangeRate,
+  underlyingAmount,
+  sendToken,
   onOpenHelp,
   onOpenWallet,
   onOpenCredit,
@@ -121,9 +141,16 @@ export default function YieldProductView({
 }: YieldProductViewProps) {
   const name = yieldProductName(vaultType);
   const isEur = isEurVault(vaultType);
+  const stock = getStockVault(vaultType);
   const formatAmount = (value: number | undefined) => formatYieldAmount(value, vaultType);
-  // EUR Yield's rate is 0% for now, and shown as such rather than left blank.
-  const apyLabel = apy ? `${apy.toFixed(1)}%` : isEur ? '0.0%' : undefined;
+  // EUR Yield's rate is 0% for now, and so is a stock vault's until it has a rate history:
+  // shown as such rather than left blank. A stock vault's rate still loading is not that
+  // 0%: it keeps the loading state.
+  const apyLabel = apy
+    ? formatApyPercent(apy)
+    : isEur || (stock && !isApyLoading)
+      ? '0.0%'
+      : undefined;
   // Per day once that reaches a cent, else per month, as on Assets: a small balance would
   // otherwise read "+$0.00 today".
   const rate = Math.max(apy ?? 0, 0) / 100;
@@ -177,6 +204,11 @@ export default function YieldProductView({
                 decimalSeparator: BALANCE_STYLE,
               }}
             />
+            {stock && underlyingAmount !== undefined ? (
+              <Text className="text-[15px] leading-5 text-white/60">
+                {formatTokenAmount(underlyingAmount)} {stock.stockToken.symbol}
+              </Text>
+            ) : null}
             {estimate ? (
               <View className="rounded-full bg-[#1C1C1C] px-[14px] py-[7px]">
                 <Text className="text-[16px] leading-5 text-[#94F27F]">
@@ -188,35 +220,38 @@ export default function YieldProductView({
 
           {withdrawing}
 
-          <SavingsFundedActions vaultType={vaultType} />
+          <SavingsFundedActions vaultType={vaultType} sendToken={sendToken} />
 
-          <View className="mx-4 flex-row rounded-[20px] bg-[#1C1C1C] py-[18px]">
-            <View className="flex-1 px-5">
-              <Text className="text-[15px] leading-5 text-white/60">Interest earned</Text>
-              {isInterestLoading ? (
-                <Skeleton className="mt-2 h-7 w-24 rounded-md bg-white/10" />
-              ) : (
-                <Text className="mt-1 text-[24px] font-semibold leading-8 text-white">
-                  {formatAmount(interestUsd)}
+          {/* A stock vault has no deposit history to work its interest out from yet. */}
+          {stock ? null : (
+            <View className="mx-4 flex-row rounded-[20px] bg-[#1C1C1C] py-[18px]">
+              <View className="flex-1 px-5">
+                <Text className="text-[15px] leading-5 text-white/60">Interest earned</Text>
+                {isInterestLoading ? (
+                  <Skeleton className="mt-2 h-7 w-24 rounded-md bg-white/10" />
+                ) : (
+                  <Text className="mt-1 text-[24px] font-semibold leading-8 text-white">
+                    {formatAmount(interestUsd)}
+                  </Text>
+                )}
+                <Text className="mt-1 text-[14px] leading-5 text-white/50">Since you started</Text>
+              </View>
+              <View className="w-px bg-white/10" />
+              <View className="flex-1 px-5">
+                <Text className="text-[15px] leading-5 text-white/60">Past 30 days</Text>
+                {past30Usd === undefined ? (
+                  <Skeleton className="mt-2 h-7 w-20 rounded-md bg-white/10" />
+                ) : (
+                  <Text className="mt-1 text-[24px] font-semibold leading-8 text-[#94F27F]">
+                    +{formatAmount(past30Usd)}
+                  </Text>
+                )}
+                <Text className="mt-1 text-[14px] leading-5 text-white/50">
+                  Added to your balance
                 </Text>
-              )}
-              <Text className="mt-1 text-[14px] leading-5 text-white/50">Since you started</Text>
+              </View>
             </View>
-            <View className="w-px bg-white/10" />
-            <View className="flex-1 px-5">
-              <Text className="text-[15px] leading-5 text-white/60">Past 30 days</Text>
-              {past30Usd === undefined ? (
-                <Skeleton className="mt-2 h-7 w-20 rounded-md bg-white/10" />
-              ) : (
-                <Text className="mt-1 text-[24px] font-semibold leading-8 text-[#94F27F]">
-                  +{formatAmount(past30Usd)}
-                </Text>
-              )}
-              <Text className="mt-1 text-[14px] leading-5 text-white/50">
-                Added to your balance
-              </Text>
-            </View>
-          </View>
+          )}
 
           <VaultApyHistoryCard vaultType={vaultType} />
 
@@ -252,8 +287,14 @@ export default function YieldProductView({
                 Earn <Text className="text-[36px] font-semibold text-[#94F27F]">{apyLabel}</Text> a
                 year
               </Text>
-            ) : (
+            ) : isApyLoading ? (
               <Skeleton className="h-11 w-64 rounded-xl bg-white/10" />
+            ) : (
+              // No rate to quote (BTC Yield has none until its strategies start): say what it
+              // earns on rather than wait on a rate forever.
+              <Text className="text-center text-[36px] font-semibold leading-[44px] text-white">
+                Earn on your {YIELD_ASSET_NOUN[vaultType]}
+              </Text>
             )}
             <Text className="max-w-[340px] text-center text-[15px] leading-[22px] text-white/60">
               {INTRO[vaultType]}

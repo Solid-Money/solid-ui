@@ -16,6 +16,10 @@ import CrossChainForm from '@/components/Send/CrossChain/CrossChainForm';
 import CrossChainNetworks from '@/components/Send/CrossChain/CrossChainNetworks';
 import CrossChainReview from '@/components/Send/CrossChain/CrossChainReview';
 import CrossChainStatus from '@/components/Send/CrossChain/CrossChainStatus';
+import { QrPayAmount } from '@/components/Send/QrPay/QrPayAmount';
+import { QrPayReview } from '@/components/Send/QrPay/QrPayReview';
+import QrPayScan from '@/components/Send/QrPay/QrPayScan';
+import { QrPayStatus } from '@/components/Send/QrPay/QrPayStatus';
 import { SendBankTransfer } from '@/components/Send/SendBankTransfer';
 import SendForm from '@/components/Send/SendForm';
 import SendOptions from '@/components/Send/SendOptions';
@@ -29,11 +33,17 @@ import { Text } from '@/components/ui/text';
 import { SEND_MODAL } from '@/constants/modals';
 import { path } from '@/constants/path';
 import { useDimension } from '@/hooks/useDimension';
-import { useTransfiCashoutPaymentMethods } from '@/hooks/useTransfiCashout';
+import { useUiRefresh } from '@/hooks/useFeatureAccess';
+import {
+  useTransfiCashoutConfig,
+  useTransfiCashoutPaymentMethods,
+} from '@/hooks/useTransfiCashout';
 import { getBuyCryptoTitle } from '@/lib/buyCryptoFlow';
+import { skipsCashoutMethodStep } from '@/lib/cashoutMethods';
 import getTokenIcon from '@/lib/getTokenIcon';
 import { SendModal } from '@/lib/types';
 import { hasUnsavedCashoutData, useCashoutStore } from '@/store/useCashoutStore';
+import { hasUnsavedQrPayData, useQrPayStore } from '@/store/useQrPayStore';
 import { hasUnsavedSendData, useSendStore } from '@/store/useSendStore';
 
 import useResponsiveModal from './useResponsiveModal';
@@ -52,6 +62,7 @@ const useSendOption = ({
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const [isBankTransferFormOpen, setIsBankTransferFormOpen] = useState(false);
   const { isScreenMedium } = useDimension();
+  const uiRefresh = useUiRefresh();
 
   // Use useShallow for object selection to prevent unnecessary re-renders
   const {
@@ -98,9 +109,10 @@ const useSendOption = ({
   const isClose = currentModal.name === SEND_MODAL.CLOSE.name;
   const isCashoutKyc = currentModal.name === SEND_MODAL.OPEN_CASHOUT_KYC.name;
   const isCashoutCurrency = currentModal.name === SEND_MODAL.OPEN_CASHOUT_CURRENCY.name;
-  const isMobileCashoutCurrency = isCashoutCurrency && !isScreenMedium;
   const isCashoutMethod = currentModal.name === SEND_MODAL.OPEN_CASHOUT_METHOD.name;
   const isCashoutDetails = currentModal.name === SEND_MODAL.OPEN_CASHOUT_DETAILS.name;
+  const fillCashoutDetails = uiRefresh && !isScreenMedium && isCashoutDetails;
+  const cashoutManagesScroll = (!isScreenMedium && isCashoutCurrency) || fillCashoutDetails;
   const isCashoutAmount = currentModal.name === SEND_MODAL.OPEN_CASHOUT_AMOUNT.name;
   const isCashoutReview = currentModal.name === SEND_MODAL.OPEN_CASHOUT_REVIEW.name;
   const isCashoutBridge = currentModal.name === SEND_MODAL.OPEN_CASHOUT_BRIDGE.name;
@@ -114,24 +126,36 @@ const useSendOption = ({
     isCashoutReview ||
     isCashoutBridge ||
     isCashoutStatus;
+  const isQrPayScan = currentModal.name === SEND_MODAL.OPEN_QR_PAY_SCAN.name;
+  const isQrPayAmount = currentModal.name === SEND_MODAL.OPEN_QR_PAY_AMOUNT.name;
+  const isQrPayReview = currentModal.name === SEND_MODAL.OPEN_QR_PAY_REVIEW.name;
+  const isQrPayStatus = currentModal.name === SEND_MODAL.OPEN_QR_PAY_STATUS.name;
+  const isQrPay = isQrPayAmount || isQrPayReview || isQrPayStatus;
+  // Either camera: both render fullscreen through their own Modal.
+  const isCamera = isQRScanner || isQrPayScan;
 
   const resetCashout = useCashoutStore(state => state.reset);
+  const resetQrPay = useQrPayStore(state => state.reset);
+  const qrPayKycActive = useQrPayStore(state => state.kycActive);
   const cashoutKycModal = useCashoutStore(state => state.kycModal);
   const cashoutCurrency = useCashoutStore(state => state.currency);
   const cashoutPaymentCode = useCashoutStore(state => state.paymentCode);
   const { data: cashoutMethods } = useTransfiCashoutPaymentMethods(
     isCashoutDetails ? cashoutCurrency : undefined,
   );
+  // Cached by the currency step; only read here, to know where Back goes.
+  const { data: cashoutConfig } = useTransfiCashoutConfig(isCashoutDetails);
   const cashoutMethodName = cashoutMethods?.find(
     method => method.paymentCode === cashoutPaymentCode,
   )?.paymentName;
 
-  // The drawer's reset also clears a cash-out in progress: the two flows share
-  // the drawer, and a half-typed IBAN must not greet the next send.
+  // The drawer's reset also clears a cash-out or Scan to Pay in progress: the
+  // flows share the drawer, and a half-typed IBAN must not greet the next send.
   const resetDrawer = useCallback(() => {
     resetAll();
     resetCashout();
-  }, [resetAll, resetCashout]);
+    resetQrPay();
+  }, [resetAll, resetCashout, resetQrPay]);
   const shouldAnimate = previousModal.name !== SEND_MODAL.CLOSE.name;
   const isForward = currentModal.number > previousModal.number;
 
@@ -192,11 +216,15 @@ const useSendOption = ({
     if (isCashoutKyc) return <CashoutKycStep />;
     if (isCashoutCurrency) return <CashoutCurrencySelector />;
     if (isCashoutMethod) return <CashoutMethodSelector />;
-    if (isCashoutDetails) return <CashoutDetailsForm />;
+    if (isCashoutDetails) return <CashoutDetailsForm fillAvailableHeight={fillCashoutDetails} />;
     if (isCashoutAmount) return <CashoutAmount />;
     if (isCashoutReview) return <CashoutReview />;
     if (isCashoutBridge) return <CashoutBridgeStatus />;
     if (isCashoutStatus) return <CashoutStatus />;
+    if (isQrPayScan) return <QrPayScan />;
+    if (isQrPayAmount) return <QrPayAmount />;
+    if (isQrPayReview) return <QrPayReview />;
+    if (isQrPayStatus) return <QrPayStatus />;
     if (isCrossChainNetwork) return <CrossChainNetworks />;
     if (isCrossChainForm) return <CrossChainForm />;
     if (isCrossChainReview) return <CrossChainReview />;
@@ -251,6 +279,10 @@ const useSendOption = ({
     if (isCashoutReview) return 'cashout-review';
     if (isCashoutBridge) return 'cashout-bridge';
     if (isCashoutStatus) return 'cashout-status';
+    if (isQrPayScan) return 'qr-pay-scan';
+    if (isQrPayAmount) return 'qr-pay-amount';
+    if (isQrPayReview) return 'qr-pay-review';
+    if (isQrPayStatus) return 'qr-pay-status';
     if (isCrossChainNetwork) return 'cross-chain-network';
     if (isCrossChainForm) return 'cross-chain-form';
     if (isCrossChainReview) return 'cross-chain-review';
@@ -267,13 +299,17 @@ const useSendOption = ({
   const getTitle = () => {
     if (isBankTransfer) return 'Bank transfer';
     if (isCashoutKyc) {
-      return cashoutKycModal ? (getBuyCryptoTitle(cashoutKycModal) ?? 'Cash out') : 'Verifying';
+      const fallback = qrPayKycActive ? 'Scan to pay' : 'Cash out';
+      return cashoutKycModal ? (getBuyCryptoTitle(cashoutKycModal) ?? fallback) : 'Verifying';
     }
     if (isCashoutCurrency || isCashoutMethod) return 'Cash out';
     if (isCashoutDetails) return cashoutMethodName ?? 'Account details';
     if (isCashoutAmount) return 'Amount';
     if (isCashoutReview) return 'Review';
     if (isCashoutBridge || isCashoutStatus) return undefined;
+    if (isQrPayAmount) return 'Amount';
+    if (isQrPayReview) return 'Review';
+    if (isQrPayScan || isQrPayStatus) return undefined;
     if (isCrossChainNetwork) return 'Receive on';
     if (isCrossChainForm) return 'Send';
     if (isCrossChainReview) return 'Review';
@@ -289,20 +325,20 @@ const useSendOption = ({
 
   const getContentClassName = () => {
     // Fullscreen camera view: remove padding, margins, and size constraints
-    if (isQRScanner) return '!p-0 !mt-0 !min-h-screen !max-w-none !rounded-none';
+    if (isCamera) return '!p-0 !mt-0 !min-h-screen !max-w-none !rounded-none';
     if (isBankTransfer && isBankTransferFormOpen) return 'p-0';
     if (isOptions) return 'rounded-t-[30px] md:rounded-twice';
     return '';
   };
 
   const getContainerClassName = () => {
-    if (isQRScanner) return 'flex-1'; // Fill available space for camera view
-    if (isMobileCashoutCurrency) return 'flex-1';
+    if (isCamera) return 'flex-1'; // Fill available space for camera view
+    if (cashoutManagesScroll) return 'flex-1';
     if (isBankTransfer) return 'flex-1 md:min-h-[36rem]';
     if (isOptions) return 'gap-4 md:min-h-[36rem]';
     if (isSearch) return 'gap-4 min-h-[40rem]';
     if (isReview) return 'min-h-[30rem]';
-    if (isCashout) return 'min-h-[30rem]';
+    if (isCashout || isQrPay) return 'min-h-[30rem]';
     if (isCrossChainForm) return 'min-h-[36rem]';
     if (isCrossChainReview || isCrossChainStatus) return 'min-h-[30rem]';
     return '';
@@ -310,7 +346,7 @@ const useSendOption = ({
 
   const getDisableScroll = () => {
     // These screens manage their own scrolling or need the available viewport.
-    return isQRScanner || isBankTransfer || isMobileCashoutCurrency;
+    return isCamera || isBankTransfer || cashoutManagesScroll;
   };
 
   const handleOpenChange = useCallback(
@@ -324,10 +360,11 @@ const useSendOption = ({
           currentModalName === SEND_MODAL.OPEN_TRANSACTION_STATUS.name ||
           currentModalName === SEND_MODAL.OPEN_CROSS_CHAIN_STATUS.name ||
           currentModalName === SEND_MODAL.OPEN_CASHOUT_BRIDGE.name ||
-          currentModalName === SEND_MODAL.OPEN_CASHOUT_STATUS.name
+          currentModalName === SEND_MODAL.OPEN_CASHOUT_STATUS.name ||
+          currentModalName === SEND_MODAL.OPEN_QR_PAY_STATUS.name
         ) {
           resetDrawer();
-        } else if (hasUnsavedSendData() || hasUnsavedCashoutData()) {
+        } else if (hasUnsavedSendData() || hasUnsavedCashoutData() || hasUnsavedQrPayData()) {
           setShowDiscardDialog(true);
         } else {
           resetDrawer();
@@ -365,9 +402,25 @@ const useSendOption = ({
       return;
     }
     if (isCashoutMethod) return setModal(SEND_MODAL.OPEN_CASHOUT_CURRENCY);
-    if (isCashoutDetails) return setModal(SEND_MODAL.OPEN_CASHOUT_METHOD);
+    if (isCashoutDetails) {
+      // A currency with one method never showed the method step.
+      return setModal(
+        skipsCashoutMethodStep(cashoutConfig, cashoutCurrency)
+          ? SEND_MODAL.OPEN_CASHOUT_CURRENCY
+          : SEND_MODAL.OPEN_CASHOUT_METHOD,
+      );
+    }
     if (isCashoutAmount) return setModal(SEND_MODAL.OPEN_CASHOUT_DETAILS);
     if (isCashoutReview) return setModal(SEND_MODAL.OPEN_CASHOUT_AMOUNT);
+    if (isQrPayAmount) return setModal(SEND_MODAL.OPEN_QR_PAY_SCAN);
+    if (isQrPayReview) {
+      // A code that fixes the amount never showed the amount step.
+      return setModal(
+        useQrPayStore.getState().decode?.fixedAmount
+          ? SEND_MODAL.OPEN_QR_PAY_SCAN
+          : SEND_MODAL.OPEN_QR_PAY_AMOUNT,
+      );
+    }
 
     if (isCrossChainNetwork) {
       if (useSendStore.getState().crossChainEntry === 'token') {
@@ -414,13 +467,15 @@ const useSendOption = ({
     isCrossChainNetwork ||
     isCrossChainForm ||
     isCrossChainReview ||
-    (isCashout && !isCashoutBridge && !isCashoutStatus);
+    (isCashout && !isCashoutBridge && !isCashoutStatus) ||
+    isQrPayAmount ||
+    isQrPayReview;
   // The cross-chain screens use the compact 40px header controls.
   const compactHeader = isBankTransfer || isCrossChainStep || isCrossChainTokenSelector;
 
   return {
     customHeaderLayout: isBankTransfer,
-    fillViewportHeight: isOptions || isBankTransfer || isMobileCashoutCurrency,
+    fillViewportHeight: isOptions || isBankTransfer || cashoutManagesScroll,
     hideHeader: isBankTransfer && isBankTransferFormOpen,
     shouldOpen,
     showBackButton,

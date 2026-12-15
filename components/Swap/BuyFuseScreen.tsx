@@ -27,6 +27,7 @@ import {
   getNextBuyFuseTier,
   hasReachedFuseTarget,
 } from '@/lib/buyFuseTiers';
+import { resolveCashbackBands } from '@/lib/cashbackBands';
 import getTokenIcon from '@/lib/getTokenIcon';
 import { isHigherTier } from '@/lib/rewardsUpgrade';
 import { RewardsTier } from '@/lib/types';
@@ -272,6 +273,7 @@ function BuyFuseForAccount({ requestedTier, upgradeContext }: BuyFuseScreenProps
                   progressPct={progressPct}
                   reached={reachedTarget}
                   onPress={handleTierPress}
+                  cashbackBands={resolveCashbackBands(rewardsData)}
                 />
               ) : (
                 <Text className="text-white/70">

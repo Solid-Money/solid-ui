@@ -3,6 +3,7 @@ import { Hash } from 'viem';
 
 import { createActivityEvent, updateActivityEvent } from '@/lib/api';
 import { activityFailureMetadata } from '@/lib/errors';
+import { isStoppedBeforeSend } from '@/lib/errors/StoppedBeforeSendError';
 import { USER_CANCELLED_TRANSACTION } from '@/lib/execute';
 import { ActivityEvent, TransactionStatus, User } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
@@ -237,7 +238,9 @@ export function useActivityActions() {
 
         return result;
       } catch (error: any) {
-        if (isSuccess) {
+        // A send its caller stopped before broadcast attempted nothing: no row,
+        // failed or otherwise, for something that never went out.
+        if (isSuccess || isStoppedBeforeSend(error)) {
           throw error;
         }
 

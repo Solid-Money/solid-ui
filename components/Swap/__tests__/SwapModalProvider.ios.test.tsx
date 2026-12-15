@@ -10,6 +10,7 @@ const { act, create } = require('react-test-renderer');
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('zustand/react/shallow', () => ({ useShallow: (selector: unknown) => selector }));
+jest.mock('@/components/Card/CardAssets/MoveToBaseForm', () => 'MoveToBaseForm');
 jest.mock('@/components/Compliance/ExchangeDisclaimer', () => 'ExchangeDisclaimer');
 jest.mock('@/components/Compliance/GeoRestrictionNotice', () => 'GeoRestrictionNotice');
 jest.mock('@/components/NeedHelp', () => 'NeedHelp');
@@ -35,6 +36,7 @@ jest.mock('@/components/Swap/flow/SwapFlow', () => ({
     'open_pay_picker',
     'open_get_picker',
     'open_review',
+    'open_review',
     'open_swapped',
     'open_on_its_way',
   ],
@@ -48,6 +50,9 @@ jest.mock('@/hooks/useGeoCompliance', () => ({
 }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
 jest.mock('@/lib/getTokenIcon', () => ({ __esModule: true, default: jest.fn() }));
+jest.mock('@/store/lifiSwapStore', () => ({
+  useLifiSwapStore: (selector: (state: unknown) => unknown) => selector({ swaps: {} }),
+}));
 jest.mock('@/store/useComplianceStore', () => ({
   useComplianceStore: (selector: (state: any) => unknown) =>
     selector({ hasAcceptedDisclaimer: () => true, acceptDisclaimer: jest.fn() }),
@@ -132,6 +137,25 @@ it('renders the LI.FI form when the pair leaves Fuse', () => {
   act(() => root.unmount());
 });
 
+it('opens the focused move drawer and prevents dismissal while confirming', () => {
+  mockCurrentModal = SWAP_MODAL.OPEN_MOVE_TO_BASE;
+  mockNewFlow = true;
+  const root = render();
+  const modal = () => root.root.findByType('ResponsiveModal').props;
+  expect(modal().mobilePresentation).toBe('drawer');
+  expect(modal().fillViewportHeight).toBe(true);
+  expect(modal().disableScroll).toBe(true);
+  expect(root.root.findAllByType('SwapFlow')).toHaveLength(0);
+  const form = root.root.findByType('MoveToBaseForm');
+  act(() => form.props.onConfirmingChange(true));
+  act(() => modal().onOpenChange(false));
+  expect(mockSetModal).not.toHaveBeenCalled();
+  act(() => form.props.onConfirmingChange(false));
+  act(() => modal().onOpenChange(false));
+  expect(mockSetModal).toHaveBeenCalledWith(SWAP_MODAL.CLOSE);
+  act(() => root.unmount());
+});
+
 it('renders the cross-chain status screen after a bridging swap', () => {
   mockCurrentModal = SWAP_MODAL.OPEN_LIFI_STATUS;
   const root = render();
@@ -191,8 +215,57 @@ describe('with the new swap flow', () => {
     const modal = root.root.findByType('ResponsiveModal');
     expect(modal.props.title).toBe('You get');
     expect(modal.props.showBackButton).toBe(true);
+    expect(modal.props.showCloseButton).toBe(false);
     act(() => modal.props.onBackPress());
     expect(mockSetModal).toHaveBeenCalledWith(SWAP_MODAL.OPEN_FORM);
+    mockSetModal.mockClear();
+    act(() => modal.props.onOpenChange(false));
+    expect(mockSetModal).toHaveBeenCalledWith(SWAP_MODAL.OPEN_FORM);
+    act(() => root.unmount());
+  });
+
+  it('keeps the popup mounted across the form and both pickers', () => {
+    mockCurrentModal = SWAP_MODAL.OPEN_FORM;
+    const root = render();
+    const layout = () => {
+      const {
+        compactControls,
+        containerClassName,
+        fillViewportHeight,
+        shouldAnimate,
+        titleTextClassName,
+        wideScreenHeight,
+      } = root.root.findByType('ResponsiveModal').props;
+      return {
+        compactControls,
+        containerClassName,
+        fillViewportHeight,
+        shouldAnimate,
+        titleTextClassName,
+        wideScreenHeight,
+      };
+    };
+    const formLayout = layout();
+    const formKey = root.root.findByType('ResponsiveModal').props.contentKey;
+    expect(formLayout).toMatchObject({
+      compactControls: true,
+      fillViewportHeight: true,
+      shouldAnimate: false,
+    });
+    expect(formLayout.wideScreenHeight).toBeGreaterThan(0);
+
+    for (const step of [
+      SWAP_MODAL.OPEN_PAY_PICKER,
+      SWAP_MODAL.OPEN_GET_PICKER,
+      SWAP_MODAL.OPEN_REVIEW,
+    ]) {
+      mockCurrentModal = step;
+      act(() => root.update(<SwapModalProvider />));
+      expect(layout()).toEqual(formLayout);
+      expect(root.root.findByType('ResponsiveModal').props.contentKey).toBe(formKey);
+      expect(root.root.findByType('SwapFlow').props.name).toBe(step.name);
+    }
+
     act(() => root.unmount());
   });
 

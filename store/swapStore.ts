@@ -96,7 +96,12 @@ export type SwapEntryPoint =
   | 'savings'
   | 'dashboard'
   | 'card_fund'
+  | 'card_assets'
   | 'not_enough_to_pay'
+  /** "Add funds" on the AI API screen: anything held in Solid, into USDC on Base. */
+  | 'ai_api'
+  /** "Buy stocks" on a stock deposit or the Stocks page: USDC on Base into a stock token. */
+  | 'stocks'
   | 'unknown';
 
 /** A swap the new flow made, as its outcome screens show it. */
@@ -238,7 +243,8 @@ export const useSwapState = create<SwapState>((set, get) => ({
         lastFocusedField: SwapField.INPUT,
         typedValue: amount ?? '',
         previousModal: get().currentModal,
-        currentModal: SWAP_MODAL.OPEN_FORM,
+        currentModal:
+          entryPoint === 'card_assets' ? SWAP_MODAL.OPEN_MOVE_TO_BASE : SWAP_MODAL.OPEN_FORM,
       });
       const state = get();
       track(TRACKING_EVENTS.SWAP_MODAL_VIEWED, {

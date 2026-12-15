@@ -57,7 +57,7 @@ describe('deduplicateTransactions — connect-wallet card deposit', () => {
     expect(result[0].hash).toBe(frontend.hash);
   });
 
-  it('still keeps a savings deposit and its _savings step separate', () => {
+  it('shows a savings deposit once, as its deposit row, like a card deposit', () => {
     const base = makeActivity({
       clientTxId: 'dep-1',
       type: TransactionType.DEPOSIT,
@@ -70,7 +70,7 @@ describe('deduplicateTransactions — connect-wallet card deposit', () => {
       title: 'Deposit soUSD to Savings',
     });
     const result = deduplicateTransactions([base, savings]);
-    expect(result).toHaveLength(2);
+    expect(result.map(tx => tx.clientTxId)).toEqual(['dep-1']);
   });
 });
 

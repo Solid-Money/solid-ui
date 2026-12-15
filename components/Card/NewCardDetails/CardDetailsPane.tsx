@@ -18,8 +18,10 @@ import { router } from 'expo-router';
 import AddToWalletModal from '@/components/Card/AddToWalletModal';
 import CardLivePopup from '@/components/Card/CardLivePopup';
 import CardWelcomePopup from '@/components/Card/CardWelcomePopup';
+import FuseMigrationCard from '@/components/Card/FuseMigration/FuseMigrationCard';
+import FuseMigrationPopup from '@/components/Card/FuseMigration/FuseMigrationPopup';
+import FuseMigrationSheet from '@/components/Card/FuseMigration/FuseMigrationSheet';
 import CardActionsRow from '@/components/Card/NewCardDetails/CardActionsRow';
-import CardCashbackCard from '@/components/Card/NewCardDetails/CardCashbackCard';
 import CardDetailsHeader from '@/components/Card/NewCardDetails/CardDetailsHeader';
 import {
   getCardHeroDestination,
@@ -33,13 +35,12 @@ import { EASE_OUT_QUINT, HERO_ENTER, HeroEnter } from '@/components/Card/NewCard
 import ManageCardSheet from '@/components/Card/NewCardDetails/ManageCardSheet';
 import SpendingModeCard from '@/components/Card/NewCardDetails/SpendingModeCard';
 import BorrowPositionCard from '@/components/Card/NewCardDetails/SpendMode/BorrowPositionCard';
-import BorrowPositionSheet from '@/components/Card/NewCardDetails/SpendMode/BorrowPositionSheet';
 import useCreditModeFigures from '@/components/Card/NewCardDetails/SpendMode/useCreditModeFigures';
 import useSpendModeFigures from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
 import { useCardPaneVisibility } from '@/components/Card/NewCardDetails/useCardPaneVisibility';
+import RainClosingCardNotice from '@/components/Card/RainSunset/RainClosingCardNotice';
 import RealTimeFundingModal from '@/components/Card/RealTimeFundingModal';
 import { usePageLeft } from '@/components/Navbar/Sidebar';
-import CashbackDetailsSheet from '@/components/Rewards/NewRewards/CashbackDetailsSheet';
 import { formatUsd, onChainToUsd } from '@/constants/cardSpendModule';
 import { isCardSpendV2Configured } from '@/constants/cardSpendV2';
 import { DEVICE_DIGITAL_WALLET, DigitalWalletType } from '@/constants/digital-wallet';
@@ -47,6 +48,7 @@ import { CARD_FROZEN_BY_SOLID_MESSAGE } from '@/constants/errors';
 import { path } from '@/constants/path';
 import { useBaseCreditInstance } from '@/hooks/useCardCreditPositions';
 import { useCardDetails } from '@/hooks/useCardDetails';
+import { useCardFreeze } from '@/hooks/useCardFreeze';
 import { useCardProvider } from '@/hooks/useCardProvider';
 import {
   CardSpendRegistrationSource,
@@ -54,13 +56,13 @@ import {
 } from '@/hooks/useCardSpendRegistration';
 import { useCardStatus } from '@/hooks/useCardStatus';
 import { useCustomer } from '@/hooks/useCustomer';
+import { useFuseMigration } from '@/hooks/useFuseMigration';
 import { useOpenDepositFlow } from '@/hooks/useOpenDepositFlow';
 import useRainRealTimeFunding from '@/hooks/useRainRealTimeFunding';
-import { useRewardsUserData } from '@/hooks/useRewards';
+import { useRainSunset } from '@/hooks/useRainSunset';
+import useUser from '@/hooks/useUser';
 import { freezeCard, unfreezeCard } from '@/lib/api';
-import { monthlyCashbackCap } from '@/lib/cashbackProgress';
-import { resolveUserCashbackRate } from '@/lib/tierCashback';
-import { CardProvider, CardStatus } from '@/lib/types';
+import { CardProvider, CardStatus, type RewardsTier } from '@/lib/types';
 import {
   canAddFundsToCard,
   canToggleCardFreeze,
@@ -71,6 +73,7 @@ import {
 import { useCardHeroStore } from '@/store/useCardHeroStore';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
 import { useCardWelcomePopupStore } from '@/store/useCardWelcomePopupStore';
+import { useFuseMigrationStore } from '@/store/useFuseMigrationStore';
 
 const HEADER_FADE_EXTENT = 32;
 const HEADER_GRADIENT_FADE_MS = 280;
@@ -90,7 +93,13 @@ const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
  * these sections animate in, both over the one app background, which is exactly
  * what the design's timeline describes.
  */
-const CardDetailsPane = () => {
+const CardDetailsPane = ({
+  uiRefresh = false,
+  tier,
+}: {
+  uiRefresh?: boolean;
+  tier: RewardsTier;
+}) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   // On desktop this pane is a column beside the sidebar, not the whole window.
@@ -113,15 +122,32 @@ const CardDetailsPane = () => {
   );
 
   const { data: cardDetails, refetch, dataUpdatedAt } = useCardDetails();
+  const refreshFreeze = useCardFreeze(cardDetails);
   const { data: cardStatus } = useCardStatus();
+  // Rain sunset: the card-closing notice under the card art.
+  const { sunset: rainSunset } = useRainSunset();
+  // A card the sunset already closed gets the closed notice, and no actions: it
+  // cannot be funded, frozen or spent from any more.
+  const cardClosedBySunset = Boolean(rainSunset?.cardClosed);
+  const showsClosingNotice =
+    cardClosedBySunset || Boolean(rainSunset?.notice && rainSunset.hasRainCard);
   const { data: customer } = useCustomer();
-  const { data: rewardsData } = useRewardsUserData();
   const { provider } = useCardProvider();
   // Either read: the status names the issuer from KYC on, so the card-live popup is never preceded
   // by a flash of Rain's while the card read catches up.
   const isWirexCard =
     provider === CardProvider.WIREX || cardStatus?.provider === CardProvider.WIREX;
   const openDepositFlow = useOpenDepositFlow();
+  // Fuse-to-Base migration: a Wirex cardholder whose spendable balance is still on Fuse gets a
+  // one-time popup, then a standing row on this pane; both open the same token list.
+  const { user } = useUser();
+  const fuseMigration = useFuseMigration();
+  const fuseNoticeSeen = useFuseMigrationStore(state =>
+    user?.userId ? Boolean(state.noticeSeenBy[user.userId]) : true,
+  );
+  const markFuseNoticeSeen = useFuseMigrationStore(state => state.markNoticeSeen);
+  const [fuseSheetSource, setFuseSheetSource] = useState<'popup' | 'banner' | null>(null);
+  const showsFuseMigration = isWirexCard && fuseMigration.isEligible;
   const [isFreezing, setIsFreezing] = useState(false);
   // When Solid last refused an unfreeze. Until a card read newer than that lands,
   // the details on screen are the ones that offered it, so a refresh that fails
@@ -215,8 +241,6 @@ const CardDetailsPane = () => {
       // The hook recorded the reason as `error`, which the row shows in place of its subtitle.
     }
   }, [spendRegistration]);
-  // The borrow position's own sheet, opened by tapping the card that shows it.
-  const [isBorrowPositionOpen, setIsBorrowPositionOpen] = useState(false);
   // Stable identities: the reveal section folds its opener into the memoised toggle
   // handler, which would be rebuilt on every render of this pane otherwise.
   const openSpendSheet = useCallback(() => setSpendSheetSource('spending_sheet'), []);
@@ -256,7 +280,9 @@ const CardDetailsPane = () => {
     // rather than merely hiding it also stops the sheet reappearing on the next visit.
     setSpendSheetSource(null);
     setIsAddToWalletOpen(false);
-    setIsBorrowPositionOpen(false);
+    // Same for the Fuse-to-Base sheet: closing the pane (Android Back included) must not leave
+    // it set to reopen by itself on the next visit.
+    setFuseSheetSource(null);
   }, [isOpen]);
 
   const isCardFrozen = cardDetails?.status === CardStatus.FROZEN;
@@ -287,10 +313,11 @@ const CardDetailsPane = () => {
         }),
         originRect,
         cardDetails?.card_details?.last_4 ?? '',
+        tier,
       );
     }
     closePane();
-  }, [originRect, startFlight, windowWidth, pageLeft, insets.top, cardDetails, closePane]);
+  }, [originRect, startFlight, windowWidth, pageLeft, insets.top, cardDetails, tier, closePane]);
 
   // Android's hardware back closes the pane, matching what the header's back button
   // does — without this it would leave the wallet screen entirely.
@@ -326,13 +353,6 @@ const CardDetailsPane = () => {
     }
   }, [isCardFrozen, refetch]);
 
-  const handleGetMoreCashback = useCallback(() => {
-    closePane();
-    router.push(path.REWARDS_BENEFITS);
-  }, [closePane]);
-
-  const cashbackThisMonth = rewardsData?.cashbackThisMonth ?? 0;
-  const allTimeCashback = Math.max(cardDetails?.cashback?.totalUsdValue ?? 0, cashbackThisMonth);
   // The wallet's ScrollView loses the browser scrollbar's width on desktop web,
   // while this absolute pane does not. Keep the pane on the measured card centre so
   // opening it never adds the resulting half-scrollbar horizontal drift.
@@ -362,7 +382,9 @@ const CardDetailsPane = () => {
       >
         <View className="mx-auto w-full max-w-[40rem] px-4" style={columnAlignmentStyle}>
           <CardRevealSection
+            uiRefresh={uiRefresh}
             last4={cardDetails?.card_details?.last_4}
+            tier={tier}
             cardholderName={cardDetails?.cardholder_name}
             provider={provider}
             onRequireSpendSetup={openSpendSheetFromReveal}
@@ -370,16 +392,25 @@ const CardDetailsPane = () => {
             // country the status endpoint reports (it's absent for test overrides).
             issuingCountryCode={cardDetails?.issuing_country ?? cardStatus?.country}
           />
-          <HeroEnter spec={HERO_ENTER.actions} style={styles.actionsRow}>
-            <CardActionsRow
-              isCardFrozen={isCardFrozen}
-              canToggleFreeze={canToggleFreeze}
-              isFreezing={isFreezing}
-              onFreezeToggle={handleFreezeToggle}
-              onManagePress={openSpendSheet}
-              canAddFunds={canAddFundsToCard(fundsAccess)}
-            />
-          </HeroEnter>
+          {/* Rain sunset: right under the card art (Figma "2 · Card screen · closing
+              notice"), above the action row. */}
+          {showsClosingNotice ? (
+            <HeroEnter spec={HERO_ENTER.closingNotice} style={styles.closingNotice}>
+              <RainClosingCardNotice />
+            </HeroEnter>
+          ) : null}
+          {cardClosedBySunset ? null : (
+            <HeroEnter spec={HERO_ENTER.actions} style={styles.actionsRow}>
+              <CardActionsRow
+                isCardFrozen={isCardFrozen}
+                canToggleFreeze={uiRefresh ? refreshFreeze.canToggleFreeze : canToggleFreeze}
+                isFreezing={uiRefresh ? refreshFreeze.isFreezing : isFreezing}
+                onFreezeToggle={uiRefresh ? refreshFreeze.onFreezeToggle : handleFreezeToggle}
+                onManagePress={openSpendSheet}
+                canAddFunds={canAddFundsToCard(fundsAccess)}
+              />
+            </HeroEnter>
+          )}
           {/* In the spend-mode row's place, which cannot show at the same time: that row needs
               card spending to be on, and this one is only here while it is off. */}
           {showsEnableSpending ? (
@@ -400,6 +431,17 @@ const CardDetailsPane = () => {
           {spendModeFigures.canChangeMode ? (
             <HeroEnter spec={HERO_ENTER.spendMode} style={styles.spendModeCard}>
               <SpendingModeCard mode={spendModeFigures.mode} onChangeMode={openSpendMode} />
+            </HeroEnter>
+          ) : null}
+          {showsFuseMigration ? (
+            <HeroEnter spec={HERO_ENTER.spendMode} style={styles.fuseMigrationCard}>
+              <FuseMigrationCard
+                movableUsd={fuseMigration.movableUsd}
+                onPress={() => {
+                  fuseMigration.clearError();
+                  setFuseSheetSource('banner');
+                }}
+              />
             </HeroEnter>
           ) : null}
           {/* Until the allowance is granted, Rain declines every authorization on
@@ -447,23 +489,10 @@ const CardDetailsPane = () => {
                 creditLimit={creditFigures.creditLimit}
                 borrowApy={creditFigures.borrowApy}
                 borrowedProgress={creditFigures.borrowedProgress}
-                onPress={() => setIsBorrowPositionOpen(true)}
+                onPress={() => router.push(path.CARD_CREDIT)}
               />
             </HeroEnter>
           ) : null}
-          <HeroEnter spec={HERO_ENTER.cashback} style={styles.cashbackCard}>
-            <CashbackDetailsSheet
-              trigger={<CardCashbackCard />}
-              triggerContainerClassName="w-full"
-              cashbackRate={resolveUserCashbackRate(rewardsData)}
-              cashbackThisMonth={cashbackThisMonth}
-              cashbackPendingThisMonth={rewardsData?.cashbackPendingThisMonth}
-              maxCashbackMonthly={monthlyCashbackCap(rewardsData)}
-              tierMonthlyCap={rewardsData?.maxCashbackMonthly}
-              allTimeCashback={allTimeCashback}
-              onGetMoreCashback={handleGetMoreCashback}
-            />
-          </HeroEnter>
           <HeroEnter spec={HERO_ENTER.links} style={styles.linksList}>
             <CardLinksList />
           </HeroEnter>
@@ -518,6 +547,36 @@ const CardDetailsPane = () => {
             onClose={() => setShouldShowWelcomePopup(false)}
           />
         ))}
+      {/* After the card-live popup, never on top of it: that one belongs to a brand-new card. */}
+      <FuseMigrationPopup
+        isOpen={
+          isOpen &&
+          showsFuseMigration &&
+          !fuseNoticeSeen &&
+          !shouldShowWelcomePopup &&
+          fuseSheetSource === null
+        }
+        movableUsd={fuseMigration.movableUsd}
+        onClose={() => {
+          if (user?.userId) markFuseNoticeSeen(user.userId);
+        }}
+        onReview={() => {
+          fuseMigration.clearError();
+          setFuseSheetSource('popup');
+        }}
+      />
+      <FuseMigrationSheet
+        isOpen={isOpen && fuseSheetSource !== null}
+        source={fuseSheetSource ?? 'banner'}
+        onClose={() => setFuseSheetSource(null)}
+        items={fuseMigration.items}
+        movableUsd={fuseMigration.movableUsd}
+        needsBaseEnable={fuseMigration.needsBaseEnable}
+        isMigrating={fuseMigration.isMigrating}
+        isEnablingBase={fuseMigration.isEnablingBase}
+        error={fuseMigration.error}
+        onMigrate={fuseMigration.migrate}
+      />
       <ManageCardSheet
         isOpen={isOpen && spendSheetSource !== null}
         onOpenChange={open => setSpendSheetSource(open ? 'spending_sheet' : null)}
@@ -527,6 +586,7 @@ const CardDetailsPane = () => {
           setIsAddToWalletOpen(true);
         }}
         canWithdraw={canWithdrawFromCard(fundsAccess)}
+        freeze={uiRefresh ? refreshFreeze : undefined}
       />
       {/* Gated on `isOpen` like every other modal here: this pane stays mounted
           behind the wallet screen, and a modal that ignored that would reopen
@@ -541,10 +601,6 @@ const CardDetailsPane = () => {
         error={realTimeFunding.error}
         onClose={() => setIsRtfModalOpen(false)}
         onApprove={realTimeFunding.approve}
-      />
-      <BorrowPositionSheet
-        isOpen={isOpen && isBorrowPositionOpen}
-        onOpenChange={setIsBorrowPositionOpen}
       />
       <AddToWalletModal
         trigger={null}
@@ -583,11 +639,12 @@ const styles = StyleSheet.create({
   },
   // Figma vertical rhythm (26134:23654): 51 from the panel to the action icons, 53
   // to the spend-mode row, then 20 between each card down the stack.
+  closingNotice: { marginTop: 24 },
   actionsRow: { marginTop: 51 },
   spendModeCard: { marginTop: 53 },
   realTimeFundingCard: { marginTop: 20 },
+  fuseMigrationCard: { marginTop: 20 },
   borrowPositionCard: { marginTop: 20 },
-  cashbackCard: { marginTop: 20 },
   linksList: { marginTop: 20 },
 });
 

@@ -19,8 +19,9 @@ import {
   BASE_SPEND_DEPLOYMENT,
   isSpendDeploymentConfigured,
 } from '@/constants/spendModuleDeployments';
-import useCardSpendableBalanceUSD from '@/hooks/useCardSpendableBalance';
+import { useCardSpendableBalanceUSD } from '@/hooks/useCardSpendableBalance';
 import { useEuroSpendEnablement } from '@/hooks/useEuroSpendEnablement';
+import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import { useHoldsBaseEuros, useMainCurrency } from '@/hooks/useMainCurrency';
 import { showErrorToast } from '@/lib/errors';
 import { usdToEur } from '@/lib/utils/cardCurrency';
@@ -55,7 +56,12 @@ export default function MainCurrencyScreen() {
   const { mainCurrency: saved, usdPerEur, save, isSaving } = useMainCurrency();
   const euro = useEuroSpendEnablement();
   const holdsBaseEuros = useHoldsBaseEuros();
-  const { data: totalUsd, isSoEurPricePending } = useCardSpendableBalanceUSD();
+  const uiRefresh = useUiRefresh();
+  const {
+    data: totalUsd,
+    isSoEurPricePending,
+    isError: isSpendableError,
+  } = useCardSpendableBalanceUSD();
   const setWalletDeposit = useDepositStore(state => state.setWalletDeposit);
   const setDepositModal = useDepositStore(state => state.setModal);
 
@@ -78,7 +84,7 @@ export default function MainCurrencyScreen() {
 
   const balanceIn = (currency: MainCurrency) => {
     // Held back until soEUR can be priced, so a cold open does not show the total without it.
-    if (isSoEurPricePending) return '—';
+    if (isSoEurPricePending || (uiRefresh && isSpendableError)) return '—';
     if (currency === 'USD') return formatBalance(totalUsd, 'USD');
     return usdPerEur ? formatBalance(usdToEur(totalUsd, usdPerEur), 'EUR') : '—';
   };

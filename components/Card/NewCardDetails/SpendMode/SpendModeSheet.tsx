@@ -1,13 +1,14 @@
 import { useCallback, useMemo } from 'react';
 
+import { useCardAssetLists } from '@/components/Card/CardAssets/useCardAssetLists';
 import CardBottomSheet from '@/components/Card/NewCardDetails/SpendMode/CardBottomSheet';
 import SpendModeSheetContent, {
   SPEND_MODE_SHEET_BOTTOM,
   SPEND_MODE_SHEET_TOP,
 } from '@/components/Card/NewCardDetails/SpendMode/SpendModeSheetContent';
 import { useCreditModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useCreditModeFigures';
-import { useSpendableAssetRows } from '@/components/Card/NewCardDetails/SpendMode/useSpendableAssetRows';
-import useSpendModeFigures from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
+import { useSpendModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
+import { useBaseSpendMode } from '@/hooks/useCardCreditPositions';
 import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
 import { useCardDisplayCurrency } from '@/hooks/useMainCurrency';
 
@@ -24,28 +25,31 @@ import type { SpendMode } from '@/components/Card/NewCardDetails/SpendMode/spend
  */
 const SpendModeSheet = ({
   isOpen,
+  isSuspended,
   onOpenChange,
   onHelpPress,
-  onCollateralHelpPress,
   onViewCreditDetails,
   activeMode = 'cash',
+  initialMode = activeMode,
   onAddFunds,
+  onViewCardAssets,
 }: SpendModeSheetProps) => {
   const figures = useSpendModeFigures();
-  // Fuse and Base together, with the collateral behind each — read only while the sheet is open.
-  const credit = useCreditModeFigures({ enabled: isOpen });
+  // The combined loan figures for Fuse and Base, read while the sheet is open.
+  const credit = useCreditModeFigures({ enabled: isOpen && !isSuspended });
+  // Base's own mode, so a switch that reached Fuse alone can be finished from here.
+  const baseMode = useBaseSpendMode({ enabled: isOpen && !isSuspended });
+  const retryBase = useCallback(() => void baseMode.refetch(), [baseMode]);
   const { switchMode, isSwitchingMode, error } = useCardSpendRegistration();
-  // The assets the balance is made of — EURC among them once it is on for the card.
-  const assets = useSpendableAssetRows();
+  const assets = useCardAssetLists(isOpen && !isSuspended);
   const { formatUsdAmount } = useCardDisplayCurrency();
 
   const balance = useMemo(
     () => ({
-      // In the cardholder's main currency; the rows below keep each asset's own.
-      total: formatUsdAmount(assets.totalUsd),
-      rows: assets.rows,
+      total: formatUsdAmount(assets.lists.cash.totalUsd),
+      rows: assets.spendableRows,
     }),
-    [assets, formatUsdAmount],
+    [assets.lists.cash.totalUsd, assets.spendableRows, formatUsdAmount],
   );
 
   const dismiss = useCallback(() => onOpenChange(false), [onOpenChange]);
@@ -63,14 +67,21 @@ const SpendModeSheet = ({
   return (
     <CardBottomSheet
       isOpen={isOpen}
+      isSuspended={isSuspended}
       onOpenChange={onOpenChange}
       contentKey="spend-mode"
       designTop={SPEND_MODE_SHEET_TOP}
       designBottom={SPEND_MODE_SHEET_BOTTOM}
+      scrollable
     >
       {({ session, topPadding, presentation }) => (
         <SpendModeSheetContent
           activeMode={activeMode}
+          baseMode={baseMode.mode}
+          isBaseChecking={baseMode.isLoading}
+          isBaseUnreadable={baseMode.isError}
+          onRetryBase={retryBase}
+          initialMode={initialMode}
           figures={figures}
           credit={credit}
           balance={balance}
@@ -80,9 +91,14 @@ const SpendModeSheet = ({
           error={error}
           onDismiss={dismiss}
           onHelpPress={onHelpPress}
-          onCollateralHelpPress={onCollateralHelpPress}
           onViewCreditDetails={onViewCreditDetails}
           onAddFunds={onAddFunds}
+          onViewCardAssets={onViewCardAssets}
+          assetLists={assets.lists}
+          isAssetLoading={assets.isLoading}
+          isCreditAssetLoading={assets.isCreditLoading}
+          cashAssetsUnread={assets.walletUnread || assets.spendRulesFailed}
+          creditAssetsUnread={assets.walletUnread || assets.creditRulesFailed}
           topPadding={topPadding}
           presentation={presentation}
         />

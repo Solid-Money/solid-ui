@@ -1,19 +1,16 @@
 import { useState } from 'react';
 import { Pressable, TextStyle, View } from 'react-native';
 
+import { TAB_SUMMARY_BADGE, TAB_SUMMARY_BADGE_LABEL } from '@/components/TabSummary';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Text } from '@/components/ui/text';
 import { getTierDisplayName } from '@/constants/rewards';
 import { TierTrial } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 import { trialRemainingLabel } from './tierTrialCopy';
 
-const PILL_STYLE: TextStyle = {
-  fontFamily: 'MonaSans_500Medium',
-  fontSize: 13,
-  lineHeight: 16,
-};
 const TITLE_STYLE: TextStyle = {
   fontFamily: 'MonaSans_600SemiBold',
   fontSize: 22,
@@ -57,7 +54,7 @@ const formatExpiry = (expiresAt: string | null): string | null => {
 };
 
 /**
- * The trial countdown under the tier name on the rewards screen, and the
+ * The trial countdown on the rewards screen, and the
  * explanation behind it (Figma 25481:2752).
  *
  * The pill answers "how long have I got"; tapping it answers "and then what",
@@ -66,25 +63,31 @@ const formatExpiry = (expiresAt: string | null): string | null => {
  *
  * Renders nothing without a running trial: an ordinary tier needs no countdown.
  */
-const TierTrialPill = ({ trial }: { trial?: TierTrial | null }) => {
+const TierTrialPill = ({ trial, variant }: { trial?: TierTrial | null; variant?: 'paired' }) => {
   const [isOpen, setIsOpen] = useState(false);
 
   if (!trial || trial.status !== 'active') return null;
 
   const tierName = getTierDisplayName(trial.tier);
   const expiry = formatExpiry(trial.expiresAt);
+  const remaining = trialRemainingLabel(trial);
+  const isPaired = variant === 'paired';
 
   return (
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${tierName} trial, ${trialRemainingLabel(trial)}. Tap for details.`}
+        accessibilityLabel={`${tierName} trial, ${remaining}. Tap for details.`}
         onPress={() => setIsOpen(true)}
         hitSlop={8}
-        className="self-center rounded-full bg-brand/15 px-3 py-1 transition-opacity active:opacity-70"
+        className={cn(
+          TAB_SUMMARY_BADGE,
+          'justify-center bg-brand/15 transition-opacity active:opacity-70',
+          isPaired && 'min-w-0 shrink px-2',
+        )}
       >
-        <Text className="text-brand" style={PILL_STYLE}>
-          {tierName} trial · {trialRemainingLabel(trial)}
+        <Text className={cn(TAB_SUMMARY_BADGE_LABEL, 'text-center text-brand')}>
+          {tierName} trial · {remaining}
         </Text>
       </Pressable>
 

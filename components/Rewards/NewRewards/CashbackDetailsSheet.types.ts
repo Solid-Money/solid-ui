@@ -1,19 +1,29 @@
+import type { CashbackBandsSummary } from '@/lib/cashbackBands';
+import type { PurchaseLimitNotice } from '@/lib/cashbackPurchaseLimit';
+import type { CashbackCurrency } from '@/lib/types';
 import type { ReactElement } from 'react';
 
 export interface CashbackDetailsData {
   cashbackRate: number;
-  cashbackThisMonth: number;
-  /** Earned this month but still escrowed; absent hides the pending row. */
-  cashbackPendingThisMonth?: number;
-  /** What this month's purchases are paid up to — see `monthlyCashbackCap`. */
-  maxCashbackMonthly: number;
+  currency: CashbackCurrency;
+  monthlyCashbackLabel?: string;
+  monthlyCapLabel: string;
   /**
-   * The cap of the tier held now. Passed when it can differ from
-   * `maxCashbackMonthly`, so the sheet can say why the month's cap is higher
-   * (purchases made during a trial that has since ended keep its cap).
+   * The current tier's cap, shown when purchases from a higher tier still
+   * have a higher cap this month.
    */
-  tierMonthlyCap?: number;
-  allTimeCashback: number;
+  tierMonthlyCapLabel?: string;
+  allTimeCashbackLabel: string;
+  /**
+   * The month's cashback bands, for a user the backend has put on them. Present,
+   * the sheet shows this month's earnings and how spend is allocated across rates.
+   */
+  bands?: CashbackBandsSummary;
+  /**
+   * The per-purchase limit, for a cardholder it cuts or is about to (then with
+   * the date it starts). Absent for everyone else.
+   */
+  purchaseLimit?: PurchaseLimitNotice;
 }
 
 export interface CashbackDetailsSheetProps extends CashbackDetailsData {

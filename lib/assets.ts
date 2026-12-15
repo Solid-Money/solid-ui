@@ -36,7 +36,7 @@ export const ASSETS = {
   },
   'animations/credit-help-two-ways.mp4': {
     module: require('@/assets/animations/credit-help-two-ways.mp4'),
-    hash: 'b78d365a',
+    hash: 'e50cea14',
   },
   'animations/figma-credit-help-source/figma-credit-help-keep-earning.mp4': {
     module: require('@/assets/animations/figma-credit-help-source/figma-credit-help-keep-earning.mp4'),
@@ -224,6 +224,10 @@ export const ASSETS = {
     module: require('@/assets/images/ai-api/model-openai.svg'),
     hash: '05098715',
   },
+  'images/ai-api/saving-help.svg': {
+    module: require('@/assets/images/ai-api/saving-help.svg'),
+    hash: 'd1f86286',
+  },
   'images/app-update-hero.png': {
     module: require('@/assets/images/app-update-hero.png'),
     hash: '4ac925b5',
@@ -239,6 +243,7 @@ export const ASSETS = {
   'images/apple_pay.png': { module: require('@/assets/images/apple_pay.png'), hash: 'c12b79b1' },
   'images/arb.png': { module: require('@/assets/images/arb.png'), hash: 'a0f75ab1' },
   'images/arbitrum.png': { module: require('@/assets/images/arbitrum.png'), hash: 'f6ebb536' },
+  'images/arc.png': { module: require('@/assets/images/arc.png'), hash: 'b8443fe5' },
   'images/assets-nav-bar-icon.tsx': {
     module: require('@/assets/images/assets-nav-bar-icon.tsx'),
     hash: '7f80b140',
@@ -247,6 +252,7 @@ export const ASSETS = {
     module: require('@/assets/images/auto-finance.jpg'),
     hash: '9e569f44',
   },
+  'images/avalanche.png': { module: require('@/assets/images/avalanche.png'), hash: '66b55f3e' },
   'images/avantis.png': { module: require('@/assets/images/avantis.png'), hash: '1aad6bc0' },
   'images/backspace.png': { module: require('@/assets/images/backspace.png'), hash: '46dc5885' },
   'images/badge-apple-google-pay.png': {
@@ -287,6 +293,22 @@ export const ASSETS = {
     module: require('@/assets/images/bitcoin-usdc-4x.png'),
     hash: '746b1f64',
   },
+  'images/black-friday/banner-fill.png': {
+    module: require('@/assets/images/black-friday/banner-fill.png'),
+    hash: 'ef5e8991',
+  },
+  'images/black-friday/banner.webp': {
+    module: require('@/assets/images/black-friday/banner.webp'),
+    hash: '42455c68',
+  },
+  'images/black-friday/dismiss.svg': {
+    module: require('@/assets/images/black-friday/dismiss.svg'),
+    hash: '1d7fec52',
+  },
+  'images/black-friday/drawer/hero.webp': {
+    module: require('@/assets/images/black-friday/drawer/hero.webp'),
+    hash: 'a92c2442',
+  },
   'images/brl-fiat-currency.tsx': {
     module: require('@/assets/images/brl-fiat-currency.tsx'),
     hash: '75a2ebe8',
@@ -313,6 +335,14 @@ export const ASSETS = {
   'images/card-apple-wallet.svg': {
     module: require('@/assets/images/card-apple-wallet.svg'),
     hash: '1e7e1963',
+  },
+  'images/card-closing-art.svg': {
+    module: require('@/assets/images/card-closing-art.svg'),
+    hash: 'e2646519',
+  },
+  'images/card-closing-wallet.svg': {
+    module: require('@/assets/images/card-closing-wallet.svg'),
+    hash: '8ca8f050',
   },
   'images/card-declined.tsx': {
     module: require('@/assets/images/card-declined.tsx'),
@@ -344,6 +374,22 @@ export const ASSETS = {
     module: require('@/assets/images/card-nav-bar-icon.tsx'),
     hash: '2bbae9c2',
   },
+  'images/card-new-card-art.svg': {
+    module: require('@/assets/images/card-new-card-art.svg'),
+    hash: 'dad09aed',
+  },
+  'images/card-new-card-euro.svg': {
+    module: require('@/assets/images/card-new-card-euro.svg'),
+    hash: 'f4840cbe',
+  },
+  'images/card-new-card-phone.svg': {
+    module: require('@/assets/images/card-new-card-phone.svg'),
+    hash: '7ba9b34d',
+  },
+  'images/card-new-card-wallet.svg': {
+    module: require('@/assets/images/card-new-card-wallet.svg'),
+    hash: '7188f842',
+  },
   'images/card-onboarding.png': {
     module: require('@/assets/images/card-onboarding.png'),
     hash: '57d7012d',
@@ -354,6 +400,18 @@ export const ASSETS = {
   },
   'images/card-oval.png': { module: require('@/assets/images/card-oval.png'), hash: '07e162f1' },
   'images/card-safe.png': { module: require('@/assets/images/card-safe.png'), hash: '530d8970' },
+  'images/card-tab/card.svg': {
+    module: require('@/assets/images/card-tab/card.svg'),
+    hash: '918b640b',
+  },
+  'images/card-tab/manage.svg': {
+    module: require('@/assets/images/card-tab/manage.svg'),
+    hash: 'bc260211',
+  },
+  'images/card-tab/support.svg': {
+    module: require('@/assets/images/card-tab/support.svg'),
+    hash: '140ad10e',
+  },
   'images/card-waiting-hero.png': {
     module: require('@/assets/images/card-waiting-hero.png'),
     hash: '1f459086',
@@ -361,6 +419,10 @@ export const ASSETS = {
   'images/card-withdraw-mobile.png': {
     module: require('@/assets/images/card-withdraw-mobile.png'),
     hash: '3e7c4ee6',
+  },
+  'images/card-withdraw-success.svg': {
+    module: require('@/assets/images/card-withdraw-success.svg'),
+    hash: '527532ca',
   },
   'images/card-withdraw.png': {
     module: require('@/assets/images/card-withdraw.png'),
@@ -417,8 +479,29 @@ export const ASSETS = {
     hash: '25299184',
   },
   'images/cards.png': { module: require('@/assets/images/cards.png'), hash: '6c671c63' },
+  'images/cashback-sheet/spend-marker.svg': {
+    module: require('@/assets/images/cashback-sheet/spend-marker.svg'),
+    hash: 'a8a08af3',
+  },
   'images/cbbtc.png': { module: require('@/assets/images/cbbtc.png'), hash: '7524ef4e' },
+  'images/celo.png': { module: require('@/assets/images/celo.png'), hash: '2a6d4d98' },
   'images/checkmark.tsx': { module: require('@/assets/images/checkmark.tsx'), hash: '66caebb4' },
+  'images/coin-earn/chevron-right-slim.svg': {
+    module: require('@/assets/images/coin-earn/chevron-right-slim.svg'),
+    hash: '70815d2a',
+  },
+  'images/coin-earn/chevron-right.svg': {
+    module: require('@/assets/images/coin-earn/chevron-right.svg'),
+    hash: '4e3c7b28',
+  },
+  'images/coin-earn/trending-up-slim.svg': {
+    module: require('@/assets/images/coin-earn/trending-up-slim.svg'),
+    hash: 'e5599538',
+  },
+  'images/coin-earn/trending-up.svg': {
+    module: require('@/assets/images/coin-earn/trending-up.svg'),
+    hash: '9b6c78eb',
+  },
   'images/collateral-help-locked.svg': {
     module: require('@/assets/images/collateral-help-locked.svg'),
     hash: '084f6d5d',
@@ -432,6 +515,42 @@ export const ASSETS = {
     hash: '629e77f5',
   },
   'images/copy.tsx': { module: require('@/assets/images/copy.tsx'), hash: '25734d53' },
+  'images/credit-safety/back.svg': {
+    module: require('@/assets/images/credit-safety/back.svg'),
+    hash: '067944e6',
+  },
+  'images/credit-safety/btc.svg': {
+    module: require('@/assets/images/credit-safety/btc.svg'),
+    hash: '9c7c107f',
+  },
+  'images/credit-safety/danger.svg': {
+    module: require('@/assets/images/credit-safety/danger.svg'),
+    hash: '2121f5f4',
+  },
+  'images/credit-safety/eur.svg': {
+    module: require('@/assets/images/credit-safety/eur.svg'),
+    hash: '2572cdcf',
+  },
+  'images/credit-safety/interest.svg': {
+    module: require('@/assets/images/credit-safety/interest.svg'),
+    hash: '4fe5fb16',
+  },
+  'images/credit-safety/next.svg': {
+    module: require('@/assets/images/credit-safety/next.svg'),
+    hash: '25963eb2',
+  },
+  'images/credit-safety/safe.svg': {
+    module: require('@/assets/images/credit-safety/safe.svg'),
+    hash: 'da82b8e2',
+  },
+  'images/credit-safety/usd.svg': {
+    module: require('@/assets/images/credit-safety/usd.svg'),
+    hash: 'a9ef09f2',
+  },
+  'images/credit-safety/warning.svg': {
+    module: require('@/assets/images/credit-safety/warning.svg'),
+    hash: 'b6732074',
+  },
   'images/delete-account.tsx': {
     module: require('@/assets/images/delete-account.tsx'),
     hash: 'cda6dcfa',
@@ -443,6 +562,10 @@ export const ASSETS = {
   'images/deposit-cash-usd.png': {
     module: require('@/assets/images/deposit-cash-usd.png'),
     hash: '7b7b6e3d',
+  },
+  'images/deposit-confirmed-check.svg': {
+    module: require('@/assets/images/deposit-confirmed-check.svg'),
+    hash: 'd2d204b2',
   },
   'images/deposit-crypto-usdc.png': {
     module: require('@/assets/images/deposit-crypto-usdc.png'),
@@ -707,9 +830,10 @@ export const ASSETS = {
     module: require('@/assets/images/globe-green.png'),
     hash: 'ba254b95',
   },
+  'images/gnosis.png': { module: require('@/assets/images/gnosis.png'), hash: '45d981b5' },
   'images/google-pay-circle.tsx': {
     module: require('@/assets/images/google-pay-circle.tsx'),
-    hash: 'c87a29c8',
+    hash: '315b524b',
   },
   'images/google_pay.png': { module: require('@/assets/images/google_pay.png'), hash: '78c91f8f' },
   'images/gray_onboarding_bg.png': {
@@ -766,6 +890,22 @@ export const ASSETS = {
     hash: '6fe74800',
   },
   'images/info-error.tsx': { module: require('@/assets/images/info-error.tsx'), hash: '75c1c092' },
+  'images/invite/card-glass-desktop.png': {
+    module: require('@/assets/images/invite/card-glass-desktop.png'),
+    hash: '983b39bd',
+  },
+  'images/invite/card-glass-mobile.png': {
+    module: require('@/assets/images/invite/card-glass-mobile.png'),
+    hash: 'aaf51c63',
+  },
+  'images/invite/hero-light.jpg': {
+    module: require('@/assets/images/invite/hero-light.jpg'),
+    hash: 'dd5a0829',
+  },
+  'images/invite-open-graph.png': {
+    module: require('@/assets/images/invite-open-graph.png'),
+    hash: 'a3f9d535',
+  },
   'images/invite-yellow.png': {
     module: require('@/assets/images/invite-yellow.png'),
     hash: '0175f2e5',
@@ -775,6 +915,7 @@ export const ASSETS = {
     module: require('@/assets/images/ipor-fusion.png'),
     hash: '5605920f',
   },
+  'images/kaia.png': { module: require('@/assets/images/kaia.png'), hash: 'bfdb145e' },
   'images/key-muted.png': { module: require('@/assets/images/key-muted.png'), hash: '041c4fd4' },
   'images/key.png': { module: require('@/assets/images/key.png'), hash: '2a016399' },
   'images/key.tsx': { module: require('@/assets/images/key.tsx'), hash: 'de44f15d' },
@@ -793,6 +934,7 @@ export const ASSETS = {
     hash: 'e5bb391a',
   },
   'images/logout.tsx': { module: require('@/assets/images/logout.tsx'), hash: 'd540e375' },
+  'images/mantle.png': { module: require('@/assets/images/mantle.png'), hash: '0946f772' },
   'images/merkl.png': { module: require('@/assets/images/merkl.png'), hash: 'c4c14095' },
   'images/messages.tsx': { module: require('@/assets/images/messages.tsx'), hash: '37cbc1f8' },
   'images/metamask.tsx': { module: require('@/assets/images/metamask.tsx'), hash: '32683a7e' },
@@ -894,6 +1036,7 @@ export const ASSETS = {
     hash: '07cadb92',
   },
   'images/person-key.tsx': { module: require('@/assets/images/person-key.tsx'), hash: '832d595f' },
+  'images/plasma.png': { module: require('@/assets/images/plasma.png'), hash: 'af69e3fd' },
   'images/points-star.png': {
     module: require('@/assets/images/points-star.png'),
     hash: '89db8759',
@@ -930,6 +1073,18 @@ export const ASSETS = {
   'images/portfolio/fuse.svg': {
     module: require('@/assets/images/portfolio/fuse.svg'),
     hash: 'fb03b872',
+  },
+  'images/portfolio/home-assets-borrowed.svg': {
+    module: require('@/assets/images/portfolio/home-assets-borrowed.svg'),
+    hash: 'fd65c365',
+  },
+  'images/portfolio/home-assets-chevron.svg': {
+    module: require('@/assets/images/portfolio/home-assets-chevron.svg'),
+    hash: 'a2bd85bf',
+  },
+  'images/portfolio/home-assets-lock.svg': {
+    module: require('@/assets/images/portfolio/home-assets-lock.svg'),
+    hash: '1c48d942',
   },
   'images/portfolio/lock.svg': {
     module: require('@/assets/images/portfolio/lock.svg'),
@@ -1004,6 +1159,10 @@ export const ASSETS = {
     module: require('@/assets/images/profile-hub/sparkle.svg'),
     hash: '25b2fc7b',
   },
+  'images/profile-hub/telegram.svg': {
+    module: require('@/assets/images/profile-hub/telegram.svg'),
+    hash: 'ac2cab48',
+  },
   'images/profile-hub/user-round.svg': {
     module: require('@/assets/images/profile-hub/user-round.svg'),
     hash: '00e2f8a5',
@@ -1011,6 +1170,10 @@ export const ASSETS = {
   'images/profile-hub/users-round.svg': {
     module: require('@/assets/images/profile-hub/users-round.svg'),
     hash: '4f114b27',
+  },
+  'images/profile-hub/x.svg': {
+    module: require('@/assets/images/profile-hub/x.svg'),
+    hash: 'd9c49bd9',
   },
   'images/profile.tsx': { module: require('@/assets/images/profile.tsx'), hash: 'd9b450e5' },
   'images/public_address.png': {
@@ -1082,9 +1245,17 @@ export const ASSETS = {
     module: require('@/assets/images/referral-new-whatsapp.png'),
     hash: '6a535fd2',
   },
+  'images/referral-v4/card-16.svg': {
+    module: require('@/assets/images/referral-v4/card-16.svg'),
+    hash: '83913ba2',
+  },
   'images/referral-v4/card-40.svg': {
     module: require('@/assets/images/referral-v4/card-40.svg'),
     hash: '795f910d',
+  },
+  'images/referral-v4/card-bonus-16.svg': {
+    module: require('@/assets/images/referral-v4/card-bonus-16.svg'),
+    hash: 'bfb16c04',
   },
   'images/referral-v4/chevron-16.svg': {
     module: require('@/assets/images/referral-v4/chevron-16.svg'),
@@ -1239,6 +1410,14 @@ export const ASSETS = {
     module: require('@/assets/images/rewards-points-star.svg'),
     hash: '26997a2e',
   },
+  'images/rewards-summary/green-highlight.svg': {
+    module: require('@/assets/images/rewards-summary/green-highlight.svg'),
+    hash: '17011071',
+  },
+  'images/rewards-summary/green-wash.svg': {
+    module: require('@/assets/images/rewards-summary/green-wash.svg'),
+    hash: '8a2ffa09',
+  },
   'images/rewards-tiers/cashback-cap.png': {
     module: require('@/assets/images/rewards-tiers/cashback-cap.png'),
     hash: '47879d46',
@@ -1250,6 +1429,10 @@ export const ASSETS = {
   'images/rewards-tiers/core-tier-icons.tsx': {
     module: require('@/assets/images/rewards-tiers/core-tier-icons.tsx'),
     hash: '1c62358f',
+  },
+  'images/rewards-tiers/earn-chevron-right.svg': {
+    module: require('@/assets/images/rewards-tiers/earn-chevron-right.svg'),
+    hash: 'e9d6abe7',
   },
   'images/rewards-tiers/glow.svg': {
     module: require('@/assets/images/rewards-tiers/glow.svg'),
@@ -1343,6 +1526,10 @@ export const ASSETS = {
     module: require('@/assets/images/rewards-tiers/prime-tier-sparkle.png'),
     hash: 'de1cd0c4',
   },
+  'images/rewards-tiers/tier-headline-chevron.svg': {
+    module: require('@/assets/images/rewards-tiers/tier-headline-chevron.svg'),
+    hash: '49bdfdd1',
+  },
   'images/rewards-tiers/tier-info.png': {
     module: require('@/assets/images/rewards-tiers/tier-info.png'),
     hash: 'a241ad7e',
@@ -1410,6 +1597,10 @@ export const ASSETS = {
   'images/rewards-tiers/v4/card-ultra.png': {
     module: require('@/assets/images/rewards-tiers/v4/card-ultra.png'),
     hash: '5f66a8bb',
+  },
+  'images/rewards-tiers/v4/fx.svg': {
+    module: require('@/assets/images/rewards-tiers/v4/fx.svg'),
+    hash: 'ca76736d',
   },
   'images/rewards-tiers/v4/lock.svg': {
     module: require('@/assets/images/rewards-tiers/v4/lock.svg'),
@@ -1744,6 +1935,66 @@ export const ASSETS = {
     hash: '7663ac41',
   },
   'images/star.png': { module: require('@/assets/images/star.png'), hash: 'ed4389a9' },
+  'images/stock-detail/help-chevron.svg': {
+    module: require('@/assets/images/stock-detail/help-chevron.svg'),
+    hash: '012bf1eb',
+  },
+  'images/stock-detail/live-dot.svg': {
+    module: require('@/assets/images/stock-detail/live-dot.svg'),
+    hash: 'f4974f47',
+  },
+  'images/stock-detail/stock-chevron.svg': {
+    module: require('@/assets/images/stock-detail/stock-chevron.svg'),
+    hash: '7b2ac6eb',
+  },
+  'images/stock-detail/yield-chevron.svg': {
+    module: require('@/assets/images/stock-detail/yield-chevron.svg'),
+    hash: 'a254d1b0',
+  },
+  'images/stock-earning-dot.svg': {
+    module: require('@/assets/images/stock-earning-dot.svg'),
+    hash: '061656d7',
+  },
+  'images/stock-yield.svg': {
+    module: require('@/assets/images/stock-yield.svg'),
+    hash: 'df363b56',
+  },
+  'images/stocks/aaplc.png': {
+    module: require('@/assets/images/stocks/aaplc.png'),
+    hash: 'd1c7fe08',
+  },
+  'images/stocks/amznc.png': {
+    module: require('@/assets/images/stocks/amznc.png'),
+    hash: '83fe7d01',
+  },
+  'images/stocks/antc.png': {
+    module: require('@/assets/images/stocks/antc.png'),
+    hash: '05fdd185',
+  },
+  'images/stocks/googlc.png': {
+    module: require('@/assets/images/stocks/googlc.png'),
+    hash: '20c31f0b',
+  },
+  'images/stocks/metac.png': {
+    module: require('@/assets/images/stocks/metac.png'),
+    hash: '25df61dd',
+  },
+  'images/stocks/msftc.png': {
+    module: require('@/assets/images/stocks/msftc.png'),
+    hash: '3f8ef56e',
+  },
+  'images/stocks/nvdac.png': {
+    module: require('@/assets/images/stocks/nvdac.png'),
+    hash: '42684c20',
+  },
+  'images/stocks/spcxc.png': {
+    module: require('@/assets/images/stocks/spcxc.png'),
+    hash: 'e70cfd83',
+  },
+  'images/stocks/tslac.png': {
+    module: require('@/assets/images/stocks/tslac.png'),
+    hash: 'fa321214',
+  },
   'images/subscription-cashback/airfrance.svg': {
     module: require('@/assets/images/subscription-cashback/airfrance.svg'),
     hash: '6e83325c',
@@ -1945,11 +2196,13 @@ export const ASSETS = {
     module: require('@/assets/images/swap_circle.png'),
     hash: '5d84c53c',
   },
+  'images/tempo.png': { module: require('@/assets/images/tempo.png'), hash: '4e2ddb51' },
   'images/three-percent.png': {
     module: require('@/assets/images/three-percent.png'),
     hash: 'f1e94427',
   },
   'images/trash.tsx': { module: require('@/assets/images/trash.tsx'), hash: 'feb342aa' },
+  'images/tron.png': { module: require('@/assets/images/tron.png'), hash: 'ae0c615b' },
   'images/two-percent-yellow.png': {
     module: require('@/assets/images/two-percent-yellow.png'),
     hash: '71c88645',
@@ -1990,6 +2243,34 @@ export const ASSETS = {
   'images/virtual-account-settlement.svg': {
     module: require('@/assets/images/virtual-account-settlement.svg'),
     hash: '39517475',
+  },
+  'images/visa-platinum/core-back.webp': {
+    module: require('@/assets/images/visa-platinum/core-back.webp'),
+    hash: '7bd5e97e',
+  },
+  'images/visa-platinum/core.webp': {
+    module: require('@/assets/images/visa-platinum/core.webp'),
+    hash: 'bcc6fc07',
+  },
+  'images/visa-platinum/mask-dots.svg': {
+    module: require('@/assets/images/visa-platinum/mask-dots.svg'),
+    hash: '0bbcb668',
+  },
+  'images/visa-platinum/prime-back.webp': {
+    module: require('@/assets/images/visa-platinum/prime-back.webp'),
+    hash: 'b0c15f3e',
+  },
+  'images/visa-platinum/prime.webp': {
+    module: require('@/assets/images/visa-platinum/prime.webp'),
+    hash: '7012d172',
+  },
+  'images/visa-platinum/ultra-back.webp': {
+    module: require('@/assets/images/visa-platinum/ultra-back.webp'),
+    hash: '0c7e8155',
+  },
+  'images/visa-platinum/ultra.webp': {
+    module: require('@/assets/images/visa-platinum/ultra.webp'),
+    hash: '57dda9cc',
   },
   'images/visa-platinum-card.png': {
     module: require('@/assets/images/visa-platinum-card.png'),
@@ -2103,6 +2384,14 @@ export const ASSETS = {
       return require('@/assets/tabs-icons/lightning.json');
     },
     hash: '5f0a954e',
+  },
+  'tabs-icons/rewards-star-filled.svg': {
+    module: require('@/assets/tabs-icons/rewards-star-filled.svg'),
+    hash: '767a979f',
+  },
+  'tabs-icons/rewards-star-outline.svg': {
+    module: require('@/assets/tabs-icons/rewards-star-outline.svg'),
+    hash: 'f1bee723',
   },
   // @assets-registry-end
 } as const;
