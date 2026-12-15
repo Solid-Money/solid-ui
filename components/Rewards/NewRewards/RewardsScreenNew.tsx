@@ -60,6 +60,7 @@ import { resolveTierBenefitRates } from './tierBenefitCards';
 import TierBenefitsGrid from './TierBenefitsGrid';
 import TierHeadline from './TierHeadline';
 import TierMembershipSheet from './TierMembershipSheet';
+import TierPointsSheet from './TierPointsSheet';
 import TierTrialPill from './TierTrialPill';
 import TierUpgradeCard from './TierUpgradeCard';
 
@@ -105,6 +106,7 @@ export default function RewardsScreenNew() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const openTierUpgrade = useTierUpgradeStore(state => state.open);
   const [isMembershipSheetOpen, setIsMembershipSheetOpen] = useState(false);
+  const [isPointsSheetOpen, setIsPointsSheetOpen] = useState(false);
 
   /**
    * Opens the upgrade flow on a specific tier.
@@ -199,6 +201,13 @@ export default function RewardsScreenNew() {
   // page with Core-tier defaults and zeroed stats rather than an error state.
   const currentTier = rewardsData?.currentTier ?? RewardsTier.CORE;
   const totalPoints = rewardsData?.totalPoints ?? 0;
+  const pointsProgress =
+    membership?.pointsUnlockEnabled &&
+    rewardsData?.nextTier &&
+    Number.isFinite(rewardsData.nextTierPoints) &&
+    rewardsData.nextTierPoints > 0
+      ? { nextTier: rewardsData.nextTier, targetPoints: rewardsData.nextTierPoints }
+      : undefined;
   const { nextTier, targetPoints, skipLine, showTierUpgradeCard } = resolveTierUpgradeCardData({
     currentTier,
     nextTier: rewardsData?.nextTier,
@@ -312,6 +321,7 @@ export default function RewardsScreenNew() {
                   points={totalPoints}
                   trial={rewardsData?.activeTierTrial}
                   onPressTier={() => setIsMembershipSheetOpen(true)}
+                  onPressPoints={() => setIsPointsSheetOpen(true)}
                   claim={
                     cashbackRewards && {
                       totalUsd: cashbackRewardsTotalUsd(cashbackRewards),
@@ -450,6 +460,11 @@ export default function RewardsScreenNew() {
         onClose={() => setIsReferralModalOpen(false)}
       />
       <TierMembershipSheet open={isMembershipSheetOpen} onOpenChange={setIsMembershipSheetOpen} />
+      <TierPointsSheet
+        open={isPointsSheetOpen}
+        onOpenChange={setIsPointsSheetOpen}
+        summary={rewardsData ? { totalPoints, progress: pointsProgress } : undefined}
+      />
     </PageLayout>
   );
 }

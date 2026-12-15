@@ -25,10 +25,18 @@ interface TierHeadlineProps {
   trial?: TierTrial | null;
   /** Opens the tier membership sheet. */
   onPressTier?: () => void;
+  onPressPoints?: () => void;
   claim?: { totalUsd: number; onPress: () => void };
 }
 
-const TierHeadline = ({ tier, points, trial, onPressTier, claim }: TierHeadlineProps) => {
+const TierHeadline = ({
+  tier,
+  points,
+  trial,
+  onPressTier,
+  onPressPoints,
+  claim,
+}: TierHeadlineProps) => {
   const tierName = getTierDisplayName(tier);
   const formattedPoints = formatNumber(points, 2, 0);
   const activeTrial = trial?.status === 'active' ? trial : undefined;
@@ -49,6 +57,7 @@ const TierHeadline = ({ tier, points, trial, onPressTier, claim }: TierHeadlineP
     claim && 'min-h-[35px] gap-[5px] px-4',
   );
   const badgeLabelClassName = claim ? 'text-base' : TAB_SUMMARY_BADGE_LABEL;
+  const PointsBadge = onPressPoints ? Pressable : View;
 
   return (
     <TabSummaryHeadline
@@ -102,11 +111,17 @@ const TierHeadline = ({ tier, points, trial, onPressTier, claim }: TierHeadlineP
             </Pressable>
           )}
           {activeTrial && <TierTrialPill trial={activeTrial} variant="paired" />}
-          <View
+          <PointsBadge
+            accessibilityRole={onPressPoints ? 'button' : undefined}
+            accessibilityLabel={onPressPoints ? `${formattedPoints} points` : undefined}
+            accessibilityHint={onPressPoints ? 'Opens your points details' : undefined}
+            hitSlop={onPressPoints ? 5 : undefined}
+            onPress={onPressPoints}
             className={cn(
               badgeClassName,
               claim ? 'max-w-full' : 'flex-wrap content-center',
               activeTrial && 'min-w-0 shrink px-2',
+              onPressPoints && 'active:opacity-70 web:cursor-pointer',
             )}
           >
             {claim ? (
@@ -126,7 +141,12 @@ const TierHeadline = ({ tier, points, trial, onPressTier, claim }: TierHeadlineP
                 <Text className={cn(badgeLabelClassName, 'text-white/70')}>Points</Text>
               </>
             )}
-          </View>
+            {onPressPoints && (
+              <View className="size-4 items-center justify-center">
+                <Image source={tierChevron} alt="" style={styles.chevron} />
+              </View>
+            )}
+          </PointsBadge>
         </View>
       }
     />
