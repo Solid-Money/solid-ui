@@ -14,6 +14,7 @@ import { useDimension } from '@/hooks/useDimension';
 import { useHoldingFundsPointsMultiplier } from '@/hooks/useHoldingFundsPointsMultiplier';
 import { usePoints } from '@/hooks/usePoints';
 import { getAsset } from '@/lib/assets';
+import { depositPoints } from '@/lib/rewardsPoints';
 import { RewardsType } from '@/lib/types';
 import { formatNumber } from '@/lib/utils';
 
@@ -25,11 +26,8 @@ export default function Points() {
 
   const referrer = points.userRefferer;
 
-  const depositRewards = points.userRewardsSummary.rewardsByType.find(
-    r => r.type === RewardsType.DEPOSIT,
-  );
-
-  const depositPoints = depositRewards?.totalPoints || 0;
+  // Holding awards and the corrections that made up any of them that paid short.
+  const fromDeposits = depositPoints(points.userRewardsSummary.rewardsByType);
 
   const pageHeader = (
     <View className="mx-auto w-full max-w-7xl px-4 pb-[10px] pt-4 md:pb-9 md:pt-12">
@@ -85,7 +83,7 @@ export default function Points() {
                     <Text className="text-rewards/70 md:text-lg">From deposits</Text>
                     <View className="flex-row items-center">
                       <Text className="native:leading-[1.2] text-4xl font-semibold text-rewards md:text-4.5xl">
-                        {formatNumber(depositPoints, 0, 0)}
+                        {formatNumber(fromDeposits, 0, 0)}
                       </Text>
                     </View>
                   </View>
@@ -153,7 +151,7 @@ export default function Points() {
                 className="flex h-[70px] w-[70px] items-center justify-center rounded-full md:h-[90px] md:w-[90px]"
               >
                 <Text className="text-xl font-semibold text-[#C693E5] md:text-2xl">
-                  {multiplier}X
+                  {multiplier ?? '–'}X
                 </Text>
               </LinearGradient>
               <View className="ml-2 flex-1 flex-col md:ml-5">
@@ -161,7 +159,7 @@ export default function Points() {
                   Deposit and earn points automatically
                 </Text>
                 <Text className="text-base text-white/70 md:text-lg">
-                  Earn {multiplier} points per $1 per hour
+                  Earn {multiplier ?? '–'} points per $1 per hour
                 </Text>
               </View>
             </View>

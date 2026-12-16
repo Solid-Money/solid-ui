@@ -320,6 +320,14 @@ type Addresses = {
     soEurcTeller: Address;
     soEurcAccountant: Address;
     soEurcBoringQueue: Address;
+    /**
+     * soFUSE on Base, where the vaults are moving: the share token and its accountant. Shares
+     * bridged or minted here are the same soFUSE as on Fuse and count toward the FUSE vault at
+     * its rate. Zero in a build without a Base soFUSE deployment, which keeps it out of every
+     * balance.
+     */
+    soFuseVault: Address;
+    soFuseAccountant: Address;
   };
 };
 
@@ -474,8 +482,14 @@ export const ADDRESSES: Addresses = {
     soEurcBoringQueue: isProduction
       ? '0x2bb79C2f37Ec9A4d907832Bf0607dCAE0651d147'
       : '0x60fCf867453aE1D2C3F8F400E44A0d5F9698B693',
+    soFuseVault: (process.env.EXPO_PUBLIC_BASE_SOFUSE_VAULT_ADDRESS ?? ZERO_ADDRESS) as Address,
+    soFuseAccountant: (process.env.EXPO_PUBLIC_BASE_SOFUSE_ACCOUNTANT_ADDRESS ??
+      ZERO_ADDRESS) as Address,
   },
 };
+
+/** Whether this build has a Base soFUSE deployment; without one soFUSE is read on Fuse only. */
+export const isSoFuseBaseConfigured = ADDRESSES.base.soFuseVault !== ZERO_ADDRESS;
 
 export const USER = {
   storageKey: 'flash_user',

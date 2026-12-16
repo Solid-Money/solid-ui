@@ -3,11 +3,9 @@ import { ActivityIndicator, View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { useDimension } from '@/hooks/useDimension';
 import { useRewardsConfig } from '@/hooks/useRewards';
+import { holdingVaultsTooltip } from '@/lib/rewardsPoints';
 
 import RewardBenefit from './RewardBenefit';
-
-// Amount deposited counts toward Save points across every supported vault.
-const SAVE_DEPOSIT_TOOLTIP = 'Amount deposited is calculated across the USDC, FUSE and ETH vaults';
 
 // Card balance points accrue on the balance sitting on the card, separately
 // from (and on top of) the points earned when that balance is spent.
@@ -38,7 +36,7 @@ const EarnPointsSection = () => {
           icon: 'images/save-yellow.png',
           title: 'Save',
           description: 'Earn points for deposits',
-          tooltip: SAVE_DEPOSIT_TOOLTIP,
+          tooltip: holdingVaultsTooltip(),
           tooltipAnalyticsContext: 'rewards_save_deposit_vaults',
         },
         {
@@ -89,7 +87,7 @@ const EarnPointsSection = () => {
         icon: 'images/save-yellow.png',
         title: 'Save',
         description: holdingDesc,
-        tooltip: SAVE_DEPOSIT_TOOLTIP,
+        tooltip: holdingVaultsTooltip(points.holdingFundsCountedVaults),
         tooltipAnalyticsContext: 'rewards_save_deposit_vaults',
       },
       { icon: 'images/spend-yellow.png', title: 'Spend', description: spendDesc },
