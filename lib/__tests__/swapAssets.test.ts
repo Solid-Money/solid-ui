@@ -106,7 +106,9 @@ describe('You pay', () => {
     address: fresh(),
     name: 'Fuse Bridged USDC (Deprecated)',
   });
-  const bridgedFuse = asset('FUSE', BASE, 50, { balanceUsd: 0.4 });
+  // FUSE on Base is on the list, under the FUSE row; FUSE bridged elsewhere is not.
+  const baseFuse = asset('FUSE', BASE, 50, { balanceUsd: 0.4 });
+  const bridgedFuse = asset('FUSE', ETHEREUM, 50, { balanceUsd: 0.4 });
   const notHeld = asset('EURC', ETHEREUM, 0);
 
   const rows = payAssetRows([
@@ -122,6 +124,7 @@ describe('You pay', () => {
     usdcArbitrum,
     ethYield,
     oldUsdc,
+    baseFuse,
     bridgedFuse,
     notHeld,
   ]);
@@ -140,6 +143,18 @@ describe('You pay', () => {
       members: [usdcFuse, usdcBase],
     });
     expect(usdc.balanceUsd).toBeCloseTo(42.1);
+  });
+
+  it('joins FUSE on Base to native FUSE in one FUSE row, the more valuable first', () => {
+    const fuseRow = rows.find(row => row.key === 'FUSE');
+    expect(fuseRow).toMatchObject({
+      name: 'Fuse',
+      symbol: 'FUSE',
+      category: 'crypto',
+      asset: fuseNative,
+      members: [fuseNative, baseFuse],
+    });
+    expect(fuseRow?.balanceUsd).toBeCloseTo(1.6);
   });
 
   it('leaves out holdings the swap can’t take: Earn shares withdrawn in Earn, other networks, old coins', () => {
@@ -184,7 +199,7 @@ describe('You get', () => {
     listed.find(a => a.chainId === chainId && listedAt(name, chainId) === a.address)!;
   const unlisted = [
     asset('soETH', FUSE),
-    asset('FUSE', BASE),
+    asset('FUSE', ETHEREUM),
     asset('soUSD', ETHEREUM),
     asset('ETH', ETHEREUM, 0, { address: zeroAddress }),
     asset('USDC', ARBITRUM),
@@ -232,10 +247,25 @@ describe('You get', () => {
   });
 
   it('leaves out the coin being paid with when it is on no other network', () => {
-    const from = find('FUSE', FUSE);
+    const from = find('WFUSE', FUSE);
     const names = keys(offered(all, { from, reachable: null }));
-    expect(names).not.toContain('FUSE');
-    expect(names).toContain('WFUSE');
+    expect(names).not.toContain('WFUSE');
+    expect(names).toContain('FUSE');
+  });
+
+  it('offers FUSE on Base for native FUSE, and native FUSE for FUSE on Base', () => {
+    const fromFuse = offered(all, { from: find('FUSE', FUSE), reachable: null });
+    expect(fromFuse.find(row => row.key === 'FUSE')?.members).toEqual([find('FUSE', BASE)]);
+    const fromBase = offered(all, { from: find('FUSE', BASE), reachable: null });
+    expect(fromBase.find(row => row.key === 'FUSE')?.members).toEqual([find('FUSE', FUSE)]);
+  });
+
+  it('delivers FUSE on Base for a Base coin, native FUSE on Fuse beside it', () => {
+    const rows = offered(all, { from: find('USDC', BASE), reachable: null });
+    expect(rows.find(row => row.key === 'FUSE')).toMatchObject({
+      asset: find('FUSE', BASE),
+      members: [find('FUSE', BASE), find('FUSE', FUSE)],
+    });
   });
 
   it('offers Base, Ethereum and BNB Chain coins for a Fuse coin, the Fuse one first', () => {
@@ -271,10 +301,11 @@ describe('You get', () => {
     });
   });
 
-  it('offers WFUSE and the other networks’ coins for FUSE', () => {
+  it('offers WFUSE, FUSE on Base and the other networks’ coins for FUSE', () => {
     const from = find('FUSE', FUSE);
     const crypto = offered(all, { from, reachable: null }).filter(row => row.category === 'crypto');
     expect(keys(crypto)).toEqual([
+      'FUSE',
       'WFUSE',
       'ETH',
       'WETH',

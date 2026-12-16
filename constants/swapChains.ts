@@ -90,7 +90,7 @@ const listed = (
  * The swap list: exactly what the new pickers offer, in the order "You get"
  * lists them. By contract rather than symbol, since the catalogue also carries
  * look-alikes that aren't swapped here: Fuse's deprecated bridged USDC and USDT,
- * FUSE bridged to other networks, soUSD and soETH outside Fuse. The catalogue
+ * FUSE bridged to networks other than Base, soUSD and soETH outside Fuse. The catalogue
  * still supplies names, decimals and logos, and has to list each ERC-20 for the
  * backend to quote it.
  */
@@ -108,7 +108,12 @@ export const SWAP_LIST: readonly SwapListing[] = [
   listed(mainnet.id, '0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c', 'EURC', 'stablecoins'),
   // Crypto: FUSE and WFUSE at home, the rest on Base only. FUSE to WFUSE and
   // back is the old wrap screen; any other Fuse coin reaches WFUSE on Algebra.
+  // FUSE on Base too (the ERC-20 Fuse's LayerZero token bridge mints, which Base
+  // soFUSE takes and FUSE cashback pays there): one "FUSE" row with native FUSE,
+  // swapped through LI.FI (Aerodrome's FUSE/WETH pool on Base). Into Fuse it
+  // reaches WFUSE or USDC; native FUSE on Fuse has no LI.FI route from any network.
   listed(fuse.id, zeroAddress, 'FUSE', 'crypto'),
+  listed(base.id, '0x01facC69EC7360640AA5898E852326752801674A', 'FUSE', 'crypto'),
   listed(fuse.id, WRAPPED_FUSE, 'WFUSE', 'crypto'),
   listed(base.id, zeroAddress, 'ETH', 'crypto'),
   listed(base.id, '0x4200000000000000000000000000000000000006', 'WETH', 'crypto'),
