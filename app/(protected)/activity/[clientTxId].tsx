@@ -57,6 +57,7 @@ import { getAsset } from '@/lib/assets';
 import { cashbackBaseUsd, usedCardCredit } from '@/lib/cardCredit';
 import getTokenIcon from '@/lib/getTokenIcon';
 import { isBridgePaymasterAddress } from '@/lib/protocolAddresses';
+import { isSoFuseBaseConfigured } from '@/lib/soFuseBase';
 import { formatDecimalAmount } from '@/lib/support/formatAmount';
 import {
   CardProvider,
@@ -1086,10 +1087,14 @@ export default function ActivityDetail() {
     (isFuseVaultDepositSymbol(symbolLower) ||
       isFuseVaultDepositSymbol(metaInput) ||
       isFuseVaultDepositSymbol(metaOutput));
-  // soEURC and stock vault deposits are a single teller call on Base, like soFUSE's on Fuse.
+  // soEURC, soFUSE and stock vault deposits are a single teller call on Base, like soFUSE's on Fuse.
   const isSoEurcOnBase =
     Number(chainId) === base.id &&
     (symbolLower === 'eurc' ||
+      (isSoFuseBaseConfigured &&
+        (isFuseVaultDepositSymbol(symbolLower) ||
+          isFuseVaultDepositSymbol(metaInput) ||
+          isFuseVaultDepositSymbol(metaOutput))) ||
       symbolLower === 'soeurc' ||
       symbolLower === 'soeur' ||
       !!getStockVaultByStockSymbol(symbolLower) ||

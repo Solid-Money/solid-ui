@@ -13,6 +13,7 @@ import useUser from '@/hooks/useUser';
 import { ADDRESSES } from '@/lib/config';
 import { isSoBtcConfigured, SOBTC_ADDRESSES, SOBTC_DECIMALS } from '@/lib/soBtc';
 import { isSoEthBaseConfigured } from '@/lib/soEthWithdraw';
+import { isSoFuseBaseConfigured } from '@/lib/soFuseBase';
 import { isSoUsdBaseConfigured } from '@/lib/soUsdWithdraw';
 import {
   BaseWithdrawRequest,
@@ -30,7 +31,7 @@ const PENDING_REFETCH_MS = 60_000;
 const PENDING_STALE_MS = 30_000;
 
 /**
- * A soUSD or soETH withdraw request made on its Base queue, or a soBTC one on its Ethereum queue
+ * A soUSD, soETH or soFUSE withdraw request made on its Base queue, or a soBTC one on its Ethereum queue
  * (soBTC has no Base queue; every request is for WBTC on Ethereum): its transaction confirmed, so
  * it is in the queue or has left it. The soBTC queue tracks requests on-chain, so it needs no
  * subgraph.
@@ -58,7 +59,13 @@ export const isBaseWithdrawRequest = (
   if (activity.chainId === mainnet.id) return vault === 'BTC' && isSoBtcConfigured;
   if (activity.chainId !== base.id) return false;
   if (getStockVaultByShareSymbol(activity.symbol)) return !hasInfoClientStocks();
-  return (vault === 'USD' && isSoUsdBaseConfigured) || (vault === 'ETH' && isSoEthBaseConfigured);
+  return (
+    (vault === 'USD' && isSoUsdBaseConfigured) ||
+    (vault === 'ETH' && isSoEthBaseConfigured) ||
+    // soFUSE on Base has no subgraph for its queue: read the queue itself. soFUSE on Fuse keeps
+    // its own subgraph (see useActivity).
+    (vault === 'FUSE' && isSoFuseBaseConfigured)
+  );
 };
 
 /** The queue a request from {@link isBaseWithdrawRequest} was made on. */
@@ -67,6 +74,7 @@ const baseWithdrawQueueOf = (activity: ActivityEvent) => {
   if (stock) return stock.boringQueue;
   const vault = getVaultKey(activity.symbol);
   if (vault === 'ETH') return ADDRESSES.base.soEthBoringQueue;
+  if (vault === 'FUSE') return ADDRESSES.base.soFuseBoringQueue;
   if (vault === 'BTC') return SOBTC_ADDRESSES.ethereum.boringQueue;
   return ADDRESSES.base.boringQueue;
 };
@@ -224,6 +232,9 @@ export function usePendingBaseWithdrawals(): {
       // What a stock vault's request pays out is a stock, not a dollar asset.
       if (getStockVaultByShareSymbol(activity.symbol)) continue;
       const key = getVaultKey(activity.symbol);
+      // A Base soFUSE request pays Base FUSE. Left out, as soFUSE requests on Fuse are: this
+      // list is the dollar-asset withdrawals, and reading it as soUSD would show a USD row.
+      if (key === 'FUSE') continue;
       const vault = key === 'ETH' || key === 'BTC' ? key : 'USD';
       const requestKey = baseWithdrawRequestKey(activity);
       if (seen.has(requestKey)) continue;

@@ -11,6 +11,7 @@ import {
   yieldProductName,
 } from '@/components/Earn/yieldProducts';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
+import { SoFuseBridgeRow } from '@/components/Savings/SoFuseBridge/SoFuseBridgeModal';
 import { BackButton } from '@/components/ui/back-button';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
@@ -221,6 +222,9 @@ export default function YieldProductView({
           {withdrawing}
 
           <SavingsFundedActions vaultType={vaultType} sendToken={sendToken} />
+
+          {/* soFUSE sits on Fuse and Base: moving it between them, where both are deployed. */}
+          {vaultType === VaultType.FUSE ? <SoFuseBridgeRow /> : null}
 
           {/* A stock vault has no deposit history to work its interest out from yet. */}
           {stock ? null : (
