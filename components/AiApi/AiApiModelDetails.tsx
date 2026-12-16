@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Image } from 'expo-image';
 
 import { ExternalLink } from '@/components/ExternalLink';
@@ -94,13 +94,13 @@ export default function AiApiModelDetails({
   );
   const link = (
     <ExternalLink href={getAntseedModelUrl(model)} asChild>
-      <Text className="self-start text-[14px] font-medium text-brand">
-        View all sellers on AntSeed{' '}
+      <Pressable className="flex-row items-center gap-1 self-start">
+        <Text className="text-[14px] font-medium text-brand">View all sellers on AntSeed</Text>
         <Image
           source={getAsset('images/ai-api/page/price-external.svg')}
           style={{ width: 18, height: 18 }}
         />
-      </Text>
+      </Pressable>
     </ExternalLink>
   );
   if (desktop)
