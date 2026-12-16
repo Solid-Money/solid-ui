@@ -17,6 +17,7 @@ import {
   formatAiApiModelSpeed,
   formatAiApiTokenPrice,
 } from './aiApiFormat';
+import AiApiIntroModels from './AiApiIntroModels';
 import AiApiModelLogo from './AiApiModelLogo';
 import { AI_API_BRAND, AI_API_ICON_STROKE } from './AiApiPrimitives';
 
@@ -127,6 +128,7 @@ const ModelsSheetBody = ({
 }) => {
   const inset = sheetBodyInset(presentation);
   const count = models.length;
+  const network = models.some(m => m.networkPricing);
   const anyTag = models.some(model => aiApiModelTag(model) !== null);
 
   return (
@@ -144,27 +146,37 @@ const ModelsSheetBody = ({
             <X size={16} color="white" strokeWidth={AI_API_ICON_STROKE} />
           </Pressable>
         </View>
-        <Text className="text-[14px] leading-[19px] text-white/60">
-          {formatAiApiCount(count)} {count === 1 ? 'model' : 'models'} on one API key. Prices are
-          per 1M tokens and paid from your Wallet.
-          {anyTag ? ' The green tag shows how much less you pay than the official price.' : ''}
-        </Text>
+        {network ? null : (
+          <Text className="text-[14px] leading-[19px] text-white/60">
+            {formatAiApiCount(count)} {count === 1 ? 'model' : 'models'} on one API key. Prices are
+            per 1M tokens and paid from your Wallet.
+            {anyTag ? ' The green tag shows how much less you pay than the official price.' : ''}
+          </Text>
+        )}
       </View>
 
       <View style={{ paddingHorizontal: inset }} className="gap-[22px]">
-        {models.map(model => (
-          <ModelPriceCard key={model.id} model={model} />
-        ))}
+        {network ? (
+          <AiApiIntroModels
+            models={models}
+            cashbackRate={cashbackRate}
+            isCapped={cashbackMonthlyCapUsd > 0}
+          />
+        ) : (
+          models.map(model => <ModelPriceCard key={model.id} model={model} />)
+        )}
       </View>
 
-      <View style={{ paddingHorizontal: inset }}>
-        <View className="flex-row items-start gap-2.5 rounded-[14px] bg-[rgba(148,242,127,0.1)] px-3.5 py-3">
-          <Percent size={18} color={AI_API_BRAND} strokeWidth={AI_API_ICON_STROKE} />
-          <Text className="flex-1 text-[14px] leading-[19px] text-brand">
-            {formatAiApiCashbackNote({ cashbackRate, cashbackTiers, cashbackMonthlyCapUsd })}
-          </Text>
+      {cashbackRate > 0 ? (
+        <View style={{ paddingHorizontal: inset }}>
+          <View className="flex-row items-start gap-2.5 rounded-[14px] bg-[rgba(148,242,127,0.1)] px-3.5 py-3">
+            <Percent size={18} color={AI_API_BRAND} strokeWidth={AI_API_ICON_STROKE} />
+            <Text className="flex-1 text-[14px] leading-[19px] text-brand">
+              {formatAiApiCashbackNote({ cashbackRate, cashbackTiers, cashbackMonthlyCapUsd })}
+            </Text>
+          </View>
         </View>
-      </View>
+      ) : null}
     </View>
   );
 };

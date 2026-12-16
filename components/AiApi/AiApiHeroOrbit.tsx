@@ -58,9 +58,14 @@ const SIGNAL_DOTS = [
   { cx: 60.06, cy: 154.57 },
   { cx: 296.82, cy: 154.18 },
 ];
-// The glow reaches past the frame's bottom, under the copy; the rings fade out
-// before the ellipse's edge.
-const BACKDROP = { left: CENTER_X - RING_FADE.rx, width: RING_FADE.rx * 2, height: 250 };
+// Let the glow fade fully above and below the orbit. The card clips the artwork.
+const GLOW_RADIUS = 150;
+const BACKDROP = {
+  left: CENTER_X - RING_FADE.rx,
+  top: CENTER_Y - GLOW_RADIUS,
+  width: RING_FADE.rx * 2,
+  height: GLOW_RADIUS * 2,
+};
 
 interface ModelCoin {
   name: string;
@@ -227,15 +232,15 @@ const Backdrop = ({ id }: { id: string }) => (
   <Svg
     width={BACKDROP.width}
     height={BACKDROP.height}
-    viewBox={`${BACKDROP.left} 0 ${BACKDROP.width} ${BACKDROP.height}`}
-    style={{ position: 'absolute', left: BACKDROP.left, top: 0 }}
+    viewBox={`${BACKDROP.left} ${BACKDROP.top} ${BACKDROP.width} ${BACKDROP.height}`}
+    style={{ position: 'absolute', left: BACKDROP.left, top: BACKDROP.top }}
   >
     <Defs>
       <RadialGradient
         id={`${id}-glow`}
         cx={CENTER_X}
         cy={CENTER_Y}
-        r={150}
+        r={GLOW_RADIUS}
         gradientUnits="userSpaceOnUse"
       >
         <Stop offset="0" stopColor={AI_API_BRAND} stopOpacity={0.32} />
@@ -258,7 +263,7 @@ const Backdrop = ({ id }: { id: string }) => (
         <FeGaussianBlur stdDeviation={3} />
       </Filter>
     </Defs>
-    <Circle cx={CENTER_X} cy={CENTER_Y} r={150} fill={`url(#${id}-glow)`} />
+    <Circle cx={CENTER_X} cy={CENTER_Y} r={GLOW_RADIUS} fill={`url(#${id}-glow)`} />
     {RINGS.map(ring => (
       <Circle
         key={ring.r}
@@ -283,7 +288,7 @@ const Backdrop = ({ id }: { id: string }) => (
     ))}
     {SIGNAL_DOTS.map(dot => (
       <Circle
-        key={`${dot.cx}-glow`}
+        key={`${dot.cx}-${dot.cy}-glow`}
         cx={dot.cx}
         cy={dot.cy}
         r={2.5}
@@ -293,7 +298,7 @@ const Backdrop = ({ id }: { id: string }) => (
       />
     ))}
     {SIGNAL_DOTS.map(dot => (
-      <Circle key={dot.cx} cx={dot.cx} cy={dot.cy} r={2.5} fill={AI_API_BRAND} />
+      <Circle key={`${dot.cx}-${dot.cy}`} cx={dot.cx} cy={dot.cy} r={2.5} fill={AI_API_BRAND} />
     ))}
   </Svg>
 );
@@ -344,7 +349,7 @@ const BotGlyph = ({ id }: { id: string }) => (
  * the models it can reach circling it, coming in on Figma's entrance. With
  * reduced motion on, everything rests where Figma's frame draws it.
  */
-const AiApiHeroOrbit = () => {
+const AiApiHeroOrbit = ({ maxScale = 1 }: { maxScale?: number } = {}) => {
   const id = `ai-api-orbit-${useId().replace(/:/g, '')}`;
   const reduceMotion = useReducedMotion();
   const progress = useSharedValue(reduceMotion ? 1 : 0);
@@ -374,7 +379,7 @@ const AiApiHeroOrbit = () => {
     };
   }, [orbit, progress, reduceMotion]);
 
-  const scale = width > 0 ? Math.min(1, width / ORBIT_WIDTH) : 1;
+  const scale = width > 0 ? Math.min(maxScale, width / ORBIT_WIDTH) : 1;
 
   return (
     <View

@@ -3,8 +3,10 @@ import { EXPO_PUBLIC_FLASH_API_BASE_URL } from '@/lib/config';
 
 import type {
   AiApiBilling,
+  AiApiFirstRequest,
   AiApiKey,
   AiApiOverview,
+  AiApiPublicPricing,
   CreateAiApiKeyResponse,
 } from '@/lib/types/ai-api';
 
@@ -30,6 +32,19 @@ const request = async <T>(method: string, path: string, body?: unknown): Promise
   if (response.status === 204) return undefined as T;
   return response.json();
 };
+
+/** Cacheable catalog, deliberately sent without an account, cookies or JWT. */
+export const fetchAiApiPricing = async (): Promise<AiApiPublicPricing> => {
+  const response = await fetch(endpoint('/public/pricing'), { credentials: 'omit' });
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+export const fetchAiApiFirstRequest = (id: string) =>
+  request<{ firstRequest: AiApiFirstRequest | null }>(
+    'GET',
+    `/keys/${encodeURIComponent(id)}/first-request`,
+  );
 
 export const fetchAiApiOverview = (): Promise<AiApiOverview> => request('GET', '');
 
