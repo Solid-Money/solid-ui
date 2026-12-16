@@ -38,8 +38,10 @@ export type SumsubSessionState =
    * Hand-off: the user is being routed off the Sumsub screen. `destination` is
    * retained so a navigation that does not land can be retried, and so the
    * interstitial can offer a manual button instead of stranding the user.
+   * `handoff` names the widget completion that started it, so a status read
+   * that returns late only ever fills in its own hand-off.
    */
-  | { phase: 'completed'; outcome: KycHandoffOutcome; destination?: string };
+  | { phase: 'completed'; outcome: KycHandoffOutcome; destination?: string; handoff?: number };
 
 const POLL_INTERVAL_MS = 5000;
 /** Re-issue the hand-off navigation once if we are still sitting on it. */
@@ -178,6 +180,8 @@ export function useSumsubSession() {
    * whatever page they are on.
    */
   const handoffVisitRef = useRef(0);
+  /** Numbers each widget completion; see the `handoff` on the completed state. */
+  const handoffIdRef = useRef(0);
   useFocusEffect(
     useCallback(
       () => () => {
@@ -413,25 +417,33 @@ export function useSumsubSession() {
   }, [sumsubFlow]);
 
   const onVerificationComplete = useCallback(() => {
+    handoffIdRef.current += 1;
+    const handoff = handoffIdRef.current;
     // Leave 'started' first so the status poll stops while we decide.
-    setSession({ phase: 'completed', outcome: 'submitted' });
+    setSession({ phase: 'completed', outcome: 'submitted', handoff });
     const visit = handoffVisitRef.current;
     /**
-     * Route the hand-off — unless the user left it while the status was being
-     * read. Then only keep where it would have sent them, on this same
-     * hand-off, so Continue and the focus retry still have it; a session
-     * started since is never overwritten.
+     * Tell the user and route the hand-off — unless they left it while the
+     * status was being read. Then show nothing on whatever page they are on,
+     * and only keep where this hand-off would have sent them, so Continue and
+     * the focus retry still have it. A hand-off started since (a new session,
+     * or another completion) is never touched.
      */
-    const finish = async (kycStatus: KycStatus, outcome?: KycHandoffOutcome) => {
+    const finish = async (
+      kycStatus: KycStatus,
+      toast: Parameters<typeof Toast.show>[0],
+      outcome?: KycHandoffOutcome,
+    ) => {
       if (handoffVisitRef.current === visit) {
+        Toast.show(toast);
         await redirectBasedOnKycStatus(kycStatus, outcome);
         return;
       }
       const destination = resolveDestination(kycStatus);
-      const handoff = handoffOutcomeFor(kycStatus, outcome);
+      const handoffOutcome = handoffOutcomeFor(kycStatus, outcome);
       setSession(prev =>
-        prev.phase === 'completed' && !prev.destination
-          ? { phase: 'completed', outcome: handoff, destination }
+        prev.phase === 'completed' && prev.handoff === handoff && !prev.destination
+          ? { phase: 'completed', outcome: handoffOutcome, destination, handoff }
           : prev,
       );
       queryClient.invalidateQueries({ queryKey: [CARD_STATUS_QUERY_KEY] });
@@ -444,18 +456,24 @@ export function useSumsubSession() {
       // to say do we assume the hand-off is in review, as before.
       const recorded = await readRecordedCardStatus();
       if (recorded === KycStatus.REJECTED) {
-        Toast.show({
-          type: 'error',
-          text1: 'Verification declined',
-          text2: 'Review the details and try again with a valid document.',
-          props: { badgeText: '' },
-        });
-        await finish(KycStatus.REJECTED, 'declined');
+        await finish(
+          KycStatus.REJECTED,
+          {
+            type: 'error',
+            text1: 'Verification declined',
+            text2: 'Review the details and try again with a valid document.',
+            props: { badgeText: '' },
+          },
+          'declined',
+        );
         return;
       }
       const kycStatus =
         recorded && recorded !== KycStatus.NOT_STARTED ? recorded : KycStatus.UNDER_REVIEW;
-      Toast.show({
+      // Sumsub done → the partner hand-off (Wirex for the card, TransFi for
+      // buy-crypto) is in progress on the backend, so land on the screen for
+      // whichever flow we're in.
+      await finish(kycStatus, {
         type: 'success',
         text1: kycStatus === KycStatus.APPROVED ? 'Identity verified' : 'Verification submitted',
         text2:
@@ -464,10 +482,6 @@ export function useSumsubSession() {
             : 'Your identity is being finalised.',
         props: { badgeText: '' },
       });
-      // Sumsub done → the partner hand-off (Wirex for the card, TransFi for
-      // buy-crypto) is in progress on the backend, so land on the screen for
-      // whichever flow we're in.
-      await finish(kycStatus);
     })();
   }, [queryClient, readRecordedCardStatus, redirectBasedOnKycStatus, resolveDestination]);
 

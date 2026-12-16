@@ -180,6 +180,7 @@ describe('when the widget reports a completed check', () => {
         tree = create(<Probe />);
       });
       mockRouter.replace.mockClear();
+      jest.mocked(Toast.show).mockClear();
       return { handle, tree };
     };
 
@@ -208,7 +209,52 @@ describe('when the widget reports a completed check', () => {
         phase: 'completed',
         outcome: 'submitted',
         destination: '/card/pending',
+        handoff: expect.any(Number),
       });
+      // Nor is a toast shown on the page they moved to.
+      expect(Toast.show).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
+
+    it('never fills a newer hand-off with an older read', async () => {
+      const respondFirst = deferStatus();
+      const respondSecond = deferStatus();
+      const { handle, tree } = await mount();
+
+      // The first completion's read stalls; the user leaves, comes back and
+      // completes again, and that read is pending too.
+      await act(async () => {
+        handle.current!.onVerificationComplete();
+      });
+      act(() => handle.current!.retryRedirect());
+      await act(async () => {
+        handle.current!.onVerificationComplete();
+      });
+      mockRouter.replace.mockClear();
+
+      await act(async () => {
+        respondFirst(KycStatus.APPROVED);
+      });
+
+      // The older answer neither moves the user nor becomes the newer
+      // hand-off's destination, so the focus retry cannot act on it.
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+      expect(Toast.show).not.toHaveBeenCalled();
+      expect(handle.current!.session).toEqual({
+        phase: 'completed',
+        outcome: 'submitted',
+        handoff: expect.any(Number),
+      });
+
+      await act(async () => {
+        respondSecond(KycStatus.UNDER_REVIEW);
+      });
+
+      expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+      expect(mockRouter.replace).toHaveBeenCalledWith('/card/pending');
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ text1: 'Verification submitted' }),
+      );
       act(() => tree.unmount());
     });
 
@@ -230,6 +276,7 @@ describe('when the widget reports a completed check', () => {
       });
 
       expect(mockRouter.replace).not.toHaveBeenCalled();
+      expect(Toast.show).not.toHaveBeenCalled();
     });
 
     it('still routes a user who stayed on the hand-off', async () => {
@@ -247,6 +294,9 @@ describe('when the widget reports a completed check', () => {
       });
 
       expect(mockRouter.replace).toHaveBeenCalledWith('/card/activate');
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ text1: 'Identity verified' }),
+      );
       act(() => tree.unmount());
     });
   });
