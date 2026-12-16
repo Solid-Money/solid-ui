@@ -60,7 +60,7 @@ const publicPricing = z.object({
       officialOutputUsdPerMTok: amount.nullable(),
       networkPricing: z.boolean().optional(),
       sellerName: z.string().optional(),
-      free: z.boolean(),
+      free: z.boolean().optional(),
       tokensPerSecond: amount.nullish(),
       timeToFirstTokenMs: amount.nullish(),
     }),

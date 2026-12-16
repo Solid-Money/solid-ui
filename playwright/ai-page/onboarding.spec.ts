@@ -20,7 +20,7 @@ const prices = {
     openRouterInputUsdPerMTok: 4,
     openRouterOutputUsdPerMTok: 20,
     logoUrl: null,
-    free: i === 3,
+    free: i === 3 ? true : undefined,
     inputUsdPerMTok: 3 - i,
     outputUsdPerMTok: (3 - i) * 5,
     officialInputUsdPerMTok: 3 - i,

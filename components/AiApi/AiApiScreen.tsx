@@ -65,6 +65,10 @@ const LoadingState = () => (
  * that screen clears when it closes.
  */
 export default function AiApiScreen() {
+  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
+
+  const [creator, setCreator] = useState<string | null>(null);
+  const isCreateOpen = !!creator && creator === userId;
   const {
     data: overview,
     isLoading,
@@ -72,16 +76,12 @@ export default function AiApiScreen() {
     refetch,
     isRefetching,
     isFetching,
-  } = useAiApiOverview();
+  } = useAiApiOverview({ waitingForDeposit: isCreateOpen });
   const { isDesktop } = useDimension();
   const username = useUserStore(state => state.users.find(user => user.selected)?.username);
   const depositing = useDepositStore(state => state.currentModal.name !== DEPOSIT_MODAL.CLOSE.name);
   const swapping = useSwapState(state => state.currentModal.name !== SWAP_MODAL.CLOSE.name);
   const reveal = useAiApiRevealStore(state => state.reveal);
-  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
-
-  const [creator, setCreator] = useState<string | null>(null);
-  const isCreateOpen = !!creator && creator === userId;
   const [returningFromFunding, setReturningFromFunding] = useState(false);
   /** "Add funds": send crypto from anywhere, or swap what is already in Solid. */
   const [isFundOpen, setIsFundOpen] = useState(false);
