@@ -53,6 +53,7 @@ const PICKER_NAMES: Record<string, string> = {
   USDC: 'USD Coin',
   USDT: 'Tether',
   EURC: 'Euro Coin',
+  EURe: 'Monerium EURe',
   FUSE: 'Fuse',
   WFUSE: 'Wrapped Fuse',
   ETH: 'Ethereum',
@@ -63,6 +64,12 @@ const PICKER_NAMES: Record<string, string> = {
   ENA: 'Ethena',
   SOL: 'Solana',
   UNI: 'Uniswap',
+  BNB: 'BNB',
+  ARB: 'Arbitrum',
+  NEAR: 'NEAR Protocol',
+  PAXG: 'PAX Gold',
+  WLD: 'Worldcoin',
+  ZEC: 'Zcash',
   // Stock tokens by their company: AAPLc is "Apple".
   ...Object.fromEntries(
     STOCK_VAULTS.map(stock => [stock.stockToken.symbol, stock.displayName] as const),

@@ -1,4 +1,5 @@
 import React from 'react';
+import { zeroAddress } from 'viem';
 
 import SwapAssetPicker from '@/components/Swap/flow/SwapAssetPicker';
 import { SWAP_MODAL } from '@/constants/modals';
@@ -21,7 +22,7 @@ jest.mock('@/components/Swap/SwapAssetLogo', () => ({
   default: 'SwapAssetLogo',
 }));
 jest.mock('@/constants/chains', () => ({
-  CHAIN_NAMES: { 122: 'Fuse', 8453: 'Base' },
+  CHAIN_NAMES: { 1: 'Ethereum', 122: 'Fuse', 8453: 'Base' },
   CHAIN_ICONS: {},
 }));
 jest.mock('@/lib/utils', () => ({
@@ -145,6 +146,22 @@ it('asks which network to pay from for a coin held on more than one', () => {
   press('USD Coin on Base');
   expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.INPUT, usdcBase);
   expect(mockSetModal).toHaveBeenCalledWith(SWAP_MODAL.OPEN_FORM);
+});
+
+it('lets a user pay with Mainnet ETH even with dust on Base', () => {
+  const eth = {
+    ...coin('ETH', 1, zeroAddress, 0.02527),
+    decimals: 18,
+    isNative: true,
+    balanceRaw: 25_270_000_000_000_000n,
+    balanceUsd: 34.72,
+  };
+  mockAssets = [{ ...eth, chainId: 8453, balance: 1e-18, balanceRaw: 1n, balanceUsd: 0 }, eth];
+  mount();
+  press('Ethereum,');
+  expect(button('Ethereum on Base')).toBeDefined();
+  press('Ethereum on Ethereum');
+  expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.INPUT, eth);
 });
 
 it('rounds the exact balance after combining networks with different decimals', () => {

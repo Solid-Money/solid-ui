@@ -37,6 +37,11 @@ const PICKER_LOGOS: Record<string, AssetPath> = {
   ENA: 'images/ena.png',
   SOL: 'images/sol.png',
   UNI: 'images/uni.png',
+  ARB: 'images/arb.png',
+  NEAR: 'images/near.png',
+  PAXG: 'images/paxg.png',
+  WLD: 'images/wld.png',
+  ZEC: 'images/zec.png',
   'USD Yield': 'images/sousd-4x.png',
   'FUSE Yield': 'images/sofuse-4x.png',
   // Stock tokens, keyed by their row (AAPLc).
