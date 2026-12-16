@@ -95,7 +95,7 @@ body { display: flex; align-items: center; justify-content: center; }
   };
 })();
 </script>
-<script src="${TURNSTILE_SCRIPT}" async defer onerror="onTurnstileFail('script')"></script>
+<script src="${TURNSTILE_SCRIPT}" defer onerror="onTurnstileFail('script')"></script>
 </head>
 <body>
 <div id="challenge"></div>

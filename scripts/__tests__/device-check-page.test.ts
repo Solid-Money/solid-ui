@@ -9,6 +9,10 @@ describe('renderDeviceCheckPage', () => {
       'src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad"',
     );
     expect(html).toContain("appearance: 'interaction-only'");
+    // Deferred, not async: the widget renders into #challenge, which an async
+    // script can run before the parser has reached.
+    expect(html).toMatch(/<script src="[^"]+" defer onerror=/);
+    expect(html).not.toMatch(/<script[^>]+\basync\b/);
     expect(html).toContain('window.ReactNativeWebView.postMessage');
     expect(html).toContain('<meta name="robots" content="noindex">');
   });

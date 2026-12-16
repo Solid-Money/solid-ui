@@ -195,6 +195,22 @@ describe('deviceCheckFallback', () => {
     await expect(token).resolves.toBeNull();
   });
 
+  it('gives the requests still waiting no token at once when the host goes away', async () => {
+    jest.useFakeTimers();
+    const first = requestDeviceCheckToken();
+    const second = requestDeviceCheckToken();
+    const third = requestDeviceCheckToken();
+    await Promise.resolve();
+    unsubscribe();
+
+    // No timer has run: none of them waited out a challenge nobody could show.
+    await expect(Promise.all([first, second, third])).resolves.toEqual([null, null, null]);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(mockReportError).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'device_check_unavailable' }),
+    );
+  });
+
   it('never lets a failing report break the request', async () => {
     mockReportError.mockImplementation(() => {
       throw new Error('reporting broke');

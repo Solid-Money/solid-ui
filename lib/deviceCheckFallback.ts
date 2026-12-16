@@ -128,7 +128,17 @@ export function requestDeviceCheckToken(): Promise<string | null> {
     reportFailure('unavailable', !url ? 'no web app URL' : 'no host mounted');
     return Promise.resolve(null);
   }
-  const run = queue.then(() => solve(url)).catch(() => null);
+  const run = queue
+    .then(() => {
+      // The host may have gone while this waited its turn: with nobody to
+      // show the page, the challenge could only time out.
+      if (!listener) {
+        reportFailure('unavailable', 'no host mounted');
+        return null;
+      }
+      return solve(url);
+    })
+    .catch(() => null);
   queue = run;
   return run;
 }
