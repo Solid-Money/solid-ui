@@ -17,6 +17,7 @@ import {
 } from '@/lib/config';
 import { isSoBtcConfigured, SOBTC_ADDRESSES, SOBTC_DECIMALS } from '@/lib/soBtc';
 import { isSoEthBaseConfigured } from '@/lib/soEthWithdraw';
+import { isSoFuseBaseConfigured } from '@/lib/soFuseBase';
 import { Vault, VaultType } from '@/lib/types';
 
 const BRIDGE_CHAIN_IDS = Object.keys(BRIDGE_TOKENS).map(Number);
@@ -149,10 +150,18 @@ export const VAULTS: Vault[] = [
         address: ADDRESSES.fuse.fuseVault,
         chainId: fuse.id,
       },
+      // Base FUSE deposited on Base mints its shares on Base, and shares move
+      // between the two chains. Kept last: screens that show one share address
+      // read vaults[0].
+      ...(isSoFuseBaseConfigured
+        ? [{ address: ADDRESSES.base.soFuseVault, chainId: base.id }]
+        : []),
     ],
     depositConfig: {
       methods: ['wallet'],
-      supportedChains: [fuse.id],
+      // Base takes Base FUSE (an ERC-20) from the Solid wallet only: the Safe
+      // calls the Base teller itself (lib/soFuseBase.ts). On Fuse, FUSE or WFUSE.
+      supportedChains: isSoFuseBaseConfigured ? [fuse.id, base.id] : [fuse.id],
       supportedTokens: ['WFUSE', 'FUSE'],
     },
     vaultName: 'FUSE Yield',

@@ -469,10 +469,24 @@ export const isSoUSDFuse = (contractAddress: string): boolean => {
   return contractAddress.toLowerCase() === ADDRESSES.fuse.vault.toLowerCase();
 };
 
-export const isSoFUSEToken = (contractAddress: string): boolean => {
+export const isSoFUSEFuse = (contractAddress: string): boolean => {
   if (!contractAddress) return false;
   return contractAddress.toLowerCase() === ADDRESSES.fuse.fuseVault.toLowerCase();
 };
+
+/** soFUSE on Base: Base FUSE deposited on Base mints here, and shares move here from Fuse. */
+export const isSoFUSEBase = (contractAddress: string): boolean => {
+  if (!contractAddress || ADDRESSES.base.soFuseVault === zeroAddress) return false;
+  return contractAddress.toLowerCase() === ADDRESSES.base.soFuseVault.toLowerCase();
+};
+
+/** soFUSE on either chain it sits on (Fuse, Base). */
+export const isSoFUSEToken = (contractAddress: string): boolean =>
+  isSoFUSEFuse(contractAddress) || isSoFUSEBase(contractAddress);
+
+/** FUSE on Base: the ERC-20 the Fuse token bridge mints there, which Base soFUSE takes and pays. */
+export const isBaseFuseToken = (contractAddress: string | undefined): boolean =>
+  !!contractAddress && contractAddress.toLowerCase() === ADDRESSES.base.fuse.toLowerCase();
 
 /** soUSD on Base: deposits made on Base keep their shares there, where the card spends them. */
 export const isSoUSDBase = (contractAddress: string): boolean => {

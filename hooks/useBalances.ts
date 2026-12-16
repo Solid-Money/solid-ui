@@ -20,13 +20,17 @@ import { ADDRESSES } from '@/lib/config';
 import { fetchTokenBalancesWithFallback } from '@/lib/data-source';
 import { ReadBudgetExceededError, withBudget, withinBudgetOr } from '@/lib/readBudget';
 import { isSoBtcConfigured, SOBTC_ADDRESSES, SOBTC_DECIMALS } from '@/lib/soBtc';
+import { isSoFuseBaseConfigured } from '@/lib/soFuseBase';
 import { fetchStockTokenPrices, fetchStockVaultRates } from '@/lib/stockVaults';
 import { noteTokenFetchTiming } from '@/lib/telemetry/tokenFetchTiming';
 import { PromiseStatus, SwapTokenResponse, TokenBalance, TokenType } from '@/lib/types';
 import {
+  isBaseFuseToken,
   isSoETHBase,
   isSoETHToken,
   isSoEURCToken,
+  isSoFUSEBase,
+  isSoFUSEFuse,
   isSoFUSEToken,
   isSoUSDToken,
   isWalletCardExcludedToken,
@@ -220,14 +224,17 @@ const soEURCQuoteRate = 0;
 
 /**
  * Whether a Base token is kept although the curated token list does not name it.
- * soEURC, Base soETH and Base soBTC are kept in every build, so whoever holds them can find,
- * spend and withdraw the position before the backend adds the share to its list. So are the
- * stock vault shares, and the stock tokens they take, which the deposit form reads from here.
+ * soEURC, Base soETH, Base soFUSE and Base soBTC are kept in every build, so whoever holds them
+ * can find, spend and withdraw the position before the backend adds the share to its list. So are
+ * the stock vault shares, and the stock tokens they take, which the deposit form reads from here,
+ * and Base FUSE in a build with Base soFUSE, which takes it and pays it out.
  */
 const isKeptUnlisted = (chainId: number, address: string) =>
   chainId === BASE_CHAIN_ID &&
   (isSoEURCToken(address) ||
     isSoETHBase(address) ||
+    isSoFUSEBase(address) ||
+    (isSoFuseBaseConfigured && isBaseFuseToken(address)) ||
     isSoBTCToken(address) ||
     !!getStockVaultByShareAddress(address) ||
     !!getStockVaultByStockAddress(address));
@@ -536,8 +543,12 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
     const address = getAddress(item);
     const isSoUSD = isSoUSDToken(address);
     const isSoETH = isSoETHToken(address);
-    // soUSD and soETH on Base are not in the curated list. Each takes another
-    // chain's entry for the same share, so it links to the same coin.
+    const isSoFUSE = isSoFUSEToken(address);
+    // FUSE on Base, the ERC-20 Base soFUSE takes and pays.
+    const isBaseFuse = chainId === BASE_CHAIN_ID && isBaseFuseToken(address);
+    // soUSD, soETH and soFUSE on Base are not in the curated list. Each takes another
+    // chain's entry for the same share, so it links to the same coin; Base FUSE
+    // takes native FUSE's, so it reads as the same coin.
     const tokenFromList =
       tokenListData.find(
         token =>
@@ -547,8 +558,13 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
         ? tokenListData.find(token => isSoUSDToken(token.address ?? ''))
         : isSoETH
           ? tokenListData.find(token => isSoETHToken(token.address ?? ''))
-          : undefined);
-    const isSoFUSE = isSoFUSEToken(address);
+          : isSoFUSE
+            ? tokenListData.find(token => isSoFUSEFuse(token.address ?? ''))
+            : isBaseFuse
+              ? tokenListData.find(
+                  token => token.chainId === FUSE_CHAIN_ID && token.symbol === 'FUSE',
+                )
+              : undefined);
     const isSoEURC = isSoEURCToken(address);
     const isStockShare = chainId === BASE_CHAIN_ID && !!getStockVaultByShareAddress(address);
     // Vault shares are priced off their accountant rate, not off a market quote
@@ -571,7 +587,10 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
                 ? 0
                 : item.token.exchange_rate
                   ? parseFloat(item.token.exchange_rate)
-                  : 0;
+                  : // Base FUSE is FUSE: priced at FUSE's own price when the source has none.
+                    isBaseFuse
+                    ? (fusePriceNum ?? 0)
+                    : 0;
     return {
       contractTickerSymbol: String(
         symbols[item.token.symbol as keyof typeof symbols] ?? item.token.symbol,

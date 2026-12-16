@@ -262,6 +262,25 @@ export const SOETH_BASE_DEPOSIT_TOKENS: Record<string, BridgeToken> = {
 };
 
 /**
+ * FUSE on Base, as a soFUSE deposit token only: the ERC-20 Fuse's LayerZero token
+ * bridge mints there (18 decimals, never native). The Safe deposits it into the
+ * Base soFUSE teller itself (lib/soFuseBase.ts). Kept out of BRIDGE_TOKENS[base]
+ * for the same reason as SOETH_BASE_DEPOSIT_TOKENS: listing it there would offer
+ * it to bridging and card funding as well. Keyed 'FUSE', the symbol the FUSE
+ * vault's `supportedTokens` already names.
+ */
+export const SOFUSE_BASE_DEPOSIT_TOKENS: Record<string, BridgeToken> = {
+  FUSE: {
+    name: 'FUSE',
+    fullName: 'Fuse',
+    address: '0x01facC69EC7360640AA5898E852326752801674A',
+    decimals: 18,
+    icon: require('@/assets/images/fuse-4x.png'),
+    isPermit: false,
+  },
+};
+
+/**
  * What soBTC takes, by chain: WBTC on Ethereum and WBTC on Base (BitGo's LayerZero OFT). Offered
  * to the BTC vault alone, like SOETH_BASE_DEPOSIT_TOKENS, so neither appears in bridging or card
  * funding.

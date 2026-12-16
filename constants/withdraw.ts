@@ -1,3 +1,5 @@
+import { base } from 'viem/chains';
+
 import {
   byStockTicker,
   getStockVaultByShareSymbol,
@@ -48,9 +50,9 @@ export interface VaultMeta {
   /**
    * Whether reaching the destination requires bridging off Fuse first (a 2-step
    * flow): to Base or Ethereum for soUSD, Ethereum for soETH and soBTC (from Fuse or
-   * Base). soFUSE withdraws directly on Fuse, and soEURC and the stock vaults directly
-   * on Base, each in a single step, and so do soUSD already on Base or Ethereum and soETH
-   * already on Ethereum.
+   * Base). soFUSE withdraws directly where it sits (WFUSE on Fuse, or FUSE on Base where
+   * this build has Base soFUSE), and soEURC and the stock vaults directly on Base, each in
+   * a single step, and so do soUSD already on Base or Ethereum and soETH already on Ethereum.
    */
   requiresBridge: boolean;
 }
@@ -77,6 +79,7 @@ export const VAULT_META: Record<VaultKey, VaultMeta> = {
     displayName: 'soFUSE',
     iconSymbol: 'soFUSE',
     destinationSymbol: 'FUSE',
+    // Shares on Fuse. Shares on Base pay FUSE on Base: see soFuseDestinationNetwork.
     destinationNetwork: 'Fuse',
     requiresBridge: false,
   },
@@ -107,6 +110,13 @@ export const VAULT_META: Record<VaultKey, VaultMeta> = {
     requiresBridge: false,
   })),
 };
+
+/**
+ * The network a soFUSE withdrawal pays out on: where the shares sit. Base shares are redeemed on
+ * the Base queue for Base FUSE; everything else on Fuse for WFUSE.
+ */
+export const soFuseDestinationNetwork = (chainId: number | undefined): 'Fuse' | 'Base' =>
+  chainId === base.id ? 'Base' : 'Fuse';
 
 /** Maps a token symbol to the vault it belongs to (null if not a vault token). */
 export function getVaultKey(symbol: string | undefined): VaultKey | null {

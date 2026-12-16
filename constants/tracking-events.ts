@@ -51,6 +51,12 @@ export const TRACKING_EVENTS = {
   BRIDGE_TO_MAINNET_COMPLETED: 'bridge_to_mainnet_completed',
   BRIDGE_TO_MAINNET_CANCELLED: 'bridge_to_mainnet_cancelled',
   BRIDGE_TO_MAINNET_ERROR: 'bridge_to_mainnet_error',
+  // Moving soFUSE shares between Fuse and Base (the user pays the LayerZero fee).
+  SOFUSE_BRIDGE_OPENED: 'sofuse_bridge_opened',
+  SOFUSE_BRIDGE_INITIATED: 'sofuse_bridge_initiated',
+  SOFUSE_BRIDGE_COMPLETED: 'sofuse_bridge_completed',
+  SOFUSE_BRIDGE_DELIVERED: 'sofuse_bridge_delivered',
+  SOFUSE_BRIDGE_ERROR: 'sofuse_bridge_error',
 
   // Transaction Flow Events - Bridge to Arbitrum
   BRIDGE_TO_ARBITRUM_INITIATED: 'bridge_to_arbitrum_initiated',
