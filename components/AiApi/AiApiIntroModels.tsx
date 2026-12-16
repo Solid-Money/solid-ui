@@ -1,396 +1,457 @@
-import { type ComponentProps, useState } from 'react';
+import { type ComponentProps, type ReactNode, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Image } from 'expo-image';
-import { ArrowUpRight } from 'lucide-react-native';
 
 import { ExternalLink } from '@/components/ExternalLink';
 import { Text } from '@/components/ui/text';
-import { getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
 
-import {
-  aiApiModelDiscount,
-  aiApiModelIsFree,
-  aiApiModelPriceExample,
-  aiApiModelTag,
-  formatAiApiRate,
-  formatAiApiTokenPrice,
-} from './aiApiFormat';
+import { formatAiApiDiscount, formatAiApiRate, formatAiApiTokenPrice } from './aiApiFormat';
 import AiApiIntroDisclosure from './AiApiIntroDisclosure';
 import { getAntseedModelUrl } from './aiApiLinks';
+import {
+  AI_API_EMPTY_MODEL_LIST,
+  type AiApiCompanyGroup,
+  aiApiCompanyGroups,
+  aiApiModelSaving,
+  type AiApiModelTab,
+  formatAiApiModelCount,
+  formatAiApiSavingsBasis,
+  formatAiApiSellers,
+} from './aiApiModelList';
 import AiApiModelLogo from './AiApiModelLogo';
-import { AI_API_ICON_STROKE, AiApiCopyPill, AiApiIntroChevron } from './AiApiPrimitives';
+import { AiApiCopyPill, AiApiIntroChevron } from './AiApiPrimitives';
 
-import type { AiApiModel } from '@/lib/types/ai-api';
+import type { AiApiModel, AiApiModelList, AiApiSavingsBasis } from '@/lib/types/ai-api';
 
-const SAVING_METHOD =
-  'Saving compares Solid’s price with the official API price, for 3 input tokens to every 1 output token.';
-const FREE_MODEL_ELIGIBILITY = 'Free for verified accounts';
+/**
+ * The intro's Models card (Figma "AI agents — model list v3", 32664:18904):
+ * a Paid and a Free tab, a card per company with its best saving, and under
+ * each the models with their prices and ID. Logos, colours, initials, which
+ * companies come first and the request savings are priced on are set in the
+ * admin dashboard (`modelList`).
+ */
 
-const priceText = (price: number | null) =>
-  price === null ? '—' : price === 0 ? '$0.00' : formatAiApiTokenPrice(price);
+/** `$0` on a free model's rows, as Figma writes it; `$1.14` and the like otherwise. */
+const priceText = (usdPerMTok: number | null | undefined) =>
+  usdPerMTok == null ? '—' : usdPerMTok === 0 ? '$0' : formatAiApiTokenPrice(usdPerMTok);
 
-const ModelPricing = ({
+const Pill = ({ label }: { label: string }) => (
+  <View className="shrink-0 rounded-full bg-brand/[0.14] px-[9px] py-1">
+    <Text className="text-[13px] font-semibold leading-4 text-brand">{label}</Text>
+  </View>
+);
+
+/** One row of a price table: the label, then right-aligned cells of fixed width. */
+const GridRow = ({ label, children }: { label: string; children: ReactNode }) => (
+  <View className="flex-row items-center border-t border-white/[0.06] py-[9px]">
+    <Text className="flex-1 text-[13px] leading-[18px] text-white/70">{label}</Text>
+    {children}
+  </View>
+);
+
+const ModelIdRow = ({ model }: { model: AiApiModel }) => (
+  <View className="flex-row items-center gap-3 rounded-xl bg-white/5 py-2 pl-3 pr-2">
+    <Text className="flex-1 !font-mono text-[13px] leading-[18px] text-white" selectable>
+      {model.id}
+    </Text>
+    <AiApiCopyPill text={model.id} accessibilityLabel={`Copy ${model.name} model ID`} compact />
+  </View>
+);
+
+const PaidModelDetails = ({
   model,
   cashbackRate,
-  isCapped,
-  isFree,
+  basis,
 }: {
   model: AiApiModel;
   cashbackRate: number;
-  isCapped: boolean;
-  isFree: boolean;
+  basis: AiApiSavingsBasis;
 }) => {
+  const hasOfficial =
+    model.officialInputUsdPerMTok != null && model.officialOutputUsdPerMTok != null;
+  const hasCashback = cashbackRate > 0;
+  const saving = aiApiModelSaving(model, cashbackRate, basis);
   const rows = [
-    {
-      label: 'Input',
-      solid: model.inputUsdPerMTok,
-      official: model.officialInputUsdPerMTok ?? null,
-    },
-    ...(model.cachedInputUsdPerMTok == null
-      ? []
-      : [{ label: 'Cached input', solid: model.cachedInputUsdPerMTok, official: null }]),
-    {
-      label: 'Output',
-      solid: model.outputUsdPerMTok,
-      official: model.officialOutputUsdPerMTok ?? null,
-    },
+    { label: 'Input', official: model.officialInputUsdPerMTok, solid: model.inputUsdPerMTok },
+    { label: 'Output', official: model.officialOutputUsdPerMTok, solid: model.outputUsdPerMTok },
   ];
-  const hasOfficial = rows.some(row => row.official !== null);
-  const hasCashback = !isFree && cashbackRate > 0;
-  const rate = formatAiApiRate(cashbackRate);
-  const afterLabel = `After ${rate} back`;
 
   return (
-    <>
-      <View className="rounded-[14px] bg-white/5 px-3 py-0.5">
-        <View className="flex-row items-center gap-2 pb-2 pt-2.5">
-          <Text className="flex-1 text-[12px] leading-[17px] text-white/45">Per 1M tokens</Text>
+    <View className="gap-2 pb-3">
+      <View className="rounded-[14px] bg-white/5 px-3 py-1">
+        <View className="flex-row items-center py-2">
+          <Text className="flex-1 text-[11px] leading-[14px] text-white/45">Per 1M tokens</Text>
           {hasOfficial ? (
-            <Text className="w-[20%] max-w-[54px] text-right text-[12px] leading-[17px] text-white/45">
+            <Text className="w-[66px] text-right text-[11px] leading-[14px] text-white/45">
               Official
             </Text>
           ) : null}
-          <Text className="w-[20%] max-w-[54px] text-right text-[12px] leading-[17px] text-white/45">
+          <Text className="w-[66px] text-right text-[11px] leading-[14px] text-white/45">
             Solid
           </Text>
           {hasCashback ? (
-            <Text className="w-[30%] max-w-[96px] text-right text-[12px] leading-[17px] text-white/45">
-              {afterLabel}
+            <Text className="w-[84px] text-right text-[11px] leading-[14px] text-brand/80">
+              With cashback
             </Text>
           ) : null}
         </View>
         {rows.map(row => (
-          <View
-            key={row.label}
-            className="flex-row items-center gap-2 border-t border-white/[0.06] py-[11px]"
-          >
-            <Text className="flex-1 text-[13px] leading-[18px] text-white/70">{row.label}</Text>
+          <GridRow key={row.label} label={row.label}>
             {hasOfficial ? (
-              <Text
-                className={cn(
-                  'w-[20%] max-w-[54px] text-right text-[13px] leading-[18px] text-white/40',
-                  row.official !== null && 'line-through',
-                )}
-              >
+              <Text className="w-[66px] text-right text-[13px] leading-[18px] text-white/40 line-through">
                 {priceText(row.official)}
               </Text>
             ) : null}
-            <Text
-              className={cn(
-                'w-[20%] max-w-[54px] text-right text-[13px] font-semibold leading-[18px]',
-                isFree ? 'text-brand' : 'text-white',
-              )}
-            >
-              {isFree ? 'Free' : priceText(row.solid)}
+            <Text className="w-[66px] text-right text-[13px] font-medium leading-[18px] text-white">
+              {priceText(row.solid)}
             </Text>
             {hasCashback ? (
-              <Text className="w-[30%] max-w-[96px] text-right text-[13px] font-semibold leading-[18px] text-brand">
+              <Text className="w-[84px] text-right text-[13px] font-semibold leading-[18px] text-brand">
                 {priceText(row.solid * (1 - cashbackRate))}
               </Text>
             ) : null}
-          </View>
+          </GridRow>
         ))}
       </View>
-      {isFree ? (
-        <FreeModelInfo />
-      ) : (
-        <ModelCashbackExample model={model} cashbackRate={cashbackRate} isCapped={isCapped} />
-      )}
-    </>
-  );
-};
-
-const FreeModelInfo = () => {
-  const [expanded, setExpanded] = useState(false);
-
-  return (
-    <View className="gap-1.5 rounded-[14px] bg-brand/10 p-3">
-      <Text className="text-[14px] font-semibold leading-5 text-white">
-        {FREE_MODEL_ELIGIBILITY}
-      </Text>
-      <Text className="text-[13px] leading-[18px] text-white/60">
-        No charge, so no cashback. Each account has a daily limit on free requests.
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        aria-expanded={expanded}
-        onPress={() => setExpanded(open => !open)}
-        hitSlop={4}
-        className="flex-row items-center gap-1.5 self-start active:opacity-70"
-      >
-        <Text className="text-[14px] font-medium leading-5 text-white">Why is it free?</Text>
-        <ArrowUpRight size={14} color="white" strokeWidth={AI_API_ICON_STROKE} />
-      </Pressable>
-      {expanded ? (
-        <Text className="text-[13px] leading-[18px] text-white/60">
-          Solid sets the prices for models on Antseed and makes this one available at no cost within
-          the daily request limit.
-        </Text>
+      {saving !== null ? (
+        <View className="flex-row items-center justify-between gap-2 rounded-xl bg-brand/10 px-3 py-2.5">
+          <Text className="shrink text-[13px] font-medium leading-[18px] text-brand">
+            You save {saving}%{hasCashback ? ' with cashback' : ''}
+          </Text>
+          <Text className="text-[12px] leading-4 text-white/55">vs official</Text>
+        </View>
       ) : null}
+      <ModelIdRow model={model} />
     </View>
   );
 };
 
-const ModelCashbackExample = ({
-  model,
-  cashbackRate,
-  isCapped,
-}: {
-  model: AiApiModel;
-  cashbackRate: number;
-  isCapped: boolean;
-}) => {
-  const example = aiApiModelPriceExample(model, cashbackRate);
-  const hasCashback = cashbackRate > 0;
-  const rate = formatAiApiRate(cashbackRate);
+const FreeModelDetails = ({ model }: { model: AiApiModel }) => {
+  const sellers = formatAiApiSellers(model.sellers);
+  const servedBy: ComponentProps<typeof ExternalLink>['href'] = getAntseedModelUrl(model);
 
   return (
-    <View className="gap-2.5 rounded-[14px] bg-brand/10 p-3">
-      <Text className="text-[12px] leading-[17px] text-white/55">
-        On 1M tokens (3 input to 1 output)
-      </Text>
-      <View className="flex-row gap-2">
-        {example.official !== null ? (
-          <ModelExampleAmount
-            label="Official"
-            value={example.official}
-            className="text-white/50 line-through"
-          />
-        ) : null}
-        <ModelExampleAmount label="You pay" value={example.solid} />
-        {hasCashback ? (
-          <ModelExampleAmount
-            label={`After ${rate} back`}
-            value={example.afterCashback}
-            className="text-brand"
-          />
-        ) : null}
+    <View className="gap-2 pb-3">
+      <View className="rounded-[14px] bg-white/5 px-3 pb-1">
+        {(['Input', 'Output'] as const).map((label, index) => (
+          <View
+            key={label}
+            className={cn(
+              'flex-row items-center py-[9px]',
+              index > 0 && 'border-t border-white/[0.06]',
+            )}
+          >
+            <Text className="flex-1 text-[13px] leading-[18px] text-white/70">{label}</Text>
+            <Text className="w-[90px] text-right text-[13px] font-semibold leading-[18px] text-brand">
+              $0
+            </Text>
+          </View>
+        ))}
+        <GridRow label="Served by">
+          <ExternalLink
+            href={servedBy}
+            rel="noopener noreferrer"
+            className="-my-2 w-[160px] py-2 text-right text-[13px] leading-[18px] text-white/85 active:opacity-70"
+          >
+            {sellers}
+          </ExternalLink>
+        </GridRow>
       </View>
-      {hasCashback && example.savingsAfterCashback !== null ? (
-        <Text className="text-[13px] font-medium leading-[18px] text-brand">
-          {example.savingsAfterCashback}% less than the official price
-        </Text>
-      ) : null}
-      {hasCashback && isCapped ? (
-        <Text className="text-[12px] leading-[17px] text-white/45">
-          {rate} back applies up to your tier’s monthly cap.
-        </Text>
-      ) : null}
+      <ModelIdRow model={model} />
     </View>
   );
 };
-
-const ModelExampleAmount = ({
-  label,
-  value,
-  className,
-}: {
-  label: string;
-  value: number;
-  className?: string;
-}) => (
-  <View className="flex-1 justify-between gap-0.5">
-    <Text className="text-[12px] leading-[17px] text-white/55">{label}</Text>
-    <Text className={cn('text-[17px] font-semibold leading-6 text-white', className)}>
-      {priceText(value)}
-    </Text>
-  </View>
-);
 
 const ModelRow = ({
   model,
+  tab,
   cashbackRate,
-  isCapped,
+  basis,
+  last,
   expanded,
   onToggle,
 }: {
   model: AiApiModel;
+  tab: AiApiModelTab;
   cashbackRate: number;
-  isCapped: boolean;
+  basis: AiApiSavingsBasis;
+  last: boolean;
   expanded: boolean;
   onToggle: () => void;
 }) => {
-  const tag = aiApiModelTag(model);
-  const isFree = aiApiModelIsFree(model);
-  const summary = isFree
-    ? FREE_MODEL_ELIGIBILITY
-    : `${priceText(model.inputUsdPerMTok)} in · ${priceText(model.outputUsdPerMTok)} out`;
+  const saving = tab === 'paid' ? aiApiModelSaving(model, cashbackRate, basis) : null;
+  // Details mount on first open: a tab can hold dozens of models.
+  const [opened, setOpened] = useState(expanded);
+  if (expanded && !opened) setOpened(true);
 
   return (
-    <View className="border-b border-white/[0.07] px-4 py-3.5">
-      <Pressable accessibilityRole="button" aria-expanded={expanded} onPress={onToggle}>
-        <View className="flex-row items-center gap-3">
-          <AiApiModelLogo model={model} />
-          <View className="flex-1 gap-px">
-            <Text className="text-[15px] font-medium leading-[21px] text-white">{model.name}</Text>
-            {model.provider ? (
-              <Text className="text-[13px] leading-[18px] text-white/50">by {model.provider}</Text>
-            ) : null}
-          </View>
-          {tag ? (
-            <View className="rounded-full bg-brand/[0.14] px-2.5 py-[5px]">
-              <Text className="text-[14px] font-semibold leading-5 text-brand">{tag}</Text>
-            </View>
-          ) : null}
-          <AiApiIntroChevron expanded={expanded} />
-        </View>
-        <AiApiIntroDisclosure expanded={!expanded}>
-          <Text className="pl-11 pt-2 text-[13px] font-medium leading-[18px] text-white/85">
-            {summary}
+    <View className={cn(!last && 'border-b border-white/[0.07]')}>
+      <Pressable
+        accessibilityRole="button"
+        aria-expanded={expanded}
+        onPress={onToggle}
+        className="flex-row items-center gap-2.5 py-3 active:opacity-70"
+      >
+        <View className="flex-1 gap-0.5">
+          <Text className="text-[14px] font-medium leading-[18px] text-white" numberOfLines={1}>
+            {model.name}
           </Text>
-        </AiApiIntroDisclosure>
-      </Pressable>
-
-      <AiApiIntroDisclosure expanded={expanded}>
-        <View className="gap-2.5 pt-3.5">
-          <ModelPricing
-            model={model}
-            cashbackRate={cashbackRate}
-            isCapped={isCapped}
-            isFree={isFree}
-          />
-          <View className="rounded-[14px] bg-white/5 px-3">
-            {model.provider ? <ModelSpec label="Made by" value={model.provider} /> : null}
-            <View className={model.provider ? 'border-t border-white/[0.06]' : undefined}>
-              <ModelSpec
-                label="Served by"
-                value="Antseed providers"
-                href={getAntseedModelUrl(model)}
-              />
-            </View>
-          </View>
-          <View className="flex-row items-center gap-3 rounded-[14px] bg-white/5 py-3 pl-3.5 pr-3">
-            <View className="flex-1 gap-0.5">
-              <Text className="text-[12px] leading-[17px] text-white/55">
-                Model ID for your agent
-              </Text>
-              <Text className="!font-mono text-[14px] leading-5 text-white" selectable>
-                {model.id}
-              </Text>
-            </View>
-            <AiApiCopyPill text={model.id} accessibilityLabel={`Copy ${model.name} model ID`} />
-          </View>
+          <Text className="!font-mono text-[11px] leading-[14px] text-white/40" numberOfLines={1}>
+            {model.id}
+          </Text>
         </View>
+        {tab === 'free' ? (
+          <Pill label="Free" />
+        ) : saving !== null ? (
+          <Pill label={formatAiApiDiscount(saving)} />
+        ) : null}
+        <AiApiIntroChevron expanded={expanded} size={20} />
+      </Pressable>
+      <AiApiIntroDisclosure expanded={expanded}>
+        {opened ? (
+          tab === 'free' ? (
+            <FreeModelDetails model={model} />
+          ) : (
+            <PaidModelDetails model={model} cashbackRate={cashbackRate} basis={basis} />
+          )
+        ) : null}
       </AiApiIntroDisclosure>
     </View>
   );
 };
 
-const ModelSpec = ({
-  label,
-  value,
-  href,
+const CompanyCard = ({
+  group,
+  tab,
+  cashbackRate,
+  basis,
+  expanded,
+  onToggle,
+  expandedModel,
+  onToggleModel,
 }: {
-  label: string;
-  value: string;
-  href?: ComponentProps<typeof ExternalLink>['href'];
+  group: AiApiCompanyGroup;
+  tab: AiApiModelTab;
+  cashbackRate: number;
+  basis: AiApiSavingsBasis;
+  expanded: boolean;
+  onToggle: () => void;
+  expandedModel: string | null;
+  onToggleModel: (id: string) => void;
 }) => {
-  const valueClass = 'shrink text-right text-[13px] font-medium leading-[18px] text-white';
+  const [opened, setOpened] = useState(expanded);
+  if (expanded && !opened) setOpened(true);
+  const pill =
+    tab === 'free'
+      ? 'Free'
+      : group.bestSaving !== null
+        ? `${group.models.length > 1 ? 'up to ' : ''}${formatAiApiDiscount(group.bestSaving)}`
+        : null;
+
   return (
-    <View className="flex-row items-center justify-between gap-2 py-[11px]">
-      <Text className="text-[13px] leading-[18px] text-white/55">{label}</Text>
-      {href ? (
-        <ExternalLink
-          href={href}
-          rel="noopener noreferrer"
-          className={cn(valueClass, '-my-2 py-2 underline active:opacity-70')}
-        >
-          {value}
-        </ExternalLink>
-      ) : (
-        <Text className={valueClass}>{value}</Text>
-      )}
+    <View className="overflow-hidden rounded-2xl bg-white/[0.04] px-3.5">
+      <Pressable
+        accessibilityRole="button"
+        aria-expanded={expanded}
+        accessibilityLabel={`${group.name}, ${formatAiApiModelCount(group.models.length, tab)}${
+          pill ? `, ${pill}` : ''
+        }`}
+        onPress={onToggle}
+        className="flex-row items-center gap-3 py-3.5 active:opacity-70"
+      >
+        <AiApiModelLogo
+          model={{ name: group.name, provider: group.name, logoUrl: group.logoUrl }}
+          initials={group.initials}
+          color={group.color}
+        />
+        <View className="flex-1 gap-0.5">
+          <Text className="text-[15px] font-semibold leading-5 text-white" numberOfLines={1}>
+            {group.name}
+          </Text>
+          <Text className="text-[12px] leading-4 text-white/50">
+            {formatAiApiModelCount(group.models.length, tab)}
+          </Text>
+        </View>
+        {pill ? <Pill label={pill} /> : null}
+        <AiApiIntroChevron expanded={expanded} size={20} />
+      </Pressable>
+      <AiApiIntroDisclosure expanded={expanded}>
+        {opened ? (
+          <View className="border-t border-white/[0.07]">
+            {group.models.map((model, index) => (
+              <ModelRow
+                key={model.id}
+                model={model}
+                tab={tab}
+                cashbackRate={cashbackRate}
+                basis={basis}
+                last={index === group.models.length - 1}
+                expanded={expandedModel === model.id}
+                onToggle={() => onToggleModel(model.id)}
+              />
+            ))}
+          </View>
+        ) : null}
+      </AiApiIntroDisclosure>
     </View>
   );
 };
 
+const TAB_LABELS: Record<AiApiModelTab, string> = { paid: 'Paid models', free: 'Free models' };
+
+/**
+ * The tabs' text colours. Set as styles, not classes: on web a Text's colour
+ * class isn't replaced when it changes, so the newly chosen tab kept its
+ * white label on the green pill.
+ */
+const TAB_INK = {
+  label: 'rgba(255, 255, 255, 0.6)',
+  activeLabel: '#111111',
+  count: 'rgba(255, 255, 255, 0.7)',
+  activeCount: '#FFFFFF',
+};
+
+const Tabs = ({
+  tab,
+  counts,
+  onSelect,
+}: {
+  tab: AiApiModelTab;
+  counts: Record<AiApiModelTab, number>;
+  onSelect: (tab: AiApiModelTab) => void;
+}) => (
+  <View className="flex-row gap-1 rounded-full bg-white/[0.06] p-1" accessibilityRole="tablist">
+    {(['paid', 'free'] as const).map(key => {
+      const active = key === tab;
+      return (
+        <Pressable
+          key={key}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: active }}
+          accessibilityLabel={`${TAB_LABELS[key]}, ${counts[key]}`}
+          onPress={() => onSelect(key)}
+          className={cn(
+            'h-10 flex-1 flex-row items-center justify-center gap-2 rounded-full px-3',
+            active && 'bg-brand',
+          )}
+        >
+          {key === 'free' ? (
+            <View className={cn('h-1.5 w-1.5 rounded-full', active ? 'bg-[#111]' : 'bg-brand')} />
+          ) : null}
+          <Text
+            className="text-[14px] font-semibold leading-[18px]"
+            style={{ color: active ? TAB_INK.activeLabel : TAB_INK.label }}
+          >
+            {TAB_LABELS[key]}
+          </Text>
+          <View
+            className={cn(
+              'h-5 min-w-[24px] items-center justify-center rounded-full px-[7px]',
+              active ? 'bg-[#111]' : 'bg-white/10',
+            )}
+          >
+            <Text
+              className="text-[11px] font-semibold leading-[14px]"
+              style={{ color: active ? TAB_INK.activeCount : TAB_INK.count }}
+            >
+              {counts[key]}
+            </Text>
+          </View>
+        </Pressable>
+      );
+    })}
+  </View>
+);
+
 const AiApiIntroModels = ({
   models,
+  modelList,
   cashbackRate,
   isCapped,
 }: {
+  /** Most used first: companies the dashboard doesn't order follow this. */
   models: AiApiModel[];
+  /** The layout from the admin dashboard; missing on an older backend. */
+  modelList?: AiApiModelList;
   cashbackRate: number;
   isCapped: boolean;
 }) => {
-  const [expandedModel, setExpandedModel] = useState<string | null>(null);
-  const [showSavingMethod, setShowSavingMethod] = useState(false);
-  const hasSavings = models.some(
-    model => !aiApiModelIsFree(model) && aiApiModelDiscount(model) !== null,
+  const layout = modelList ?? AI_API_EMPTY_MODEL_LIST;
+  const groups = useMemo(
+    () => ({
+      paid: aiApiCompanyGroups(models, layout, 'paid', cashbackRate),
+      free: aiApiCompanyGroups(models, layout, 'free', cashbackRate),
+    }),
+    [models, layout, cashbackRate],
   );
+  const counts = {
+    paid: groups.paid.reduce((sum, group) => sum + group.models.length, 0),
+    free: groups.free.reduce((sum, group) => sum + group.models.length, 0),
+  };
+  const [chosenTab, setChosenTab] = useState<AiApiModelTab>('paid');
+  // A tab with nothing on it is never shown, even if it was the one chosen.
+  const tab: AiApiModelTab =
+    counts[chosenTab] > 0 ? chosenTab : chosenTab === 'paid' ? 'free' : 'paid';
+  const [expandedCompany, setExpandedCompany] = useState<string | null>(null);
+  const [expandedModel, setExpandedModel] = useState<string | null>(null);
+
   if (models.length === 0) return null;
+  const rate = formatAiApiRate(cashbackRate);
+  const hasCashback = cashbackRate > 0;
+  const basis = layout.savingsBasis;
+
+  const selectTab = (next: AiApiModelTab) => {
+    setChosenTab(next);
+    setExpandedCompany(null);
+    setExpandedModel(null);
+  };
 
   return (
     <View className="gap-1 rounded-twice bg-card px-4 pb-4 pt-[18px]">
-      <View className="flex-row items-end gap-3">
-        <View className="flex-1 gap-0.5">
-          <Text className="text-[16px] font-semibold leading-[22px] text-white">Models</Text>
-          <Text className="text-[13px] leading-[18px] text-white/50">
-            {models.length} {models.length === 1 ? 'model' : 'models'} on one API key · per 1M
-            tokens
-          </Text>
-        </View>
-        {hasSavings ? (
-          <Pressable
-            accessibilityLabel="How saving is calculated"
-            accessibilityRole="button"
-            aria-expanded={showSavingMethod}
-            onPress={() => setShowSavingMethod(open => !open)}
-            className="mr-7 flex-row items-center gap-1 active:opacity-70"
-            hitSlop={8}
-          >
-            <Text className="text-[13px] leading-[18px] text-white/50">Saving</Text>
-            <Image
-              source={getAsset('images/ai-api/saving-help.svg')}
-              style={{ width: 14, height: 14, opacity: 0.5 }}
-            />
-          </Pressable>
-        ) : null}
-      </View>
-      {hasSavings && showSavingMethod ? (
-        <Text className="rounded-[14px] bg-white/5 px-3 py-2 text-[13px] leading-[18px] text-white/70">
-          {SAVING_METHOD}
+      <View className="gap-0.5 pb-2.5">
+        <Text className="text-[16px] font-semibold leading-[22px] text-white">Models</Text>
+        <Text className="text-[13px] leading-[18px] text-white/50">
+          {models.length} {models.length === 1 ? 'model' : 'models'} on one API key · per 1M tokens
         </Text>
+      </View>
+      {counts.paid > 0 && counts.free > 0 ? (
+        <Tabs tab={tab} counts={counts} onSelect={selectTab} />
       ) : null}
-      <View className="-mx-4">
-        {models.map(model => (
-          <ModelRow
-            key={model.id}
-            model={model}
+      <Text className="text-[12px] leading-4 text-white/45">
+        {tab === 'free'
+          ? 'Free for input and output, on the same key as the paid models.'
+          : hasCashback
+            ? `Savings include your ${rate} cashback, against official prices.`
+            : 'Savings against official prices.'}
+      </Text>
+      <View className="gap-2 pt-1.5">
+        {groups[tab].map(group => (
+          <CompanyCard
+            key={`${tab}:${group.key}`}
+            group={group}
+            tab={tab}
             cashbackRate={cashbackRate}
-            isCapped={isCapped}
-            expanded={expandedModel === model.id}
-            onToggle={() => setExpandedModel(current => (current === model.id ? null : model.id))}
+            basis={basis}
+            expanded={expandedCompany === group.key}
+            onToggle={() => {
+              setExpandedCompany(current => (current === group.key ? null : group.key));
+              setExpandedModel(null);
+            }}
+            expandedModel={expandedModel}
+            onToggleModel={id => setExpandedModel(current => (current === id ? null : id))}
           />
         ))}
       </View>
       <Text className="pt-2.5 text-[12px] leading-[17px] text-white/40">
-        {hasSavings ? `${SAVING_METHOD} ` : ''}
-        Prices are set by Solid and can change.
-        {cashbackRate > 0
-          ? ` ${formatAiApiRate(cashbackRate)} of what you pay comes back as cashback.`
-          : ''}
+        {tab === 'free'
+          ? 'Free models cost $0 for input and output, on the same API key as the paid ones.'
+          : `${
+              hasCashback
+                ? `Saving with cashback compares your price after ${rate} back with the official price`
+                : 'Saving compares your price with the official price'
+            }, per ${formatAiApiSavingsBasis(basis)}.${
+              hasCashback && isCapped ? ` ${rate} back applies up to your tier’s monthly cap.` : ''
+            }`}
       </Text>
     </View>
   );
