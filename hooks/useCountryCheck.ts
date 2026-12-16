@@ -1,53 +1,41 @@
-import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
 
 import { path } from '@/constants/path';
 import { resolveCardCountry } from '@/lib/cardCountryGate';
 
 /**
- * Mount-time card country gate for `/card/activate`.
- *
- * Runs {@link resolveCardCountry} once and, unless the card is available where
- * the user is, replaces the route with the country selection screen so they can
- * pick a country by hand.
+ * Activation and country selection live in different tabs. Replacing the route
+ * leaves activation mounted, so each visit needs its own check and cleanup.
  */
-export function useCountryCheck(options?: { skip?: boolean }) {
+export function useCountryCheck({ skip = false } = {}) {
   const router = useRouter();
-  const skip = options?.skip ?? false;
-  const [checkingCountry, setCheckingCountry] = useState(!skip);
-  const hasChecked = useRef(false);
+  const [supported, setSupported] = useState(false);
 
-  useEffect(() => {
-    if (skip) {
-      setCheckingCountry(false);
-      return;
-    }
+  useFocusEffect(
+    useCallback(() => {
+      if (skip) return;
 
-    if (hasChecked.current) return;
-    hasChecked.current = true;
+      let cancelled = false;
+      const check = async () => {
+        const result = await resolveCardCountry('card_activate');
+        if (cancelled) return;
 
-    let cancelled = false;
+        if (result === 'supported') {
+          setSupported(true);
+        } else {
+          // Keep the steps hidden while the country selector opens.
+          router.replace(path.CARD_COUNTRY_SELECTION);
+        }
+      };
 
-    const run = async () => {
-      const result = await resolveCardCountry('card_activate');
+      void check();
+      return () => {
+        cancelled = true;
+        setSupported(false);
+      };
+    }, [router, skip]),
+  );
 
-      if (cancelled) return;
-
-      if (result === 'supported') {
-        setCheckingCountry(false);
-      } else {
-        // Stay in the checking state through the redirect so the activate
-        // screen never flashes behind the country selection screen.
-        router.replace(path.CARD_COUNTRY_SELECTION);
-      }
-    };
-
-    void run();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [router, skip]);
-
-  return { checkingCountry };
+  return { checkingCountry: !skip && !supported };
 }
