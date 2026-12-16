@@ -45,6 +45,11 @@ const POLL_INTERVAL_MS = 5000;
 /** Re-issue the hand-off navigation once if we are still sitting on it. */
 const REDIRECT_RETRY_MS = 2500;
 
+/** The interstitial's outcome for a status: the one given, else approved or submitted. */
+function handoffOutcomeFor(kycStatus: KycStatus, outcome?: KycHandoffOutcome): KycHandoffOutcome {
+  return outcome ?? (kycStatus === KycStatus.APPROVED ? 'approved' : 'submitted');
+}
+
 /**
  * Drives the Sumsub KYC flow. Mirrors useDiditSession: creates the session,
  * polls the backend for the canonical status, and routes accordingly. Reused by
@@ -124,8 +129,7 @@ export function useSumsubSession() {
 
   const redirectBasedOnKycStatus = useCallback(
     async (kycStatus: KycStatus, outcome?: KycHandoffOutcome) => {
-      const handoff =
-        outcome ?? (kycStatus === KycStatus.APPROVED ? 'approved' : ('submitted' as const));
+      const handoff = handoffOutcomeFor(kycStatus, outcome);
       const destination = resolveDestination(kycStatus);
       setSession({ phase: 'completed', outcome: handoff, destination });
       queryClient.invalidateQueries({ queryKey: [CARD_STATUS_QUERY_KEY] });
@@ -164,7 +168,27 @@ export function useSumsubSession() {
   const destinationRef = useRef<string | null>(null);
   destinationRef.current =
     session.phase === 'completed' ? (session.destination ?? null) : destinationRef.current;
+
+  /**
+   * Bumped each time the user leaves the hand-off — Continue, or the screen
+   * losing focus or unmounting — so a status read still in flight can tell it
+   * no longer owns the navigation. Without it, a user who pressed Continue
+   * during the read and landed on the fallback page is moved a second time
+   * when the read returns, and one who left by any other route is pulled off
+   * whatever page they are on.
+   */
+  const handoffVisitRef = useRef(0);
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        handoffVisitRef.current += 1;
+      },
+      [],
+    ),
+  );
+
   const retryRedirect = useCallback(() => {
+    handoffVisitRef.current += 1;
     const fallback =
       kycFlow === 'va'
         ? path.HOME
@@ -391,6 +415,27 @@ export function useSumsubSession() {
   const onVerificationComplete = useCallback(() => {
     // Leave 'started' first so the status poll stops while we decide.
     setSession({ phase: 'completed', outcome: 'submitted' });
+    const visit = handoffVisitRef.current;
+    /**
+     * Route the hand-off — unless the user left it while the status was being
+     * read. Then only keep where it would have sent them, on this same
+     * hand-off, so Continue and the focus retry still have it; a session
+     * started since is never overwritten.
+     */
+    const finish = async (kycStatus: KycStatus, outcome?: KycHandoffOutcome) => {
+      if (handoffVisitRef.current === visit) {
+        await redirectBasedOnKycStatus(kycStatus, outcome);
+        return;
+      }
+      const destination = resolveDestination(kycStatus);
+      const handoff = handoffOutcomeFor(kycStatus, outcome);
+      setSession(prev =>
+        prev.phase === 'completed' && !prev.destination
+          ? { phase: 'completed', outcome: handoff, destination }
+          : prev,
+      );
+      queryClient.invalidateQueries({ queryKey: [CARD_STATUS_QUERY_KEY] });
+    };
     void (async () => {
       // The widget's own "approved" is not the card's status: Sumsub keeps one
       // check per person, so a user who verified before (for buy-crypto, say)
@@ -405,7 +450,7 @@ export function useSumsubSession() {
           text2: 'Review the details and try again with a valid document.',
           props: { badgeText: '' },
         });
-        await redirectBasedOnKycStatus(KycStatus.REJECTED, 'declined');
+        await finish(KycStatus.REJECTED, 'declined');
         return;
       }
       const kycStatus =
@@ -422,9 +467,9 @@ export function useSumsubSession() {
       // Sumsub done → the partner hand-off (Wirex for the card, TransFi for
       // buy-crypto) is in progress on the backend, so land on the screen for
       // whichever flow we're in.
-      await redirectBasedOnKycStatus(kycStatus);
+      await finish(kycStatus);
     })();
-  }, [readRecordedCardStatus, redirectBasedOnKycStatus]);
+  }, [queryClient, readRecordedCardStatus, redirectBasedOnKycStatus, resolveDestination]);
 
   const onVerificationPending = useCallback(() => {
     Toast.show({

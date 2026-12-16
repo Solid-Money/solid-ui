@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import Toast from 'react-native-toast-message';
+import { useFocusEffect } from 'expo-router';
 
 import { useSumsubSession } from '@/components/kyc/useSumsubSession';
 import { createSumsubSession, getSumsubVerificationStatus } from '@/lib/api';
@@ -118,6 +119,18 @@ describe('when the widget reports a completed check', () => {
     [KycStatus.NOT_STARTED, '/card/pending', 'Verification submitted'],
     [KycStatus.INCOMPLETE, '/card/activate?kycStatus=incomplete', 'Verification submitted'],
     [KycStatus.REJECTED, '/card/activate?kycStatus=rejected', 'Verification declined'],
+    // Statuses the activate page renders as its own Wirex step (checking,
+    // declined, more documents). The pending page sends these to activate
+    // too, and keeps an awaiting_* user waiting rather than showing them the
+    // step that is theirs to do, so they must not be routed to pending.
+    [KycStatus.PAUSED, '/card/activate?kycStatus=paused', 'Verification submitted'],
+    [KycStatus.OFFBOARDED, '/card/activate?kycStatus=offboarded', 'Verification submitted'],
+    [
+      KycStatus.AWAITING_QUESTIONNAIRE,
+      '/card/activate?kycStatus=awaiting_questionnaire',
+      'Verification submitted',
+    ],
+    [KycStatus.AWAITING_UBO, '/card/activate?kycStatus=awaiting_ubo', 'Verification submitted'],
   ])('routes a recorded %s to %s', async (recorded, destination, title) => {
     jest.mocked(getSumsubVerificationStatus).mockResolvedValueOnce({
       kycStatus: recorded,
@@ -135,5 +148,106 @@ describe('when the widget reports a completed check', () => {
     await complete();
 
     expect(mockRouter.replace).toHaveBeenCalledWith('/card/pending');
+  });
+
+  describe('when the user leaves before the status read returns', () => {
+    /** A status read that resolves only when the test says so. */
+    const deferStatus = () => {
+      let resolve!: (value: unknown) => void;
+      jest.mocked(getSumsubVerificationStatus).mockReturnValueOnce(
+        new Promise(done => {
+          resolve = done;
+        }) as never,
+      );
+      return (kycStatus: KycStatus) => resolve({ kycStatus });
+    };
+
+    const mount = async () => {
+      jest.mocked(createSumsubSession).mockResolvedValueOnce({
+        token: 'token',
+        levelName: 'Wirex',
+      } as never);
+      const handle: { current?: ReturnType<typeof useSumsubSession> } = {};
+      const Probe = () => {
+        const api = useSumsubSession();
+        useEffect(() => {
+          handle.current = api;
+        }, [api]);
+        return null;
+      };
+      let tree: any;
+      await act(async () => {
+        tree = create(<Probe />);
+      });
+      mockRouter.replace.mockClear();
+      return { handle, tree };
+    };
+
+    afterEach(() => {
+      jest.mocked(useFocusEffect).mockReset();
+    });
+
+    it('does not move a user who pressed Continue, and keeps the destination', async () => {
+      const respond = deferStatus();
+      const { handle, tree } = await mount();
+
+      await act(async () => {
+        handle.current!.onVerificationComplete();
+      });
+      // Continue while the status is still being read: the fallback page.
+      act(() => handle.current!.retryRedirect());
+      expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+      expect(mockRouter.replace).toHaveBeenLastCalledWith('/card/activate');
+
+      await act(async () => {
+        respond(KycStatus.UNDER_REVIEW);
+      });
+
+      expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+      expect(handle.current!.session).toEqual({
+        phase: 'completed',
+        outcome: 'submitted',
+        destination: '/card/pending',
+      });
+      act(() => tree.unmount());
+    });
+
+    it('does not navigate once the hand-off has lost focus', async () => {
+      // Focus is the hand-off being on screen; its cleanup is the blur.
+      jest
+        .mocked(useFocusEffect)
+        .mockImplementation(effect => React.useEffect(() => effect(), [effect]));
+      const respond = deferStatus();
+      const { handle, tree } = await mount();
+
+      await act(async () => {
+        handle.current!.onVerificationComplete();
+      });
+      act(() => tree.unmount());
+
+      await act(async () => {
+        respond(KycStatus.APPROVED);
+      });
+
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+    });
+
+    it('still routes a user who stayed on the hand-off', async () => {
+      jest
+        .mocked(useFocusEffect)
+        .mockImplementation(effect => React.useEffect(() => effect(), [effect]));
+      const respond = deferStatus();
+      const { handle, tree } = await mount();
+
+      await act(async () => {
+        handle.current!.onVerificationComplete();
+      });
+      await act(async () => {
+        respond(KycStatus.APPROVED);
+      });
+
+      expect(mockRouter.replace).toHaveBeenCalledWith('/card/activate');
+      act(() => tree.unmount());
+    });
   });
 });
