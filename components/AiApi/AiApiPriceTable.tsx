@@ -6,16 +6,9 @@ import { cn } from '@/lib/utils';
 
 import { formatAiApiDiscount, formatAiApiRate } from './aiApiFormat';
 import { AiApiModelTabs } from './AiApiIntroModels';
+import AiApiModelDetails, { benchmarkPair, PriceChevron } from './AiApiModelDetails';
 import AiApiModelLogo from './AiApiModelLogo';
-import {
-  catalogForPage,
-  chargedPair,
-  savingsPercent,
-  tokenPair,
-  tokenPrice as price,
-} from './aiApiPage';
-import { AiApiCopyPill } from './AiApiPrimitives';
-import AiApiSellerOffers from './AiApiSellerOffers';
+import { catalogForPage, chargedPair, savingsPercent } from './aiApiPage';
 
 import type { AiApiModelTab } from './aiApiModelList';
 import type { AiApiModel } from '@/lib/types/ai-api';
@@ -99,8 +92,8 @@ export default function AiApiPriceTable({
               : capReached
                 ? 'You reached this month’s cashback cap. Prices per 1M tokens reflect what you pay now.'
                 : rate
-                  ? 'Per 1M tokens · Savings exclude cashback. Monthly caps apply.'
-                  : 'Per 1M tokens · Savings compare input rates.'}
+                  ? 'Input / output per 1M tokens. Savings compare input prices before cashback.'
+                  : 'Input / output per 1M tokens. Savings compare input prices.'}
           </Text>
         </View>
         {paid.length && free.length ? (
@@ -119,89 +112,57 @@ export default function AiApiPriceTable({
       </View>
       <View className="overflow-hidden rounded-3xl bg-card">
         <View className="h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
-          {[
-            'Model',
-            isFree ? 'Input' : 'OpenRouter in',
-            isFree ? 'Output' : 'OpenRouter out',
-            isFree ? 'Cost' : rate ? `Solid after ${percent} back` : 'You pay',
-            isFree ? '' : 'Input savings',
-          ].map((name, i) => (
-            <Text
-              key={i}
-              className={cn(
-                'text-[13px] text-white/55',
-                [
-                  'flex-[3]',
-                  'flex-1 text-center',
-                  'flex-1 text-center',
-                  'flex-[2] text-center',
-                  'flex-1 text-right',
-                ][i],
-              )}
-            >
-              {name}
-            </Text>
-          ))}
+          <Text className="flex-[3] text-[14px] text-white/65">Model</Text>
+          <Text className="flex-[2] text-right text-[14px] text-white/65">
+            {isFree ? 'Input' : 'OpenRouter'}
+          </Text>
+          <Text className="flex-[2.4] text-right text-[14px] text-white/65">
+            {isFree ? 'Output' : rate ? `Solid after ${percent} back` : 'You pay'}
+          </Text>
+          <Text className="flex-[1.5] text-right text-[14px] text-white/65">
+            {isFree ? 'Cost' : 'Input savings'}
+          </Text>
+          <View className="w-12" />
         </View>
-        {rows.map(model => (
-          <View key={model.id} className="border-b border-white/[0.06]">
-            <Pressable
-              accessibilityRole="button"
-              aria-expanded={expanded === model.id}
-              onPress={() => setExpanded(expanded === model.id ? null : model.id)}
-              className="min-h-[68px] flex-row items-center px-5 py-3 web:hover:bg-white/[0.04] xl:px-7"
+        {rows.map(model => {
+          const open = expanded === model.id;
+          return (
+            <View
+              key={model.id}
+              className={cn('border-b border-white/[0.06]', open && 'bg-[#232323]')}
             >
-              <View className="flex-[3] flex-row">
-                <ModelLabel model={model} />
-              </View>
-              <Text className="flex-1 text-center text-[15px] text-white">
-                {isFree ? 'Free' : price(model.openRouterInputUsdPerMTok)}
-              </Text>
-              <Text className="flex-1 text-center text-[15px] text-white">
-                {isFree ? 'Free' : price(model.openRouterOutputUsdPerMTok)}
-              </Text>
-              <View className="flex-[2] items-center">
-                <Text className="text-center text-[15px] font-semibold text-brand">
-                  {isFree ? '$0.00' : tokenPair(model, rate)}
+              <Pressable
+                accessibilityRole="button"
+                aria-expanded={open}
+                onPress={() => setExpanded(open ? null : model.id)}
+                className="min-h-[76px] flex-row items-center px-5 py-3 web:hover:bg-white/[0.04] xl:px-7"
+              >
+                <View className="flex-[3] flex-row">
+                  <ModelLabel model={model} caption={model.provider || model.id} />
+                </View>
+                <Text className="flex-[2] text-right text-[15px] font-medium text-white xl:text-[16px]">
+                  {isFree ? '$0' : benchmarkPair(model)}
                 </Text>
-                {!isFree && rate > 0 ? (
-                  <Text className="text-[12px] text-white/60">Charged {chargedPair(model)}</Text>
-                ) : null}
-              </View>
-              <View className="flex-1 items-end">
-                {isFree ? (
-                  <Text className="rounded-full bg-brand/[0.12] px-3 py-1 text-[13px] font-semibold text-brand">
-                    Free
-                  </Text>
-                ) : (
-                  <Saving model={model} />
-                )}
-              </View>
-            </Pressable>
-            {expanded === model.id ? (
-              <View className="flex-row items-center gap-3 px-7 pb-4">
-                <Text selectable className="font-mono text-white/80">
-                  {model.id}
+                <Text className="flex-[2.4] text-right text-[15px] font-semibold text-brand xl:text-[16px]">
+                  {isFree ? '$0' : chargedPair(model, rate)}
                 </Text>
-                <AiApiCopyPill
-                  compact
-                  text={model.id}
-                  accessibilityLabel={`Copy ${model.name} model ID`}
-                />
-                {!isFree && model.cachedInputUsdPerMTok != null ? (
-                  <Text className="ml-auto text-white/60">
-                    Cached input · {price(model.cachedInputUsdPerMTok)} per 1M
-                  </Text>
-                ) : null}
-              </View>
-            ) : null}
-            {expanded === model.id ? (
-              <View className="px-7">
-                <AiApiSellerOffers model={model} />
-              </View>
-            ) : null}
-          </View>
-        ))}
+                <View className="flex-[1.5] items-end">
+                  {isFree ? (
+                    <Text className="rounded-full bg-brand/[0.12] px-3 py-1 text-[13px] font-semibold text-brand">
+                      Free
+                    </Text>
+                  ) : (
+                    <Saving model={model} />
+                  )}
+                </View>
+                <View className="w-12 items-end">
+                  <PriceChevron open={open} />
+                </View>
+              </Pressable>
+              {open ? <AiApiModelDetails desktop model={model} rate={isFree ? 0 : rate} /> : null}
+            </View>
+          );
+        })}
         {!isFree && paid.length > PREVIEW_ROWS ? (
           <View className="items-center py-5">
             <Pressable

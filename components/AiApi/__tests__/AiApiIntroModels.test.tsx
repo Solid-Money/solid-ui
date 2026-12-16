@@ -3,6 +3,7 @@ import React from 'react';
 import AiApiIntroModels from '@/components/AiApi/AiApiIntroModels';
 
 import type { AiApiModel, AiApiModelList } from '@/lib/types/ai-api';
+jest.mock('@/lib/assets', () => ({ getAsset: (path: string) => ({ uri: path }) }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');

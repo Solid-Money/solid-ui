@@ -13,6 +13,7 @@ import {
 } from './aiApiFormat';
 import AiApiIntroDisclosure from './AiApiIntroDisclosure';
 import { getAntseedModelUrl } from './aiApiLinks';
+import AiApiModelDetails, { PriceChevron } from './AiApiModelDetails';
 import {
   AI_API_EMPTY_MODEL_LIST,
   type AiApiCompanyGroup,
@@ -24,9 +25,8 @@ import {
   formatAiApiSellers,
 } from './aiApiModelList';
 import AiApiModelLogo from './AiApiModelLogo';
-import { chargedPair, routerPair, savingsPercent } from './aiApiPage';
+import { chargedPair, savingsPercent } from './aiApiPage';
 import { AiApiCopyPill, AiApiIntroChevron } from './AiApiPrimitives';
-import AiApiSellerOffers from './AiApiSellerOffers';
 
 import type { AiApiModel, AiApiModelList, AiApiSavingsBasis } from '@/lib/types/ai-api';
 
@@ -486,15 +486,16 @@ function NetworkModels({
   const rate = tab === 'paid' ? cashbackRate : 0;
   const shown = all ? list : list.slice(0, 9);
   return (
-    <View className="gap-3 rounded-3xl bg-card p-4">
+    <View className="gap-3">
       <View>
-        <Text className="text-[16px] font-semibold text-white">Models</Text>
+        <Text className="text-[26px] font-semibold text-white">Compare model prices</Text>
         <Text className="text-[13px] text-white/60">
           Input / output per 1M tokens{rate ? ' after ' + formatAiApiRate(rate) + ' cashback' : ''}
         </Text>
       </View>
       {paid.length && free.length ? (
         <AiApiModelTabs
+          showFreeDot={false}
           tab={tab}
           counts={{ paid: paid.length, free: free.length }}
           onSelect={t => {
@@ -515,23 +516,25 @@ function NetworkModels({
         const open = expanded === model.id,
           saving = savingsPercent(model);
         return (
-          <View key={model.id} className="rounded-2xl bg-white/[0.05] px-3">
+          <View
+            key={model.id}
+            className={cn('rounded-[22px] px-[18px]', open ? 'bg-[#222222]' : 'bg-card')}
+          >
             <Pressable
               accessibilityRole="button"
               aria-expanded={open}
               onPress={() => setExpanded(open ? null : model.id)}
-              className="flex-row items-center gap-2 py-3"
+              className="flex-row items-center gap-2 py-[18px]"
             >
-              <AiApiModelLogo model={model} size={36} />
+              <AiApiModelLogo model={model} size={32} />
               <View className="flex-1">
-                <Text className="text-[14px] font-semibold text-white">{model.name}</Text>
-                {tab === 'paid' ? (
+                <Text className="text-[16px] font-semibold text-white">{model.name}</Text>
+                {open ? (
+                  <Text className="text-[13px] text-white/65">{model.provider || model.name}</Text>
+                ) : tab === 'paid' ? (
                   <Text className="text-[13px] font-semibold text-brand">
                     {chargedPair(model, rate)}
                   </Text>
-                ) : null}
-                {rate > 0 ? (
-                  <Text className="text-[12px] text-white/60">Charged {chargedPair(model)}</Text>
                 ) : null}
               </View>
               {tab === 'free' ? (
@@ -539,21 +542,9 @@ function NetworkModels({
               ) : saving ? (
                 <Pill label={formatAiApiDiscount(saving)} />
               ) : null}
-              <AiApiIntroChevron expanded={open} size={18} />
+              <PriceChevron open={open} />
             </Pressable>
-            {open ? (
-              tab === 'free' ? (
-                <FreeModelDetails model={model} />
-              ) : (
-                <View className="gap-2 pb-3">
-                  <Text className="text-[13px] text-white/75">
-                    OpenRouter · {routerPair(model)}
-                  </Text>
-                  <ModelIdRow model={model} />
-                </View>
-              )
-            ) : null}
-            {open ? <AiApiSellerOffers model={model} /> : null}
+            {open ? <AiApiModelDetails model={model} rate={rate} /> : null}
           </View>
         );
       })}

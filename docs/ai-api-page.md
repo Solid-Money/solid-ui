@@ -80,4 +80,4 @@ node scripts/ai-live-preview.mjs /tmp/solid-live-public
 
 Open http://localhost:8100/ai. The loopback server fetches only the public Solid catalog. Missing OpenRouter comparisons use exact ID aliases from the Accounts comparison utility in scripts/ai-openrouter-ids.json. No Solid charge or tier settings are overridden. The public page uses Core benefits. The login, setup and key buttons navigate to the production Solid domain, where normal account protections and tier settings apply. This does not test the redesigned protected pages with a live session.
 
-Expand a model and choose Compare live AntSeed sellers to fetch the public offers for that model without credentials. The list refreshes every minute while open. Offers are informational. Only the Solid catalog determines which models are free and what users pay.
+Expand a model to copy its ID, check the selected seller and see the Wallet rates before cashback. The seller link opens AntSeed’s model page or a network search for an unfamiliar ID. Only the Solid catalog determines which models are free and what users pay.

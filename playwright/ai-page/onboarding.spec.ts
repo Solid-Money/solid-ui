@@ -15,6 +15,7 @@ const prices = {
     provider: 'Demo',
     networkPricing: true,
     sellerName: 'QA seller',
+    cachedInputUsdPerMTok: i === 3 ? 0 : 0.25,
     openRouterInputUsdPerMTok: 4,
     openRouterOutputUsdPerMTok: 20,
     logoUrl: null,
@@ -140,6 +141,16 @@ test('public prices, free tab, and mobile CTA use the existing signup', async ({
   await expect(page.getByText('Charged $3.00 / $15.00').first()).toBeVisible();
   await expect(page.getByText('−25%').first()).toBeVisible();
   await page.getByText('See all prices', { exact: true }).first().click();
+  const opus = page.locator('#ai-models').getByText('Claude Opus', { exact: true });
+  await opus.click();
+  await expect(page.getByText('QA seller', { exact: true })).toBeVisible();
+  await expect(page.getByText('$0.25', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /View all sellers/ })).toHaveAttribute(
+    'href',
+    /antseedstats.com/,
+  );
+  await opus.click();
+  await expect(page.getByText('Selected seller', { exact: true })).toHaveCount(0);
   await page.getByRole('tab', { name: /Free models/ }).click();
   await expect(page.getByText(/30 free requests per day/)).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -156,10 +167,13 @@ test('mobile shows the effective price, Wallet charge and expandable OpenRouter 
   await simulate(page, 'visitor');
   await page.goto('/ai');
   await expect(page.getByText('$2.70 / $13.50', { exact: true })).toBeVisible();
-  await expect(page.getByText('Charged $3.00 / $15.00', { exact: true })).toBeVisible();
   await page.getByText('Claude Opus', { exact: true }).click();
-  await expect(page.getByText('OpenRouter · $4.00 in / $20.00 out')).toBeVisible();
-  await expect(page.getByText(/Selected seller · QA seller/)).toBeVisible();
+  await expect(page.getByText('$4.00 / $20.00', { exact: true })).toBeVisible();
+  await expect(page.getByText('QA seller', { exact: true })).toBeVisible();
+  await expect(page.getByText('$3.00', { exact: true })).toBeVisible();
+  await expect(page.getByText('$15.00', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy Claude Opus model ID' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /View all sellers/ })).toBeVisible();
 });
 test('signup return, deposit handoff, one-time reveal and first request', async ({ page }) => {
   const account = await simulate(page, 'new');

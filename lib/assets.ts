@@ -248,6 +248,22 @@ export const ASSETS = {
     module: require('@/assets/images/ai-api/page/lightning.svg'),
     hash: 'd317cb97',
   },
+  'images/ai-api/page/price-copy.svg': {
+    module: require('@/assets/images/ai-api/page/price-copy.svg'),
+    hash: '7cf139fc',
+  },
+  'images/ai-api/page/price-down.svg': {
+    module: require('@/assets/images/ai-api/page/price-down.svg'),
+    hash: '19b6eeb0',
+  },
+  'images/ai-api/page/price-external.svg': {
+    module: require('@/assets/images/ai-api/page/price-external.svg'),
+    hash: 'e7ff6c2c',
+  },
+  'images/ai-api/page/price-up.svg': {
+    module: require('@/assets/images/ai-api/page/price-up.svg'),
+    hash: '442478f5',
+  },
   'images/ai-api/page/solid-mark.svg': {
     module: require('@/assets/images/ai-api/page/solid-mark.svg'),
     hash: '5673ef65',
