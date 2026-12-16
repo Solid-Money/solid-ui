@@ -207,12 +207,15 @@ type SidebarShellProps = {
  * breakpoint never remounts the navigator.
  */
 export const SidebarShell = ({ children }: SidebarShellProps) => {
-  const { isScreenMedium } = useDimension();
+  const { isScreenMedium, isDesktop } = useDimension();
+  const pathname = usePathname();
+  const showSidebar =
+    isScreenMedium && !(isDesktop && (pathname === path.AI_API || pathname === path.AI_API_KEY));
 
   return (
-    <SidebarShellContext.Provider value={isScreenMedium}>
+    <SidebarShellContext.Provider value={showSidebar}>
       <View className="flex-1 flex-row bg-background">
-        {isScreenMedium && <Sidebar />}
+        {showSidebar && <Sidebar />}
         <View className="flex-1">{children}</View>
       </View>
     </SidebarShellContext.Provider>

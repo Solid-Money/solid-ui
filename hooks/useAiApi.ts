@@ -12,6 +12,7 @@ import {
   confirmAiApiBilling,
   createAiApiKey,
   deleteAiApiKey,
+  fetchAiApiFirstRequest,
   fetchAiApiOverview,
   retryAiApiBilling,
   updateAiApiKey,
@@ -79,6 +80,27 @@ export const useAiApiOverview = ({ enabled = true }: { enabled?: boolean } = {})
     staleTime: 30 * 1000,
     refetchInterval: query =>
       isAiApiWaitingForFunds(query.state.data) ? AI_API_FUNDS_POLL_MS : false,
+  });
+};
+
+/** Only poll the newly issued key. A dashboard refresh would also read the chain. */
+export const useAiApiFirstRequest = (keyId: string | null, owner: string | null) => {
+  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: ['ai-api-first-request', userId, keyId],
+    enabled: !!keyId && !!owner && owner === userId,
+    queryFn: async () => {
+      if (!keyId || owner !== selectedUserId()) throw new Error('Your account changed.');
+      const result = await withRefreshToken(asSelectedAccount(() => fetchAiApiFirstRequest(keyId)));
+      if (result.firstRequest)
+        void queryClient.invalidateQueries({ queryKey: aiApiQueryKey(userId) });
+      return result;
+    },
+    refetchInterval: query =>
+      query.state.data?.firstRequest ? false : query.state.status === 'error' ? 30000 : 5000,
+    retry: false,
+    gcTime: 0,
   });
 };
 
@@ -247,6 +269,7 @@ export const useCreateAiApiKey = () => {
   const { allow, isAllowing } = useAllowAiApiCharges();
 
   const mutation = useMutation({
+    gcTime: 0,
     mutationFn: async (input: {
       name: string;
       monthlyLimitUsd: number;

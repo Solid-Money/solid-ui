@@ -1,0 +1,117 @@
+import { aiApiModelIsFree, formatAiApiLimit, formatAiApiRate, formatAiApiUsd } from './aiApiFormat';
+
+import type { AiApiCashbackTier, AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
+
+export type AiApiOffer = Pick<
+  AiApiOverview,
+  | 'models'
+  | 'cashbackTiers'
+  | 'cashbackRate'
+  | 'cashbackTier'
+  | 'cashbackMonthlyCapUsd'
+  | 'cashbackSettlementDays'
+  | 'walletMinimumUsd'
+  | 'freeRequestsPerDay'
+  | 'modelList'
+>;
+
+export const formatAiApiAmount = (amount: number) =>
+  Number.isInteger(amount) ? formatAiApiLimit(amount) : formatAiApiUsd(amount);
+export const billingAsset = (tokens: readonly string[]) =>
+  (tokens.length ? tokens.join(' or ') : 'eligible stablecoins') + ' on Base';
+
+export const minimumNotice = (minimum: number, tokens: readonly string[]) =>
+  `Keep at least ${formatAiApiAmount(minimum)} in ${billingAsset(tokens)}, even for free models.`;
+
+export const pricePair = (model: AiApiModel) => model.inputUsdPerMTok + model.outputUsdPerMTok;
+
+// OpenRouter savings use input rates before rewards. Never substitute the provider's MSRP.
+export function savingsPercent(model: AiApiModel) {
+  const list = model.openRouterInputUsdPerMTok;
+  if (!list || list <= 0 || aiApiModelIsFree(model) || model.inputUsdPerMTok >= list) return null;
+  return Math.round(100 * (1 - model.inputUsdPerMTok / list) + 1e-9) || null;
+}
+export function tokenPrice(amount: number | undefined) {
+  if (amount == null || !Number.isFinite(amount) || amount < 0) return '—';
+  if (amount === 0) return '$0';
+  if (amount < 0.000001) return '<$0.000001';
+  return '$' + amount.toFixed(6).replace(/(\.\d{2}\d*?)0+$/, '$1');
+}
+export const chargedPair = (m: AiApiModel, rate = 0) =>
+  [m.inputUsdPerMTok, m.outputUsdPerMTok].map(n => tokenPrice(n * (1 - rate))).join(' / ');
+export const tokenPair = (m: AiApiModel, rate = 0) =>
+  tokenPrice(m.inputUsdPerMTok * (1 - rate)) +
+  ' in · ' +
+  tokenPrice(m.outputUsdPerMTok * (1 - rate)) +
+  ' out';
+export const routerPair = (m: AiApiModel) =>
+  m.openRouterInputUsdPerMTok != null && m.openRouterOutputUsdPerMTok != null
+    ? tokenPrice(m.openRouterInputUsdPerMTok) +
+      ' in / ' +
+      tokenPrice(m.openRouterOutputUsdPerMTok) +
+      ' out'
+    : '—';
+export function catalogForPage(models: AiApiModel[]) {
+  const paid = models.filter(model => !aiApiModelIsFree(model));
+  const free = models.filter(aiApiModelIsFree);
+  const popular = paid.slice(0, 4);
+  const example = paid.find(model => /claude opus/i.test(model.name)) ?? paid[0];
+  return { popular, example, free, paid: paid.sort((a, b) => pricePair(a) - pricePair(b)) };
+}
+
+export function capLine(rate: number, tiers: AiApiCashbackTier[]) {
+  if (!rate) return 'Pay only for what you use.';
+  const matching = tiers.filter(tier => tier.rate === rate && tier.monthlyCapUsd > 0);
+  if (!matching.length) return `${formatAiApiRate(rate)} cashback on paid models.`;
+  const limits = matching.map(tier => {
+    const spend = Math.floor((tier.monthlyCapUsd / rate) * 100) / 100;
+    return `${formatAiApiAmount(spend)} on ${tier.tier}`;
+  });
+  return `${rate === 0.5 ? 'Half price' : formatAiApiRate(rate) + ' back'} on your first ${limits.join(', ')} each month.`;
+}
+
+export function heroCopy(offer: AiApiOffer) {
+  const { cashbackRate: rate, cashbackMonthlyCapUsd, models } = offer;
+  const brands = ['Claude', 'GPT', 'Gemini'].every(name =>
+    models.some(model => model.name.includes(name)),
+  );
+  const paid = models.filter(m => !aiApiModelIsFree(m));
+  const network = models.length > 0 && models.every(m => m.networkPricing);
+  const names = brands
+    ? 'Claude, GPT, Gemini' +
+      (models.length > 3 ? ' and ' + (models.length - 3) + ' more models' : '')
+    : models.length + ' AI models';
+  return {
+    headline:
+      rate && paid.length
+        ? 'Pay less for AI.\nGet ' + formatAiApiRate(rate) + ' back.'
+        : 'One API key for AI models.',
+    description:
+      'Access ' +
+      names +
+      ' with one API key. ' +
+      (network
+        ? 'We pick the lowest-priced reliable seller for each model. No markup.'
+        : 'No subscription.'),
+    cap:
+      rate && paid.length
+        ? 'Cashback applies to paid usage' +
+          (cashbackMonthlyCapUsd > 0 ? ' up to your monthly cap.' : '.')
+        : 'Pay only for what you use.',
+  };
+}
+
+export function fundingShortfall(billing: AiApiOverview['billing'], minimum = 1) {
+  if (billing.walletShortfallUsd != null) return billing.walletShortfallUsd;
+  if (billing.walletBalanceUsd === null) return null;
+  return Math.max(
+    0,
+    Math.ceil((minimum + billing.openChargeUsd - billing.walletBalanceUsd) * 100 - 1e-8) / 100,
+  );
+}
+
+export function remainingDiscountedSpend(overview: AiApiOverview) {
+  const { cashbackRate: rate, cashbackMonthlyCapUsd: cap, month } = overview;
+  if (!rate || !cap) return null;
+  return Math.max(0, (cap - month.cashbackUsd) / rate);
+}

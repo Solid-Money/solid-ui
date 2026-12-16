@@ -224,6 +224,50 @@ export const ASSETS = {
     module: require('@/assets/images/ai-api/model-openai.svg'),
     hash: '05098715',
   },
+  'images/ai-api/page/account.svg': {
+    module: require('@/assets/images/ai-api/page/account.svg'),
+    hash: 'c4cd48d8',
+  },
+  'images/ai-api/page/arrow-down.svg': {
+    module: require('@/assets/images/ai-api/page/arrow-down.svg'),
+    hash: '610ab737',
+  },
+  'images/ai-api/page/arrow-right.svg': {
+    module: require('@/assets/images/ai-api/page/arrow-right.svg'),
+    hash: '30bc386b',
+  },
+  'images/ai-api/page/check.svg': {
+    module: require('@/assets/images/ai-api/page/check.svg'),
+    hash: '23c3a657',
+  },
+  'images/ai-api/page/key.svg': {
+    module: require('@/assets/images/ai-api/page/key.svg'),
+    hash: 'e1c286a7',
+  },
+  'images/ai-api/page/lightning.svg': {
+    module: require('@/assets/images/ai-api/page/lightning.svg'),
+    hash: 'd317cb97',
+  },
+  'images/ai-api/page/solid-mark.svg': {
+    module: require('@/assets/images/ai-api/page/solid-mark.svg'),
+    hash: '5673ef65',
+  },
+  'images/ai-api/page/solid-word.svg': {
+    module: require('@/assets/images/ai-api/page/solid-word.svg'),
+    hash: 'b9eeffe2',
+  },
+  'images/ai-api/page/support.svg': {
+    module: require('@/assets/images/ai-api/page/support.svg'),
+    hash: 'ebc11f04',
+  },
+  'images/ai-api/page/terminal.svg': {
+    module: require('@/assets/images/ai-api/page/terminal.svg'),
+    hash: '3196cc96',
+  },
+  'images/ai-api/page/wallet.svg': {
+    module: require('@/assets/images/ai-api/page/wallet.svg'),
+    hash: '9fcba583',
+  },
   'images/ai-api/saving-help.svg': {
     module: require('@/assets/images/ai-api/saving-help.svg'),
     hash: 'd1f86286',
