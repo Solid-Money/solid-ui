@@ -67,10 +67,14 @@ function Field({
 export default function AiApiModelDetails({
   model,
   rate,
+  capped,
+  dailyLimit,
   desktop = false,
 }: {
   model: AiApiModel;
   rate: number;
+  capped?: boolean;
+  dailyLimit?: number;
   desktop?: boolean;
 }) {
   const copy = (
@@ -117,10 +121,12 @@ export default function AiApiModelDetails({
         <View className="flex-row flex-wrap items-center justify-between gap-3 border-t border-white/10 py-5">
           <Text className="text-[14px] text-white/65">
             {aiApiModelIsFree(model)
-              ? 'Free requests count toward your daily limit.'
+              ? dailyLimit
+                ? 'Free requests count toward your daily limit.'
+                : 'No charge for input or output.'
               : 'Your Wallet pays these rates per 1M tokens.'}
             {rate > 0
-              ? ` You get ${formatAiApiRate(rate)} back later, up to your monthly cap.`
+              ? ` You get ${formatAiApiRate(rate)} back later${capped ? ', up to your monthly cap' : ''}.`
               : ''}
           </Text>
           {link}

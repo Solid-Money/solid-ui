@@ -310,7 +310,13 @@ export default function AiApiDesktop({
                     </Pressable>
                   </View>
                   <Text className={description}>
-                    {rate ? 'Solid prices include ' + percent + ' cashback up to your cap. ' : ''}
+                    {rate
+                      ? 'Solid prices include ' +
+                        percent +
+                        (offer.cashbackMonthlyCapUsd > 0
+                          ? ' cashback up to your cap. '
+                          : ' cashback. ')
+                      : ''}
                     Badges compare input prices before cashback.
                   </Text>
                 </View>
@@ -366,6 +372,7 @@ export default function AiApiDesktop({
             models={models}
             rate={capReached ? 0 : rate}
             capReached={capReached}
+            capped={offer.cashbackMonthlyCapUsd > 0}
             freeRequestsPerDay={limit}
           />,
         )}
@@ -449,7 +456,7 @@ export default function AiApiDesktop({
                   <AiApiIntroFaq
                     desktop
                     networkPricing={models.some(m => m.networkPricing)}
-                    cashbackRate={tierRate}
+                    cashbackRate={rate}
                     cashbackMonthlyCapUsd={offer.cashbackMonthlyCapUsd}
                     settlementDays={days}
                     billingTokens={billingTokens}

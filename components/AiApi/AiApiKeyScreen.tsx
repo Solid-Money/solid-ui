@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { View } from 'react-native';
 import { Redirect, router } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
 import { X } from 'lucide-react-native';
 
 import PageLayout from '@/components/PageLayout';
@@ -24,6 +25,7 @@ const leave = () => (router.canGoBack() ? router.back() : router.replace(path.AI
  * reload (or any visit without a key just made) lands on the dashboard.
  */
 export default function AiApiKeyScreen() {
+  const focused = useIsFocused();
   const { isDesktop } = useDimension();
   const secret = useAiApiRevealStore(state => state.secret);
   const owner = useAiApiRevealStore(state => state.userId);
@@ -59,7 +61,7 @@ export default function AiApiKeyScreen() {
       <View className="flex-1">
         <AiApiDesktop offer={overview} onSetup={() => router.push(path.AI_API_SETUP)} />
         <Dialog
-          open
+          open={focused}
           onOpenChange={open => {
             if (!open) leave();
           }}

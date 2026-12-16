@@ -13,6 +13,7 @@ const { act, create } = require('react-test-renderer');
  * rewards, to claim in the asset the user picked.
  */
 
+jest.mock('@/lib/assets', () => ({ getAsset: (path: string) => ({ uri: path }) }));
 jest.mock('lucide-react-native', () => new Proxy({}, { get: (_, name) => String(name) }));
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 // Its barrel reaches wagmi's ESM build, which does not load under jest-expo.

@@ -35,10 +35,6 @@ export default function AiPage() {
     ['localhost', '127.0.0.1'].includes(window.location.hostname);
   const estimate = liveHandoff && process.env.EXPO_PUBLIC_AI_ESTIMATE === 'true';
   const start = (create: boolean) => {
-    if (estimate) {
-      window.location.assign('http://localhost:8100/ai');
-      return;
-    }
     if (liveHandoff) {
       window.location.assign('https://app.solid.xyz/rewards/ai-api' + (create ? '?create=1' : ''));
       return;

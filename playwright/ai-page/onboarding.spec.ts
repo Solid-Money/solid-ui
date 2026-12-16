@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 const prices = {
+  baseUrl: 'https://example.test/ai',
   available: true,
   walletMinimumUsd: 1,
   freeRequestsPerDay: 30,
@@ -191,6 +192,11 @@ test('signup return, deposit handoff, one-time reveal and first request', async 
   expect(account.attempts).toBe(1);
   expect(page.url()).not.toContain(secret);
   await expect(page.locator('.amp-block').getByText(secret, { exact: true })).toBeVisible();
+  await page.getByText('Full setup guide', { exact: true }).click();
+  await expect(page.getByText('Setup guide', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByText('Waiting for your first request')).toBeVisible();
   account.connected = true;
   await expect(page.getByText('Connected. Your first request arrived.')).toBeVisible();
   await page.getByText('See my usage').click();

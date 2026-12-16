@@ -60,11 +60,13 @@ export default function AiApiPriceTable({
   rate,
   freeRequestsPerDay,
   capReached,
+  capped,
 }: {
   models: AiApiModel[];
   rate: number;
   freeRequestsPerDay?: number;
   capReached?: boolean;
+  capped: boolean;
 }) {
   const { paid, free } = catalogForPage(models);
   const [selected, setSelected] = useState<AiApiModelTab>('paid');
@@ -159,7 +161,15 @@ export default function AiApiPriceTable({
                   <PriceChevron open={open} />
                 </View>
               </Pressable>
-              {open ? <AiApiModelDetails desktop model={model} rate={isFree ? 0 : rate} /> : null}
+              {open ? (
+                <AiApiModelDetails
+                  desktop
+                  capped={capped}
+                  dailyLimit={freeRequestsPerDay}
+                  model={model}
+                  rate={isFree ? 0 : rate}
+                />
+              ) : null}
             </View>
           );
         })}

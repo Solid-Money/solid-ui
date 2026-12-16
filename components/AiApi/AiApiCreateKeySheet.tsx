@@ -186,6 +186,11 @@ const CreateKeyBody = ({
         </View>
       </View>
 
+      {needsFunds ? (
+        <Pressable accessibilityRole="button" onPress={onRefresh} className="self-start py-2">
+          <Text className="font-medium text-brand">Refresh balance</Text>
+        </Pressable>
+      ) : null}
       {networkPricing ? (
         <Text className="text-[13px] leading-[18px] text-white/70">
           This key accepts current prices. If a model gets more expensive, requests to it stop. Free
