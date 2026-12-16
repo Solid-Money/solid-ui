@@ -16,6 +16,22 @@ import { SwapAssetWithBalance } from '@/lib/types/lifi-swap';
 
 /** The stock tokens on Base, last in "You get" (AAPLc…). */
 const STOCKS = STOCK_VAULTS.map(stock => stock.stockToken.symbol);
+const NETWORK_CRYPTO = [
+  'ETH',
+  'WETH',
+  'cbBTC',
+  'WBTC',
+  'AAVE',
+  'ENA',
+  'SOL',
+  'UNI',
+  'BNB',
+  'ARB',
+  'NEAR',
+  'PAXG',
+  'WLD',
+  'ZEC',
+];
 const FUSE = 122;
 const BASE = 8453;
 const ETHEREUM = 1;
@@ -186,12 +202,46 @@ describe('You get', () => {
     asset('soETH', FUSE),
     asset('FUSE', BASE),
     asset('soUSD', ETHEREUM),
-    asset('ETH', ETHEREUM, 0, { address: zeroAddress }),
+    asset('ETH', ARBITRUM, 0, { address: zeroAddress }),
     asset('USDC', ARBITRUM),
     asset('VOLT', FUSE),
   ];
   const all = [...listed, ...unlisted];
   const offered = getAssetRows;
+
+  it('prefers Mainnet ETH for Mainnet USDC and respects network-specific routes', () => {
+    const from = find('USDC', ETHEREUM);
+    const eth = find('ETH', ETHEREUM);
+    const baseEth = find('ETH', BASE);
+    const row = (reachable: Set<string> | null) =>
+      offered(all, { from, reachable }).find(item => item.key === 'ETH');
+    expect(row(null)?.members).toEqual([eth, baseEth, find('ETH', BSC)]);
+    expect(row(new Set([key(baseEth)]))?.members).toEqual([baseEth]);
+  });
+
+  it.each([
+    [ETHEREUM, ['WETH', 'WBTC', 'cbBTC', 'AAVE', 'UNI', 'ARB', 'ENA', 'NEAR', 'PAXG', 'WLD']],
+    [BSC, ['BNB', 'ETH', 'WBTC', 'AAVE', 'UNI', 'NEAR', 'SOL', 'ZEC']],
+    [BASE, ['EURe']],
+  ] as const)(
+    'offers the verified USDC pairs on chain %i in both directions',
+    (chainId, symbols) => {
+      const usdc = find('USDC', chainId);
+      for (const symbol of symbols) {
+        const token = find(symbol, chainId);
+        expect(token).toBeDefined();
+        const held = { ...token, balanceRaw: 1n };
+        expect(payAssetRows([held])[0]?.asset).toBe(held);
+        for (const [from, to] of [
+          [usdc, token],
+          [token, usdc],
+        ]) {
+          const rows = offered(all, { from, reachable: new Set([key(to)]) });
+          expect(rows.find(row => row.key === to.symbol)?.asset).toBe(to);
+        }
+      }
+    },
+  );
 
   it('lists only what the paying coin can become, nothing off the swap list', () => {
     const from = find('USDC', FUSE);
@@ -200,18 +250,12 @@ describe('You get', () => {
       'USDC',
       'USDT',
       'EURC',
+      'EURe',
       'USD Yield',
       'FUSE Yield',
       'FUSE',
       'WFUSE',
-      'ETH',
-      'WETH',
-      'cbBTC',
-      'WBTC',
-      'AAVE',
-      'ENA',
-      'SOL',
-      'UNI',
+      ...NETWORK_CRYPTO,
       ...STOCKS,
     ]);
     expect(rows.find(row => row.key === 'EURC')).toMatchObject({
@@ -245,17 +289,11 @@ describe('You get', () => {
       'USDC',
       'USDT',
       'EURC',
+      'EURe',
       'FUSE Yield',
       'FUSE',
       'WFUSE',
-      'ETH',
-      'WETH',
-      'cbBTC',
-      'WBTC',
-      'AAVE',
-      'ENA',
-      'SOL',
-      'UNI',
+      ...NETWORK_CRYPTO,
       ...STOCKS,
     ]);
     const [usdc, , eurc] = rows;
@@ -274,17 +312,7 @@ describe('You get', () => {
   it('offers WFUSE and the other networks’ coins for FUSE', () => {
     const from = find('FUSE', FUSE);
     const crypto = offered(all, { from, reachable: null }).filter(row => row.category === 'crypto');
-    expect(keys(crypto)).toEqual([
-      'WFUSE',
-      'ETH',
-      'WETH',
-      'cbBTC',
-      'WBTC',
-      'AAVE',
-      'ENA',
-      'SOL',
-      'UNI',
-    ]);
+    expect(keys(crypto)).toEqual(['WFUSE', ...NETWORK_CRYPTO]);
   });
 
   // The flow hands FUSE to WFUSE to the old wrap form when "You get" is the
@@ -301,18 +329,12 @@ describe('You get', () => {
       'USDC',
       'USDT',
       'EURC',
+      'EURe',
       'USD Yield',
       'FUSE Yield',
       'FUSE',
       'WFUSE',
-      'ETH',
-      'WETH',
-      'cbBTC',
-      'WBTC',
-      'AAVE',
-      'ENA',
-      'SOL',
-      'UNI',
+      ...NETWORK_CRYPTO,
       ...STOCKS,
     ]);
     const [usdc, usdt, eurc] = rows;
@@ -330,8 +352,9 @@ describe('You get', () => {
       find('USDC', BSC),
       find('USDT', FUSE),
       find('EURC', BASE),
+      find('EURe', BASE),
     ]);
-    expect(rows.find(row => row.key === 'ETH')?.asset).toBe(find('ETH', BASE));
+    expect(rows.find(row => row.key === 'ETH')?.asset).toBe(find('ETH', BSC));
   });
 
   it('keeps to the backend’s routes off Fuse once it has them, and offers Fuse whatever they say', () => {
