@@ -45,19 +45,28 @@ function pointsPhrase(value: number): string {
   return `${value} ${value === 1 ? 'point' : 'points'}`;
 }
 
+/** The card-balance rate until the config is read, or when an older backend leaves it out. */
+export const DEFAULT_CARD_BALANCE_POINTS_PER_HOUR = 1;
+
 /**
  * Holding points, in words, at the configured rates: savings at the holding multiplier, the card
- * balance at its own rate. The shipped rate (1 per $1 per hour) until the config is read.
+ * balance at its own rate, each only while it is switched on. The shipped rate (1 per $1 per hour)
+ * until the config is read.
  */
 export function holdPointsCopy(points?: PointsEarningConfig): string {
+  const savingsOn = points?.holdingFundsEnabled !== false;
+  const cardOn = points?.cardBalanceEnabled !== false;
   const savings = points?.holdingFundsMultiplier ?? 1;
-  const card = points?.cardBalancePointsPerDollarPerHour ?? savings;
-  if (points?.cardBalanceEnabled === false) {
-    return `Every $1 in your savings vaults earns ${pointsPhrase(savings)} every hour.`;
+  const card = points?.cardBalancePointsPerDollarPerHour ?? DEFAULT_CARD_BALANCE_POINTS_PER_HOUR;
+  if (savingsOn && cardOn) {
+    return savings === card
+      ? `All your balances count. Every $1 in your savings vaults or card earns ${pointsPhrase(savings)} every hour.`
+      : `All your balances count. Every $1 in your savings vaults earns ${pointsPhrase(savings)} every hour, and every $1 on your card ${pointsPhrase(card)}.`;
   }
-  return savings === card
-    ? `All your balances count. Every $1 in your savings vaults or card earns ${pointsPhrase(savings)} every hour.`
-    : `All your balances count. Every $1 in your savings vaults earns ${pointsPhrase(savings)} every hour, and every $1 on your card ${pointsPhrase(card)}.`;
+  if (savingsOn)
+    return `Every $1 in your savings vaults earns ${pointsPhrase(savings)} every hour.`;
+  if (cardOn) return `Every $1 on your card earns ${pointsPhrase(card)} every hour.`;
+  return 'Holding points are paused.';
 }
 
 /** Spend and swap points, in words, at the configured rates. */

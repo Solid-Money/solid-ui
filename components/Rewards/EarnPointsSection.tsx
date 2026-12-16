@@ -3,7 +3,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { useDimension } from '@/hooks/useDimension';
 import { useRewardsConfig } from '@/hooks/useRewards';
-import { holdingVaultsTooltip } from '@/lib/rewardsPoints';
+import { DEFAULT_CARD_BALANCE_POINTS_PER_HOUR, holdingVaultsTooltip } from '@/lib/rewardsPoints';
 
 import RewardBenefit from './RewardBenefit';
 
@@ -13,7 +13,6 @@ const CARD_BALANCE_TOOLTIP =
   'Points accrue every hour on the balance available on your card, on top of the points you earn when you spend it';
 
 // Default when the backend has not sent a rate yet: 1 point per $1 per hour.
-const DEFAULT_CARD_BALANCE_POINTS_PER_HOUR = 1;
 
 interface EarningMethod {
   icon: string;

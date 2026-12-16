@@ -144,6 +144,9 @@ const RegularWithdrawForm = () => {
   );
 
   const isSoFuse = selectedToken?.contractTickerSymbol?.toLowerCase() === 'sofuse';
+  // soFUSE held on Base counts toward the FUSE balance, but its withdrawal queue isn't in this
+  // version of the app. The Fuse queue only takes the Safe's Fuse shares, so it is not offered here.
+  const isSoFuseOnBase = isSoFuse && selectedToken?.chainId === base.id;
   const isSoEth = selectedToken?.contractTickerSymbol?.toLowerCase() === 'soeth';
   // soEURC withdraws in one step on Base, like soFUSE on Fuse, and is shown in EUR.
   // The new Base deployments report the share's on-chain symbol as soEUR.
@@ -192,7 +195,7 @@ const RegularWithdrawForm = () => {
   // soETH balance of 0.361164894291325699 becomes 0.3611648942913257, and
   // withdrawing that reverts because it is more than the Safe holds.
   const { balanceWei, balanceDecimals } = useMemo(() => {
-    if (isSoFuse) {
+    if (isSoFuse && !isSoFuseOnBase) {
       return { balanceWei: soFuseBalanceWei ?? 0n, balanceDecimals: 18 };
     }
     // soETH on Fuse reads the Fuse vault; on Ethereum or Base, the selected token's own balance.
@@ -216,6 +219,7 @@ const RegularWithdrawForm = () => {
     };
   }, [
     isSoFuse,
+    isSoFuseOnBase,
     isSoEth,
     selectedToken,
     balance,
@@ -772,7 +776,13 @@ const RegularWithdrawForm = () => {
         <TierBalanceOutflowNotice warning={tierBalanceWarning} />
         <Text className="text-base font-medium opacity-70">Actions</Text>
         <TokenDetails>
-          {isSoFuse ? (
+          {isSoFuseOnBase ? (
+            <View className="px-5 py-6 md:p-5">
+              <Text className="text-base text-muted-foreground">
+                Withdrawing soFUSE held on Base isn&apos;t available in this version of the app.
+              </Text>
+            </View>
+          ) : isSoFuse ? (
             <View className="px-5 py-6 md:p-5">
               <View className="mb-4 flex-row items-center justify-between">
                 <View className="flex-row items-center gap-2">

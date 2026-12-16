@@ -482,8 +482,9 @@ export const ADDRESSES: Addresses = {
     soEurcBoringQueue: isProduction
       ? '0x2bb79C2f37Ec9A4d907832Bf0607dCAE0651d147'
       : '0x60fCf867453aE1D2C3F8F400E44A0d5F9698B693',
-    soFuseVault: (process.env.EXPO_PUBLIC_BASE_SOFUSE_VAULT_ADDRESS ?? ZERO_ADDRESS) as Address,
-    soFuseAccountant: (process.env.EXPO_PUBLIC_BASE_SOFUSE_ACCOUNTANT_ADDRESS ??
+    // `||`, not `??`: an empty value (as .env.example leaves it) means no deployment.
+    soFuseVault: (process.env.EXPO_PUBLIC_BASE_SOFUSE_VAULT_ADDRESS || ZERO_ADDRESS) as Address,
+    soFuseAccountant: (process.env.EXPO_PUBLIC_BASE_SOFUSE_ACCOUNTANT_ADDRESS ||
       ZERO_ADDRESS) as Address,
   },
 };
