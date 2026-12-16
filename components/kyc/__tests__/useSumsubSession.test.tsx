@@ -258,6 +258,41 @@ describe('when the widget reports a completed check', () => {
       act(() => tree.unmount());
     });
 
+    it('lets only the latest of two overlapping completions tell the user and route', async () => {
+      const respondFirst = deferStatus();
+      const respondSecond = deferStatus();
+      const { handle, tree } = await mount();
+
+      // A second completion (a status poll already in flight, say) starts
+      // while the first one's read is pending, and the user stays put.
+      await act(async () => {
+        handle.current!.onVerificationComplete();
+      });
+      await act(async () => {
+        handle.current!.onVerificationComplete();
+      });
+
+      await act(async () => {
+        respondFirst(KycStatus.APPROVED);
+      });
+
+      // The superseded completion shows nothing and moves no one.
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+      expect(Toast.show).not.toHaveBeenCalled();
+
+      await act(async () => {
+        respondSecond(KycStatus.UNDER_REVIEW);
+      });
+
+      expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+      expect(mockRouter.replace).toHaveBeenCalledWith('/card/pending');
+      expect(Toast.show).toHaveBeenCalledTimes(1);
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ text1: 'Verification submitted' }),
+      );
+      act(() => tree.unmount());
+    });
+
     it('does not navigate once the hand-off has lost focus', async () => {
       // Focus is the hand-off being on screen; its cleanup is the blur.
       jest

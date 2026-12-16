@@ -427,14 +427,15 @@ export function useSumsubSession() {
      * status was being read. Then show nothing on whatever page they are on,
      * and only keep where this hand-off would have sent them, so Continue and
      * the focus retry still have it. A hand-off started since (a new session,
-     * or another completion) is never touched.
+     * or another completion) is never touched: only the latest completion
+     * tells the user or routes, so two overlapping ones cannot both do so.
      */
     const finish = async (
       kycStatus: KycStatus,
       toast: Parameters<typeof Toast.show>[0],
       outcome?: KycHandoffOutcome,
     ) => {
-      if (handoffVisitRef.current === visit) {
+      if (handoffVisitRef.current === visit && handoffIdRef.current === handoff) {
         Toast.show(toast);
         await redirectBasedOnKycStatus(kycStatus, outcome);
         return;
