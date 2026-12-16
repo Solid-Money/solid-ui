@@ -472,7 +472,9 @@ export default function AiApiDesktop({
               <Text className={description}>
                 {free.length} free models.{' '}
                 {rate
-                  ? percent + ' back on paid usage up to your monthly cap.'
+                  ? percent +
+                    ' back on paid usage' +
+                    (offer.cashbackMonthlyCapUsd > 0 ? ' up to your monthly cap.' : '.')
                   : 'No subscription.'}
               </Text>
               {cta}
