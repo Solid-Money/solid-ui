@@ -3,13 +3,12 @@ import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDownUp, ArrowLeftRight, ChevronRight } from 'lucide-react-native';
-import { type Address, formatEther, formatUnits, parseEther, parseUnits } from 'viem';
+import { type Address, formatUnits, parseEther, parseUnits } from 'viem';
 import { base, fuse } from 'viem/chains';
 import { useBalance } from 'wagmi';
 
 import Max from '@/components/Max';
 import ResponsiveModal, { ModalState } from '@/components/ResponsiveModal';
-import SlotTrigger from '@/components/SlotTrigger';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { BRIDGE_TOKENS } from '@/constants/bridge';
@@ -30,7 +29,8 @@ import {
   type SoFuseChainId,
 } from '@/lib/soFuseBase';
 import { Status } from '@/lib/types';
-import { cn, formatNumber } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { formatTokenUnits } from '@/lib/utils/tokenUnits';
 
 const OPEN_STATE: ModalState = { name: 'sofuse-bridge', number: 1 };
 const CLOSE_STATE: ModalState = { name: 'close', number: 0 };
@@ -49,11 +49,22 @@ const parseShares = (value: string): bigint | undefined => {
   }
 };
 
+/**
+ * An 18-decimal amount rounded to `digits` places, in bigint (never through a float). A positive
+ * amount too small to show reads as "<0.0…1" rather than 0.
+ */
+const formatWei = (wei: bigint, digits: number, minimumFractionDigits = 0) => {
+  const text = formatTokenUnits({ raw: wei, decimals: 18 }, digits, minimumFractionDigits);
+  return wei > 0n && /^[0.,]+$/.test(text) ? `<0.${'0'.repeat(digits - 1)}1` : text;
+};
+
+/** soFUSE for display: four places, as the rest of the sheet shows it. */
+const formatShares = (wei: bigint, digits = 4) => formatWei(wei, digits, 2);
+
 /** A short native amount for the fee line: enough digits that a small ETH fee never reads 0. */
 const formatFee = (fee: bigint, symbol: string) => {
-  const value = Number(formatEther(fee));
-  const digits = value >= 1 ? 2 : value >= 0.001 ? 5 : 8;
-  return `${value.toFixed(digits).replace(/\.?0+$/, '')} ${symbol}`;
+  const digits = fee >= 10n ** 18n ? 2 : fee >= 10n ** 15n ? 5 : 8;
+  return `${formatWei(fee, digits)} ${symbol}`;
 };
 
 const fuseReserve = (() => {
@@ -104,17 +115,25 @@ const DetailRow = ({ label, value }: { label: string; value: React.ReactNode }) 
 const SoFuseBridgeForm = ({ onClose }: { onClose: () => void }) => {
   const { user } = useUser();
   const safe = user?.safeAddress as Address | undefined;
-  const { data: fuseShares } = useSoFuseVaultBalance(safe as Address);
-  const { data: baseShares } = useSoFuseBaseVaultBalance(safe as Address);
+  const { data: fuseShares, isError: isFuseSharesError } = useSoFuseVaultBalance(safe as Address);
+  const { data: baseShares, isError: isBaseSharesError } = useSoFuseBaseVaultBalance(
+    safe as Address,
+  );
   const [from, setFrom] = useState<SoFuseChainId | undefined>();
   const [amount, setAmount] = useState('');
   const { bridgeSoFuse, status, delivery, reset } = useBridgeSoFuse();
 
-  // Open on the chain that holds the shares, once both balances are read.
+  // Open on the chain that holds the shares, once both balances are read (one that cannot be
+  // read counts as none, so the form never waits forever). Set once: after that only the user's
+  // switch changes it, so a balance that loads late (or refreshes mid-move) can never turn the
+  // direction of a move already submitted.
   useEffect(() => {
-    if (from !== undefined || fuseShares === undefined || baseShares === undefined) return;
-    setFrom(pickSoFuseBridgeSource(fuseShares, baseShares));
-  }, [from, fuseShares, baseShares]);
+    if (from !== undefined) return;
+    const fuseRead = fuseShares ?? (isFuseSharesError ? 0n : undefined);
+    const baseRead = baseShares ?? (isBaseSharesError ? 0n : undefined);
+    if (fuseRead === undefined || baseRead === undefined) return;
+    setFrom(pickSoFuseBridgeSource(fuseRead, baseRead));
+  }, [from, fuseShares, baseShares, isFuseSharesError, isBaseSharesError]);
 
   const source = from ?? fuse.id;
   const route = getSoFuseBridgeRoute(source);
@@ -143,15 +162,22 @@ const SoFuseBridgeForm = ({ onClose }: { onClose: () => void }) => {
         : shares <= 0n
           ? 'Amount must be greater than 0'
           : shares > sourceShares
-            ? `You have ${formatNumber(Number(formatUnits(sourceShares, SOFUSE_DECIMALS)), 4)} soFUSE on ${route.fromChain.name}`
+            ? `You have ${formatShares(sourceShares)} soFUSE on ${route.fromChain.name}`
             : undefined;
   const feeShort =
     fee.data !== undefined &&
     nativeBalance !== undefined &&
     !coversBridgeFee(nativeBalance.value, fee.data, reserve);
   const isPending = status === Status.PENDING;
+  // Not before the direction is set: until then the form only shows Fuse as a placeholder.
   const canSubmit =
-    !!shares && shares > 0n && !amountError && !feeShort && fee.data !== undefined && !isPending;
+    from !== undefined &&
+    !!shares &&
+    shares > 0n &&
+    !amountError &&
+    !feeShort &&
+    fee.data !== undefined &&
+    !isPending;
 
   const buttonText = isPending
     ? 'Moving…'
@@ -172,9 +198,9 @@ const SoFuseBridgeForm = ({ onClose }: { onClose: () => void }) => {
   };
 
   const onSubmit = async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || from === undefined) return;
     try {
-      await bridgeSoFuse(source, amount.trim());
+      await bridgeSoFuse(from, amount.trim());
     } catch (error) {
       if (String(error).includes('cancelled')) return;
       void showFailureSheet(error, {
@@ -215,14 +241,14 @@ const SoFuseBridgeForm = ({ onClose }: { onClose: () => void }) => {
         <ChainCard
           label="From"
           chainId={source}
-          detail={`${formatNumber(Number(formatUnits(sourceShares, SOFUSE_DECIMALS)), 4)} soFUSE`}
+          detail={from === undefined ? undefined : `${formatShares(sourceShares)} soFUSE`}
         />
         <View className="items-center">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Switch direction"
             onPress={onSwap}
-            disabled={isPending}
+            disabled={isPending || from === undefined}
             className="h-10 w-10 items-center justify-center rounded-full bg-[#303030] active:opacity-80"
           >
             <ArrowDownUp size={18} color="white" />
@@ -286,55 +312,57 @@ const SoFuseBridgeForm = ({ onClose }: { onClose: () => void }) => {
 };
 
 /**
- * Moving soFUSE between Fuse and Base, from the FUSE Yield page. Opened from {@link
- * SoFuseBridgeRow}, or any trigger passed in.
+ * Moving soFUSE between Fuse and Base, from the FUSE Yield page. Controlled, and rendered by the
+ * page outside its funded view: moving every share empties both balances for a moment (the source
+ * refreshes before the destination), and the sheet showing that move must stay open through it.
+ * Opened from {@link SoFuseBridgeRow}.
  */
-export const SoFuseBridgeModal = ({ trigger }: { trigger: React.ReactNode }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  // A fresh form each time it opens: a finished move never shows on the next open.
-  const [session, setSession] = useState(0);
-
+export const SoFuseBridgeModal = ({
+  isOpen,
+  onOpenChange,
+}: {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+}) => {
+  if (!isSoFuseBaseConfigured) return null;
   return (
-    <>
-      <SlotTrigger
-        onPress={() => {
-          track(TRACKING_EVENTS.SOFUSE_BRIDGE_OPENED, { source: 'yield_product' });
-          setSession(value => value + 1);
-          setIsOpen(true);
-        }}
-      >
-        {trigger}
-      </SlotTrigger>
-      <ResponsiveModal
-        currentModal={OPEN_STATE}
-        previousModal={CLOSE_STATE}
-        isOpen={isOpen}
-        onOpenChange={setIsOpen}
-        trigger={null}
-        title="Move soFUSE"
-        contentKey="sofuse-bridge"
-        contentClassName="md:max-w-md"
-        shouldAnimate={false}
-      >
-        {isOpen ? <SoFuseBridgeForm key={session} onClose={() => setIsOpen(false)} /> : null}
-      </ResponsiveModal>
-    </>
+    <ResponsiveModal
+      currentModal={OPEN_STATE}
+      previousModal={CLOSE_STATE}
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      trigger={null}
+      title="Move soFUSE"
+      contentKey="sofuse-bridge"
+      contentClassName="md:max-w-md"
+      shouldAnimate={false}
+    >
+      {/* Mounted only while open: a finished move never shows on the next open. */}
+      {isOpen ? <SoFuseBridgeForm onClose={() => onOpenChange(false)} /> : null}
+    </ResponsiveModal>
   );
 };
 
 /**
  * The FUSE Yield page's row into {@link SoFuseBridgeModal}: shown only in a build with Base
- * soFUSE, to someone holding soFUSE on either chain.
+ * soFUSE, to someone holding soFUSE on either chain. Only this trigger hides when both balances
+ * are zero; the sheet itself is the page's, so an open one stays.
  */
-export const SoFuseBridgeRow = ({ className }: { className?: string }) => {
+export const SoFuseBridgeRow = ({
+  onPress,
+  className,
+}: {
+  onPress: () => void;
+  className?: string;
+}) => {
   const { user } = useUser();
   const safe = user?.safeAddress as Address;
   const { data: fuseShares } = useSoFuseVaultBalance(safe);
   const { data: baseShares } = useSoFuseBaseVaultBalance(safe);
   const summary = useMemo(() => {
     const parts = [
-      fuseShares ? `${formatNumber(Number(formatUnits(fuseShares, 18)), 2)} on Fuse` : undefined,
-      baseShares ? `${formatNumber(Number(formatUnits(baseShares, 18)), 2)} on Base` : undefined,
+      fuseShares ? `${formatShares(fuseShares, 2)} on Fuse` : undefined,
+      baseShares ? `${formatShares(baseShares, 2)} on Base` : undefined,
     ].filter(Boolean);
     return parts.length ? `soFUSE ${parts.join(' · ')}` : undefined;
   }, [fuseShares, baseShares]);
@@ -342,31 +370,29 @@ export const SoFuseBridgeRow = ({ className }: { className?: string }) => {
   if (!isSoFuseBaseConfigured || (!fuseShares && !baseShares)) return null;
 
   return (
-    <SoFuseBridgeModal
-      trigger={
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Move soFUSE between Fuse and Base"
-          className={cn(
-            'mx-4 flex-row items-center gap-[14px] rounded-[20px] bg-[#1C1C1C] p-4 active:opacity-80',
-            className,
-          )}
-        >
-          <View className="h-10 w-10 items-center justify-center rounded-full bg-white/10">
-            <ArrowLeftRight size={20} strokeWidth={1.75} color="#ffffff" />
-          </View>
-          <View className="min-w-0 flex-1 gap-[2px]">
-            <Text className="text-[16px] font-semibold leading-[23px] text-white">
-              Move between Fuse and Base
-            </Text>
-            {summary ? (
-              <Text className="text-[14px] leading-5 text-white/60">{summary}</Text>
-            ) : null}
-          </View>
-          <ChevronRight size={16} strokeWidth={1.6} color="rgba(255,255,255,0.35)" />
-        </Pressable>
-      }
-    />
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Move soFUSE between Fuse and Base"
+      onPress={() => {
+        track(TRACKING_EVENTS.SOFUSE_BRIDGE_OPENED, { source: 'yield_product' });
+        onPress();
+      }}
+      className={cn(
+        'mx-4 flex-row items-center gap-[14px] rounded-[20px] bg-[#1C1C1C] p-4 active:opacity-80',
+        className,
+      )}
+    >
+      <View className="h-10 w-10 items-center justify-center rounded-full bg-white/10">
+        <ArrowLeftRight size={20} strokeWidth={1.75} color="#ffffff" />
+      </View>
+      <View className="min-w-0 flex-1 gap-[2px]">
+        <Text className="text-[16px] font-semibold leading-[23px] text-white">
+          Move between Fuse and Base
+        </Text>
+        {summary ? <Text className="text-[14px] leading-5 text-white/60">{summary}</Text> : null}
+      </View>
+      <ChevronRight size={16} strokeWidth={1.6} color="rgba(255,255,255,0.35)" />
+    </Pressable>
   );
 };
 

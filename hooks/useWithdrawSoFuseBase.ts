@@ -14,6 +14,7 @@ import {
   SOFUSE_DECIMALS,
 } from '@/lib/soFuseBase';
 import { Status, TransactionType } from '@/lib/types';
+import { selectedRewardsUserId, useRewardsUpgradeStore } from '@/store/useRewardsUpgradeStore';
 
 import useUser from './useUser';
 
@@ -37,6 +38,17 @@ const useWithdrawSoFuseBase = (): WithdrawSoFuseBaseResult => {
 
   const withdrawSoFuseBase = useCallback(
     async (amount: string) => {
+      // The account this withdrawal is for. The activity helpers file under whichever account is
+      // selected when they run, so a switch before broadcast stops the withdrawal (see below).
+      const accountSession = useRewardsUpgradeStore.getState().session;
+      const assertAccount = async () => {
+        if (
+          !user?.userId ||
+          selectedRewardsUserId() !== user.userId ||
+          useRewardsUpgradeStore.getState().session !== accountSession
+        )
+          throw new Error('Account changed. Reopen the withdrawal for the selected account.');
+      };
       try {
         // Inside the try, so an amount that does not parse ends in the same error state and
         // Sentry report as any other failure.
@@ -71,6 +83,9 @@ const useWithdrawSoFuseBase = (): WithdrawSoFuseBaseResult => {
               'Withdraw soFUSE failed',
               base,
               onUserOpHash,
+              // Checked right before signing: the activity is created on broadcast, under the
+              // account selected then, so it must still be the one whose Safe this is.
+              assertAccount,
             ),
         );
 

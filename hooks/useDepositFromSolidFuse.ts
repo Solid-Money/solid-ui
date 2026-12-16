@@ -176,6 +176,8 @@ const useDepositFromSolidFuse = (
         getSoFuseMinimumMint(amountWei, rate),
       );
 
+      // Again after the rate read: createActivity files under whichever account is selected now.
+      await assertAccount();
       trackingId = await createActivity({
         title: 'Deposit FUSE',
         amount,
@@ -184,6 +186,8 @@ const useDepositFromSolidFuse = (
         fromAddress: safeAddress,
         toAddress: ADDRESSES.base.soFuseVault,
         type: TransactionType.DEPOSIT,
+        // FUSE in, soFUSE out: a savings deposit, though its symbol is the coin's.
+        metadata: { destinationType: 'PROTOCOL' },
       });
 
       const smartAccountClient = await safeAA(base, user!.suborgId, user!.signWith);
@@ -238,8 +242,10 @@ const useDepositFromSolidFuse = (
       console.error(error);
       // Sent, and only the confirmation could not be read (a timeout, a lost connection): the
       // deposit has most likely landed. Not a failure, or the user deposits again. The activity
-      // keeps its user operation hash and stays processing; the form shows it as submitted.
-      // executeTransactions throws BASE_DEPOSIT_REVERTED only for a confirmed revert.
+      // stays pending with its user operation hash, and the backend's transaction monitor
+      // finalizes it from that hash (it watches pending rows with a userOpHash on Base); the
+      // form shows it as submitted. executeTransactions throws BASE_DEPOSIT_REVERTED only for a
+      // confirmed revert.
       if (trackingId && sentUserOpHash && error?.message !== BASE_DEPOSIT_REVERTED) {
         captureDepositError(error, { ...ctx, depositStatus });
         setDepositStatus({ status: Status.SUCCESS, message: 'Deposit sent, confirming' });

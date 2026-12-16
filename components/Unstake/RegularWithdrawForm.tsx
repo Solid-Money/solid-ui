@@ -169,8 +169,18 @@ const RegularWithdrawForm = () => {
   const isSoEthOnBaseUnavailable =
     isSoEthOnBase && !isSoEthBaseConfigured && session?.vault !== 'ETH';
   const soEthWithdrawChain = SOETH_WITHDRAW_CHAINS[mainnet.id];
+  // soFUSE on Base is estimated at the Base accountant, which its queue pays out at.
   const { data: exchangeRate } = useVaultExchangeRate(
-    stockVault?.ticker ?? (isSoFuse ? 'FUSE' : isSoEth ? 'ETH' : isSoEurc ? 'EUR' : 'USDC'),
+    stockVault?.ticker ??
+      (isSoFuse
+        ? isSoFuseOnBase
+          ? 'FUSE_BASE'
+          : 'FUSE'
+        : isSoEth
+          ? 'ETH'
+          : isSoEurc
+            ? 'EUR'
+            : 'USDC'),
   );
   const tokenType = selectedToken?.type || TokenType.ERC20;
   const isNative = tokenType === TokenType.NATIVE;

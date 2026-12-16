@@ -127,7 +127,6 @@ function DepositToVaultForm() {
   const { user } = useUser();
   const { isScreenMedium } = useDimension();
   const { vault, depositConfig, isVaultResolving } = useVaultDepositConfig();
-  const { data: vaultExchangeRate } = useVaultExchangeRate(vault.name);
   const {
     ethereumTokens,
     fuseTokens,
@@ -406,6 +405,8 @@ function DepositToVaultForm() {
   // itself. A connected wallet there would mint the shares to itself, so it is refused up front.
   const isFuseOnBase = isFuseVault && normalizedSelection.chainId === base.id;
   const isFuseEoaOnBase = isFuseOnBase && !depositFromSolid;
+  // The preview quotes the accountant the deposit mints at: on Base, the Base one.
+  const { data: vaultExchangeRate } = useVaultExchangeRate(isFuseOnBase ? 'FUSE_BASE' : vault.name);
   // Native FUSE is Fuse's own coin. 'FUSE' on Base is an ERC-20: no wrapping, no gas reserve.
   const isNativeFuse =
     isFuseVault &&

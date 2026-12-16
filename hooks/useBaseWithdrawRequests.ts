@@ -91,6 +91,15 @@ const isStockVaultQueue = (queue: Address) =>
   STOCK_VAULTS.some(stock => isAddressEqual(stock.boringQueue, queue));
 
 /**
+ * Whether a finished request on `queue` is told apart (solved or cancelled) from the queue's
+ * events: the stock vaults' queues and soFUSE's Base queue. None has a subgraph, and soFUSE's
+ * Base requests can be cancelled by the solver at their deadline, with no cancel activity.
+ */
+const readsQueueOutcome = (queue: Address) =>
+  isStockVaultQueue(queue) ||
+  (isSoFuseBaseConfigured && isAddressEqual(ADDRESSES.base.soFuseBoringQueue, queue));
+
+/**
  * The on-chain status of every Base withdraw request among `activities`, keyed
  * by {@link baseWithdrawRequestKey} (hash and queue). A request missing from the map
  * has not been read yet, or could not be.
@@ -142,9 +151,9 @@ export function useBaseWithdrawRequests(
             isAddressEqual(queue as Address, SOBTC_ADDRESSES.ethereum.boringQueue)
               ? mainnet.id
               : base.id,
-            // A stock vault's request has no cancel activity to tell a cancel from a solve:
-            // read how it ended from its queue's events.
-            { readOutcome: isStockVaultQueue(queue as Address) },
+            // A stock vault's or a Base soFUSE request may have no cancel activity to tell a
+            // cancel from a solve: read how it ended from its queue's events.
+            { readOutcome: readsQueueOutcome(queue as Address) },
           ),
         // Read again until final: a request still queued, or a stock vault's whose ending
         // could not be read yet, is polled like a pending one.
