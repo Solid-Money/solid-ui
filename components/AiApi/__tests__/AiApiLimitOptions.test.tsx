@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { AiApiLimitOptions } from '@/components/AiApi/AiApiPrimitives';
+jest.mock('@/lib/assets', () => ({ getAsset: (path: string) => ({ uri: path }) }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');

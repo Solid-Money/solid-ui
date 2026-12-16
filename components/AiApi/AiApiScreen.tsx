@@ -7,21 +7,29 @@ import PageLayout from '@/components/PageLayout';
 import { Button } from '@/components/ui/button';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
+import { DEPOSIT_MODAL, SWAP_MODAL } from '@/constants/modals';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useAiApiOverview } from '@/hooks/useAiApi';
+import { useDimension } from '@/hooks/useDimension';
 import { track } from '@/lib/analytics';
+import { RewardsTier } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { useSwapState } from '@/store/swapStore';
 import { useAiApiRevealStore } from '@/store/useAiApiRevealStore';
+import { useDepositStore } from '@/store/useDepositStore';
+import { useTierUpgradeStore } from '@/store/useTierUpgradeStore';
 import { useUserStore } from '@/store/useUserStore';
 
 import AiApiCreateKeySheet from './AiApiCreateKeySheet';
 import AiApiDashboard from './AiApiDashboard';
+import AiApiDesktop from './AiApiDesktop';
 import AiApiFundModal from './AiApiFundModal';
 import AiApiHeader, { AiApiInfoButton } from './AiApiHeader';
 import AiApiIntro, { AiApiIntroFooter } from './AiApiIntro';
 import AiApiKeySheet, { type AiApiKeySheetView } from './AiApiKeySheet';
 import { AiApiModelsSheet } from './AiApiModels';
+import { fundingShortfall, remainingDiscountedSpend } from './aiApiPage';
 
 import type { AiApiKey, AiApiOverview } from '@/lib/types/ai-api';
 
@@ -57,6 +65,10 @@ const LoadingState = () => (
  * that screen clears when it closes.
  */
 export default function AiApiScreen() {
+  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
+
+  const [creator, setCreator] = useState<string | null>(null);
+  const isCreateOpen = !!creator && creator === userId;
   const {
     data: overview,
     isLoading,
@@ -64,11 +76,13 @@ export default function AiApiScreen() {
     refetch,
     isRefetching,
     isFetching,
-  } = useAiApiOverview();
+  } = useAiApiOverview({ waitingForDeposit: isCreateOpen });
+  const { isDesktop } = useDimension();
+  const username = useUserStore(state => state.users.find(user => user.selected)?.username);
+  const depositing = useDepositStore(state => state.currentModal.name !== DEPOSIT_MODAL.CLOSE.name);
+  const swapping = useSwapState(state => state.currentModal.name !== SWAP_MODAL.CLOSE.name);
   const reveal = useAiApiRevealStore(state => state.reveal);
-  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
-
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [returningFromFunding, setReturningFromFunding] = useState(false);
   /** "Add funds": send crypto from anywhere, or swap what is already in Solid. */
   const [isFundOpen, setIsFundOpen] = useState(false);
   const [isKeySheetOpen, setIsKeySheetOpen] = useState(false);
@@ -98,9 +112,14 @@ export default function AiApiScreen() {
   // A one-shot instruction like the rewards screen's `referral`: cleared once
   // acted on, so a refresh or remount doesn't open it again. A key that isn't
   // the user's opens nothing.
-  const { key: linkedKeyId, view: linkedView } = useLocalSearchParams<{
+  const {
+    key: linkedKeyId,
+    view: linkedView,
+    create,
+  } = useLocalSearchParams<{
     key?: string;
     view?: string;
+    create?: string;
   }>();
   const handledLink = useRef<string | null>(null);
 
@@ -130,9 +149,25 @@ export default function AiApiScreen() {
     router.setParams({ key: undefined, view: undefined });
   }, [linkedKeyId, linkedView, overview, isFetching]);
 
+  useEffect(() => {
+    if (create !== '1' || !overview || !userId || isFetching) return;
+    if (overview.available && !overview.keys.length && overview.maxKeys > 0) setCreator(userId);
+    router.setParams({ create: undefined });
+  }, [create, overview, userId, isFetching]);
+
+  // A funding choice can hand off to the address or swap sheet after it dismisses.
+  useEffect(() => {
+    if (!returningFromFunding || isFundOpen || depositing || swapping) return;
+    const timer = setTimeout(() => {
+      setReturningFromFunding(false);
+      void refetch();
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [returningFromFunding, isFundOpen, depositing, swapping, refetch]);
+
   const openCreate = () => {
     track(TRACKING_EVENTS.AI_API_GET_KEY_PRESSED, { key_count: overview?.keys.length ?? 0 });
-    setIsCreateOpen(true);
+    setCreator(userId ?? null);
   };
 
   const openSetup = () => {
@@ -140,22 +175,23 @@ export default function AiApiScreen() {
     router.push(path.AI_API_SETUP);
   };
 
-  const handleCreated = (secret: string, name: string) => {
+  const handleCreated = (secret: string, keyId: string) => {
     // `userId` is who pressed create. A key that comes back after the app
     // signed out or changed account is not shown to whoever is there now.
     const current = useUserStore.getState().users.find(user => user.selected)?.userId;
     if (!userId || current !== userId) return;
 
-    setIsCreateOpen(false);
+    setCreator(null);
     setIsIntroOpen(false);
-    reveal(secret, name, userId);
+    reveal(secret, keyId, userId);
     router.push(path.AI_API_KEY);
   };
 
   const hasKeys = !!overview?.keys.length;
   const canCreateKey = !!overview?.available && overview.keys.length < overview.maxKeys;
   const showsIntro = !!overview && !isLoading && !isError && (!hasKeys || isIntroOpen);
-  const showsIntroFooter = showsIntro && canCreateKey;
+  const showsIntroFooter = !isDesktop && showsIntro && canCreateKey;
+  const shortfall = overview ? fundingShortfall(overview.billing, overview.walletMinimumUsd) : null;
   let body;
   if (isLoading) {
     body = <LoadingState />;
@@ -183,17 +219,22 @@ export default function AiApiScreen() {
   } else {
     body = showsIntro ? (
       <AiApiIntro
-        cashbackRate={overview.cashbackRate}
+        cashbackRate={remainingDiscountedSpend(overview) === 0 ? 0 : overview.cashbackRate}
         cashbackTier={overview.cashbackTier}
         cashbackTiers={overview.cashbackTiers}
         cashbackMonthlyCapUsd={overview.cashbackMonthlyCapUsd}
         settlementDays={overview.cashbackSettlementDays}
         models={overview.models}
+        modelList={overview.modelList}
+        walletMinimumUsd={overview.walletMinimumUsd}
+        freeRequestsPerDay={overview.freeRequestsPerDay}
         billingTokens={overview.billing.billingTokens}
         onOpenSetup={openSetup}
       />
     ) : (
       <AiApiDashboard
+        desktop={isDesktop}
+        onUpgrade={() => useTierUpgradeStore.getState().open(RewardsTier.ULTRA)}
         overview={overview}
         canCreateKey={canCreateKey}
         onOpenKey={openKey}
@@ -211,57 +252,84 @@ export default function AiApiScreen() {
 
   const showsDashboard = hasKeys && !isIntroOpen;
 
+  const modals = overview ? (
+    <>
+      {showsIntroFooter ? (
+        <AiApiIntroFooter label={hasKeys ? 'New key' : 'Get API key'} onPress={openCreate} />
+      ) : null}
+      {isCreateOpen ? (
+        <AiApiCreateKeySheet
+          key={creator}
+          suspended={returningFromFunding}
+          shortfallUsd={shortfall}
+          onRefresh={() => refetch()}
+          onFund={() => {
+            track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED, { source: 'create_key' });
+            setReturningFromFunding(true);
+            setIsFundOpen(true);
+          }}
+          isOpen={isCreateOpen}
+          onOpenChange={open => {
+            if (!open) setCreator(null);
+          }}
+          limitOptions={overview.limitOptionsUsd}
+          maxLimitUsd={overview.maxMonthlyLimitUsd}
+          cashbackRate={remainingDiscountedSpend(overview) === 0 ? 0 : overview.cashbackRate}
+          networkPricing={overview.models.some(m => m.networkPricing)}
+          walletBalanceUsd={overview.billing.walletBalanceUsd}
+          billingTokens={overview.billing.billingTokens}
+          onCreated={handleCreated}
+        />
+      ) : null}
+      <AiApiKeySheet
+        isOpen={isKeySheetOpen}
+        onOpenChange={setIsKeySheetOpen}
+        view={keySheetView}
+        onViewChange={setKeySheetView}
+        apiKey={selectedKey}
+        limitOptions={overview.limitOptionsUsd}
+        maxLimitUsd={overview.maxMonthlyLimitUsd}
+        resetsAt={overview.month.resetsAt}
+        suggestedLimitUsd={suggestedLimitUsd}
+        onOpenSetupGuide={openSetup}
+      />
+      <AiApiModelsSheet
+        isOpen={isModelsOpen}
+        onOpenChange={setIsModelsOpen}
+        models={overview.models}
+        cashbackRate={remainingDiscountedSpend(overview) === 0 ? 0 : overview.cashbackRate}
+        cashbackTiers={overview.cashbackTiers}
+        cashbackMonthlyCapUsd={overview.cashbackMonthlyCapUsd}
+      />
+      <AiApiFundModal isOpen={isFundOpen} onOpenChange={setIsFundOpen} shortfallUsd={shortfall} />
+      {/* USDC on Base hands over to the Wallet's own address, in here. */}
+      <LazyDepositOptionModal trigger={null} />
+    </>
+  ) : null;
+  if (isDesktop && overview && !isError && !isLoading) {
+    return (
+      <View className="flex-1">
+        <AiApiDesktop
+          offer={overview}
+          billingTokens={overview.billing.billingTokens}
+          capReached={remainingDiscountedSpend(overview) === 0}
+          username={username}
+          onCreate={canCreateKey ? openCreate : undefined}
+          onSetup={openSetup}
+          dashboard={showsIntro ? undefined : body}
+          onShowIntro={() => setIsIntroOpen(true)}
+          onReturn={hasKeys && isIntroOpen ? () => setIsIntroOpen(false) : undefined}
+        />
+        {modals}
+      </View>
+    );
+  }
   return (
     <PageLayout
       desktopOnly
       onRefresh={() => refetch()}
       refreshing={isRefetching && !isLoading}
-      additionalContent={
-        overview ? (
-          <>
-            {showsIntroFooter ? (
-              <AiApiIntroFooter label={hasKeys ? 'New key' : 'Get API key'} onPress={openCreate} />
-            ) : null}
-            <AiApiCreateKeySheet
-              isOpen={isCreateOpen}
-              onOpenChange={setIsCreateOpen}
-              limitOptions={overview.limitOptionsUsd}
-              maxLimitUsd={overview.maxMonthlyLimitUsd}
-              cashbackRate={overview.cashbackRate}
-              walletBalanceUsd={overview.billing.walletBalanceUsd}
-              billingTokens={overview.billing.billingTokens}
-              onCreated={handleCreated}
-            />
-            <AiApiKeySheet
-              isOpen={isKeySheetOpen}
-              onOpenChange={setIsKeySheetOpen}
-              view={keySheetView}
-              onViewChange={setKeySheetView}
-              apiKey={selectedKey}
-              limitOptions={overview.limitOptionsUsd}
-              maxLimitUsd={overview.maxMonthlyLimitUsd}
-              resetsAt={overview.month.resetsAt}
-              suggestedLimitUsd={suggestedLimitUsd}
-              onOpenSetupGuide={openSetup}
-            />
-            <AiApiModelsSheet
-              isOpen={isModelsOpen}
-              onOpenChange={setIsModelsOpen}
-              models={overview.models}
-              cashbackRate={overview.cashbackRate}
-              cashbackTiers={overview.cashbackTiers}
-              cashbackMonthlyCapUsd={overview.cashbackMonthlyCapUsd}
-            />
-            <AiApiFundModal
-              isOpen={isFundOpen}
-              onOpenChange={setIsFundOpen}
-              shortfallUsd={overview.billing.walletShortfallUsd}
-            />
-            {/* USDC on Base hands over to the Wallet's own address, in here. */}
-            <LazyDepositOptionModal trigger={null} />
-          </>
-        ) : null
-      }
+      additionalContent={modals}
     >
       <View
         className={cn(

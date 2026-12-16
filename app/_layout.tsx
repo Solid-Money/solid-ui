@@ -545,6 +545,10 @@ function RootLayout() {
                             animation: 'none',
                           }}
                         />
+                        <Stack.Screen
+                          name="ai"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
                         {/* The public invite page an invite link opens. */}
                         <Stack.Screen
                           name="invite/[code]"
