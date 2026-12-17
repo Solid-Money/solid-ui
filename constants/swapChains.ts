@@ -139,6 +139,11 @@ export const SWAP_LIST: readonly SwapListing[] = [
   listed(bsc.id, '0x1ba42e5193dfa8b03d15dd1b86a3113bbbef8eeb', 'ZEC', 'crypto'),
   // The swap catalogue and Home preset use the deployed Fuse USD share in every build.
   listed(fuse.id, PRODUCTION_VAULT_ADDRESSES.fuse.vault, 'USD Yield', 'earn'),
+  // USD and EUR Yield on Base trade against USDC and EURC in pools LI.FI routes. Base soUSD is
+  // production's in every build: QA has none, so it isn't in QA's catalogue and stays off the
+  // pickers there. soEUR has a deployment in each, so it follows the build.
+  listed(base.id, PRODUCTION_VAULT_ADDRESSES.base.vault, 'USD Yield', 'earn'),
+  listed(base.id, ADDRESSES.base.soEurcVault, 'EUR Yield', 'earn'),
   listed(fuse.id, ADDRESSES.fuse.fuseVault, 'FUSE Yield', 'earn'),
   // Coinbase's tokenized stocks on Base (AAPLc…): what the stock vaults take, bought here
   // before a deposit. One row each, named by its symbol.

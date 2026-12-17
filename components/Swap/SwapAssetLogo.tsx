@@ -43,6 +43,7 @@ const PICKER_LOGOS: Record<string, AssetPath> = {
   WLD: 'images/wld.png',
   ZEC: 'images/zec.png',
   'USD Yield': 'images/sousd-4x.png',
+  'EUR Yield': 'images/eur-yield-4x.png',
   'FUSE Yield': 'images/sofuse-4x.png',
   // Stock tokens, keyed by their row (AAPLc).
   ...Object.fromEntries(

@@ -160,9 +160,11 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
   const { assets, isLoading } = useSwapAssets();
   const isListLoading = isLoading || (!isPay && reachable === undefined);
   const usdRate = useMaxAPY(VaultType.USDC);
+  const eurRate = useMaxAPY(VaultType.EUR);
   const fuseRate = useMaxAPY(VaultType.FUSE);
   const rates = new Map([
     ['USD Yield', usdRate],
+    ['EUR Yield', eurRate],
     ['FUSE Yield', fuseRate],
   ]);
   // Stocks are offered to those the stock vaults are; a stock already held can always be swapped.
