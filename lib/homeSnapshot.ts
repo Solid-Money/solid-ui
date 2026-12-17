@@ -52,7 +52,7 @@ export type HomeSnapshot = {
   balance: { amount: number; symbol: string };
   hasFunds: boolean;
   hasCard: boolean;
-  /** Whether the last draw used the grouped assets card. */
+  /** Whether the last draw used the Assets summary card. */
   assetsSummary?: boolean;
   /** The Assets rows as last drawn. */
   assets: HomeSnapshotAsset[];
@@ -173,9 +173,10 @@ const sanitizeAsset = (asset: HomeSnapshotAsset): HomeSnapshotAsset => ({
 export const saveHomeSnapshot = (input: HomeSnapshotInput): void => {
   if (!isFiniteNumber(input.balance.amount)) return;
   // Polls settle every few seconds with the same figures: write only what changed.
+  const assets = input.assetsSummary ? input.assets : input.assets.slice(0, MAX_ASSETS);
   const content = JSON.stringify({
     ...input,
-    assets: input.assets.slice(0, MAX_ASSETS).map(sanitizeAsset),
+    assets: assets.map(sanitizeAsset),
   });
   const now = Date.now();
   if (content === lastWrittenContent && now - lastWriteAt < REWRITE_UNCHANGED_AFTER_MS) return;

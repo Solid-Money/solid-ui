@@ -94,6 +94,14 @@ interface BalanceData {
   isLoading: boolean;
   isRefreshing: boolean;
   error: string | null;
+  /** The read failed and nothing is cached: every figure here is unknown, not zero. */
+  isUnavailable: boolean;
+  /**
+   * Chains whose token read failed on the last poll with no recent read carried over: their
+   * holdings are unknown, not the empty list they read. A chain in `failedChainIds` that still
+   * carries its last good read is not here.
+   */
+  unreadChainIds: number[];
   refresh: () => void;
   retry: () => void;
 }
@@ -200,11 +208,13 @@ const isUnderlyingPricedShare = (contractAddress: string): boolean =>
 /**
  * soEURC's `quoteRate`, which is a USD quote everywhere it is read: always 0.
  *
- * The EUR vault is never converted into a USD figure (see `lib/vaultCurrency.ts`),
- * and every consumer of `quoteRate` multiplies and sums it as dollars. Its EUR
- * value comes from the soEURC accountant instead (`useVaultExchangeRate('EUR')`).
- * TODO(soEURC): wallet and coin rows that print `balance × quoteRate` show $0 for
- * soEURC until they learn to show a EUR line.
+ * Kept at 0 on purpose: code that swaps or moves funds by value (tier-upgrade
+ * funding, card fund moves) reads `quoteRate`, and must not pick up soEURC. Its
+ * value comes from the soEURC accountant instead (`useVaultExchangeRate('EUR')`),
+ * in dollars at EURC's USD price where it is shown or totalled (`usePortfolio`,
+ * `components/Send/tokenFiatValue.ts`).
+ * TODO(soEURC): other wallet and coin rows that print `balance × quoteRate` show $0
+ * for soEURC until they value it the same way.
  */
 const soEURCQuoteRate = 0;
 
@@ -1247,6 +1257,10 @@ export const useBalances = (): BalanceData => {
     isLoading,
     isRefreshing: isRefetching,
     error: error?.message || null,
+    isUnavailable: !!error && data === undefined,
+    unreadChainIds: data
+      ? data.failedChainIds.filter(chainId => data.chainReadAt?.[chainId] === undefined)
+      : [],
     refresh: refetch,
     retry: refetch,
   };

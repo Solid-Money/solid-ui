@@ -1,104 +1,82 @@
 import { StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
+import { Image, type ImageProps } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 
 import { Text } from '@/components/ui/text';
 import { getAsset } from '@/lib/assets';
 
-// Rendered sizes of the pre-rendered glass oval artwork (the PNGs are 2×).
-const OVAL_WIDTH = 60;
-const OVAL_SPACE_WIDTH = 107;
-const OVAL_HEIGHT = 40;
-
 interface CardGlyphBadgeProps {
-  /** Last 4 digits of the card; when present the wider "space" oval is used and
-   *  the digits are drawn in its empty area. */
   last4?: string;
+  scale: number;
+  artwork: { source: ImageProps['source']; width: number; height: number };
 }
 
-const DotGlyph = () => (
-  <View style={styles.dotGroup}>
-    <View style={styles.dot} />
-    <View style={styles.dot} />
-    <View style={styles.dot} />
-    <View style={styles.dot} />
-  </View>
-);
+const CardGlyphBadge = ({ last4, scale, artwork }: CardGlyphBadgeProps) => {
+  // The pill sits 20 points in from the card body, inside the artwork's shadow.
+  const left = 44 * scale;
+  const bottom = 47 * scale;
+  const height = 40 * scale;
+  const radius = height / 2;
 
-/**
- * Glass glyph oval on the bottom-left of the VISA Platinum card. The original
- * pre-rendered artwork supplies the frosted texture and edge refraction at 50%
- * opacity, while the dots and optional last four digits remain fully opaque.
- */
-const CardGlyphBadge = ({ last4 }: CardGlyphBadgeProps) => {
   return (
-    <View style={styles.anchor} pointerEvents="none">
+    <View
+      pointerEvents="none"
+      style={[
+        styles.badge,
+        {
+          left,
+          bottom,
+          height,
+          borderRadius: radius,
+          width: (last4 ? 107 : 60) * scale,
+          paddingLeft: 15 * scale,
+          gap: 6 * scale,
+        },
+      ]}
+    >
+      {/* Blur the same patch of artwork under the pill on all three tiers. */}
+      <Image
+        source={artwork.source}
+        blurRadius={Math.max(1, Math.round(5 * scale))}
+        contentFit="contain"
+        style={{
+          position: 'absolute',
+          left: -left,
+          bottom: -bottom,
+          width: artwork.width,
+          height: artwork.height,
+        }}
+      />
+      <LinearGradient
+        colors={['rgba(255,255,255,0.13)', 'rgba(255,255,255,0.07)']}
+        style={[StyleSheet.absoluteFill, styles.rim, { borderRadius: radius }]}
+      />
+      <Image
+        source={getAsset('images/visa-platinum/mask-dots.svg')}
+        style={{ width: 31 * scale, height: 4 * scale }}
+      />
       {last4 ? (
-        <View style={styles.spaceOval}>
-          <Image
-            source={getAsset('images/card-oval-space.png')}
-            style={[StyleSheet.absoluteFill, styles.glassArtwork]}
-            contentFit="fill"
-          />
-          <DotGlyph />
-          <View style={styles.digitsSlot}>
-            <Text style={styles.digits}>{last4}</Text>
-          </View>
-        </View>
-      ) : (
-        <View style={styles.dotsOval}>
-          <Image
-            source={getAsset('images/card-oval.png')}
-            style={[StyleSheet.absoluteFill, styles.glassArtwork]}
-            contentFit="fill"
-          />
-          <DotGlyph />
-        </View>
-      )}
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={[styles.digits, { fontSize: 16 * scale, lineHeight: 18 * scale }]}
+        >
+          {last4}
+        </Text>
+      ) : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  // Figma puts the pill 5.2% of the card body's width from its left edge and 8.7%
-  // of its height up from the bottom. visa-platinum-card.png wraps that body in a
-  // baked-in shadow (5.575% of the image's width on the left, 9.91% of its height
-  // at the bottom), and these percentages resolve against the IMAGE box — so the
-  // design's offsets become 5.575 + 5.2×0.8885 = 10.2% and 9.91 + 8.7×0.827 = 17.1%.
-  anchor: { position: 'absolute', left: '10.2%', bottom: '17.1%' },
-  dotsOval: {
-    borderRadius: 100,
-    height: OVAL_HEIGHT,
-    overflow: 'hidden',
-    width: OVAL_WIDTH,
-  },
-  spaceOval: {
-    borderRadius: 100,
-    height: OVAL_HEIGHT,
-    overflow: 'hidden',
-    width: OVAL_SPACE_WIDTH,
-  },
-  glassArtwork: { opacity: 0.5 },
-  // Keep the four-dot content crisp while the glass material becomes transparent.
-  dotGroup: {
-    flexDirection: 'row',
-    gap: 5,
-    left: 15,
+  badge: {
     position: 'absolute',
-    top: 18,
-  },
-  dot: { backgroundColor: '#ffffff', borderRadius: 2, height: 4, width: 4 },
-  // The empty area in card-oval-space.png (right of the dots ≈ 44%–92% of width).
-  digitsSlot: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: '44%',
-    right: '8%',
     alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: 'row',
+    overflow: 'hidden',
   },
-  // Figma 20095:5483 — 16px Mona Sans Medium.
-  digits: { color: '#ffffff', fontSize: 16, fontWeight: '500', lineHeight: 18 },
+  rim: { borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.16)' },
+  digits: { color: '#ffffff', fontFamily: 'MonaSans_500Medium', flexShrink: 1 },
 });
 
 export default CardGlyphBadge;

@@ -1041,9 +1041,90 @@ export interface RainSunsetStatus {
   maxLeftoverUsd: number;
 }
 
+/**
+ * Wirex's KYC questionnaire, for a Wirex cardholder who has to answer it.
+ * Present on `/cards/status` only while it asks something of the user:
+ * `required` (not answered) or `processing` (answered, on its way to Wirex).
+ * Gone once Wirex has the answers, or when the rollout does not cover them.
+ */
+export interface WirexQuestionnaireStatus {
+  questionnaireId: string;
+  state: 'required' | 'processing';
+  /** The last day to answer (YYYY-MM-DD), or null when none is set. */
+  deadline: string | null;
+  /** The notice's copy, deadline already filled in. */
+  title: string;
+  body: string;
+  /** The notice may be closed for the session. */
+  dismissible: boolean;
+}
+
+export interface WirexQuestionnaireCondition {
+  sectionId: string;
+  itemId: string;
+  operator: 'equals' | 'notEquals';
+  value: string;
+}
+
+export type WirexQuestionnaireItemType =
+  | 'select'
+  | 'selectDropdown'
+  | 'multiSelect'
+  | 'text'
+  | 'textArea';
+
+export interface WirexQuestionnaireItem {
+  id: string;
+  title: string;
+  description: string;
+  placeholder: string;
+  type: WirexQuestionnaireItemType;
+  required: boolean;
+  condition: WirexQuestionnaireCondition | null;
+  options: { value: string; title: string }[];
+}
+
+export interface WirexQuestionnaireSection {
+  id: string;
+  title: string;
+  description: string;
+  condition: WirexQuestionnaireCondition | null;
+  items: WirexQuestionnaireItem[];
+}
+
+export interface WirexQuestionnaireDefinition {
+  id: string;
+  title: string;
+  sections: WirexQuestionnaireSection[];
+}
+
+/** Answers by section id, then item id: always a list, one entry for a single choice. */
+export type WirexQuestionnaireAnswers = Record<string, Record<string, string[]>>;
+
+/** `GET /cards/wirex-questionnaire`. */
+export interface WirexQuestionnaireForUser {
+  questionnaire: WirexQuestionnaireDefinition;
+  state: 'required' | 'processing' | 'submitted';
+  deadline: string | null;
+  title: string;
+  body: string;
+  dismissible: boolean;
+  /** The longest a typed answer may be. */
+  textMaxLength: number;
+}
+
+/** One answer the server refused, by question. */
+export interface WirexQuestionnaireAnswerError {
+  sectionId: string;
+  itemId: string;
+  message: string;
+}
+
 export interface CardStatusResponse {
   /** Rain sunset — see {@link RainSunsetStatus}. */
   rainSunset?: RainSunsetStatus;
+  /** Wirex's KYC questionnaire — see {@link WirexQuestionnaireStatus}. */
+  wirexQuestionnaire?: WirexQuestionnaireStatus;
   status?: CardStatus;
   activationBlocked?: boolean;
   activationBlockedReason?: string;
@@ -1453,7 +1534,14 @@ export interface WirexThreeDsDecisionResponse {
  * Features held back from the public. The server's whitelist decides who has
  * them — see useHasFeature.
  */
-export type WhitelistedFeature = 'cashApp' | 'onramper' | 'cashout' | 'supportChat' | 'swap';
+export type WhitelistedFeature =
+  | 'cashApp'
+  | 'onramper'
+  | 'cashout'
+  | 'supportChat'
+  | 'swap'
+  /** Scan to Pay: paying merchant QR codes (PIX, VietQR, QRIS, QR Ph) with USDC. */
+  | 'qrPay';
 
 /** `GET /accounts/v1/feature-access`. */
 export interface FeatureAccessResponse {
@@ -1552,8 +1640,20 @@ export interface CardSpendDeployment {
   enabledAt: string | null;
   enableTxHash: string | null;
   safeAddress: string | null;
-  /** Assets this instance may draw from, lowercased, in draw order. */
+  /** Assets this instance may draw from, lowercased, in draw order. The v2 core's list on Base. */
   spendTokens: string[];
+  /**
+   * Base's v3 core and its lens, beside `moduleAddress` (which stays the v2 core). Null until the
+   * backend configures v3; absent on an older backend.
+   */
+  moduleV3Address?: string | null;
+  spendLensV3Address?: string | null;
+  /**
+   * What only the v3 core spends (the stocks and Stock Yield shares), drawn after `spendTokens` by
+   * a Safe on v3 and never by one on v2. Empty until v3 lists priced stocks; absent on an older
+   * backend.
+   */
+  v3SpendTokens?: string[];
 }
 
 export interface CardSpendDeploymentsResponse {
@@ -1987,6 +2087,12 @@ export enum TransactionType {
    * wallet, so the row is written server-side and carries no user operation.
    */
   YIELD_BOOST_CLAIM = 'yield_boost_claim',
+  /**
+   * Rewards claimed from Your rewards (card cashback, referral rewards, AI API
+   * cashback in the asset the user picked): sent from the payout wallet, so
+   * the row is written server-side once the transfer is confirmed.
+   */
+  REWARD_CLAIM = 'reward_claim',
   CARD_WELCOME_BONUS = 'card_welcome_bonus',
   DEPOSIT_BONUS = 'deposit_bonus',
   FUND = 'fund',
@@ -2009,6 +2115,11 @@ export enum TransactionType {
   TIER_LOCK = 'tier_lock',
   TIER_SUBSCRIPTION = 'tier_subscription',
   /**
+   * A paid membership refunded by Solid: the USDC sent back to the Safe on
+   * Fuse from the Tier Refund Payout Wallet. Incoming money.
+   */
+  TIER_REFUND = 'tier_refund',
+  /**
    * One day of AI API usage, charged from the Wallet's USDC by the AI API's
    * billing module. Every key's usage that day is one row.
    */
@@ -2019,6 +2130,14 @@ export enum TransactionType {
    * and under SEND it would be offered as a recent recipient.
    */
   CASH_OUT = 'cash_out',
+  /**
+   * Scan to Pay: the USDC sent from the Safe to Solid's collection wallet to
+   * pay a merchant's QR code (PIX, VietQR, QRIS, QR Ph) through TransFi. Its
+   * own type for the same reason as CASH_OUT: the collection wallet is not a
+   * recipient to offer among recent contacts. Mirrors the backend's
+   * `ActivityType.QR_PAYMENT`.
+   */
+  QR_PAYMENT = 'qr_payment',
 }
 
 export enum TransactionDirection {
@@ -2049,6 +2168,7 @@ export enum TransactionCategory {
   TIER_MEMBERSHIP = 'Tier membership',
   RECEIVE = 'Receive',
   AI_API = 'AI API',
+  SCAN_TO_PAY = 'Scan to pay',
 }
 
 export enum TransactionStatus {
@@ -2308,6 +2428,18 @@ export enum CashbackType {
   SubscriptionDiscount = 'SubscriptionDiscount',
 }
 
+/** A per-purchase cashback limit: cashback on the first `amount` of each purchase. */
+export interface RewardsCashbackPurchaseLimit {
+  amount: number;
+  currency: CashbackCurrency;
+  /**
+   * ISO. Set while the limit does not reach this cardholder yet — its start,
+   * or the end of a paid member's exemption — so the app can say so ahead.
+   * Absent once it does.
+   */
+  startsAt?: string;
+}
+
 export interface Cashback {
   _id: string;
   transactionId: string;
@@ -2404,6 +2536,17 @@ export interface Cashback {
    * part of the purchase earned.
    */
   cashbackBand?: CashbackRowBand;
+  /**
+   * The part of the purchase that earns cashback, in the row's own currency
+   * (`"500.00"` of a $2,000 purchase), when a per-purchase limit cut it.
+   * Absent when the whole purchase earns.
+   *
+   * `fiatAmount` stays the whole purchase, and {@link cashbackPercentage} is
+   * the earning rate scaled to it (rate × eligible ÷ amount), so amounts need
+   * nothing from here. What the receipt quotes as the rate is the earning
+   * rate — see `limitedPurchaseOf`.
+   */
+  cashbackEligibleAmount?: string;
   createdAt: string;
 }
 
@@ -2655,6 +2798,12 @@ export interface RewardsUserData {
    * instead. Absent on older backends.
    */
   onCashbackBands?: boolean;
+  /**
+   * Present when this cardholder's purchases are limited, or will be from
+   * `startsAt`: cashback is earned on the first `amount` of each purchase
+   * only, in their cashback currency. Absent otherwise, and on older backends.
+   */
+  cashbackPurchaseLimit?: RewardsCashbackPurchaseLimit;
   /** Whether the user has joined the new rewards program. */
   hasOptedIn?: boolean;
   /** The user's old Solid Points total prior to conversion. */
@@ -4300,6 +4449,99 @@ export interface TransfiCashoutDepositInstructions {
   payoutLabel: string;
 }
 
+// -----------------------------------------------------------------------------
+// Scan to Pay (TransFi QR payouts). Mirrors the backend's client-facing types in
+// transfi/interfaces/transfi-qr-pay.interface.ts.
+// -----------------------------------------------------------------------------
+
+/** A coin a chain takes for Scan to Pay, as the config lists it. */
+export interface QrPayTokenOption {
+  symbol: string;
+  address: string;
+  decimals: number;
+}
+
+/** `GET /transfi/qr-pay/config`. */
+export interface QrPayConfig {
+  /** Currencies Scan to Pay is open in, with the rail's name ("PIX"). */
+  currencies: { currency: string; rail: string; country?: string }[];
+  /**
+   * Chains a payment can be sent from, in order of preference. `tokens`: the
+   * coins taken there, in the order to try them (USDC, then USDT); a server
+   * without it takes only `tokenSymbol`.
+   */
+  chains: { chainId: number; tokenSymbol: string; tokens?: QrPayTokenOption[] }[];
+  quoteTtlSeconds: number;
+}
+
+/** `POST /transfi/qr-pay/decode`: a scanned code, read by TransFi. */
+export interface QrPayDecodeResult {
+  decodeId: string;
+  currency: string;
+  rail: string;
+  merchantName?: string;
+  bankName?: string;
+  /** Set when the code fixes the amount (a dynamic code): no amount step. */
+  fixedAmount?: string;
+}
+
+/** `POST /transfi/qr-pay/quote`: what the merchant gets and the dollars it costs. */
+export interface QrPayQuote {
+  quoteId: string;
+  currency: string;
+  /** What the merchant receives, in major units. */
+  localAmount: string;
+  /** What the user sends, in dollars: paid in USDC or USDT, 1:1. */
+  usdcAmount: string;
+  exchangeRate?: number;
+  totalFee?: number;
+  /** ISO time after which the quote can't open a payment. */
+  expiresAt: string;
+}
+
+/**
+ * Where a payment is, from the user's side. awaiting_funds, funded and paying
+ * all read "Paying…"; paid, refunded and expired are final.
+ */
+export type QrPayPhase =
+  | 'awaiting_funds'
+  | 'funded'
+  | 'paying'
+  | 'paid'
+  | 'refunding'
+  | 'refunded'
+  | 'expired';
+
+/** `POST /transfi/qr-pay/payments` and `GET …/payments/:id`. */
+export interface QrPayPayment {
+  paymentId: string;
+  phase: QrPayPhase;
+  currency: string;
+  localAmount: string;
+  merchantName?: string;
+  bankName?: string;
+  /** Exactly what to send, in `tokenSymbol`. */
+  usdcAmount: string;
+  chainId: number;
+  /** "USDC" or "USDT". Unset from a server that only takes USDC. */
+  tokenSymbol?: string;
+  tokenAddress: string;
+  /** Where to send it. Only ever read from this response. */
+  collectAddress: string;
+  fundingDeadline: string;
+  fundingTxHash?: string;
+  /** Present while a reported transfer couldn't be confirmed yet. */
+  fundingError?: string;
+  /** TransFi's order id: the reference on the receipt. */
+  orderId?: string;
+  refundReason?: string;
+  refundAmount?: string;
+  refundTxHash?: string;
+  failureCode?: string;
+  createdAt: string;
+  paidAt?: string;
+}
+
 export type TransfiCashoutPhase =
   | 'awaiting_deposit'
   | 'processing'
@@ -4366,6 +4608,7 @@ export enum VaultType {
   TSLA = 'tsla',
   GOOGL = 'googl',
   SPCX = 'spcx',
+  ANT = 'ant',
 }
 
 /** A stock vault's type. */
@@ -4377,7 +4620,8 @@ export type StockVaultType =
   | VaultType.META
   | VaultType.TSLA
   | VaultType.GOOGL
-  | VaultType.SPCX;
+  | VaultType.SPCX
+  | VaultType.ANT;
 
 export interface SavingsDataQuality {
   balanceSource: 'on-chain' | 'cached' | 'fallback';

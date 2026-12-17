@@ -141,9 +141,9 @@ const VAULT_FAQS: Record<VaultType, Faq[]> = {
         'Withdrawals are paid in WBTC on Ethereum, in two steps: your soBTC moves from Base to Ethereum first, for a small fee in ETH on Base, then the withdrawal goes through a queue and usually finishes within about 3 days.',
     },
     {
-      question: 'Why can I withdraw less than I hold right now?',
+      question: 'Why does a withdrawal take a few days?',
       answer:
-        'Withdrawals are paid from the WBTC BTC Yield holds on Ethereum. While part of it is out earning or still on Base, you can withdraw up to what it holds right now. The rest is still yours: withdraw it later.',
+        "Your BTC is out earning. When you withdraw, it's brought back to Ethereum and paid to you in WBTC, usually within about 3 days. You can withdraw your whole balance at any time.",
     },
   ],
   ...byStockVaultType<Faq[]>(stock => [

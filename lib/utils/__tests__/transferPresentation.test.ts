@@ -221,10 +221,10 @@ describe('getTransferSummary', () => {
     );
   });
 
-  it('shows the amount’s own digits, cut rather than rounded through a float', () => {
-    expect(getTransferSummary(activity({ amount: '1.2345678' }))).toBe(
-      'You sent 1.234567 USDC.e from your wallet to 0xcD07...0271.',
-    );
+  it('keeps all digits of the recorded amount and uses the token’s display casing', () => {
+    expect(
+      getTransferSummary(activity({ amount: '302271.650000000000000001', symbol: 'SOFUSE' })),
+    ).toBe('You sent 302,271.650000000000000001 soFUSE from your wallet to 0xcD07...0271.');
   });
 
   it('has nothing to say about other types', () => {

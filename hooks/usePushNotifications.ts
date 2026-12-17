@@ -17,6 +17,7 @@ import {
 } from '@/lib/registerForPushNotifications';
 import { SUPPORT_PUSH_TYPE } from '@/lib/support/focus';
 import { VaultType } from '@/lib/types';
+import { WIREX_QUESTIONNAIRE_REMINDER_PUSH_TYPE } from '@/lib/utils/wirexQuestionnaire';
 import { useAttributionStore } from '@/store/useAttributionStore';
 import { useUserStore } from '@/store/useUserStore';
 
@@ -88,7 +89,35 @@ type NotificationData = {
    */
   nudge_key?: string;
   nudge_version?: string;
+  /**
+   * Deposit pushes: the activity row the deposit is on. A bank deposit's push
+   * names its own "Bank deposit" row (`wirex_bank_deposit_<id>`), which the
+   * tap opens; see {@link bankDepositRoute}.
+   */
+  clientTxId?: string;
 };
+
+/**
+ * A Wirex bank deposit's own activity row, as the backend names it
+ * (`wirexBankDepositClientTxId`): the prefix, then Wirex's activity id.
+ */
+const BANK_DEPOSIT_CLIENT_TX_ID = /^wirex_bank_deposit_[A-Za-z0-9-]{1,64}$/;
+
+/**
+ * The bank deposit a deposit push is about, when it is one: its own detail
+ * screen, where the user followed it from Pending to complete. Like a card
+ * spend, it is one transaction, which no static link can address — the link
+ * on the push opens Activity, for builds without this.
+ *
+ * Not for the EURC-arrived variant of the same push (`fix: turn_on_euro`):
+ * that one is asking for euro spending to be turned on, and opens where that is.
+ */
+function bankDepositRoute(data?: NotificationData): Href | undefined {
+  if (data?.type !== 'deposit-completed' || data.fix) return undefined;
+  const clientTxId = data.clientTxId;
+  if (!clientTxId || !BANK_DEPOSIT_CLIENT_TX_ID.test(clientTxId)) return undefined;
+  return `/activity/${clientTxId}` as Href;
+}
 
 /**
  * Deep-link path → the screen that serves it.
@@ -110,6 +139,7 @@ const ROUTE_BY_LINK_PATH: Record<string, Href> = {
   '/card': path.CARD_INFO,
   '/card/activate': path.CARD_ACTIVATE,
   '/card/main-currency': path.CARD_MAIN_CURRENCY,
+  '/card/questionnaire': path.CARD_QUESTIONNAIRE,
   '/savings': path.SAVINGS,
   '/activity': path.ACTIVITY,
   '/referral': path.REFERRAL,
@@ -264,7 +294,9 @@ function routeForLink(link?: string): Href | undefined {
  *
  * Order matters. A spend or 3DS push is about one specific transaction, which
  * only `transactionId` can address, so those are resolved first and never
- * carry a link. Everything else follows the link the backend stamped on it.
+ * carry a link. A bank deposit's push is about one deposit too, and opens its
+ * row by `clientTxId` ahead of its link (which opens Activity for older builds).
+ * Everything else follows the link the backend stamped on it.
  * The `type` switch below it is the fallback for pushes sent before links
  * existed — a notification can sit in the tray for days, so both have to work.
  */
@@ -295,6 +327,10 @@ function getNotificationRoute(data?: NotificationData): Href {
         : path.CARD_3DS;
   }
 
+  // A bank deposit paid into the balance: its own row, as a spend push opens its purchase.
+  const bankDeposit = bankDepositRoute(data);
+  if (bankDeposit) return bankDeposit;
+
   const linked = routeForLink(data?.link);
   // The EURC-arrived push links `/card` so builds without Main currency still land somewhere
   // useful; this build opens Main currency, where the approval it asks for is.
@@ -303,6 +339,9 @@ function getNotificationRoute(data?: NotificationData): Href {
 
   // A support reply always opens the chat, whatever host its link was built with.
   if (type === SUPPORT_PUSH_TYPE) return path.SUPPORT;
+
+  // A Wirex questionnaire reminder opens the questions; this covers a link this build cannot read.
+  if (type === WIREX_QUESTIONNAIRE_REMINDER_PUSH_TYPE) return path.CARD_QUESTIONNAIRE;
 
   // AI API pushes (limit warning, limit reached, paused, cashback credited) all
   // carry a link; this covers one whose link this build cannot read.
@@ -313,6 +352,10 @@ function getNotificationRoute(data?: NotificationData): Href {
   // benefits screen shows. They link `/rewards/benefits`; this covers a link
   // this build cannot read.
   if (type?.startsWith('tier_balance_')) return path.REWARDS_BENEFITS;
+
+  // A membership refund links `/activity`, where the refund row shows the USDC
+  // arriving; this covers a link this build cannot read.
+  if (type === 'tier_refund') return path.ACTIVITY;
 
   // Legacy routing, for pushes that predate the deep link. Lifecycle types are
   // deliberately absent: they never had a branch here, so every one of them

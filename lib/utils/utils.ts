@@ -7,6 +7,7 @@ import { Address, keccak256, toHex, zeroAddress } from 'viem';
 
 import { getUsdcAddress } from '@/constants/bridge';
 import { getStockVaultByShareAddress } from '@/constants/stockVaults';
+import { setAlchemyAuthPreflight } from '@/lib/alchemyAuth';
 import { refreshToken, setAuthPreflight } from '@/lib/api';
 import {
   ADDRESSES,
@@ -345,6 +346,8 @@ export const ensureFreshAccessToken = async (): Promise<void> => {
 // from here because lib/api.ts can't import this module (this one imports it).
 // Optional call: test suites that mock lib/api don't provide it.
 setAuthPreflight?.(ensureFreshAccessToken);
+// And so does the Alchemy token request, before it is sent.
+setAlchemyAuthPreflight?.(ensureFreshAccessToken);
 
 /**
  * Ends the session as suspended when `error` is the backend's suspension

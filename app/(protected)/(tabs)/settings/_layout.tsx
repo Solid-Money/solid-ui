@@ -73,6 +73,7 @@ export default function SettingsLayout() {
           headerShown: false,
         }}
       />
+      <Stack.Screen name="cashback-asset" options={{ headerShown: false }} />
       <Stack.Screen
         name="statements"
         options={{

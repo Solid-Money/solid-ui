@@ -14,6 +14,7 @@ export const STOCK_LOGOS: Record<StockTicker, AssetPath> = {
   TSLA: 'images/stocks/tslac.png',
   GOOGL: 'images/stocks/googlc.png',
   SPCX: 'images/stocks/spcxc.png',
+  ANT: 'images/stocks/antc.png',
 };
 
 /** A ticker's bundled logo, or undefined for a ticker without one. */

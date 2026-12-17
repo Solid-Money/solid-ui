@@ -249,6 +249,41 @@ describe('getNotificationRoute', () => {
       ).toEqual(path.CARD_MAIN_CURRENCY);
     });
 
+    it('opens the bank deposit the push is about, ahead of its Activity link', () => {
+      expect(
+        getNotificationRoute({
+          type: 'deposit-completed',
+          nudge_key: 'deposit-completed-bank',
+          clientTxId: 'wirex_bank_deposit_ea6fbc2c-b8da-4a7b-99d1-6a2220352d02',
+          link: link('/activity?utm_source=deposit_completed_bank&utm_medium=push'),
+        }),
+      ).toEqual('/activity/wirex_bank_deposit_ea6fbc2c-b8da-4a7b-99d1-6a2220352d02');
+    });
+
+    it('sends the EURC-arrived variant of a bank deposit push to Main currency', () => {
+      expect(
+        getNotificationRoute({
+          type: 'deposit-completed',
+          fix: 'turn_on_euro',
+          clientTxId: 'wirex_bank_deposit_ea6fbc2c-b8da-4a7b-99d1-6a2220352d02',
+          link: link('/card?utm_source=eurc_arrived_euro_spending_off&utm_medium=push'),
+        }),
+      ).toEqual(path.CARD_MAIN_CURRENCY);
+    });
+
+    it.each([
+      ['an on-chain receive', 'blockscout_8453_0xabc_incoming'],
+      ['a malformed bank deposit id', 'wirex_bank_deposit_../settings'],
+    ])('follows the link for a deposit push on %s', (_label, clientTxId) => {
+      expect(
+        getNotificationRoute({
+          type: 'deposit-completed',
+          clientTxId,
+          link: link('/activity?utm_source=deposit_completed_wallet&utm_medium=push'),
+        }),
+      ).toEqual(path.ACTIVITY);
+    });
+
     it('keeps a decline push with the same fix on its receipt', () => {
       expect(
         getNotificationRoute({
@@ -340,6 +375,7 @@ describe('getNotificationRoute', () => {
       ['tier_balance_grace_started', path.REWARDS_BENEFITS],
       ['tier_balance_grace_cleared', path.REWARDS_BENEFITS],
       ['tier_balance_ended', path.REWARDS_BENEFITS],
+      ['tier_refund', path.ACTIVITY],
     ])('still routes %s on its type', (type, expected) => {
       expect(getNotificationRoute({ type })).toEqual(expected);
     });
@@ -355,6 +391,15 @@ describe('getNotificationRoute', () => {
       expect(
         getNotificationRoute({ type: 'tier_balance_grace_started', link: '/rewards/benefits' }),
       ).toEqual(path.REWARDS_BENEFITS);
+    });
+
+    it('opens Activity for a membership refund, whatever form its link takes', () => {
+      expect(getNotificationRoute({ type: 'tier_refund', link: link('/activity') })).toEqual(
+        path.ACTIVITY,
+      );
+      expect(getNotificationRoute({ type: 'tier_refund', link: '/activity' })).toEqual(
+        path.ACTIVITY,
+      );
     });
 
     it('opens the support chat for a support reply, whatever its link', () => {

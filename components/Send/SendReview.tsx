@@ -9,7 +9,7 @@ import { useShallow } from 'zustand/react/shallow';
 import Key from '@/assets/images/key';
 import Wallet from '@/assets/images/wallet';
 import NeedHelp from '@/components/NeedHelp';
-import RenderTokenIcon from '@/components/RenderTokenIcon';
+import SendTokenIcon from '@/components/Send/SendTokenIcon';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { getBridgeChain } from '@/constants/bridge';
@@ -29,11 +29,13 @@ import {
 } from '@/lib/protocolAddresses';
 import { Status, TokenType } from '@/lib/types';
 import { cn, eclipseAddress, formatNumber } from '@/lib/utils';
+import { sendNetworkName, sendNetworkNotice, sendTokenSymbol } from '@/lib/utils/sendTokenDisplay';
 import { getChain } from '@/lib/wagmi';
 import { useSendStore } from '@/store/useSendStore';
 
 import ContractAddressWarning from './ContractAddressWarning';
 import SaveContact from './SaveContact';
+import { formatTokenFiatValue, useSoEurPricingFor } from './tokenFiatValue';
 
 const SendReview: React.FC = () => {
   const { selectedToken, amount, address, name, setTransaction, setModal, setName } = useSendStore(
@@ -56,6 +58,9 @@ const SendReview: React.FC = () => {
     chainId: selectedToken?.chainId || 1,
     tokenType: selectedToken?.type || TokenType.ERC20,
   });
+
+  // Dollars from the token's quote; soEURC, which has none, in the main currency.
+  const soEurPricing = useSoEurPricingFor([selectedToken]);
 
   const { isContract } = useIsContract({
     address: address as Address | undefined,
@@ -107,6 +112,8 @@ const SendReview: React.FC = () => {
     try {
       track(TRACKING_EVENTS.SEND_PAGE_TRANSACTION_INITIATED, {
         token_symbol: selectedToken.contractTickerSymbol,
+        // What the user saw: the chain's own symbol (USDC.e, not USDC).
+        display_symbol: sendTokenSymbol(selectedToken),
         token_address: selectedToken.contractAddress,
         chain_id: selectedToken.chainId,
         amount: amount.toString(),
@@ -134,7 +141,8 @@ const SendReview: React.FC = () => {
       Toast.show({
         type: 'success',
         text1: 'Send transaction completed',
-        text2: `${amount} ${selectedToken?.contractTickerSymbol}`,
+        // What the review showed: the chain's own symbol (USDC.e, not USDC).
+        text2: `${amount} ${sendTokenSymbol(selectedToken)}`,
         props: {
           badgeText: 'Onchain',
           link: `${getChain(selectedToken?.chainId)?.blockExplorers?.default.url}/tx/${transaction.transactionHash}`,
@@ -160,7 +168,7 @@ const SendReview: React.FC = () => {
         action: 'send',
         details: {
           amount: amount.toString(),
-          token: selectedToken?.contractTickerSymbol,
+          token: selectedToken ? sendTokenSymbol(selectedToken) : undefined,
           network: getChain(selectedToken?.chainId)?.name,
         },
       });
@@ -177,27 +185,20 @@ const SendReview: React.FC = () => {
     );
   }
 
-  const balanceUSD = Number(amount) * (selectedToken.quoteRate || 0);
-
   const rows = [
     {
       label: 'Amount',
       value: (
         <View className="items-end">
           <View className="flex-row items-center gap-2">
-            <RenderTokenIcon
-              tokenIcon={getTokenIcon({
-                logoUrl: selectedToken.logoUrl,
-                tokenSymbol: selectedToken.contractTickerSymbol,
-                size: 20,
-              })}
-              size={20}
-            />
+            <SendTokenIcon token={selectedToken} size={20} />
             <Text className="text-base font-semibold">
-              {formatNumber(Number(amount))} {selectedToken.contractTickerSymbol}
+              {formatNumber(Number(amount))} {sendTokenSymbol(selectedToken)}
             </Text>
           </View>
-          <Text className="text-sm opacity-50">${formatNumber(balanceUSD, 2)}</Text>
+          <Text className="text-sm opacity-50">
+            {formatTokenFiatValue(selectedToken, Number(amount), soEurPricing)}
+          </Text>
         </View>
       ),
     },
@@ -236,12 +237,15 @@ const SendReview: React.FC = () => {
         <View className="items-center">
           <Text className="text-2xl font-semibold">
             <Text className="opacity-50">Send</Text> {formatNumber(Number(amount))}{' '}
-            {selectedToken.contractTickerSymbol}
+            {sendTokenSymbol(selectedToken)}
           </Text>
           <Text className="text-2xl font-semibold">
+            <Text className="opacity-50">on</Text> {sendNetworkName(selectedToken.chainId)}{' '}
             <Text className="opacity-50">to</Text> {name || eclipseAddress(address)}
           </Text>
         </View>
+
+        <Text className="text-center text-sm opacity-60">{sendNetworkNotice(selectedToken)}</Text>
 
         {isBridgePaymasterRecipient ? (
           <Text className="text-center text-sm text-red-500">

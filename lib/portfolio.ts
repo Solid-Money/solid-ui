@@ -1,6 +1,8 @@
 import { formatUnits, zeroAddress } from 'viem';
+import { base } from 'viem/chains';
 
 import { isDisplayStablecoin } from '@/constants/stablecoins';
+import { getStockVaultByStockAddress, type StockVault } from '@/constants/stockVaults';
 import { VAULTS } from '@/constants/vaults';
 import { ADDRESSES } from '@/lib/config';
 import { TokenBalance, TokenType, VaultType } from '@/lib/types';
@@ -17,6 +19,16 @@ export type PortfolioAsset = {
   heldInWallet: boolean;
   /** Grouped under Stablecoins; everything else that is not a vault share is Crypto. */
   stable: boolean;
+};
+
+/** The stock a wallet holding is the token of (AAPLc on Base): it lists and opens as that stock. */
+export const stockOfAsset = (asset: Pick<PortfolioAsset, 'tokens'>): StockVault | undefined => {
+  for (const token of asset.tokens) {
+    if (token.chainId !== base.id) continue;
+    const stock = getStockVaultByStockAddress(token.contractAddress);
+    if (stock) return stock;
+  }
+  return undefined;
 };
 
 export const savingsUsdValue = (

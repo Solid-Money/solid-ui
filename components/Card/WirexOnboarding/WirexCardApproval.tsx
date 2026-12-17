@@ -30,6 +30,7 @@ import {
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
 import { CARD_STATUS_QUERY_KEY, useCardStatus } from '@/hooks/useCardStatus';
+import { useCardOnboardingCashbackStep } from '@/hooks/useCashbackAsset';
 import { useCardSpendDeployments, useEuroSpendEnablement } from '@/hooks/useEuroSpendEnablement';
 import { useMainCurrency } from '@/hooks/useMainCurrency';
 import { RAIN_SUNSET_BALANCE_KEY } from '@/hooks/useRainSunset';
@@ -105,6 +106,9 @@ export function WirexCardApproval({
   const isMigration = Boolean(migrationStatus);
   const cardStatusResponse = migrationStatus ?? ownCardStatus;
   const { createSignatureBatch } = useUser();
+  // The cashback asset picker, once, right after a first card is created (T-506); a
+  // Rain sunset cardholder moving to their new card has onboarded already.
+  const afterCard = useCardOnboardingCashbackStep({ enabled: !isMigration });
 
   const {
     registration: spendRegistration,
@@ -353,13 +357,13 @@ export function WirexCardApproval({
       setShouldShowWelcomePopup(true);
 
       if (card.status !== CardStatus.PENDING) {
-        router.replace(getActiveCardRoute(cardStatusResponse));
+        router.replace(afterCard('card', getActiveCardRoute(cardStatusResponse)));
         return;
       }
 
       // Ordered, not opened yet: the onboarding shows the Activating screen with the card in
       // progress and moves on by itself once the issuer opens it.
-      router.replace(path.CARD_ACTIVATE);
+      router.replace(afterCard('activate', path.CARD_ACTIVATE));
     } catch (error) {
       console.error('Error activating card:', error);
       queryClient.invalidateQueries({ queryKey: [CARD_STATUS_QUERY_KEY] });

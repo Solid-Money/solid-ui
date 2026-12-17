@@ -10,6 +10,13 @@ export const EXPO_PUBLIC_BASE_URL = process.env.EXPO_PUBLIC_BASE_URL ?? '';
 export const EXPO_PUBLIC_CARD_ISSUER = process.env.EXPO_PUBLIC_CARD_ISSUER as
   | CardProvider
   | undefined;
+/**
+ * Fallback only, while the Alchemy JWT rolls out: Alchemy requests carry the
+ * signed-in user's short-lived token (lib/alchemyAuth.ts) and use this key
+ * only when there is no token to be had (signed out, or the backend has no
+ * signing key for this platform yet). Leave it unset once tokens work, so no
+ * Alchemy key ships in the app.
+ */
 export const EXPO_PUBLIC_ALCHEMY_API_KEY = process.env.EXPO_PUBLIC_ALCHEMY_API_KEY ?? '';
 export const EXPO_PUBLIC_PIMLICO_API_KEY = process.env.EXPO_PUBLIC_PIMLICO_API_KEY ?? '';
 // Pimlico sponsorship policy attached to every userop. Empty means no policy is sent.

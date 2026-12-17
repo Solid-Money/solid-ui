@@ -18,7 +18,16 @@ import { type StockVaultType, VaultType } from '@/lib/types';
  * Withdrawals go through the vault's `BoringOnChainQueueWithTracking`, solved by a
  * Safe-run solver that pays the stock token back to the Safe.
  */
-export type StockTicker = 'AAPL' | 'NVDA' | 'AMZN' | 'MSFT' | 'META' | 'TSLA' | 'GOOGL' | 'SPCX';
+export type StockTicker =
+  | 'AAPL'
+  | 'NVDA'
+  | 'AMZN'
+  | 'MSFT'
+  | 'META'
+  | 'TSLA'
+  | 'GOOGL'
+  | 'SPCX'
+  | 'ANT';
 
 export type StockToken = {
   address: Address;
@@ -57,6 +66,7 @@ const DISPLAY_NAMES: Record<StockTicker, string> = {
   TSLA: 'Tesla',
   GOOGL: 'Alphabet',
   SPCX: 'SpaceX',
+  ANT: 'Anthropic',
 };
 
 const stockVault = (
@@ -166,6 +176,17 @@ export const STOCK_VAULTS: readonly StockVault[] = [
       teller: '0x56D16294982cf8c94c8286a81c486C0Caa61E5fC',
       accountant: '0x23d5907A726DB400b4CC654aF3ee91Ecbd885663',
       boringQueue: '0xA369e74108c4094Ca0270FEd778D58B3Bf5270e8',
+    },
+  ),
+  stockVault(
+    'ANT',
+    VaultType.ANT,
+    { address: '0xb20000000000000000000016e38FD364d271Ba28', name: 'Anthropic, PBC' },
+    {
+      vault: '0xD1DA346d1037B64BF05345A17bFb60C2E8e04F8d',
+      teller: '0x592F9D1f053F7057772145F901862eb873032517',
+      accountant: '0x1E1073f1eB0248FB676875aC202715999630bDf1',
+      boringQueue: '0x314a695e6EC4B3255D10AEA1D2fF4C9407a3CEf9',
     },
   ),
 ];

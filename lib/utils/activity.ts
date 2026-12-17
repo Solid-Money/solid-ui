@@ -1,5 +1,18 @@
 import { ActivityEvent } from '@/lib/types';
 
+const ACTIVITY_SYMBOLS = new Map([
+  ['cbbtc', 'cbBTC'],
+  ['sobtc', 'soBTC'],
+  ['sofuse', 'soFUSE'],
+  ['sousd', 'soUSD'],
+  ['usdc.e', 'USDC.e'],
+]);
+
+export function formatActivitySymbol(symbol?: string): string {
+  const ticker = symbol?.trim() ?? '';
+  return ACTIVITY_SYMBOLS.get(ticker.toLowerCase()) ?? ticker;
+}
+
 /**
  * Safely filters activities to return only visible/valid ones.
  * Filters out:

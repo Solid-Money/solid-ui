@@ -1,9 +1,15 @@
-import { View } from 'react-native';
+import { type TextStyle, View } from 'react-native';
 
 import DashboardHeaderButtonsMobile from '@/components/Dashboard/DashboardHeaderButtonsMobile';
 import SavingCountUp from '@/components/SavingCountUp';
-import { useDimension } from '@/hooks/useDimension';
 import { SavingMode } from '@/lib/types';
+
+const BALANCE_STYLE: TextStyle = {
+  fontSize: 50,
+  fontWeight: '500',
+  fontFamily: 'MonaSans_500Medium',
+  color: '#ffffff',
+};
 
 interface DashboardHeaderMobileProps {
   balance: number;
@@ -20,8 +26,6 @@ const DashboardHeaderMobile = ({
   mode,
   decimalPlaces = 2,
 }: DashboardHeaderMobileProps) => {
-  const { isScreenMedium } = useDimension();
-
   return (
     <View className="gap-8">
       <View className="flex-row items-center justify-center pt-1">
@@ -37,24 +41,9 @@ const DashboardHeaderMobile = ({
             wrapper: 'text-foreground',
           }}
           styles={{
-            wholeText: {
-              fontSize: 50,
-              fontWeight: '500',
-              fontFamily: 'MonaSans_500Medium',
-              color: '#ffffff',
-            },
-            decimalText: {
-              fontSize: isScreenMedium ? 50 : 50,
-              fontWeight: isScreenMedium ? '500' : '500',
-              fontFamily: isScreenMedium ? 'MonaSans_500Medium' : 'MonaSans_500Medium',
-              color: '#666666',
-            },
-            decimalSeparator: {
-              fontSize: isScreenMedium ? 50 : 50,
-              fontWeight: isScreenMedium ? '500' : '500',
-              fontFamily: isScreenMedium ? 'MonaSans_500Medium' : 'MonaSans_500Medium',
-              color: '#ffffff',
-            },
+            wholeText: BALANCE_STYLE,
+            decimalText: BALANCE_STYLE,
+            decimalSeparator: BALANCE_STYLE,
           }}
         />
       </View>

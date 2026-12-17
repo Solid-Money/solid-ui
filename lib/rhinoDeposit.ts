@@ -593,9 +593,31 @@ const RHINO_CHAIN_NOTES: Record<string, string> = {
   BITCOIN: 'Arrives after 1 Bitcoin confirmation, usually 5–20 min',
 };
 
-/** The note for a rhino.fi chain (`BITCOIN`), if it has one. */
-export const getRhinoChainNote = (chain?: string): string | undefined =>
-  chain ? RHINO_CHAIN_NOTES[chain] : undefined;
+/**
+ * What a sender should know about one token on a chain. Polygon has two tokens
+ * that wallets and exchanges both call "USDC": native USDC, the one rhino.fi
+ * takes there, and the older bridged USDC.e, which it ignores. USDC.e sent to
+ * the address is never bridged and just sits there, so "Send only USDC on
+ * Polygon" alone does not tell the sender which one to pick.
+ */
+const RHINO_TOKEN_NOTES: Record<string, Record<string, string>> = {
+  MATIC_POS: {
+    USDC: 'Native USDC only, not USDC.e (bridged USDC), which won’t arrive',
+  },
+};
+
+/**
+ * The note for a rhino.fi chain (`BITCOIN`) and for the token sent on it (USDC
+ * on `MATIC_POS`), if either has one.
+ */
+export const getRhinoChainNote = (chain?: string, tokenSymbol?: string): string | undefined => {
+  if (!chain) return undefined;
+  const notes = [
+    RHINO_CHAIN_NOTES[chain],
+    tokenSymbol ? RHINO_TOKEN_NOTES[chain]?.[tokenSymbol] : undefined,
+  ].filter(Boolean);
+  return notes.length > 0 ? notes.join(' · ') : undefined;
+};
 
 const RECEIVE_CHAIN_NAMES: Record<number, string> = {
   [mainnet.id]: 'Ethereum',

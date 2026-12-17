@@ -68,6 +68,7 @@ import {
   TransactionType,
 } from '@/lib/types';
 import { cn, eclipseAddress, formatNumber, toTitleCase, withRefreshToken } from '@/lib/utils';
+import { formatActivitySymbol } from '@/lib/utils/activity';
 import { cardDeclineReason, isInsufficientDecline } from '@/lib/utils/cardDeclineReason';
 import {
   cardRefundExplorerUrl,
@@ -971,8 +972,6 @@ const UnknownCardTransaction = memo(function UnknownCardTransaction({
   );
 });
 
-const formatSymbol = (symbol?: string) => (symbol?.toLowerCase() === 'sousd' ? 'soUSD' : symbol);
-
 export default function ActivityDetail() {
   const { clientTxId } = useLocalSearchParams<{ clientTxId: string }>();
   const { cancelOnchainWithdraw } = useCancelOnchainWithdraw();
@@ -1019,7 +1018,11 @@ export default function ActivityDetail() {
   );
 
   // Fetch from backend if not found in cache (fallback for activities not yet loaded)
-  const { data: backendActivity, isLoading: isBackendLoading } = useQuery({
+  const {
+    data: backendActivity,
+    isLoading: isBackendLoading,
+    isError: isBackendError,
+  } = useQuery({
     queryKey: ['activity-event', clientTxId],
     queryFn: () => withRefreshToken(() => fetchActivityEvent(clientTxId)),
     enabled: !activity && !isActivitiesLoading && !!clientTxId && !isCardTransaction,
@@ -1051,9 +1054,18 @@ export default function ActivityDetail() {
   // Poll blockchain for receipt when activity is stuck at PROCESSING
   useTransactionReceiptPolling(finalActivity);
 
-  // Check if backend query should be loading but hasn't started yet
+  // Check if backend query should be loading but hasn't started yet. Not once
+  // it has failed: `fetchActivityEvent` throws on any failed response (offline,
+  // or a row the backend does not have yet), and a screen opened from a push
+  // with nothing cached would otherwise spin for good instead of reaching
+  // "Transaction not found", which explains and offers support.
   const isBackendQueryPending =
-    !activity && !isActivitiesLoading && !!clientTxId && !isCardTransaction && !backendActivity;
+    !activity &&
+    !isActivitiesLoading &&
+    !!clientTxId &&
+    !isCardTransaction &&
+    !backendActivity &&
+    !isBackendError;
   const isAnyLoading =
     isActivitiesLoading ||
     isBackendLoading ||
@@ -1122,6 +1134,9 @@ export default function ActivityDetail() {
     finalActivity?.type === TransactionType.SEND || finalActivity?.type === TransactionType.RECEIVE;
   const contacts = useContactNames({ enabled: isTransfer });
   const displayTitle = finalActivity ? getTransferTitle(finalActivity, contacts) : '';
+  const displayAmount = finalActivity
+    ? `${formatDecimalAmount(finalActivity.amount, Infinity)} ${formatActivitySymbol(finalActivity.symbol)}`
+    : '';
   const transferSummary = finalActivity ? getTransferSummary(finalActivity, contacts) : undefined;
 
   // A cashback payout has no screen of its own: it is shown in the cashback section of the
@@ -1259,7 +1274,7 @@ export default function ActivityDetail() {
         label: <Label>Added to savings</Label>,
         value: (
           <Value>
-            {formatDecimalAmount(amount, 6)} {formatSymbol(symbol)}
+            {formatDecimalAmount(amount, 6)} {formatActivitySymbol(symbol)}
           </Value>
         ),
       },
@@ -1356,6 +1371,18 @@ export default function ActivityDetail() {
               : toTitleCase(status)}
           </Value>
         ),
+        // A bank deposit's payout sends a push and an email the moment it
+        // lands, so the row says so rather than leave the user checking back.
+        // A caption, on its own line, so it never crowds the Status label on a
+        // narrow screen or with large text.
+        caption:
+          status === TransactionStatus.PROCESSING &&
+          isPayoutAwaitingFunds(metadata) &&
+          finalActivity.type === TransactionType.WIREX_BANK_DEPOSIT ? (
+            <Text className="mt-2 text-[13px] leading-4 text-white/50">
+              {"We'll notify you when it's in your balance"}
+            </Text>
+          ) : undefined,
       },
       isCrossChainSend &&
         crossChainNetwork && {
@@ -1664,14 +1691,13 @@ export default function ActivityDetail() {
 
   const transactionContext = useMemo<SupportDrawerRequest | undefined>(() => {
     if (!finalActivity) return undefined;
-    // From the decimal string, not a float, so the card shows the exact digits.
-    const amount = `${statusSign}${formatDecimalAmount(finalActivity.amount)} ${formatSymbol(finalActivity.symbol)}`;
+    const amount = `${statusSign}${displayAmount}`;
     // The title the user is looking at, so the question names the row they tapped.
     return {
       chatMessage: `Question about transaction:\n\nTitle: ${displayTitle}\nAmount: ${amount}\nStatus: ${toTitleCase(finalActivity.status)}\nDate: ${format(Number(finalActivity.timestamp) * 1000, DATE_FORMAT)}\nTransaction ID: ${clientTxId}\n\nMy question: `,
       context: { kind: 'activity', id: clientTxId, label: `${displayTitle} · ${amount}` },
     };
-  }, [finalActivity, statusSign, clientTxId, displayTitle]);
+  }, [finalActivity, statusSign, clientTxId, displayTitle, displayAmount]);
 
   const missingTransactionContext = useMemo<SupportDrawerRequest | undefined>(
     () =>
@@ -1807,9 +1833,14 @@ export default function ActivityDetail() {
                   </Text>
                 )
               ) : (
-                <Text className={cn('text-2xl font-bold text-white', isFailed && 'text-red-400')}>
+                <Text
+                  className={cn(
+                    'text-center text-2xl font-bold text-white',
+                    isFailed && 'text-red-400',
+                  )}
+                >
                   {depositSign}
-                  {formatNumber(Number(finalActivity.amount))} {formatSymbol(finalActivity.symbol)}
+                  {displayAmount}
                 </Text>
               )}
               <Text className="text-base text-white/70">
@@ -1856,9 +1887,9 @@ export default function ActivityDetail() {
                 </Text>
               )
             ) : (
-              <Text className={cn('text-2xl font-bold', statusTextColor)}>
+              <Text className={cn('text-center text-2xl font-bold', statusTextColor)}>
                 {statusSign}
-                {formatNumber(Number(finalActivity.amount))} {formatSymbol(finalActivity.symbol)}
+                {displayAmount}
               </Text>
             )}
             <Text className="mt-2 font-semibold text-muted-foreground">{description}</Text>
@@ -1880,6 +1911,7 @@ export default function ActivityDetail() {
               key={row.key}
               label={row.label}
               value={row.value}
+              caption={row.caption}
               isLast={index === rows.length - 1}
             />
           ))}

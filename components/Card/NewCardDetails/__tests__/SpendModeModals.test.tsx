@@ -56,8 +56,6 @@ jest.mock('@/components/Card/WirexCardFundModal', () => ({
   __esModule: true,
   default: 'WirexCardFundModal',
 }));
-// "Edit order" is cohort-gated through these reads; the selector tests here don't need them live.
-jest.mock('@/hooks/useSpendOrder', () => ({ useSpendOrder: () => ({ canEdit: true }) }));
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/components/Card/NewCardDetails/icons', () => ({ InlineChevronIcon: 'Chevron' }));
 
@@ -156,6 +154,28 @@ test('leaves an already open card pane and its return position intact', () => {
     originRect,
     isSpendModeOpen: false,
   });
+});
+
+test.each(['cash', 'credit'])('opens Card assets on the %s tab without switching mode', mode => {
+  const { router } = jest.requireMock('expo-router');
+  useSpendModeHelpStore.getState().markShown('user-a');
+  render();
+  open();
+
+  act(() => sheet().onViewCardAssets(mode));
+  expect(router.push).toHaveBeenLastCalledWith({ pathname: '/card/assets', params: { mode } });
+  setFocused(false);
+  expect(sheet().isSuspended).toBe(true);
+  act(() => tree.unmount());
+  mockIsFocused = true;
+  render();
+  expect(sheet().isSuspended).toBe(false);
+  expect(sheet().activeMode).toBe('cash');
+  expect(sheet().initialMode).toBe(mode);
+
+  act(() => sheet().onOpenChange(false));
+  open();
+  expect(sheet().initialMode).toBe('cash');
 });
 
 test.each(['Spend mode', 'Cash', 'Change'])(

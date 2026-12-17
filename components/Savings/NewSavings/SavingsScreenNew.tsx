@@ -132,6 +132,11 @@ export default function SavingsScreenNew() {
     asset?.walletTokens[0] ??
     unreadShares[0]?.tokens[0] ??
     (isEur ? walletVault?.tokens[0] : undefined);
+  // The fallback holdings can include collateral, so select a wallet holding for Send.
+  const sendToken =
+    vaultType === VaultType.USDC
+      ? (asset?.walletTokens[0] ?? unreadShares.find(item => item.heldInWallet)?.tokens[0])
+      : undefined;
 
   // Read from the 30-day APY (see interestOverPastDays). Capped at the interest earned since
   // the first deposit, except for shares that calculation can't see (a production soUSD on
@@ -184,6 +189,7 @@ export default function SavingsScreenNew() {
         debtUsd={portfolio.debt}
         exchangeRate={interest.exchangeRate}
         underlyingAmount={asset?.underlyingAmount}
+        sendToken={sendToken}
         onOpenHelp={() => setIsHelpOpen(true)}
         onOpenWallet={
           walletToken ? () => router.push(coinAssetPath(walletToken) as Href) : undefined

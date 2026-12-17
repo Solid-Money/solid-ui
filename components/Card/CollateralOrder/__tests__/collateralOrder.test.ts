@@ -15,7 +15,7 @@ import {
   visibleCollateralOrder,
   withVisibleCollateralOrder,
 } from '@/lib/utils/collateralOrder';
-import { DEFAULT_SPEND_ORDER } from '@/lib/utils/spendOrder';
+import { DEFAULT_SPEND_ORDER, STOCK_SPEND_KEYS } from '@/lib/utils/spendOrder';
 
 import type { CreditCollateralAsset, CreditInstancePosition } from '@/hooks/useCardCreditPositions';
 import type { Address } from 'viem';
@@ -106,6 +106,7 @@ describe('collateral order keys', () => {
       'SOL',
       'AAVE',
       'ZEC',
+      ...STOCK_SPEND_KEYS,
     ]);
     for (const key of DEFAULT_COLLATERAL_ORDER) expect(DEFAULT_SPEND_ORDER).toContain(key);
   });
@@ -215,6 +216,7 @@ describe('normalizeCollateralOrder', () => {
       'ETH_YIELD',
       'AAVE',
       'ZEC',
+      ...STOCK_SPEND_KEYS,
     ]);
   });
 
@@ -319,6 +321,7 @@ describe('the listed order', () => {
       'BTC',
       'AAVE',
       'ZEC',
+      ...STOCK_SPEND_KEYS,
     ]);
     expect(visibleCollateralOrder(next, visible)).toEqual(['SOL', 'USD_YIELD', 'BTC']);
   });

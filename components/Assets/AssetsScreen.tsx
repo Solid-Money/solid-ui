@@ -9,6 +9,7 @@ import PortfolioIcon, { PORTFOLIO_ICONS } from '@/components/Assets/PortfolioIco
 import WithdrawingRow from '@/components/Assets/WithdrawingRow';
 import { BalanceHeadline } from '@/components/BalanceHeadline';
 import { useSpendModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
+import { StockChange } from '@/components/Earn/EarnStockRow';
 import YieldIcon from '@/components/Earn/YieldIcon';
 import { openYieldProduct, yieldVault } from '@/components/Earn/yieldProducts';
 import { EurYieldAmount, lockedFuseDescription } from '@/components/Home/NewHome/HomeAssetsCard';
@@ -16,19 +17,21 @@ import { bankBalancesToShow } from '@/components/Home/NewHome/OtherBalancesDropd
 import PageLayout from '@/components/PageLayout';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
-import { path } from '@/constants/path';
+import { path, stockPagePath } from '@/constants/path';
 import { getStockVault, isStockVaultType } from '@/constants/stockVaults';
 import { useActivityRefresh } from '@/hooks/useActivityRefresh';
 import { usePortfolio } from '@/hooks/usePortfolio';
+import { type StockQuote, useStockPrices } from '@/hooks/useStockPrices';
 import { useWirexUnifiedBalances } from '@/hooks/useWirexBankAccounts';
 import {
   coinAssetPath,
   formatTokenAmount,
   PortfolioAsset,
   splitSmallBalances,
+  stockOfAsset,
   yieldEstimate,
 } from '@/lib/portfolio';
-import { VaultType } from '@/lib/types';
+import { type StockVaultType, VaultType } from '@/lib/types';
 import { formatNumber } from '@/lib/utils';
 import { getEarningTokenVault } from '@/lib/vaults';
 
@@ -79,12 +82,15 @@ export function AssetsOverview({
   bankBalances,
   refetchAll,
   isRefreshing,
+  stockQuotes,
 }: {
   portfolio: ReturnType<typeof usePortfolio>;
   figures: SpendModeFigures;
   bankBalances: BankBalance[];
   refetchAll: () => Promise<void>;
   isRefreshing: boolean;
+  /** Each stock's price and day, for the Stocks group's "+1.24% today". */
+  stockQuotes?: Partial<Record<StockVaultType, StockQuote>>;
 }) {
   const [expanded, setExpanded] = useState<Record<HoldingKind, boolean>>({
     stable: false,
@@ -96,7 +102,15 @@ export function AssetsOverview({
     return { all: assets, shown: expanded[kind] ? assets : visible, small };
   };
   const stable = holdings(portfolio.stableAssets, 'stable');
-  const crypto = holdings(portfolio.cryptoAssets, 'crypto');
+  // Stock tokens (AAPLc) are their own group, out of Crypto; every one shows, however small.
+  const stockAssets = portfolio.cryptoAssets.flatMap(asset => {
+    const stock = stockOfAsset(asset);
+    return stock ? [{ asset, stock }] : [];
+  });
+  const crypto = holdings(
+    portfolio.cryptoAssets.filter(asset => !stockOfAsset(asset)),
+    'crypto',
+  );
   // A vault that could not be valued still shows, as unknown — but a stock vault only when
   // its shares are seen in the wallet, so a failed Base read does not list all eight.
   const earnAssets = portfolio.earnAssets.filter(asset =>
@@ -111,7 +125,12 @@ export function AssetsOverview({
   const showEarn = earnAssets.length > 0 || !!eurYield || showLocked;
   const showStable = stable.all.length > 0 || portfolio.hasCardBalance;
   const showWithdrawing = portfolio.pendingWithdrawals.length > 0;
-  const isEmpty = !showStable && !showEarn && crypto.all.length === 0 && !showWithdrawing;
+  const isEmpty =
+    !showStable &&
+    !showEarn &&
+    crypto.all.length === 0 &&
+    stockAssets.length === 0 &&
+    !showWithdrawing;
   const hasDebt = (portfolio.debt ?? 0) > 0;
   const estimate = yieldEstimate(portfolio.dailyYield, portfolio.monthlyYield);
   const goBack = () => (router.canGoBack() ? router.back() : router.replace(path.HOME));
@@ -126,6 +145,12 @@ export function AssetsOverview({
     router.push(coinAssetPath(token) as Href);
   };
   const openEarn = (asset: EarnAsset) => {
+    // A stock's yield opens its stock page, which holds the stock, its yield and the share.
+    const stock = getStockVault(asset.vault.type);
+    if (stock) {
+      router.push(stockPagePath(stock.ticker));
+      return;
+    }
     // The share token's coin page carries APY, networks, Send and history; it links back
     // to Earn for withdrawals. Escrow-only shares belong to the Credit page.
     const token = asset.walletTokens[0];
@@ -222,11 +247,7 @@ export function AssetsOverview({
               </Text>
             </View>
           ) : (
-            <BalanceHeadline
-              balance={portfolio.totalAssets}
-              label="Total assets"
-              mutedDecimals={false}
-            />
+            <BalanceHeadline balance={portfolio.totalAssets} label="Total assets" />
           )}
           {!portfolio.isLoading && estimate && (
             <View className="pt-[6px]">
@@ -340,6 +361,37 @@ export function AssetsOverview({
               </Group>
             )}
 
+            {stockAssets.length > 0 && (
+              <Group title="Stocks">
+                {stockAssets.map(({ asset, stock }, index) => {
+                  const change = stockQuotes?.[stock.type]?.changePercent;
+                  return (
+                    <Fragment key={`stock:${asset.id}`}>
+                      {index > 0 && <Divider />}
+                      <AssetRow
+                        title={stock.displayName}
+                        value={asset.valueUsd}
+                        icon={<PortfolioIcon token={asset.tokens[0]} />}
+                        subtitle={`${formatTokenAmount(asset.balance)} ${stock.stockToken.symbol}`}
+                        accessibilityLabel={`View ${stock.displayName}`}
+                        trailing={
+                          <View className="shrink-0 items-end gap-[3px]">
+                            <Text className="text-[16px] font-semibold text-white">
+                              {assetAmountLabel(asset.valueUsd)}
+                            </Text>
+                            {change !== undefined && Number.isFinite(change) && (
+                              <StockChange percent={change} />
+                            )}
+                          </View>
+                        }
+                        onPress={() => router.push(stockPagePath(stock.ticker))}
+                      />
+                    </Fragment>
+                  );
+                })}
+              </Group>
+            )}
+
             {crypto.all.length > 0 && (
               <Group title="Crypto">
                 {renderHoldings(crypto, 'crypto')}
@@ -417,6 +469,7 @@ export default function AssetsScreen() {
   const figures = useSpendModeFigures();
   const { refetchAll, isRefreshing } = useActivityRefresh();
   const { balances } = useWirexUnifiedBalances();
+  const { data: stockQuotes } = useStockPrices();
   // Use the known insets on the first frame. Native SafeAreaView can apply its
   // padding after the Android opening transition and shift the entire page.
   return (
@@ -435,6 +488,7 @@ export default function AssetsScreen() {
         bankBalances={bankBalancesToShow(balances)}
         refetchAll={refetchAll}
         isRefreshing={isRefreshing}
+        stockQuotes={stockQuotes}
       />
     </View>
   );

@@ -7,7 +7,7 @@ import { AnimatedTabIcon } from '@/components/tabBar/AnimatedTabIcon';
 const { act, create } = require('react-test-renderer');
 
 const mockStrokeUpdates: unknown[] = [];
-const mockWithTiming = jest.fn((value: unknown) => value);
+const mockWithTiming = jest.fn((value: unknown, _config: unknown) => value);
 const mockWithRepeat = jest.fn((value: unknown) => value);
 
 jest.mock('expo-image', () => ({ Image: 'Image' }));
@@ -34,7 +34,7 @@ jest.mock('react-native-reanimated', () => ({
   useSharedValue: (value: unknown) =>
     jest.requireActual<typeof React>('react').useRef({ value }).current,
   withRepeat: (value: unknown) => mockWithRepeat(value),
-  withTiming: (value: unknown) => mockWithTiming(value),
+  withTiming: (value: unknown, config: unknown) => mockWithTiming(value, config),
 }));
 
 afterEach(() => {
@@ -43,20 +43,24 @@ afterEach(() => {
   mockStrokeUpdates.length = 0;
 });
 
-it('plays the Card animation once each time the tab gains focus', () => {
+it.each([
+  ['card', 2000],
+  ['rewards', 3200],
+] as const)('plays the %s animation once each time the tab gains focus', (name, duration) => {
   let renderer: ReturnType<typeof create>;
   act(() => {
-    renderer = create(<AnimatedTabIcon name="card" focused={false} />);
+    renderer = create(<AnimatedTabIcon name={name} focused={false} />);
   });
   expect(mockWithTiming).not.toHaveBeenCalled();
 
-  act(() => renderer.update(<AnimatedTabIcon name="card" focused />));
+  act(() => renderer.update(<AnimatedTabIcon name={name} focused />));
   expect(mockWithTiming).toHaveBeenCalledTimes(1);
-  act(() => renderer.update(<AnimatedTabIcon name="card" focused size={34} />));
+  expect(mockWithTiming).toHaveBeenLastCalledWith(1, expect.objectContaining({ duration }));
+  act(() => renderer.update(<AnimatedTabIcon name={name} focused size={34} />));
   expect(mockWithTiming).toHaveBeenCalledTimes(1);
 
-  act(() => renderer.update(<AnimatedTabIcon name="card" focused={false} />));
-  act(() => renderer.update(<AnimatedTabIcon name="card" focused />));
+  act(() => renderer.update(<AnimatedTabIcon name={name} focused={false} />));
+  act(() => renderer.update(<AnimatedTabIcon name={name} focused />));
   expect(mockWithTiming).toHaveBeenCalledTimes(2);
   expect(mockWithRepeat).not.toHaveBeenCalled();
   act(() => renderer.unmount());

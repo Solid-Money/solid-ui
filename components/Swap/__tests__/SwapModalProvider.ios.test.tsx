@@ -10,6 +10,7 @@ const { act, create } = require('react-test-renderer');
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('zustand/react/shallow', () => ({ useShallow: (selector: unknown) => selector }));
+jest.mock('@/components/Card/CardAssets/MoveToBaseForm', () => 'MoveToBaseForm');
 jest.mock('@/components/Compliance/ExchangeDisclaimer', () => 'ExchangeDisclaimer');
 jest.mock('@/components/Compliance/GeoRestrictionNotice', () => 'GeoRestrictionNotice');
 jest.mock('@/components/NeedHelp', () => 'NeedHelp');
@@ -49,6 +50,9 @@ jest.mock('@/hooks/useGeoCompliance', () => ({
 }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
 jest.mock('@/lib/getTokenIcon', () => ({ __esModule: true, default: jest.fn() }));
+jest.mock('@/store/lifiSwapStore', () => ({
+  useLifiSwapStore: (selector: (state: unknown) => unknown) => selector({ swaps: {} }),
+}));
 jest.mock('@/store/useComplianceStore', () => ({
   useComplianceStore: (selector: (state: any) => unknown) =>
     selector({ hasAcceptedDisclaimer: () => true, acceptDisclaimer: jest.fn() }),
@@ -130,6 +134,25 @@ it('renders the LI.FI form when the pair leaves Fuse', () => {
   const root = render();
   expect(root.root.findAllByType('LifiSwapPair')).toHaveLength(1);
   expect(root.root.findAllByType('SwapPair')).toHaveLength(0);
+  act(() => root.unmount());
+});
+
+it('opens the focused move drawer and prevents dismissal while confirming', () => {
+  mockCurrentModal = SWAP_MODAL.OPEN_MOVE_TO_BASE;
+  mockNewFlow = true;
+  const root = render();
+  const modal = () => root.root.findByType('ResponsiveModal').props;
+  expect(modal().mobilePresentation).toBe('drawer');
+  expect(modal().fillViewportHeight).toBe(true);
+  expect(modal().disableScroll).toBe(true);
+  expect(root.root.findAllByType('SwapFlow')).toHaveLength(0);
+  const form = root.root.findByType('MoveToBaseForm');
+  act(() => form.props.onConfirmingChange(true));
+  act(() => modal().onOpenChange(false));
+  expect(mockSetModal).not.toHaveBeenCalled();
+  act(() => form.props.onConfirmingChange(false));
+  act(() => modal().onOpenChange(false));
+  expect(mockSetModal).toHaveBeenCalledWith(SWAP_MODAL.CLOSE);
   act(() => root.unmount());
 });
 

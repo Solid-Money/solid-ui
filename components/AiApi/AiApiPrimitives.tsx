@@ -1,10 +1,12 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { Image } from 'expo-image';
 import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react-native';
 
 import { CheckIcon, CopyIcon } from '@/components/Card/NewCardDetails/icons';
 import { Text } from '@/components/ui/text';
+import { getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
 
 /** The design's brand green and the amber the paused / limit states use. */
@@ -15,9 +17,16 @@ export const AI_API_DANGER = '#FF6B6B';
 /** Lucide at the stroke the design's new icons were drawn with. */
 export const AI_API_ICON_STROKE = 1.75;
 
-export const AiApiIntroChevron = ({ expanded }: { expanded: boolean }) => {
+export const AiApiIntroChevron = ({
+  expanded,
+  size = 24,
+}: {
+  expanded: boolean;
+  /** 24 on the intro's sections, 20 on the Models card's companies and models. */
+  size?: number;
+}) => {
   const Icon = expanded ? ChevronUp : ChevronDown;
-  return <Icon size={24} color="rgba(255, 255, 255, 0.5)" strokeWidth={AI_API_ICON_STROKE} />;
+  return <Icon size={size} color="rgba(255, 255, 255, 0.5)" strokeWidth={AI_API_ICON_STROKE} />;
 };
 
 const COPIED_FEEDBACK_MS = 1600;
@@ -155,11 +164,13 @@ export const AiApiCopyPill = ({
   text,
   accessibilityLabel,
   compact = false,
+  modelId = false,
   onCopied,
 }: {
   text: string;
   accessibilityLabel: string;
   compact?: boolean;
+  modelId?: boolean;
   onCopied?: () => void;
 }) => {
   const [copied, setCopied] = useState(false);
@@ -180,6 +191,25 @@ export const AiApiCopyPill = ({
     reset.current = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
   }, [onCopied, text]);
 
+  if (modelId)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={copied ? 'Copied' : accessibilityLabel}
+        onPress={handlePress}
+        className="max-w-full flex-row items-center gap-3 self-start rounded-[10px] bg-[#343434] px-3 py-2 active:opacity-70"
+      >
+        <Text className="shrink text-[14px] font-medium text-white">{text}</Text>
+        {copied ? (
+          <CheckIcon size={18} />
+        ) : (
+          <Image
+            source={getAsset('images/ai-api/page/price-copy.svg')}
+            style={{ width: 18, height: 18 }}
+          />
+        )}
+      </Pressable>
+    );
   return (
     <Pressable
       accessibilityRole="button"

@@ -31,6 +31,7 @@ const CardHeroOverlay = () => {
   const fromRect = useCardHeroStore(state => state.fromRect);
   const toRect = useCardHeroStore(state => state.toRect);
   const last4 = useCardHeroStore(state => state.last4);
+  const tier = useCardHeroStore(state => state.tier);
   const end = useCardHeroStore(state => state.end);
 
   const progress = useSharedValue(0);
@@ -76,7 +77,7 @@ const CardHeroOverlay = () => {
           animatedStyle,
         ]}
       >
-        <NewCardArt last4={last4} />
+        <NewCardArt last4={last4} tier={tier} measuredWidth={fromRect.width} />
       </Animated.View>
     </View>
   );

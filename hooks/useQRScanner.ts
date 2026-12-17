@@ -16,12 +16,11 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useShallow } from 'zustand/react/shallow';
 
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { track } from '@/lib/analytics';
 import { handleQRCode, isTypeAllowedForMode, parseQRData } from '@/lib/qr';
-import { QRParsedData, QRScannerMode } from '@/lib/qr/types';
+import { QRCodeType, QRMerchantPayment, QRParsedData, QRScannerMode } from '@/lib/qr/types';
 import { useQRScannerStore } from '@/store/useQRScannerStore';
-
-import { track } from '../lib/analytics';
-import { TRACKING_EVENTS } from '../constants/tracking-events';
 
 export interface UseQRScannerOptions {
   /** Scanner mode to filter allowed QR types */
@@ -32,6 +31,12 @@ export interface UseQRScannerOptions {
   onScanError?: (message: string) => void;
   /** Whether to automatically handle navigation */
   autoNavigate?: boolean;
+  /**
+   * Takes a merchant payment code (EMVCo or TransFi sandbox) in any mode,
+   * instead of rejecting it as the wrong type — the Send recipient scanner
+   * hands it to Scan to Pay. Leave undefined to treat it like any other type.
+   */
+  onMerchantCode?: (data: QRMerchantPayment) => void;
 }
 
 export interface UseQRScannerReturn {
@@ -52,7 +57,7 @@ export interface UseQRScannerReturn {
 }
 
 export function useQRScanner(options: UseQRScannerOptions = {}): UseQRScannerReturn {
-  const { mode = 'all', onScanSuccess, onScanError, autoNavigate = true } = options;
+  const { mode = 'all', onScanSuccess, onScanError, autoNavigate = true, onMerchantCode } = options;
 
   const processingRef = useRef(false);
 
@@ -112,6 +117,20 @@ export function useQRScanner(options: UseQRScannerOptions = {}): UseQRScannerRet
         mode,
       });
 
+      if (parsed.type === QRCodeType.MERCHANT_PAYMENT && onMerchantCode) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setLastScanResult(parsed);
+        track(TRACKING_EVENTS.QR_CODE_SCAN_SUCCESS, { type: parsed.type, mode });
+        onMerchantCode(parsed);
+        // Held for the same second as any other scan: the frame still shows
+        // the code while the next screen takes over.
+        setTimeout(() => {
+          processingRef.current = false;
+          setIsProcessing(false);
+        }, 1000);
+        return;
+      }
+
       // Check if type is allowed for current mode
       if (!isTypeAllowedForMode(parsed.type, mode)) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
@@ -121,7 +140,9 @@ export function useQRScanner(options: UseQRScannerOptions = {}): UseQRScannerRet
             ? 'Please scan a wallet address QR code'
             : mode === 'connect'
               ? 'Please scan a WalletConnect QR code'
-              : 'This QR code type is not supported';
+              : mode === 'merchant'
+                ? 'Please scan a PIX, QRIS, VietQR or QR Ph code'
+                : 'This QR code type is not supported';
 
         Toast.show({
           type: 'error',
@@ -189,6 +210,7 @@ export function useQRScanner(options: UseQRScannerOptions = {}): UseQRScannerRet
       onScanSuccess,
       onScanError,
       autoNavigate,
+      onMerchantCode,
     ],
   );
 

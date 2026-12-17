@@ -33,6 +33,10 @@ jest.mock('@/hooks/useCardDetails', () => ({
     },
   }),
 }));
+let mockUnfinishedSwitch: { mode: string; baseMode: string } | null = null;
+jest.mock('@/hooks/useUnfinishedSpendModeSwitch', () => ({
+  useUnfinishedSpendModeSwitch: () => mockUnfinishedSwitch,
+}));
 jest.mock('@/hooks/useToken', () => ({
   useTokenPriceUsd: (token: string) => ({ data: mockTokenPriceUsd(token) }),
 }));
@@ -59,8 +63,7 @@ const render = (override: Partial<SpendModeFigures> = {}) => {
         figures={{
           mode: 'cash',
           canChangeMode: true,
-          cashBalance: '$1,120.00',
-          segmentValue: { cash: '$1,120.00', credit: '$1,650.00', smart: '$1,650.00' },
+          availableToSpend: '$1,120.00',
           isLoading: false,
           ...override,
         }}
@@ -88,6 +91,42 @@ test('shows spendable cash and earned plus pending cashback', () => {
     expect.arrayContaining(['Cash mode', '$1,120.00', '4% Cashback', '+$7.60']),
   );
   act(() => tree.unmount());
+});
+
+test('warns when a mode change left part of the balance on the old mode', () => {
+  mockUnfinishedSwitch = { mode: 'credit', baseMode: 'cash' };
+  const tree = render({ mode: 'credit' });
+  expect(texts(tree)).toContain('Partly on Cash');
+  expect(texts(tree)).not.toContain('Credit mode');
+  const tile = tree.root.findAll(
+    (node: any) =>
+      typeof node.props.accessibilityLabel === 'string' &&
+      node.props.accessibilityLabel.includes('Available to spend'),
+  )[0];
+  expect(tile.props.accessibilityLabel).toContain(
+    'The change did not finish: part of your balance is still on Cash.',
+  );
+  // The tile opens the spend-mode sheet, which offers to finish the change.
+  act(() => tile.props.onPress());
+  expect(useCardPaneStore.getState().isSpendModeOpen).toBe(true);
+  act(() => tree.unmount());
+  mockUnfinishedSwitch = null;
+});
+
+test('shows the mode alone when the change finished', () => {
+  const tree = render({ mode: 'credit' });
+  expect(texts(tree)).toContain('Credit mode');
+  expect(texts(tree).some((text: string) => text.startsWith('Partly on'))).toBe(false);
+  act(() => tree.unmount());
+});
+
+test('leaves a tile that cannot open the sheet without the warning', () => {
+  mockUnfinishedSwitch = { mode: 'credit', baseMode: 'cash' };
+  const tree = render({ canChangeMode: false });
+  expect(texts(tree)).toContain('Cash mode');
+  expect(texts(tree).some((text: string) => text.startsWith('Partly on'))).toBe(false);
+  act(() => tree.unmount());
+  mockUnfinishedSwitch = null;
 });
 
 test('hands the cashback sheet dollar figures for a dollar cardholder', () => {
@@ -217,12 +256,15 @@ test('omits only figures that need an unavailable exchange rate', () => {
   act(() => tree.unmount());
 });
 
-test.each(['credit', 'smart'] as const)('uses the picker availability for %s mode', mode => {
-  const tree = render({ mode });
-  expect(texts(tree)).toContain('$1,650.00');
-  expect(texts(tree)).not.toContain('$1,120.00');
-  act(() => tree.unmount());
-});
+test.each(['cash', 'credit', 'smart'] as const)(
+  'shows what one payment can use in %s mode',
+  mode => {
+    const tree = render({ mode, availableToSpend: '$1,650.00' });
+    expect(texts(tree)).toContain('$1,650.00');
+    expect(texts(tree)).not.toContain('$1,120.00');
+    act(() => tree.unmount());
+  },
+);
 
 test('opens the mode picker without opening the card details pane', () => {
   const tree = render();
@@ -259,7 +301,7 @@ test('keeps the balance visible when mode switching is unavailable', () => {
 });
 
 test('shows a skeleton while the spendable balance loads', () => {
-  const tree = render({ isLoading: true, cashBalance: '$0.00' });
+  const tree = render({ isLoading: true, availableToSpend: '$0.00' });
   expect(tree.root.findAllByType('Skeleton')).toHaveLength(1);
   expect(texts(tree)).toContain('Available to spend');
   expect(texts(tree)).not.toContain('$0.00');

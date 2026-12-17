@@ -87,6 +87,11 @@ export interface AiApiModel {
   outputUsdPerMTok: number;
   /** What Solid charges for cached input; null (or missing, on an older backend) shows none. */
   cachedInputUsdPerMTok?: number | null;
+  /** Separate benchmark, omitted when the OpenRouter ID or quote is unavailable. */
+  openRouterInputUsdPerMTok?: number;
+  openRouterOutputUsdPerMTok?: number;
+  networkPricing?: boolean;
+  sellerName?: string;
   /** The model maker's own list price; null when we don't show a discount. */
   officialInputUsdPerMTok: number | null;
   officialOutputUsdPerMTok: number | null;
@@ -106,6 +111,41 @@ export interface AiApiModel {
    * Null when too few requests were seen; missing on an older backend.
    */
   timeToFirstTokenMs?: number | null;
+  /**
+   * How many AntSeed sellers served it at the last read, for "Served by 2
+   * sellers on AntSeed". Null when unknown; missing on an older backend.
+   */
+  sellers?: number | null;
+}
+
+/**
+ * One company on the Models card, as the admin dashboard set it. Matched to
+ * the models' provider whatever its case.
+ */
+export interface AiApiCompany {
+  name: string;
+  /** Uploaded from the admin dashboard; unset, its first model's logo stands in. */
+  logoUrl?: string;
+  /** `#D97757`: behind the initials when there is no logo. */
+  color?: string;
+  /** One or two characters, shown when there is no logo: `Mi`. */
+  initials?: string;
+}
+
+/** The request savings are priced on, in million tokens. */
+export interface AiApiSavingsBasis {
+  inputMTok: number;
+  outputMTok: number;
+}
+
+/** How the Models card groups and orders the models, from the admin dashboard. */
+export interface AiApiModelList {
+  companies: AiApiCompany[];
+  /** Companies first on the Paid tab, in this order; the rest follow, most used first. */
+  paidOrder: string[];
+  /** The same for the Free tab. */
+  freeOrder: string[];
+  savingsBasis: AiApiSavingsBasis;
 }
 
 /** One tier's AI cashback terms. */
@@ -118,7 +158,25 @@ export interface AiApiCashbackTier {
   monthlyCapUsd: number;
 }
 
+export interface AiApiPublicPricing {
+  available: boolean;
+  models: AiApiModel[];
+  baseUrl: string | null;
+  cashbackTiers: AiApiCashbackTier[];
+  cashbackSettlementDays: number;
+  walletMinimumUsd?: number;
+  freeRequestsPerDay?: number;
+}
+
+export interface AiApiFirstRequest {
+  model: string;
+  tokens: number;
+  billedUsd: number;
+}
+
 export interface AiApiOverview {
+  walletMinimumUsd?: number;
+  freeRequestsPerDay?: number;
   available: boolean;
   /** The user's tier's AI cashback: 0.5 is 50%. */
   cashbackRate: number;
@@ -137,6 +195,8 @@ export interface AiApiOverview {
   maxKeys: number;
   /** The models a key can call, most used across all users first. */
   models: AiApiModel[];
+  /** How the Models card lays them out. Missing on an older backend. */
+  modelList?: AiApiModelList;
   /** The model the setup guide suggests. */
   defaultModel: string | null;
   month: {
@@ -210,4 +270,6 @@ export interface AiApiChargeMetadata {
   cashbackTxHash?: string | null;
   /** The chain `cashbackTxHash` is on: Base (8453) or Fuse (122). */
   cashbackChainId?: number | null;
+  /** Some of the day's cashback went to Your rewards, to claim in the asset picked. */
+  cashbackToRewards?: boolean;
 }

@@ -25,7 +25,7 @@ import NewCardArt from '@/components/Card/NewCardDetails/NewCardArt';
 import { useCardDetailsReveal } from '@/hooks/useCardDetailsReveal';
 import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
 import { showErrorToast } from '@/lib/errors';
-import { CardHolderName, CardProvider } from '@/lib/types';
+import { CardHolderName, CardProvider, type RewardsTier } from '@/lib/types';
 import { canRevealCardDetails } from '@/lib/utils/cardHelpers';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
 
@@ -38,6 +38,7 @@ interface CardRevealSectionProps {
   uiRefresh?: boolean;
   /** Last 4 digits shown on the card's glyph badge before the reveal. */
   last4?: string;
+  tier: RewardsTier;
   cardholderName?: CardHolderName;
   provider?: CardProvider | null;
   /** ISO 3166-1 alpha-2 code of the card's issuing country, when known. */
@@ -66,6 +67,7 @@ const CardRevealSection = ({
   inline = false,
   uiRefresh = inline,
   last4,
+  tier,
   cardholderName,
   provider,
   issuingCountryCode,
@@ -207,7 +209,7 @@ const CardRevealSection = ({
   const faces = (
     <View style={styles.cardStack}>
       <Animated.View style={frontStyle} pointerEvents="none">
-        <NewCardArt last4={last4} />
+        <NewCardArt last4={last4} tier={tier} />
       </Animated.View>
       {isRevealFaceWarm || hasRequested || isRevealed ? (
         <Animated.View
@@ -218,6 +220,7 @@ const CardRevealSection = ({
           pointerEvents={isRevealed ? 'box-none' : 'none'}
         >
           <NewCardArt
+            tier={tier}
             overlay={
               <CardRevealFace
                 values={values}

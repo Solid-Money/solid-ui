@@ -38,6 +38,7 @@ const claimToast = (claim: YieldBoostClaim) => {
 
 interface EarnYieldBoostCardProps {
   className?: string;
+  embedded?: boolean;
 }
 
 /**
@@ -58,7 +59,7 @@ interface EarnYieldBoostCardProps {
  * a Claim button, so a borrowed rate would tell a Core user they are earning a
  * boost they are not.
  */
-const EarnYieldBoostCard = ({ className }: EarnYieldBoostCardProps) => {
+const EarnYieldBoostCard = ({ className, embedded = false }: EarnYieldBoostCardProps) => {
   const { data: summary, isLoading } = useYieldBoostSummary();
   const { mutateAsync: claim, isPending: isClaiming } = useClaimYieldBoost();
 
@@ -90,7 +91,12 @@ const EarnYieldBoostCard = ({ className }: EarnYieldBoostCardProps) => {
         : undefined;
 
   return (
-    <View className={cn('overflow-hidden rounded-[20px] bg-card', className)}>
+    <View
+      className={cn(
+        embedded ? 'border-t border-white/10' : 'overflow-hidden rounded-[20px] bg-card',
+        className,
+      )}
+    >
       <View className="flex-row items-center gap-3 px-4 py-[18px]">
         <View className="min-w-0 flex-1 gap-[5px]">
           <View className="flex-row items-center gap-2">
@@ -119,9 +125,7 @@ const EarnYieldBoostCard = ({ className }: EarnYieldBoostCardProps) => {
           disabled={!canClaim}
           onPress={handleClaim}
           className={`h-[37px] min-w-[80px] items-center justify-center rounded-full px-[21px] ${
-            canClaim
-              ? 'bg-[#94F27F] transition-all active:scale-95 active:opacity-80'
-              : 'bg-white/10'
+            canClaim ? 'bg-white transition-all active:scale-95 active:opacity-80' : 'bg-white/10'
           }`}
         >
           {isPaying ? (
