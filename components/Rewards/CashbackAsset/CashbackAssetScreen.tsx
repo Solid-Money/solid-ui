@@ -60,8 +60,7 @@ const NEIGHBOUR_OFFSET = 256 / CARD_WIDTH;
 const DESKTOP_CARD_MAX_WIDTH = 300;
 const LEGACY_PICKER_FOOTNOTE = 'Applies to future rewards only.';
 const LEGACY_ONBOARDING_FOOTNOTE = 'You can change this in Settings.';
-const PICKER_FOOTNOTE =
-  'Applies to future cashback only. Referral rewards are always paid in FUSE.';
+const PICKER_FOOTNOTE = 'Applies to future cashback only.';
 
 const haptic = (kind: 'select' | 'success') => {
   if (Platform.OS === 'web') return;
@@ -633,12 +632,26 @@ function pickerFootnote(
       return onboardingFootnote;
     }
     const anytime = hasChangeLimit ? '' : ' anytime';
-    return `You can change this${anytime} in Rewards. Referral rewards are always paid in FUSE.`;
+    return `You can change this${anytime} in Rewards.${fuseOnlyLine(state)}`;
   }
   const { pickerFootnote } = state.copy;
   return pickerFootnote && pickerFootnote !== LEGACY_PICKER_FOOTNOTE
     ? pickerFootnote
-    : PICKER_FOOTNOTE;
+    : `${PICKER_FOOTNOTE}${fuseOnlyLine(state)}`;
+}
+
+/**
+ * The default footnotes' line on rewards always paid in FUSE, as the server
+ * lists them (`rules.fuseOnlySources`); none when it lists none.
+ */
+function fuseOnlyLine(state: AvailableCashbackAssetState): string {
+  const sources = state.rules.fuseOnlySources ?? [];
+  const referral = sources.includes('referral');
+  const aiApi = sources.includes('ai_api_cashback');
+  if (referral && aiApi) return ' Referral rewards and AI API cashback are always paid in FUSE.';
+  if (referral) return ' Referral rewards are always paid in FUSE.';
+  if (aiApi) return ' AI API cashback is always paid in FUSE.';
+  return '';
 }
 
 /** Where card onboarding goes after the picker: the issuance screen or the card. */
