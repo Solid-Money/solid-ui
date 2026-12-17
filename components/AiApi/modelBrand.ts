@@ -1,0 +1,40 @@
+// @lobehub/icons-static-png 2.13.0, dark variants. MIT license in assets/ai-brands.
+// Match the family after the publisher path, including versioned and dated IDs.
+export function modelBrand(id: string): number | undefined {
+  const family = id
+    .toLowerCase()
+    .split('/')
+    .pop()!
+    .replace(/^obliteratus-/, '');
+  if (/^(?:deepseek)(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/deepseek.png');
+  if (/^(?:openai|gpt|o[134])(?=$|[- .0-9])/.test(family))
+    return require('@/assets/ai-brands/openai.png');
+  if (/^(?:claude|anthropic)(?=$|[- .0-9])/.test(family))
+    return require('@/assets/ai-brands/claude.png');
+  if (/^(?:gemini)(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/gemini.png');
+  if (/^(?:google|gemma)(?=$|[- .0-9])/.test(family))
+    return require('@/assets/ai-brands/google.png');
+  if (/^(?:qwen)(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/qwen.png');
+  if (/^(?:glm|z-ai)(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/zai.png');
+  if (/^(?:minimax)(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/minimax.png');
+  if (/^(?:grok|xai)(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/grok.png');
+  if (/^(?:kimi|moonshot)(?=$|[- .0-9])/.test(family))
+    return require('@/assets/ai-brands/kimi.png');
+  if (/^(?:llama|meta|muse)(?=$|[- .0-9])/.test(family))
+    return require('@/assets/ai-brands/meta.png');
+  if (/^(?:mistral|mixtral)(?=$|[- .0-9])/.test(family))
+    return require('@/assets/ai-brands/mistral.png');
+  if (/^(?:nvidia|nemotron)(?=$|[- .0-9])/.test(family))
+    return require('@/assets/ai-brands/nvidia.png');
+  if (/^(?:xiaomi|mimo)(?=$|[- .0-9])/.test(family))
+    return require('@/assets/ai-brands/xiaomimimo.png');
+  if (/^(?:paddleocr|baidu)(?=$|[- .0-9])/.test(family))
+    return require('@/assets/ai-brands/baidu.png');
+  if (/^(?:hy4|hunyuan)(?=$|[- .0-9])/.test(family))
+    return require('@/assets/ai-brands/hunyuan.png');
+  if (/^(?:amazon|ergo)(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/aws.png');
+  if (/^(?:seed|bytedance)(?=$|[- .0-9])/.test(family))
+    return require('@/assets/ai-brands/bytedance.png');
+  if (/^(?:venice)(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/venice.png');
+  return undefined;
+}

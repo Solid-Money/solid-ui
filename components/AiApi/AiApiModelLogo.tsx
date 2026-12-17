@@ -5,6 +5,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import { Text } from '@/components/ui/text';
 
+import { modelBrand } from './modelBrand';
+
 import type { AiApiModel } from '@/lib/types/ai-api';
 
 /** Figma's sheen on a coloured mark: white at 22% fading out by 60% of the way down. */
@@ -24,7 +26,7 @@ const AiApiModelLogo = ({
   initials,
   color,
 }: {
-  model: Pick<AiApiModel, 'name' | 'provider' | 'logoUrl'>;
+  model: Pick<AiApiModel, 'name' | 'provider' | 'logoUrl'> & { id?: string };
   size?: number;
   /** One or two characters set in the dashboard, shown when there is no logo. */
   initials?: string;
@@ -32,24 +34,25 @@ const AiApiModelLogo = ({
   color?: string | null;
 }) => {
   const [failed, setFailed] = useState<string | null>(null);
-  const showImage = !!model.logoUrl && failed !== model.logoUrl;
+  const remote = model.logoUrl && failed !== model.logoUrl ? model.logoUrl : null;
+  const source = remote ? { uri: remote } : modelBrand(model.id || model.name);
   const letters = initials || (model.provider || model.name).trim().charAt(0).toUpperCase() || '?';
 
   return (
     <View
       style={[
         { width: size, height: size, borderRadius: size / 2 },
-        !showImage && color ? { backgroundColor: color } : null,
+        !source && color ? { backgroundColor: color } : null,
       ]}
       className="items-center justify-center overflow-hidden border border-white/[0.12] bg-[#2A2A2A]"
     >
-      {showImage ? (
+      {source ? (
         <Image
-          source={{ uri: model.logoUrl! }}
-          style={{ width: size, height: size }}
+          source={source}
+          style={{ width: remote ? size : size * 0.68, height: remote ? size : size * 0.68 }}
           contentFit="cover"
           accessibilityIgnoresInvertColors
-          onError={() => setFailed(model.logoUrl)}
+          onError={() => setFailed(remote)}
         />
       ) : (
         <>

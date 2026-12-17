@@ -56,7 +56,7 @@ export function catalogForPage(models: AiApiModel[]) {
   const free = models.filter(aiApiModelIsFree);
   const popular = paid.slice(0, 4);
   const example = paid.find(model => /claude opus/i.test(model.name)) ?? paid[0];
-  return { popular, example, free, paid: paid.sort((a, b) => pricePair(a) - pricePair(b)) };
+  return { popular, example, free, paid };
 }
 
 export function capLine(rate: number, tiers: AiApiCashbackTier[]) {

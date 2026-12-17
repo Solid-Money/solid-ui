@@ -43,12 +43,12 @@ const offer: AiApiOffer = {
 };
 
 describe('AI API page', () => {
-  it('keeps the service popularity order while sorting the paid table by equal token volumes', () => {
+  it('keeps the service popularity order for both the preview and full table', () => {
     const { popular, example, free, paid } = catalogForPage(offer.models);
     expect(popular.map(m => m.name)).toEqual(['GPT', 'Gemini', 'Claude Opus']);
     expect(example.name).toBe('Claude Opus');
     expect(free.map(m => m.name)).toEqual(['Free']);
-    expect(paid.map(m => m.name)).toEqual(['Gemini', 'GPT', 'Claude Opus']);
+    expect(paid.map(m => m.name)).toEqual(['GPT', 'Gemini', 'Claude Opus']);
     expect(offer.models[0].name).toBe('GPT');
   });
   it('derives the headline, spending thresholds and tier coverage from current terms', () => {
