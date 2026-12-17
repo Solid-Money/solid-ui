@@ -2,11 +2,13 @@ import React from 'react';
 import { Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
 
+import { DEPOSIT_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { resetWalletDeviceCheckReports, useWalletTopUpEntry } from '@/hooks/useCanWalletTopUp';
 import { track } from '@/lib/analytics';
 import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
 
+import type { DepositModal } from '@/lib/types';
 import type { WalletDeviceAvailability, WalletDeviceCheck } from '@/lib/walletTopUp';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -23,6 +25,7 @@ jest.mock('@/hooks/useWalletTopUpAvailability', () => ({
   useWalletTopUpAvailability: () => ({
     availability: mockBackend.isAvailable ? {} : undefined,
     isAvailable: mockBackend.isAvailable,
+    blockedCountry: mockBackend.blockedCountry,
     isLoading: false,
   }),
 }));
@@ -34,7 +37,7 @@ jest.mock('@/hooks/useWalletDeviceAvailability', () => ({
   }),
 }));
 
-const mockBackend = { isAvailable: true };
+const mockBackend = { isAvailable: true, blockedCountry: null as string | null };
 const mockDevice: { current: WalletDeviceAvailability | null; check: WalletDeviceCheck } = {
   current: null,
   check: 'checking',
@@ -53,7 +56,7 @@ const device = (overrides: Partial<WalletDeviceAvailability>): WalletDeviceAvail
 
 type Entry = ReturnType<typeof useWalletTopUpEntry>;
 
-const renderEntry = (open: () => void, isShown = true) => {
+const renderEntry = (open: (step: DepositModal) => void, isShown = true) => {
   // Collected rather than assigned: the react-compiler rule treats reassigning
   // an outer binding from a component as a render side-effect.
   const seen: Entry[] = [];
@@ -72,6 +75,7 @@ beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   jest.clearAllMocks();
   mockBackend.isAvailable = true;
+  mockBackend.blockedCountry = null;
   mockDevice.current = null;
   mockDevice.check = 'checking';
   resetWalletDeviceCheckReports();
@@ -106,6 +110,7 @@ it('offers Apple Pay on an iPhone that can pay, and reports the row as seen', ()
     source: 'card_fund',
     payment_method: 'apple_pay',
     needs_card: false,
+    region_blocked: false,
   });
   unmount();
 });
@@ -135,6 +140,7 @@ it('starts the flow on a tap: the deposit method, the wallet, then the first ste
     source: 'card_fund',
   });
   expect(open).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT);
   unmount();
 });
 
@@ -152,6 +158,99 @@ it('asks for a card in Google Wallet first, instead of opening a checkout it can
   );
   expect(mockRecheck).toHaveBeenCalled();
   unmount();
+});
+
+describe('a country Wirex does not serve', () => {
+  beforeEach(() => {
+    mockBackend.isAvailable = false;
+    mockBackend.blockedCountry = 'IL';
+  });
+
+  afterEach(() => {
+    delete (globalThis as any).ApplePaySession;
+  });
+
+  it.each([
+    ['ios', false, 'apple_pay'],
+    ['android', false, 'google_pay'],
+    ['web', false, 'google_pay'],
+    ['web', true, 'apple_pay'],
+  ] as const)(
+    'shows the row on %s (ApplePaySession: %s) with %s, without waiting for the device',
+    (os, applePaySession, method) => {
+      Platform.OS = os;
+      if (applePaySession) (globalThis as any).ApplePaySession = function ApplePaySession() {};
+      const { entry, unmount } = renderEntry(jest.fn());
+      expect(entry()).toMatchObject({
+        visible: true,
+        method,
+        needsCard: false,
+        blockedCountry: 'IL',
+        isOffered: false,
+      });
+      unmount();
+    },
+  );
+
+  it('ignores an Apple Pay browser API outside the web', () => {
+    Platform.OS = 'android';
+    (globalThis as any).ApplePaySession = function ApplePaySession() {};
+    const { entry, unmount } = renderEntry(jest.fn());
+    expect(entry().method).toBe('google_pay');
+    unmount();
+  });
+
+  it('reports the row as seen, marked as region-blocked', () => {
+    const { unmount } = renderEntry(jest.fn());
+    expect(mockTrack).toHaveBeenCalledWith(TRACKING_EVENTS.WALLET_TOPUP_ROW_VIEWED, {
+      source: 'card_fund',
+      payment_method: 'apple_pay',
+      needs_card: false,
+      region_blocked: true,
+    });
+    unmount();
+  });
+
+  it('opens the region step on a tap, with the country, and selects no deposit method', () => {
+    Platform.OS = 'android';
+    const open = jest.fn();
+    const { entry, unmount } = renderEntry(open);
+    act(() => entry().onPress());
+
+    expect(open).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION);
+    expect(open).not.toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT);
+    expect(useWalletTopUpStore.getState()).toMatchObject({
+      method: 'google_pay',
+      source: 'card_fund',
+      regionCountry: 'IL',
+    });
+    expect(mockTrack).not.toHaveBeenCalledWith(
+      TRACKING_EVENTS.DEPOSIT_METHOD_SELECTED,
+      expect.anything(),
+    );
+    expect(Toast.show).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('reports no device check: the device is never asked', () => {
+    const { unmount } = renderEntry(jest.fn());
+    expect(mockTrack).not.toHaveBeenCalledWith(
+      TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECKED,
+      expect.anything(),
+    );
+    unmount();
+  });
+
+  it('clears the country a top-up opened normally', () => {
+    useWalletTopUpStore.getState().start('apple_pay', 'deposit', 'IL');
+    mockBackend.isAvailable = true;
+    mockBackend.blockedCountry = null;
+    mockDevice.current = device({ applePay: true });
+    const { entry, unmount } = renderEntry(jest.fn());
+    act(() => entry().onPress());
+    expect(useWalletTopUpStore.getState().regionCountry).toBeNull();
+    unmount();
+  });
 });
 
 describe('the device check', () => {

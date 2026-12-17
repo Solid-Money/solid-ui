@@ -6,9 +6,11 @@ import {
   formatWalletTopUpTokenAmount,
   getWalletExecuteFailureAction,
   getWalletTopUpBackTarget,
+  getWalletTopUpBlockedCountry,
   getWalletTopUpPlatform,
   getWalletTopUpProgress,
   getWalletTopUpQuoteErrorMessage,
+  getWalletTopUpRegionTitle,
   getWalletTopUpRowCopy,
   getWalletTopUpTitle,
   getWalletTopUpToken,
@@ -16,8 +18,10 @@ import {
   isWalletTopUpAvailability,
   isWalletTopUpModal,
   isWalletTopUpQuoteResponse,
+  isWalletTopUpRegionModal,
   isWalletTopUpSettled,
   readWalletTopUpResponse,
+  resolveRegionBlockedWalletTopUpEntry,
   resolveWalletTopUpEntry,
   sanitizeWalletTopUpAmount,
   toWalletTopUpRequestError,
@@ -90,6 +94,46 @@ describe('resolveWalletTopUpEntry', () => {
 
   it('hides the row on a browser that can pay with neither', () => {
     expect(resolveWalletTopUpEntry('web', true, device())).toEqual(HIDDEN_WALLET_TOPUP_ENTRY);
+  });
+});
+
+describe('a country Wirex does not serve', () => {
+  it('names the country only when that is why the backend refused', () => {
+    expect(getWalletTopUpBlockedCountry({ reason: 'country_not_supported', country: 'IL' })).toBe(
+      'IL',
+    );
+    expect(getWalletTopUpBlockedCountry({ reason: 'capability_inactive', country: 'IL' })).toBe(
+      null,
+    );
+    expect(getWalletTopUpBlockedCountry({ reason: 'ok', country: 'FR' })).toBe(null);
+    expect(getWalletTopUpBlockedCountry(undefined)).toBe(null);
+  });
+
+  it('reads the code in any casing, and nothing that is not one', () => {
+    expect(getWalletTopUpBlockedCountry({ reason: 'country_not_supported', country: ' il ' })).toBe(
+      'IL',
+    );
+    for (const country of [null, undefined, '', 'Israel', 'ISR']) {
+      expect(getWalletTopUpBlockedCountry({ reason: 'country_not_supported', country })).toBe(null);
+    }
+  });
+
+  it("offers the platform's own wallet, and on the web Apple Pay only where Safari has it", () => {
+    expect(resolveRegionBlockedWalletTopUpEntry('ios', false)).toEqual({
+      visible: true,
+      method: 'apple_pay',
+      needsCard: false,
+    });
+    expect(resolveRegionBlockedWalletTopUpEntry('android', true).method).toBe('google_pay');
+    expect(resolveRegionBlockedWalletTopUpEntry('web', true).method).toBe('apple_pay');
+    expect(resolveRegionBlockedWalletTopUpEntry('web', false).method).toBe('google_pay');
+  });
+
+  it('names the wallet in the headline', () => {
+    expect(getWalletTopUpRegionTitle('apple_pay')).toBe('No Apple Pay top-ups in your region yet');
+    expect(getWalletTopUpRegionTitle('google_pay')).toBe(
+      'No Google Pay top-ups in your region yet',
+    );
   });
 });
 
@@ -417,8 +461,24 @@ describe('flow', () => {
     expect(isWalletTopUpModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT)).toBe(true);
     expect(isWalletTopUpModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REVIEW)).toBe(true);
     expect(isWalletTopUpModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS)).toBe(true);
+    expect(isWalletTopUpModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION)).toBe(true);
     expect(isWalletTopUpModal(DEPOSIT_MODAL.OPEN_ORCHESTRA_AMOUNT)).toBe(false);
     expect(isWalletTopUpModal(null)).toBe(false);
+  });
+
+  it('tells the region step from the others', () => {
+    expect(isWalletTopUpRegionModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION)).toBe(true);
+    expect(isWalletTopUpRegionModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT)).toBe(false);
+    expect(isWalletTopUpRegionModal(DEPOSIT_MODAL.OPEN_VIRTUAL_ACCOUNT_APPLY)).toBe(false);
+    expect(isWalletTopUpRegionModal(null)).toBe(false);
+  });
+
+  it('goes back from the region step to the row, by its own button only', () => {
+    expect(getWalletTopUpBackTarget(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION)).toBe('entry');
+    expect(canGoBackFromWalletTopUp(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION)).toBe(false);
+    expect(getWalletTopUpTitle(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION, 'apple_pay')).toBe(
+      undefined,
+    );
   });
 
   it('animates forward into every step from the chooser', () => {
@@ -426,6 +486,7 @@ describe('flow', () => {
       DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT,
       DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REVIEW,
       DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS,
+      DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION,
     ]) {
       expect(modal.number).toBeGreaterThan(DEPOSIT_MODAL.OPEN_DEPOSIT_TYPE.number);
     }
