@@ -43,6 +43,7 @@ const POLYGON = 137;
 const LIST_NAME: Record<string, string> = {
   USDCe: 'USDC',
   soUSD: 'USD Yield',
+  soEUR: 'EUR Yield',
   soFUSE: 'FUSE Yield',
 };
 
@@ -114,7 +115,7 @@ describe('You pay', () => {
   const fuseNative = asset('FUSE', FUSE, 145, { balanceUsd: 1.2 });
   const wfuse = asset('WFUSE', FUSE, 10, { balanceUsd: 0.1 });
   const ethBase = asset('ETH', BASE, 0.0081, { balanceUsd: 31.46 });
-  // Held, but not on the swap list.
+  // Held, but not swappable: on the swap list, not in this environment's catalogue.
   const usdYieldBase = asset('soUSD', BASE, 5, { swappable: false, balanceUsd: 5.41 });
   const usdcArbitrum = asset('USDC', ARBITRUM, 3);
   const ethYield = asset('soETH', FUSE, 2);
@@ -175,6 +176,16 @@ describe('You pay', () => {
       notHeld,
     ]);
     expect(keys(rows)).toEqual(['USDC', 'USD Yield']);
+  });
+
+  it('joins USD Yield on Base to the Fuse row, and lists EUR Yield under Earn', () => {
+    const soUsdBase = asset('soUSD', BASE, 5, { balanceUsd: 5.47 });
+    const soEur = asset('soEUR', BASE, 10, { balanceUsd: 0 });
+    const rows = payAssetRows([usdYield, soUsdBase, soEur]);
+
+    expect(keys(rows)).toEqual(['USD Yield', 'EUR Yield']);
+    expect(rows[0].members).toEqual([usdYield, soUsdBase]);
+    expect(rows[1]).toMatchObject({ name: 'EUR Yield', category: 'earn', asset: soEur });
   });
 
   it('shows nothing when nothing held can be swapped', () => {
@@ -252,6 +263,7 @@ describe('You get', () => {
       'EURC',
       'EURe',
       'USD Yield',
+      'EUR Yield',
       'FUSE Yield',
       'FUSE',
       'WFUSE',
@@ -290,6 +302,9 @@ describe('You get', () => {
       'USDT',
       'EURC',
       'EURe',
+      // USD Yield on Base: another coin than the Fuse share being paid with.
+      'USD Yield',
+      'EUR Yield',
       'FUSE Yield',
       'FUSE',
       'WFUSE',
@@ -331,6 +346,7 @@ describe('You get', () => {
       'EURC',
       'EURe',
       'USD Yield',
+      'EUR Yield',
       'FUSE Yield',
       'FUSE',
       'WFUSE',
@@ -342,6 +358,24 @@ describe('You get', () => {
     expect(usdt.asset).toBe(find('USDT', BASE));
     expect(usdt.members).toContain(find('USDT', FUSE));
     expect(eurc.asset).toBe(find('EURC', BASE));
+  });
+
+  it('delivers USD and EUR Yield on Base for a Base coin when the backend routes there', () => {
+    const from = find('EURC', BASE);
+    const reachable = new Set([key(find('soUSD', BASE)), key(find('soEUR', BASE))]);
+    const rows = offered(all, { from, reachable });
+    const row = (key: string) => rows.find(candidate => candidate.key === key)!;
+
+    // Base first, as the paying network; Fuse's share still arrives over the paymaster.
+    expect(row('USD Yield').members).toEqual([find('soUSD', BASE), find('soUSD', FUSE)]);
+    expect(row('EUR Yield')).toMatchObject({ category: 'earn', asset: find('soEUR', BASE) });
+  });
+
+  it('leaves out USD and EUR Yield on Base when the backend has no route there', () => {
+    const rows = offered(all, { from: find('EURC', BASE), reachable: new Set<string>() });
+
+    expect(keys(rows)).not.toContain('EUR Yield');
+    expect(rows.find(row => row.key === 'USD Yield')?.members).toEqual([find('soUSD', FUSE)]);
   });
 
   it('delivers on the paying network when it can, then Fuse, then Base before Ethereum', () => {

@@ -23,6 +23,8 @@ const YIELD_PRODUCTS: Record<string, string> = {
   soETH: 'ETH Yield',
   soFUSE: 'FUSE Yield',
   soEURC: 'EUR Yield',
+  // soEURC's on-chain symbol.
+  soEUR: 'EUR Yield',
 };
 
 /** Bridged and re-issued versions that are the same money to the user. */
