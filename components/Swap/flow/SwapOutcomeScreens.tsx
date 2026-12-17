@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -13,7 +13,9 @@ import { Text } from '@/components/ui/text';
 import { CHAIN_NAMES } from '@/constants/chains';
 import { SWAP_MODAL } from '@/constants/modals';
 import { path } from '@/constants/path';
+import { useActivityActions } from '@/hooks/useActivityActions';
 import { fetchCrossChainSend } from '@/lib/api/cross-chain-send';
+import { TransactionStatus } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
 import { getLayerZeroTransaction } from '@/lib/utils/layerzero';
 import { formatSwapAmount, formatSwapUsd } from '@/lib/utils/swap/format';
@@ -399,6 +401,7 @@ const LAYERZERO_POLL_MS = 10_000;
  */
 const LayerZeroOnItsWay = ({ receipt }: { receipt: SwapReceipt }) => {
   const close = useCloseSwap();
+  const { updateActivity } = useActivityActions();
   const { data: message } = useQuery({
     queryKey: ['layerzero-message', receipt.transactionHash],
     // Null, not undefined, until LayerZero Scan has indexed the message: a query may not
@@ -417,6 +420,16 @@ const LayerZeroOnItsWay = ({ receipt }: { receipt: SwapReceipt }) => {
   const failed = !!status && LAYERZERO_FAILED.has(status);
   const fromChain = CHAIN_NAMES[receipt.fromChainId] ?? 'the first network';
   const toChain = CHAIN_NAMES[receipt.toChainId] ?? 'the other network';
+
+  // Seen landed here first: the activity row says so too, rather than wait for the poller.
+  useEffect(() => {
+    if (delivered && receipt.clientTxId) {
+      updateActivity(receipt.clientTxId, {
+        status: TransactionStatus.SUCCESS,
+        metadata: { layerzeroDeliveredAt: new Date().toISOString() },
+      });
+    }
+  }, [delivered, receipt.clientTxId, updateActivity]);
 
   const steps = useMemo((): TrackerStep[] => {
     const sentLink = `https://layerzeroscan.com/tx/${receipt.transactionHash}`;

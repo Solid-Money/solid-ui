@@ -2,49 +2,68 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { getTransactionReceipt } from 'viem/actions';
 
-import { canFinalizeFromSourceReceipt } from '@/constants/transaction';
+import { canFinalizeFromSourceReceipt, layerzeroSourceHash } from '@/constants/transaction';
 import { useActivityActions } from '@/hooks/useActivityActions';
 import { ActivityEvent, TransactionStatus } from '@/lib/types';
+import { getLayerZeroTransaction, layerzeroDeliveryStatus } from '@/lib/utils/layerzero';
 import { publicClient } from '@/lib/wagmi';
 
+/** Whether a PROCESSING activity can be settled here, and how. */
+const settlement = (activity: ActivityEvent): 'receipt' | 'layerzero' | undefined => {
+  if (activity.status !== TransactionStatus.PROCESSING || !activity.chainId) return undefined;
+  // Vault shares moved over a teller: done once LayerZero delivers, which the flow that sent
+  // them may not have stayed to see.
+  if (layerzeroSourceHash(activity)) return 'layerzero';
+  // Anything else that has to cross a bridge stays PROCESSING after the source tx mines: the
+  // bridge fill takes minutes and is confirmed by the backend (Rain collateral webhook / bridge
+  // deposit workflow), not this receipt.
+  return activity.hash && canFinalizeFromSourceReceipt(activity) ? 'receipt' : undefined;
+};
+
 /**
- * Polls the blockchain for a transaction receipt when a single activity is
- * stuck at PROCESSING with a known tx hash. Used on the activity detail page.
+ * The activity's settled status, or undefined while it isn't settled yet. A teller move is only
+ * ever marked done here, never failed: its source transaction went through, and a message that
+ * failed is shown on the swap's tracker rather than guessed at.
+ */
+const settledStatus = async (activity: ActivityEvent): Promise<TransactionStatus | undefined> => {
+  try {
+    if (settlement(activity) === 'layerzero') {
+      const delivery = layerzeroDeliveryStatus(
+        await getLayerZeroTransaction(layerzeroSourceHash(activity)!),
+      );
+      return delivery === 'delivered' ? TransactionStatus.SUCCESS : undefined;
+    }
+    const receipt = await getTransactionReceipt(publicClient(activity.chainId!), {
+      hash: activity.hash as `0x${string}`,
+    });
+    if (receipt) {
+      return receipt.status === 'success' ? TransactionStatus.SUCCESS : TransactionStatus.FAILED;
+    }
+  } catch {
+    // Not available yet: keep polling.
+  }
+  return undefined;
+};
+
+/**
+ * Settles a single activity stuck at PROCESSING: from its transaction receipt,
+ * or for a teller move from LayerZero's delivery. Used on the activity detail
+ * page.
  */
 export const useTransactionReceiptPolling = (activity: ActivityEvent | null | undefined) => {
   const { updateActivity } = useActivityActions();
 
-  const shouldPoll =
-    !!activity &&
-    activity.status === TransactionStatus.PROCESSING &&
-    !!activity.hash &&
-    !!activity.chainId &&
-    // Anything that has to cross a bridge stays PROCESSING after the source tx
-    // mines — the bridge fill takes minutes and is confirmed by the backend
-    // (Rain collateral webhook / bridge deposit workflow), not this receipt.
-    canFinalizeFromSourceReceipt(activity);
+  const shouldPoll = !!activity && !!settlement(activity);
 
   return useQuery({
     queryKey: ['tx-receipt-poll', activity?.clientTxId, activity?.hash],
     queryFn: async () => {
-      if (!activity?.hash || !activity?.chainId) return null;
-
-      try {
-        const receipt = await getTransactionReceipt(publicClient(activity.chainId), {
-          hash: activity.hash as `0x${string}`,
-        });
-
-        if (receipt) {
-          const newStatus =
-            receipt.status === 'success' ? TransactionStatus.SUCCESS : TransactionStatus.FAILED;
-
-          updateActivity(activity.clientTxId, { status: newStatus });
-          return { status: newStatus, confirmed: true };
-        }
-      } catch {
-        // Receipt not available yet — keep polling
+      if (!activity) return null;
+      const status = await settledStatus(activity);
+      if (status) {
+        updateActivity(activity.clientTxId, { status });
+        return { status, confirmed: true };
       }
-
       return { status: activity.status, confirmed: false };
     },
     enabled: shouldPoll,
@@ -60,26 +79,17 @@ export const useTransactionReceiptPolling = (activity: ActivityEvent | null | un
 };
 
 /**
- * Polls blockchain receipts for multiple activities stuck at PROCESSING.
- * Used on the activity list page to resolve wallet transfers that didn't
- * get their receipt confirmed before the user navigated away.
+ * Settles the activities stuck at PROCESSING, as `useTransactionReceiptPolling`
+ * does one. Used on the activity list to resolve wallet transfers that didn't
+ * get their receipt confirmed before the user navigated away, and teller moves
+ * whose delivery the sending flow didn't stay to see.
  */
 export const useProcessingActivitiesPolling = (activities: ActivityEvent[]) => {
   const { updateActivity } = useActivityActions();
   const confirmedRef = useRef<Set<string>>(new Set());
 
   const processingActivities = useMemo(
-    () =>
-      activities.filter(
-        a =>
-          a.status === TransactionStatus.PROCESSING &&
-          a.hash &&
-          a.chainId &&
-          // Don't finalize bridged deposits on their source-chain receipt;
-          // the backend completes them once the bridge + deposit land.
-          canFinalizeFromSourceReceipt(a) &&
-          !confirmedRef.current.has(a.clientTxId),
-      ),
+    () => activities.filter(a => !!settlement(a) && !confirmedRef.current.has(a.clientTxId)),
     [activities],
   );
 
@@ -90,20 +100,10 @@ export const useProcessingActivitiesPolling = (activities: ActivityEvent[]) => {
     queries: processingActivities.map(activity => ({
       queryKey: ['tx-receipt-poll', activity.clientTxId, activity.hash],
       queryFn: async () => {
-        try {
-          const receipt = await getTransactionReceipt(publicClient(activity.chainId!), {
-            hash: activity.hash as `0x${string}`,
-          });
-
-          if (receipt) {
-            const newStatus =
-              receipt.status === 'success' ? TransactionStatus.SUCCESS : TransactionStatus.FAILED;
-            return { clientTxId: activity.clientTxId, status: newStatus, confirmed: true };
-          }
-        } catch {
-          // Receipt not available yet
-        }
-        return { clientTxId: activity.clientTxId, status: activity.status, confirmed: false };
+        const status = await settledStatus(activity);
+        return status
+          ? { clientTxId: activity.clientTxId, status, confirmed: true }
+          : { clientTxId: activity.clientTxId, status: activity.status, confirmed: false };
       },
       refetchInterval: 10_000,
       refetchIntervalInBackground: false,

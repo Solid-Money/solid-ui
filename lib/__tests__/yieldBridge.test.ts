@@ -11,6 +11,8 @@ import ETHEREUM_TELLER_ABI from '@/lib/abis/EthereumTeller';
 import { SwapAssetWithBalance } from '@/lib/types/lifi-swap';
 
 jest.mock('@/lib/wagmi', () => ({ publicClient: jest.fn() }));
+// axios's fetch adapter trips over Expo's stream polyfill under jest; nothing here calls it.
+jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn() } }));
 
 /** Production's soUSD share and teller on each chain. */
 const FUSE_SOUSD: Address = '0x75333830E7014e909535389a6E5b0C02aA62ca27';
@@ -187,5 +189,44 @@ describe('You get, for a yield share', () => {
       const rows = assets.getAssetRows([fuseShare, baseShare], { from, reachable: new Set() });
       expect(rows.find(row => row.key === 'USD Yield')?.members).toEqual([to]);
     }
+  });
+});
+
+describe('settling a teller move from LayerZero', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { layerzeroDeliveryStatus } = require('@/lib/utils/layerzero');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { layerzeroSourceHash } = require('@/constants/transaction');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { TransactionType } = require('@/lib/types');
+  const message = (name: string) => ({ status: { name, message: '' } });
+  const HASH = `0x${'ab'.repeat(32)}`;
+
+  it('calls it delivered only once every message from the transaction is', () => {
+    expect(layerzeroDeliveryStatus({ data: [message('DELIVERED')] })).toBe('delivered');
+    expect(layerzeroDeliveryStatus({ data: [message('DELIVERED'), message('INFLIGHT')] })).toBe(
+      'pending',
+    );
+    expect(layerzeroDeliveryStatus({ data: [message('DELIVERED'), message('DELIVERED')] })).toBe(
+      'delivered',
+    );
+  });
+
+  it('waits while LayerZero Scan has not indexed it, and reports a failed or blocked message', () => {
+    expect(layerzeroDeliveryStatus({ data: [] })).toBe('pending');
+    expect(layerzeroDeliveryStatus(undefined)).toBe('pending');
+    expect(layerzeroDeliveryStatus({ data: [message('FAILED')] })).toBe('failed');
+    expect(layerzeroDeliveryStatus({ data: [message('DELIVERED'), message('BLOCKED')] })).toBe(
+      'failed',
+    );
+  });
+
+  it('follows a teller move by its source hash, or a migration row by metadata.txHash', () => {
+    expect(layerzeroSourceHash({ type: TransactionType.BRIDGE, hash: HASH })).toBe(HASH);
+    expect(layerzeroSourceHash({ type: TransactionType.BRIDGE, metadata: { txHash: HASH } })).toBe(
+      HASH,
+    );
+    expect(layerzeroSourceHash({ type: TransactionType.BRIDGE })).toBeUndefined();
+    expect(layerzeroSourceHash({ type: TransactionType.SEND, hash: HASH })).toBeUndefined();
   });
 });
