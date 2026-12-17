@@ -10,7 +10,8 @@ export const useHoldingFundsPointsMultiplier = () => {
   });
 
   return {
-    multiplier: data?.holdingFundsPointsMultiplier ?? 5, // Default to 5 as per current hardcoded values
+    /** Season 1 points per $1 deposited per hour; undefined until the backend answers. */
+    multiplier: data?.holdingFundsPointsMultiplier,
     isLoading,
     error,
   };

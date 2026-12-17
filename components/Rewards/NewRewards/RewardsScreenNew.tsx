@@ -29,8 +29,10 @@ import { useBlackFridayPromotion } from '@/hooks/useBlackFridayCampaign';
 import { useCashbackAssetRewards } from '@/hooks/useCashbackAsset';
 import { useCashbackDetails } from '@/hooks/useCashbackDetails';
 import { useUiRefresh } from '@/hooks/useFeatureAccess';
+import { usePoints } from '@/hooks/usePoints';
 import {
   useOptInToRewards,
+  usePointsProgram,
   useReferralSummary,
   useReferralV4Summary,
   useRewardsUserData,
@@ -53,6 +55,7 @@ import { useUserStore } from '@/store/useUserStore';
 
 import JoinTierClubCard from './JoinTierClubCard';
 import PointsHeadline from './PointsHeadline';
+import PointsSeasonCards from './PointsSeasonCards';
 import RewardsHelpModal from './RewardsHelpModal';
 import RewardsSummaryCard from './RewardsSummaryCard';
 import { resolveTierUpgradeCardData } from './skipTheLine';
@@ -92,6 +95,8 @@ export default function RewardsScreenNew() {
   const { data: membership } = useTierMembership({ enabled: !isLocalRewardsPreview });
   const { promotion: blackFridayPromotion } = useBlackFridayPromotion();
   const { data: aiApi } = useAiApiOverview({ enabled: !isLocalRewardsPreview });
+  const { data: pointsProgram } = usePointsProgram({ enabled: !isLocalRewardsPreview });
+  const { points } = usePoints();
   const openSpinWinModal = useSpinWinModalStore(state => state.setModal);
   const { mutate: joinRewards, isPending: isJoining } = useOptInToRewards();
   const hasCompletedIntro = useRewardsIntroStore(
@@ -391,6 +396,15 @@ export default function RewardsScreenNew() {
           onGetMoreCashback={() => router.push(path.REWARDS_BENEFITS)}
           onReferralsPress={openReferral}
         />
+
+        <View className="mt-8">
+          <PointsSeasonCards
+            program={pointsProgram}
+            leaderboardPosition={isLocalRewardsPreview ? undefined : points.leaderboardPosition}
+            onHowToEarn={() => setIsPointsSheetOpen(true)}
+            onLeaderboard={() => router.push(path.POINTS_LEADERBOARD)}
+          />
+        </View>
 
         <View className="mt-8">
           <TierBenefitsGrid
