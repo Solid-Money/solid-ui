@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import { pushApiKeyCreated, pushSignUp } from '@/lib/gtm';
+import { pushApiKeyCreated, pushGetApiKeyClick, pushSignUp } from '@/lib/gtm';
 
 const mockConfig = { isProduction: true };
 jest.mock('@/lib/config', () => ({
@@ -46,11 +46,18 @@ it('pushes sign_up with nothing else', () => {
   expect(win.window!.dataLayer).toEqual([{ event: 'gtm.js' }, { event: 'sign_up' }]);
 });
 
+it('pushes get_api_key_click with nothing else', () => {
+  pushGetApiKeyClick();
+
+  expect(win.window!.dataLayer).toEqual([{ event: 'get_api_key_click' }]);
+});
+
 it('pushes nothing outside production', () => {
   mockConfig.isProduction = false;
 
   pushApiKeyCreated('key-1', 'ada@example.com');
   pushSignUp();
+  pushGetApiKeyClick();
 
   expect(win.window!.dataLayer).toBeUndefined();
 });
