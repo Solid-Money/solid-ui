@@ -281,6 +281,10 @@ export const SOURCE_RECEIPT_NON_FINAL_TYPES: ReadonlySet<TransactionType> = new 
   // Delivered by LayerZero minutes after the Fuse receipt; the backend tracker
   // finalises it from the destination side.
   TransactionType.CROSS_CHAIN_SEND,
+  // Vault shares moved over a teller (a yield swap between Fuse and Base, the
+  // Fuse-to-Base migration): the source receipt only says they left. The flow
+  // that sent them marks the row done once LayerZero delivers.
+  TransactionType.BRIDGE,
 ]);
 
 /**

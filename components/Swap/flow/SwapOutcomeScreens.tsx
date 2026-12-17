@@ -401,7 +401,9 @@ const LayerZeroOnItsWay = ({ receipt }: { receipt: SwapReceipt }) => {
   const close = useCloseSwap();
   const { data: message } = useQuery({
     queryKey: ['layerzero-message', receipt.transactionHash],
-    queryFn: async () => (await getLayerZeroTransaction(receipt.transactionHash)).data?.[0],
+    // Null, not undefined, until LayerZero Scan has indexed the message: a query may not
+    // resolve to undefined.
+    queryFn: async () => (await getLayerZeroTransaction(receipt.transactionHash)).data?.[0] ?? null,
     refetchInterval: query => {
       const status = query.state.data?.status?.name;
       return status === LAYERZERO_DELIVERED || (status && LAYERZERO_FAILED.has(status))
