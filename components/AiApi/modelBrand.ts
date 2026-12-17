@@ -6,10 +6,11 @@ export function modelBrand(id: string): number | undefined {
     .split('/')
     .pop()!
     .replace(/^obliteratus-/, '');
+  // Use the same Solid catalog artwork for discovered variants.
   if (/^(?:deepseek)(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/deepseek.png');
   if (/^(?:openai|gpt|o[134])(?=$|[- .0-9])/.test(family))
     return require('@/assets/ai-brands/openai.png');
-  if (/^(?:claude|anthropic)(?=$|[- .0-9])/.test(family))
+  if (/^(?:claude|anthropic|opus|sonnet|haiku)(?=$|[- .0-9])/.test(family))
     return require('@/assets/ai-brands/claude.png');
   if (/^(?:gemini)(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/gemini.png');
   if (/^(?:google|gemma)(?=$|[- .0-9])/.test(family))
@@ -36,5 +37,9 @@ export function modelBrand(id: string): number | undefined {
   if (/^(?:seed|bytedance)(?=$|[- .0-9])/.test(family))
     return require('@/assets/ai-brands/bytedance.png');
   if (/^(?:venice)(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/venice.png');
+  if (/^aion[- ]/.test(family)) return require('@/assets/ai-brands/aionlabs.png');
+  // Brand icons from abliteration.ai/favicon-16x16.png and thinkingmachines.ai/images/apple-touch-icon.png.
+  if (/^abliterat(ed|ion)-/.test(family)) return require('@/assets/ai-brands/abliteration.png');
+  if (/^inkling-/.test(family)) return require('@/assets/ai-brands/thinkingmachines.png');
   return undefined;
 }
