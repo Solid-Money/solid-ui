@@ -8,7 +8,8 @@ import { formatAiApiDiscount, formatAiApiRate } from './aiApiFormat';
 import { AiApiModelTabs } from './AiApiIntroModels';
 import AiApiModelDetails, { benchmarkPair, PriceChevron } from './AiApiModelDetails';
 import AiApiModelLogo from './AiApiModelLogo';
-import { catalogForPage, chargedPair, savingsPercent } from './aiApiPage';
+import AiApiModelSearch from './AiApiModelSearch';
+import { catalogForPage, chargedPair, savingsPercent, searchModels } from './aiApiPage';
 
 import type { AiApiModelTab } from './aiApiModelList';
 import type { AiApiModel } from '@/lib/types/ai-api';
@@ -68,12 +69,14 @@ export default function AiApiPriceTable({
   capReached?: boolean;
   capped: boolean;
 }) {
-  const { paid, free } = catalogForPage(models);
+  const [query, setQuery] = useState('');
+  const { paid, free } = catalogForPage(searchModels(models, query));
   const [selected, setSelected] = useState<AiApiModelTab>('paid');
   const [all, setAll] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const isFree = !paid.length || (selected === 'free' && free.length > 0);
-  const rows = isFree ? free : all ? paid : paid.slice(0, PREVIEW_ROWS);
+  const isFree = (!paid.length && !!free.length) || (selected === 'free' && free.length > 0);
+  const list = isFree ? free : paid;
+  const rows = all ? list : list.slice(0, PREVIEW_ROWS);
   const percent = formatAiApiRate(rate);
   if (!models.length) return null;
   return (
@@ -98,7 +101,7 @@ export default function AiApiPriceTable({
                   : 'Input / output per 1M tokens. Savings compare input prices.'}
           </Text>
         </View>
-        {paid.length && free.length ? (
+        {query.length || (paid.length && free.length) ? (
           <View className="w-[332px] rounded-full bg-card">
             <AiApiModelTabs
               showFreeDot={false}
@@ -106,91 +109,105 @@ export default function AiApiPriceTable({
               counts={{ paid: paid.length, free: free.length }}
               onSelect={tab => {
                 setSelected(tab);
+                setAll(false);
                 setExpanded(null);
               }}
             />
           </View>
         ) : null}
       </View>
-      <View className="overflow-hidden rounded-3xl bg-card">
-        <View className="h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
-          <Text className="flex-[3] text-[14px] text-white/65">Model</Text>
-          <Text className="flex-[2] text-right text-[14px] text-white/65">
-            {isFree ? 'Input' : 'OpenRouter'}
-          </Text>
-          <Text className="flex-[2.4] text-right text-[14px] text-white/65">
-            {isFree ? 'Output' : rate ? `Solid after ${percent} back` : 'You pay'}
-          </Text>
-          <Text className="flex-[1.5] text-right text-[14px] text-white/65">
-            {isFree ? 'Cost' : 'Input savings'}
-          </Text>
-          <View className="w-12" />
-        </View>
-        {rows.map(model => {
-          const open = expanded === model.id;
-          return (
-            <View
-              key={model.id}
-              className={cn('border-b border-white/[0.06]', open && 'bg-[#232323]')}
-            >
+      <AiApiModelSearch
+        value={query}
+        empty={!paid.length && !free.length}
+        onChange={text => {
+          setQuery(text);
+          setExpanded(null);
+          setAll(false);
+        }}
+      />
+      {rows.length ? (
+        <View className="overflow-hidden rounded-3xl bg-card">
+          <View className="h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
+            <Text className="flex-[3] text-[14px] text-white/65">Model</Text>
+            <Text className="flex-[2] text-right text-[14px] text-white/65">
+              {isFree ? 'Input' : 'OpenRouter'}
+            </Text>
+            <Text className="flex-[2.4] text-right text-[14px] text-white/65">
+              {isFree ? 'Output' : rate ? `Solid after ${percent} back` : 'You pay'}
+            </Text>
+            <Text className="flex-[1.5] text-right text-[14px] text-white/65">
+              {isFree ? 'Cost' : 'Input savings'}
+            </Text>
+            <View className="w-12" />
+          </View>
+          {rows.map(model => {
+            const open = expanded === model.id;
+            return (
+              <View
+                key={model.id}
+                className={cn('border-b border-white/[0.06]', open && 'bg-[#232323]')}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  aria-expanded={open}
+                  onPress={() => setExpanded(open ? null : model.id)}
+                  className="min-h-[76px] flex-row items-center px-5 py-3 web:hover:bg-white/[0.04] xl:px-7"
+                >
+                  <View className="flex-[3] flex-row">
+                    <ModelLabel model={model} caption={model.provider || model.id} />
+                  </View>
+                  <Text className="flex-[2] text-right text-[15px] font-medium text-white xl:text-[16px]">
+                    {isFree ? '$0' : benchmarkPair(model)}
+                  </Text>
+                  <Text className="flex-[2.4] text-right text-[15px] font-semibold text-brand xl:text-[16px]">
+                    {isFree ? '$0' : chargedPair(model, rate)}
+                  </Text>
+                  <View className="flex-[1.5] items-end">
+                    {isFree ? (
+                      <Text className="rounded-full bg-brand/[0.12] px-3 py-1 text-[13px] font-semibold text-brand">
+                        Free
+                      </Text>
+                    ) : (
+                      <Saving model={model} />
+                    )}
+                  </View>
+                  <View className="w-12 items-end">
+                    <PriceChevron open={open} />
+                  </View>
+                </Pressable>
+                {open ? (
+                  <AiApiModelDetails
+                    desktop
+                    capped={capped}
+                    dailyLimit={freeRequestsPerDay}
+                    model={model}
+                    rate={isFree ? 0 : rate}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
+          {list.length > PREVIEW_ROWS ? (
+            <View className="items-center py-5">
               <Pressable
                 accessibilityRole="button"
-                aria-expanded={open}
-                onPress={() => setExpanded(open ? null : model.id)}
-                className="min-h-[76px] flex-row items-center px-5 py-3 web:hover:bg-white/[0.04] xl:px-7"
+                aria-expanded={all}
+                onPress={() => {
+                  setAll(!all);
+                  setExpanded(null);
+                }}
+                className="rounded-full bg-white/[0.08] px-6 py-3 web:hover:bg-white/15"
               >
-                <View className="flex-[3] flex-row">
-                  <ModelLabel model={model} caption={model.provider || model.id} />
-                </View>
-                <Text className="flex-[2] text-right text-[15px] font-medium text-white xl:text-[16px]">
-                  {isFree ? '$0' : benchmarkPair(model)}
+                <Text className="text-[15px] font-medium text-white">
+                  {all
+                    ? 'Show fewer models'
+                    : `Show all ${list.length} ${isFree ? 'free' : 'paid'} models`}
                 </Text>
-                <Text className="flex-[2.4] text-right text-[15px] font-semibold text-brand xl:text-[16px]">
-                  {isFree ? '$0' : chargedPair(model, rate)}
-                </Text>
-                <View className="flex-[1.5] items-end">
-                  {isFree ? (
-                    <Text className="rounded-full bg-brand/[0.12] px-3 py-1 text-[13px] font-semibold text-brand">
-                      Free
-                    </Text>
-                  ) : (
-                    <Saving model={model} />
-                  )}
-                </View>
-                <View className="w-12 items-end">
-                  <PriceChevron open={open} />
-                </View>
               </Pressable>
-              {open ? (
-                <AiApiModelDetails
-                  desktop
-                  capped={capped}
-                  dailyLimit={freeRequestsPerDay}
-                  model={model}
-                  rate={isFree ? 0 : rate}
-                />
-              ) : null}
             </View>
-          );
-        })}
-        {!isFree && paid.length > PREVIEW_ROWS ? (
-          <View className="items-center py-5">
-            <Pressable
-              accessibilityRole="button"
-              aria-expanded={all}
-              onPress={() => {
-                setAll(!all);
-                setExpanded(null);
-              }}
-              className="rounded-full bg-white/[0.08] px-6 py-3 web:hover:bg-white/15"
-            >
-              <Text className="text-[15px] font-medium text-white">
-                {all ? 'Show fewer models' : `Show all ${paid.length} paid models`}
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
