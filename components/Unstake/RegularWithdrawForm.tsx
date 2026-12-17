@@ -144,6 +144,9 @@ const RegularWithdrawForm = () => {
   );
 
   const isSoFuse = selectedToken?.contractTickerSymbol?.toLowerCase() === 'sofuse';
+  // soFUSE held on Base counts toward the FUSE balance, but its withdrawal queue isn't in this
+  // version of the app. The Fuse queue only takes the Safe's Fuse shares, so it is not offered here.
+  const isSoFuseOnBase = isSoFuse && selectedToken?.chainId === base.id;
   const isSoEth = selectedToken?.contractTickerSymbol?.toLowerCase() === 'soeth';
   // soEURC withdraws in one step on Base, like soFUSE on Fuse, and is shown in EUR.
   // The new Base deployments report the share's on-chain symbol as soEUR.
@@ -192,7 +195,7 @@ const RegularWithdrawForm = () => {
   // soETH balance of 0.361164894291325699 becomes 0.3611648942913257, and
   // withdrawing that reverts because it is more than the Safe holds.
   const { balanceWei, balanceDecimals } = useMemo(() => {
-    if (isSoFuse) {
+    if (isSoFuse && !isSoFuseOnBase) {
       return { balanceWei: soFuseBalanceWei ?? 0n, balanceDecimals: 18 };
     }
     // soETH on Fuse reads the Fuse vault; on Ethereum or Base, the selected token's own balance.
@@ -216,6 +219,7 @@ const RegularWithdrawForm = () => {
     };
   }, [
     isSoFuse,
+    isSoFuseOnBase,
     isSoEth,
     selectedToken,
     balance,
@@ -626,10 +630,12 @@ const RegularWithdrawForm = () => {
     }
   };
 
-  // soEURC and the stock vaults read their balance from the selected token itself
-  // (the generic ERC-20 read above), not from the soUSD Fuse vault.
+  // soEURC, the stock vaults and soFUSE on Base read their balance from the selected token itself
+  // (the generic ERC-20 read above), not from a Fuse vault.
   const isVaultBalanceLoading = isSoFuse
-    ? isLoadingSoFuseBalance
+    ? isSoFuseOnBase
+      ? isLoading
+      : isLoadingSoFuseBalance
     : isSoEth
       ? selectedToken?.chainId === fuse.id
         ? isLoadingSoEthBalance
@@ -724,55 +730,67 @@ const RegularWithdrawForm = () => {
             <Text className="text-sm text-red-400">{errors.amount.message as string}</Text>
           )}
         </View>
-        {/* To */}
-        <View className="mb-4 mt-4 gap-2">
-          <Text className="text-base font-medium opacity-70">To</Text>
-          <View className="flex-row items-center justify-between gap-2 rounded-2xl bg-card p-4">
-            <View className="flex-row items-center gap-1.5">
-              <RenderTokenIcon
-                tokenIcon={getTokenIcon({
-                  tokenSymbol: destinationSymbol,
-                  size: 28,
-                })}
-                size={28}
-              />
-              <View className="flex-col">
-                <Text className="text-base">{destinationLabel}</Text>
+        {/* The destination and payout describe the Fuse queue, which soFUSE held on Base can't use
+            here: only the unavailable notice under Actions is shown for it. */}
+        {!isSoFuseOnBase && (
+          <>
+            {/* To */}
+            <View className="mb-4 mt-4 gap-2">
+              <Text className="text-base font-medium opacity-70">To</Text>
+              <View className="flex-row items-center justify-between gap-2 rounded-2xl bg-card p-4">
+                <View className="flex-row items-center gap-1.5">
+                  <RenderTokenIcon
+                    tokenIcon={getTokenIcon({
+                      tokenSymbol: destinationSymbol,
+                      size: 28,
+                    })}
+                    size={28}
+                  />
+                  <View className="flex-col">
+                    <Text className="text-base">{destinationLabel}</Text>
+                  </View>
+                </View>
               </View>
             </View>
-          </View>
-        </View>
-        <TokenDetails>
-          <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
-            <View className="flex-row items-center gap-2">
-              <Text className="text-base text-muted-foreground">Destination</Text>
-            </View>
-            <View className="ml-auto shrink-0 flex-row items-center gap-2">
-              <Wallet size={24} color="white" />
-              <Text className="text-base font-semibold">Wallet</Text>
-            </View>
-          </View>
-          <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
-            <Text className="text-base text-muted-foreground">Solver fee</Text>
-            <View className="ml-auto shrink-0 flex-row items-baseline gap-2">
-              <Text className="text-base font-semibold">0.01%</Text>
-            </View>
-          </View>
-          <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
-            <Text className="text-base text-muted-foreground">You will receive</Text>
-            <View className="ml-auto shrink-0 flex-row items-baseline gap-2">
-              <Text className="text-base font-semibold">
-                {watchedAmount
-                  ? `${formatNumber(Number(watchedAmount) * (exchangeRate ?? 1) * 0.9999)} ${destinationSymbol}`
-                  : `0 ${destinationSymbol}`}
-              </Text>
-            </View>
-          </View>
-        </TokenDetails>
+            <TokenDetails>
+              <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
+                <View className="flex-row items-center gap-2">
+                  <Text className="text-base text-muted-foreground">Destination</Text>
+                </View>
+                <View className="ml-auto shrink-0 flex-row items-center gap-2">
+                  <Wallet size={24} color="white" />
+                  <Text className="text-base font-semibold">Wallet</Text>
+                </View>
+              </View>
+              <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
+                <Text className="text-base text-muted-foreground">Solver fee</Text>
+                <View className="ml-auto shrink-0 flex-row items-baseline gap-2">
+                  <Text className="text-base font-semibold">0.01%</Text>
+                </View>
+              </View>
+              <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
+                <Text className="text-base text-muted-foreground">You will receive</Text>
+                <View className="ml-auto shrink-0 flex-row items-baseline gap-2">
+                  <Text className="text-base font-semibold">
+                    {watchedAmount
+                      ? `${formatNumber(Number(watchedAmount) * (exchangeRate ?? 1) * 0.9999)} ${destinationSymbol}`
+                      : `0 ${destinationSymbol}`}
+                  </Text>
+                </View>
+              </View>
+            </TokenDetails>
+          </>
+        )}
         <TierBalanceOutflowNotice warning={tierBalanceWarning} />
         <Text className="text-base font-medium opacity-70">Actions</Text>
         <TokenDetails>
-          {isSoFuse ? (
+          {isSoFuseOnBase ? (
+            <View className="px-5 py-6 md:p-5">
+              <Text className="text-base text-muted-foreground">
+                Withdrawing soFUSE held on Base isn&apos;t available in this version of the app.
+              </Text>
+            </View>
+          ) : isSoFuse ? (
             <View className="px-5 py-6 md:p-5">
               <View className="mb-4 flex-row items-center justify-between">
                 <View className="flex-row items-center gap-2">

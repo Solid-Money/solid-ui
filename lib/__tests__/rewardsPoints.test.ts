@@ -64,6 +64,28 @@ describe('points copy', () => {
     );
   });
 
+  it('quotes the card at its own default when an older backend leaves its rate out', () => {
+    expect(
+      holdPointsCopy(
+        points({ holdingFundsMultiplier: 5, cardBalancePointsPerDollarPerHour: undefined }),
+      ),
+    ).toBe(
+      'All your balances count. Every $1 in your savings vaults earns 5 points every hour, and every $1 on your card 1 point.',
+    );
+  });
+
+  it('promises only the holding points that are switched on', () => {
+    expect(holdPointsCopy(points({ cardBalanceEnabled: false, holdingFundsMultiplier: 5 }))).toBe(
+      'Every $1 in your savings vaults earns 5 points every hour.',
+    );
+    expect(holdPointsCopy(points({ holdingFundsEnabled: false }))).toBe(
+      'Every $1 on your card earns 1 point every hour.',
+    );
+    expect(holdPointsCopy(points({ holdingFundsEnabled: false, cardBalanceEnabled: false }))).toBe(
+      'Holding points are paused.',
+    );
+  });
+
   it('keeps the shipped copy until the config is read', () => {
     expect(holdPointsCopy()).toBe(
       'All your balances count. Every $1 in your savings vaults or card earns 1 point every hour.',
