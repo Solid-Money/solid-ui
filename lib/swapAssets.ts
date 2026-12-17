@@ -9,6 +9,7 @@ import {
   SwapAssetCategory,
   swapAssetKey,
   swapListing,
+  yieldBridgeRoute,
 } from '@/constants/swapChains';
 import { RewardsTier } from '@/lib/types';
 import { SwapAsset, SwapAssetWithBalance } from '@/lib/types/lifi-swap';
@@ -203,6 +204,9 @@ export function payAssetRows(assets: SwapAssetWithBalance[]): SwapAssetRow[] {
  * one when it's there, then in `SWAP_CHAIN_IDS` order, every reachable network
  * among its `members`. Only pairs `isSwapPairOpen` allows are offered.
  *
+ * A yield share is offered on the other of Fuse and Base whatever `reachable`
+ * says: it moves over its vault's teller (`yieldBridgeRoute`), not LI.FI.
+ *
  * `reachable` is the backend's answer for the "You pay" token, as
  * `chainId:address` keys. Null while it loads or when it couldn't be read: the
  * pairs `isSwapPairOpen` allows are offered and the quote has the last word.
@@ -225,6 +229,9 @@ export function getAssetRows(
   const canBecome = (asset: SwapAssetWithBalance) => {
     if (!onList(asset) || isFrom(asset)) return false;
     if (!from) return true;
+    // The same yield share on the other of Fuse and Base: its vault's teller moves it, whatever
+    // LI.FI routes.
+    if (yieldBridgeRoute(from, asset)) return true;
     if (!isSwapPairOpen(from.chainId, asset.chainId)) return false;
     // Arriving on Fuse: Algebra from a Fuse coin, and from another network
     // Stargate with the paymaster paying its fee, which LI.FI's route map
