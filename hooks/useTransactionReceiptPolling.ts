@@ -21,16 +21,19 @@ const settlement = (activity: ActivityEvent): 'receipt' | 'layerzero' | undefine
 };
 
 /**
- * The activity's settled status, or undefined while it isn't settled yet. A teller move is only
- * ever marked done here, never failed: its source transaction went through, and a message that
- * failed is shown on the swap's tracker rather than guessed at.
+ * The activity's settled status, or undefined while it isn't settled yet.
+ *
+ * A teller move is failed when its source transaction reverted, which sends no message, and done
+ * once LayerZero delivers. It is never failed over a message that went out: a failed delivery is
+ * shown on the swap's tracker rather than guessed at here.
  */
 const settledStatus = async (activity: ActivityEvent): Promise<TransactionStatus | undefined> => {
   try {
     if (settlement(activity) === 'layerzero') {
-      const delivery = layerzeroDeliveryStatus(
-        await getLayerZeroTransaction(layerzeroSourceHash(activity)!),
-      );
+      const hash = layerzeroSourceHash(activity)! as `0x${string}`;
+      const source = await getTransactionReceipt(publicClient(activity.chainId!), { hash });
+      if (source.status !== 'success') return TransactionStatus.FAILED;
+      const delivery = layerzeroDeliveryStatus(await getLayerZeroTransaction(hash));
       return delivery === 'delivered' ? TransactionStatus.SUCCESS : undefined;
     }
     const receipt = await getTransactionReceipt(publicClient(activity.chainId!), {

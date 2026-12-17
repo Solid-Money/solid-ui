@@ -249,8 +249,11 @@ export function useYieldBridgeFlowModel(route: YieldBridgeRoute): SwapFlowModel 
 
       if (result === USER_CANCELLED_TRANSACTION) return undefined;
       const { transaction, transactionHash } = result;
-      if (!transactionHash || transaction?.status !== 'success')
+      if (!transactionHash || transaction?.status !== 'success') {
+        // Nothing was sent, so no delivery will ever settle the row: it fails here.
+        updateActivity(clientTxId, { status: TransactionStatus.FAILED });
         throw new Error('Swap has not been confirmed');
+      }
 
       queryClient.invalidateQueries({ queryKey: ['balance'] });
       queryClient.invalidateQueries({ queryKey: ['tokenBalances'] });
