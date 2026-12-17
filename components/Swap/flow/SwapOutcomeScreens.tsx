@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -13,8 +13,11 @@ import { Text } from '@/components/ui/text';
 import { CHAIN_NAMES } from '@/constants/chains';
 import { SWAP_MODAL } from '@/constants/modals';
 import { path } from '@/constants/path';
+import { useActivityActions } from '@/hooks/useActivityActions';
 import { fetchCrossChainSend } from '@/lib/api/cross-chain-send';
+import { TransactionStatus } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
+import { getLayerZeroTransaction } from '@/lib/utils/layerzero';
 import { formatSwapAmount, formatSwapUsd } from '@/lib/utils/swap/format';
 import { getChain } from '@/lib/wagmi';
 import { useLifiSwapStore } from '@/store/lifiSwapStore';
@@ -148,6 +151,7 @@ const SwappedView = ({ receipt }: { receipt: SwapReceipt }) => {
 export const SwapOnItsWayScreen: React.FC = () => {
   const receipt = useSwapState(state => state.receipt);
   if (receipt?.bridge) return <BridgeOnItsWay receipt={receipt} bridge={receipt.bridge} />;
+  if (receipt?.layerzero) return <LayerZeroOnItsWay receipt={receipt} />;
   return <LifiOnItsWay />;
 };
 
@@ -361,6 +365,124 @@ const BridgeOnItsWay = ({
         : 0;
     return <SwappedView receipt={arrived > 0 ? { ...receipt, toAmount: arrived } : receipt} />;
   }
+
+  return (
+    <View className="flex-1 justify-between gap-8 pt-6">
+      <View className="gap-6">
+        <View className="items-center gap-3">
+          <OutcomeIcon kind={failed ? 'failed' : 'moving'} />
+          <Text className="text-center text-2xl font-semibold text-white">
+            {failed ? 'Swap didn’t go through' : 'Swap on its way'}
+          </Text>
+          <Text className="text-center text-base text-white/70">
+            {`${formatSwapAmount(receipt.fromAmount)} ${receipt.fromName} → ${formatSwapAmount(receipt.toAmount)} ${receipt.toName} on ${toChain}`}
+          </Text>
+        </View>
+        <StepTracker steps={steps} />
+        <Text className="text-center text-sm text-white/60">{trackerFootnote(failed)}</Text>
+      </View>
+
+      <Button variant="secondary" className="h-12 rounded-full border-0" size="lg" onPress={close}>
+        <Text className="text-base font-bold text-white">Done</Text>
+      </Button>
+    </View>
+  );
+};
+
+/** LayerZero Scan statuses after which nothing more happens. */
+const LAYERZERO_DELIVERED = 'DELIVERED';
+const LAYERZERO_FAILED: ReadonlySet<string> = new Set(['FAILED', 'BLOCKED']);
+const LAYERZERO_POLL_MS = 10_000;
+
+/**
+ * A yield share moving between Fuse and Base over its vault's teller, followed
+ * on LayerZero Scan by the source transaction; "Swapped" once it lands. Shares
+ * arrive one for one, so what was sent is what lands.
+ */
+const LayerZeroOnItsWay = ({ receipt }: { receipt: SwapReceipt }) => {
+  const close = useCloseSwap();
+  const { updateActivity } = useActivityActions();
+  const { data: message } = useQuery({
+    queryKey: ['layerzero-message', receipt.transactionHash],
+    // Null, not undefined, until LayerZero Scan has indexed the message: a query may not
+    // resolve to undefined.
+    queryFn: async () => (await getLayerZeroTransaction(receipt.transactionHash)).data?.[0] ?? null,
+    refetchInterval: query => {
+      const status = query.state.data?.status?.name;
+      return status === LAYERZERO_DELIVERED || (status && LAYERZERO_FAILED.has(status))
+        ? false
+        : LAYERZERO_POLL_MS;
+    },
+  });
+
+  const status = message?.status?.name;
+  const delivered = status === LAYERZERO_DELIVERED;
+  const failed = !!status && LAYERZERO_FAILED.has(status);
+  const fromChain = CHAIN_NAMES[receipt.fromChainId] ?? 'the first network';
+  const toChain = CHAIN_NAMES[receipt.toChainId] ?? 'the other network';
+
+  // Seen landed here first: the activity row says so too, rather than wait for the poller.
+  useEffect(() => {
+    if (delivered && receipt.clientTxId) {
+      updateActivity(receipt.clientTxId, {
+        status: TransactionStatus.SUCCESS,
+        metadata: { layerzeroDeliveredAt: new Date().toISOString() },
+      });
+    }
+  }, [delivered, receipt.clientTxId, updateActivity]);
+
+  const steps = useMemo((): TrackerStep[] => {
+    const sentLink = `https://layerzeroscan.com/tx/${receipt.transactionHash}`;
+    const arrivedHash = message?.destination?.tx?.txHash;
+    const arrivedLink = arrivedHash ? explorerTx(receipt.toChainId, arrivedHash) : undefined;
+    const moving = `Moving ${receipt.toName} to ${toChain}`;
+    return [
+      {
+        key: 'sent',
+        tone: 'done',
+        title: `Sent from ${fromChain}`,
+        subtitle: `${timeOf(receipt.completedAt)} · View transaction`,
+        subtitleTone: 'brand',
+        onSubtitlePress: () => void Linking.openURL(sentLink),
+      },
+      delivered
+        ? { key: 'moving', tone: 'done', title: moving, subtitle: 'Done', subtitleTone: 'muted' }
+        : failed
+          ? {
+              key: 'moving',
+              tone: 'failed',
+              title: moving,
+              subtitle:
+                message?.status?.message || 'This didn’t go through. We’re looking into it.',
+              subtitleTone: 'danger',
+            }
+          : {
+              key: 'moving',
+              tone: 'active',
+              title: moving,
+              subtitle: 'About 3 min',
+              subtitleTone: 'muted',
+            },
+      delivered && arrivedLink
+        ? {
+            key: 'arrived',
+            tone: 'done',
+            title: `Arrived on ${toChain}`,
+            subtitle: 'View transaction',
+            subtitleTone: 'brand',
+            onSubtitlePress: () => void Linking.openURL(arrivedLink),
+          }
+        : {
+            key: 'arrived',
+            tone: delivered ? 'done' : 'pending',
+            title: `Arrived on ${toChain}`,
+            subtitle: delivered ? 'Done' : 'View transaction once it lands',
+            subtitleTone: 'muted',
+          },
+    ];
+  }, [message, receipt, delivered, failed, fromChain, toChain]);
+
+  if (delivered) return <SwappedView receipt={receipt} />;
 
   return (
     <View className="flex-1 justify-between gap-8 pt-6">

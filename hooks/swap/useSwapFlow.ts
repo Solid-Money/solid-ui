@@ -3,7 +3,7 @@ import { formatUnits, zeroAddress } from 'viem';
 import { fuse } from 'viem/chains';
 import { useShallow } from 'zustand/react/shallow';
 
-import { SolidBridgeRoute } from '@/constants/swapChains';
+import { SolidBridgeRoute, YieldBridgeRoute } from '@/constants/swapChains';
 import { SwapFlowError, SwapFlowModel, SwapFlowStop } from '@/hooks/swap/swapFlowTypes';
 import { useBridgeFlowModel } from '@/hooks/swap/useBridgeFlowModel';
 import { useLifiSwapCallback } from '@/hooks/swap/useLifiSwapCallback';
@@ -12,6 +12,7 @@ import usePegSwapCallback, { PegSwapType } from '@/hooks/swap/usePegswapCallback
 import { findSwapAsset, useSwapAssets } from '@/hooks/swap/useSwapAssets';
 import { useSwapCallback } from '@/hooks/swap/useSwapCallback';
 import useWrapCallback, { WrapType } from '@/hooks/swap/useWrapCallback';
+import { useYieldBridgeFlowModel } from '@/hooks/swap/useYieldBridgeFlowModel';
 import { useSwapFeeRate } from '@/hooks/useProductFees';
 import { assetDisplayName, swapFeeFootnote } from '@/lib/swapAssets';
 import { SwapErrorCode, swapErrorCopy } from '@/lib/swapErrors';
@@ -28,6 +29,7 @@ import {
   useIsLifiSwap,
   useSolidBridgeRoute,
   useSwapState,
+  useYieldBridgeRoute,
 } from '@/store/swapStore';
 import { useUserState } from '@/store/userStore';
 
@@ -43,13 +45,16 @@ export function useSwapFlow(): SwapFlowModel {
 }
 
 /**
- * Quotes and executes on Algebra for a Fuse pair, over Solid's bridge for USDC
- * or USDT moving as itself between Fuse and another network, and on LI.FI for
- * the rest.
+ * Quotes and executes on Algebra for a Fuse pair, over the vault's teller for a
+ * yield share moving between Fuse and Base, over Solid's bridge for USDC or
+ * USDT moving as itself between Fuse and another network, and on LI.FI for the
+ * rest.
  */
 export function SwapFlowProvider({ children }: { children: ReactNode }) {
+  const yieldBridge = useYieldBridgeRoute();
   const bridge = useSolidBridgeRoute();
   const isLifi = useIsLifiSwap();
+  if (yieldBridge) return createElement(YieldBridgeFlow, { route: yieldBridge }, children);
   if (bridge) return createElement(BridgeFlow, { route: bridge }, children);
   return isLifi
     ? createElement(LifiSwapInfoProvider, null, createElement(LifiFlow, null, children))
@@ -58,6 +63,11 @@ export function SwapFlowProvider({ children }: { children: ReactNode }) {
 
 function BridgeFlow({ route, children }: { route: SolidBridgeRoute; children?: ReactNode }) {
   const model = useBridgeFlowModel(route);
+  return createElement(SwapFlowContext.Provider, { value: model }, children);
+}
+
+function YieldBridgeFlow({ route, children }: { route: YieldBridgeRoute; children?: ReactNode }) {
+  const model = useYieldBridgeFlowModel(route);
   return createElement(SwapFlowContext.Provider, { value: model }, children);
 }
 
