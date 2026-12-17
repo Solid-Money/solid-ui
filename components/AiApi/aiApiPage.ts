@@ -115,3 +115,13 @@ export function remainingDiscountedSpend(overview: AiApiOverview) {
   if (!rate || !cap) return null;
   return Math.max(0, (cap - month.cashbackUsd) / rate);
 }
+
+export function searchModels(models: AiApiModel[], query: string) {
+  const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const terms = query.trim().split(/\s+/).map(normalize).filter(Boolean);
+  if (!terms.length) return query.trim() ? [] : models;
+  return models.filter(model => {
+    const fields = [model.name, model.id, model.provider ?? ''].map(normalize);
+    return terms.every(term => fields.some(field => field.includes(term)));
+  });
+}

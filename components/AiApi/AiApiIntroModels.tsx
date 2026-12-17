@@ -25,7 +25,8 @@ import {
   formatAiApiSellers,
 } from './aiApiModelList';
 import AiApiModelLogo from './AiApiModelLogo';
-import { chargedPair, savingsPercent } from './aiApiPage';
+import AiApiModelSearch from './AiApiModelSearch';
+import { chargedPair, savingsPercent, searchModels } from './aiApiPage';
 import { AiApiCopyPill, AiApiIntroChevron } from './AiApiPrimitives';
 
 import type { AiApiModel, AiApiModelList, AiApiSavingsBasis } from '@/lib/types/ai-api';
@@ -336,7 +337,8 @@ export const AiApiModelTabs = ({
         <Pressable
           key={key}
           accessibilityRole="tab"
-          accessibilityState={{ selected: active }}
+          disabled={counts[key] === 0}
+          accessibilityState={{ selected: active, disabled: counts[key] === 0 }}
           accessibilityLabel={`${TAB_LABELS[key]}, ${counts[key]}`}
           onPress={() => onSelect(key)}
           className={cn(
@@ -479,9 +481,11 @@ function NetworkModels({
   const [chosen, setChosen] = useState<AiApiModelTab>('paid');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  const paid = models.filter(m => !aiApiModelIsFree(m)),
-    free = models.filter(aiApiModelIsFree);
-  const tab = !paid.length || (chosen === 'free' && free.length) ? 'free' : 'paid';
+  const [query, setQuery] = useState('');
+  const results = searchModels(models, query);
+  const paid = results.filter(m => !aiApiModelIsFree(m)),
+    free = results.filter(aiApiModelIsFree);
+  const tab = free.length && (!paid.length || chosen === 'free') ? 'free' : 'paid';
   const list = tab === 'paid' ? paid : free;
   const rate = tab === 'paid' ? cashbackRate : 0;
   const shown = all ? list : list.slice(0, 9);
@@ -493,7 +497,7 @@ function NetworkModels({
           Input / output per 1M tokens{rate ? ' after ' + formatAiApiRate(rate) + ' cashback' : ''}
         </Text>
       </View>
-      {paid.length && free.length ? (
+      {query.length || (paid.length && free.length) ? (
         <AiApiModelTabs
           showFreeDot={false}
           tab={tab}
@@ -505,13 +509,24 @@ function NetworkModels({
           }}
         />
       ) : null}
-      <Text className="text-[12px] text-white/60">
-        {tab === 'paid'
-          ? 'Badges show input savings vs OpenRouter before cashback'
-          : freeRequestsPerDay
-            ? 'Up to ' + freeRequestsPerDay + ' free requests per account each day.'
-            : 'No charge for input or output.'}
-      </Text>
+      <AiApiModelSearch
+        value={query}
+        empty={!paid.length && !free.length}
+        onChange={text => {
+          setQuery(text);
+          setExpanded(null);
+          setAll(false);
+        }}
+      />
+      {list.length ? (
+        <Text className="text-[12px] text-white/60">
+          {tab === 'paid'
+            ? 'Badges show input savings vs OpenRouter before cashback'
+            : freeRequestsPerDay
+              ? 'Up to ' + freeRequestsPerDay + ' free requests per account each day.'
+              : 'No charge for input or output.'}
+        </Text>
+      ) : null}
       {shown.map(model => {
         const open = expanded === model.id,
           saving = savingsPercent(model);

@@ -8,6 +8,7 @@ import {
   heroCopy,
   remainingDiscountedSpend,
   savingsPercent,
+  searchModels,
   tokenPair,
 } from '@/components/AiApi/aiApiPage';
 
@@ -109,4 +110,14 @@ describe('AI API page', () => {
     expect(formatAiApiAmount(0.75)).toBe('$0.75');
     expect(formatAiApiAmount(1)).toBe('$1');
   });
+});
+
+it('searches across free and paid by name, model ID and provider', () => {
+  const paid = { ...model('Flash 0731', 1, 2), id: 'deepseek-v4-flash-0731', provider: 'DeepSeek' };
+  const free = { ...model('Small', 0, 0), id: 'mistral/small', provider: 'Mistral' };
+  const models = [paid, free];
+  expect(searchModels(models, ' deepSeek V4 ')).toEqual([paid]);
+  expect(searchModels(models, 'MISTRAL/small')).toEqual([free]);
+  expect(searchModels(models, 'unknown')).toEqual([]);
+  expect(searchModels(models, '  ')).toEqual(models);
 });
