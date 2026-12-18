@@ -469,9 +469,15 @@ export const isSoUSDFuse = (contractAddress: string): boolean => {
   return contractAddress.toLowerCase() === ADDRESSES.fuse.vault.toLowerCase();
 };
 
+/** soFUSE shares, on Fuse or, once deployed there, on Base: priced at the soFUSE rate, never as FUSE. */
 export const isSoFUSEToken = (contractAddress: string): boolean => {
   if (!contractAddress) return false;
-  return contractAddress.toLowerCase() === ADDRESSES.fuse.fuseVault.toLowerCase();
+  const address = contractAddress.toLowerCase();
+  if (address === ADDRESSES.fuse.fuseVault.toLowerCase()) return true;
+  return (
+    ADDRESSES.base.soFuseVault !== zeroAddress &&
+    address === ADDRESSES.base.soFuseVault.toLowerCase()
+  );
 };
 
 /** soUSD on Base: deposits made on Base keep their shares there, where the card spends them. */

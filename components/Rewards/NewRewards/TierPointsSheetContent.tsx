@@ -3,7 +3,9 @@ import { Image } from 'expo-image';
 
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
+import { useRewardsConfig } from '@/hooks/useRewards';
 import { type AssetPath, getAsset } from '@/lib/assets';
+import { holdPointsCopy, movePointsCopy } from '@/lib/rewardsPoints';
 import { getTierDisplayName } from '@/lib/tierNames';
 import { cn, formatNumber } from '@/lib/utils';
 
@@ -36,8 +38,7 @@ interface PointsMethod {
 const POINTS_METHODS: PointsMethod[] = [
   {
     title: 'Hold money, earn points',
-    description:
-      'All your balances count. Every $1 in your savings vault or card earns 1 point every hour.',
+    description: holdPointsCopy(),
     icon: {
       asset: 'images/rewards-tiers/points-save.svg',
       width: 19.4179,
@@ -46,8 +47,7 @@ const POINTS_METHODS: PointsMethod[] = [
   },
   {
     title: 'Move money, earn points',
-    description:
-      'Every $1 you spend with your card earns 1 point. Every $1 you swap earns 1 point too. It adds up fast.',
+    description: movePointsCopy(),
     icon: {
       asset: 'images/rewards-tiers/points-swap.svg',
       width: 27.4014,
@@ -122,84 +122,92 @@ const TierPointsSheetContent = ({
   onClose,
   isSheet = true,
   summary,
-}: TierPointsSheetContentProps) => (
-  <View
-    className={cn(
-      'items-center',
-      isSheet && 'px-[34px]',
-      isSheet && (summary ? 'pt-8' : 'pt-[46px]'),
-    )}
-  >
-    <PointsDrawerStarAnimation key={animationSession} />
-
-    {summary ? (
-      <>
-        <PointsBalance {...summary} />
-        <Text
-          accessibilityRole="header"
-          className="mt-6 text-center text-lg font-semibold text-white"
-        >
-          How do you earn points?
-        </Text>
-      </>
-    ) : (
-      <>
-        <Text
-          className="mt-[31px] w-[219px] text-center text-white"
-          style={{
-            fontFamily: 'MonaSans_600SemiBold',
-            fontSize: 30,
-            lineHeight: 26,
-          }}
-        >
-          How do you{'\n'}earn points?
-        </Text>
-        <Text
-          className="mt-[9px] w-[284px] text-center text-white/70"
-          style={{
-            fontFamily: 'MonaSans_400Regular',
-            fontSize: 16,
-            lineHeight: 18,
-          }}
-        >
-          Every dollar you hold and every dollar you move with Solid earns you points
-        </Text>
-      </>
-    )}
-
+}: TierPointsSheetContentProps) => {
+  // The rates as the backend sets them; the shipped ones until it answers.
+  const { data: config } = useRewardsConfig();
+  return (
     <View
       className={cn(
-        'w-full max-w-[352px] overflow-hidden rounded-[23px] bg-[#2B2B2B] px-5 py-6',
-        summary ? 'mt-3' : 'mt-[80px] h-[261px]',
+        'items-center',
+        isSheet && 'px-[34px]',
+        isSheet && (summary ? 'pt-8' : 'pt-[46px]'),
       )}
     >
-      <PointsMethodRow method={POINTS_METHODS[0]} />
-      <View className="my-5 h-px bg-white/[0.08]" />
-      <PointsMethodRow method={POINTS_METHODS[1]} />
-    </View>
+      <PointsDrawerStarAnimation key={animationSession} />
 
-    <Button
-      variant="brand"
-      accessibilityRole="button"
-      accessibilityLabel="Close points information"
-      onPress={onClose}
-      className={cn(
-        'w-full max-w-[352px] transition-all active:scale-95 active:opacity-80',
-        summary ? 'mb-4 mt-6' : 'mt-[73px]',
+      {summary ? (
+        <>
+          <PointsBalance {...summary} />
+          <Text
+            accessibilityRole="header"
+            className="mt-6 text-center text-lg font-semibold text-white"
+          >
+            How do you earn points?
+          </Text>
+        </>
+      ) : (
+        <>
+          <Text
+            className="mt-[31px] w-[219px] text-center text-white"
+            style={{
+              fontFamily: 'MonaSans_600SemiBold',
+              fontSize: 30,
+              lineHeight: 26,
+            }}
+          >
+            How do you{'\n'}earn points?
+          </Text>
+          <Text
+            className="mt-[9px] w-[284px] text-center text-white/70"
+            style={{
+              fontFamily: 'MonaSans_400Regular',
+              fontSize: 16,
+              lineHeight: 18,
+            }}
+          >
+            Every dollar you hold and every dollar you move with Solid earns you points
+          </Text>
+        </>
       )}
-    >
-      <Text
-        className="text-center text-black"
-        style={{
-          fontFamily: 'MonaSans_600SemiBold',
-          fontSize: 16,
-          lineHeight: 20,
-        }}
+
+      <View
+        className={cn(
+          'w-full max-w-[352px] overflow-hidden rounded-[23px] bg-[#2B2B2B] px-5 py-6',
+          summary ? 'mt-3' : 'mt-[80px] h-[261px]',
+        )}
       >
-        Close
-      </Text>
-    </Button>
-  </View>
-);
+        <PointsMethodRow
+          method={{ ...POINTS_METHODS[0], description: holdPointsCopy(config?.points) }}
+        />
+        <View className="my-5 h-px bg-white/[0.08]" />
+        <PointsMethodRow
+          method={{ ...POINTS_METHODS[1], description: movePointsCopy(config?.points) }}
+        />
+      </View>
+
+      <Button
+        variant="brand"
+        accessibilityRole="button"
+        accessibilityLabel="Close points information"
+        onPress={onClose}
+        className={cn(
+          'w-full max-w-[352px] transition-all active:scale-95 active:opacity-80',
+          summary ? 'mb-4 mt-6' : 'mt-[73px]',
+        )}
+      >
+        <Text
+          className="text-center text-black"
+          style={{
+            fontFamily: 'MonaSans_600SemiBold',
+            fontSize: 16,
+            lineHeight: 20,
+          }}
+        >
+          Close
+        </Text>
+      </Button>
+    </View>
+  );
+};
 
 export default TierPointsSheetContent;
