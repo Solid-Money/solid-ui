@@ -2,6 +2,7 @@ import React, { Fragment, useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { ChevronDown, ChevronUp, Search } from 'lucide-react-native';
+import { base } from 'viem/chains';
 import { useShallow } from 'zustand/react/shallow';
 
 import AssetRow from '@/components/Assets/AssetRow';
@@ -182,13 +183,16 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
 
   const allRows = useMemo(() => {
     if (isListLoading) return [];
-    return isPay
-      ? payAssetRows(assets)
-      : getAssetRows(assets, { from: fromAsset, reachable: reachable ?? null }).filter(
-          row => isStocksOffered || row.category !== 'stocks',
-        );
+    if (isPay) return payAssetRows(assets);
+
+    const destinations = assets.filter(asset => asset.chainId === base.id);
+    return getAssetRows(destinations, { from: fromAsset, reachable: reachable ?? null }).filter(
+      row => isStocksOffered || row.category !== 'stocks',
+    );
   }, [assets, fromAsset, isListLoading, isPay, isStocksOffered, reachable]);
-  const filters = FILTERS.filter(({ key }) => key !== 'stocks' || isStocksOffered);
+  const filters = FILTERS.filter(
+    ({ key }) => key === 'all' || allRows.some(row => row.category === key),
+  );
   // A chip that has gone (stock access ended with Stocks picked) falls back to All.
   const activeCategory = filters.some(({ key }) => key === category) ? category : 'all';
   const rows = allRows.filter(
