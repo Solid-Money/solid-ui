@@ -9,6 +9,7 @@ import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
 import { StocksTurnOnProvider } from '@/components/Stocks/TurnOn/StocksTurnOnProvider';
 import { path } from '@/constants/path';
 import { isStockVaultType } from '@/constants/stockVaults';
+import { useActivity } from '@/hooks/useActivity';
 import { useAPYsByAsset, useMaxAPY, useMaxAPYs } from '@/hooks/useAnalytics';
 import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import { usePortfolio } from '@/hooks/usePortfolio';
@@ -63,7 +64,8 @@ export default function EarnScreen() {
     pastThirtyDaysApy(apysByAsset?.[type] ?? undefined);
   const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
   const stockTokens = useStockTokens(isStockVaultsEnabled);
-  const { data: stockQuotes } = useStockPrices();
+  const { data: stockQuotes, isLoading: isLoadingStockQuotes } = useStockPrices();
+  const { activities } = useActivity();
 
   const isLoading = portfolio.isLoading;
   const areRatesLoading = rates[VaultType.USDC].isAPYsLoading;
@@ -186,7 +188,9 @@ export default function EarnScreen() {
                 products={stockProducts}
                 stockTokens={stockTokens}
                 quotes={stockQuotes}
+                activities={activities}
                 isLoading={isLoading}
+                isLoadingQuotes={isLoadingStockQuotes}
                 onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
                 onSeeAll={() => router.push(path.EARN_STOCKS)}
               />

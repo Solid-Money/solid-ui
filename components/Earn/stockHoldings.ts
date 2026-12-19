@@ -1,8 +1,10 @@
 import { formatUnits, parseUnits } from 'viem';
 
+import { stockCostBasis, stockUnrealizedReturn } from '@/components/Stocks/StockPage/stockPosition';
 import { STOCK_VAULTS, type StockVault } from '@/constants/stockVaults';
 import { type StockQuote } from '@/hooks/useStockPrices';
-import { type StockVaultType } from '@/lib/types';
+import { sumKnownValues } from '@/lib/portfolio';
+import { type ActivityEvent, type StockVaultType } from '@/lib/types';
 
 import { type EarnProduct } from './EarnView';
 import { type HeldStockToken } from './useStockProducts';
@@ -78,6 +80,7 @@ export type StockListing = {
   product: EarnProduct | undefined;
   quote: StockQuote | undefined;
   position: StockPosition | undefined;
+  unrealizedReturn?: ReturnType<typeof stockUnrealizedReturn>;
 };
 
 /** Each stock appears once. Held stocks sort by position value and quotes stay in catalog order. */
@@ -85,6 +88,7 @@ export const listStocks = (
   products: EarnProduct[],
   stockTokens: HeldStockToken[],
   quotes: Partial<Record<StockVaultType, StockQuote>> | undefined,
+  activities: ActivityEvent[],
 ) => {
   const held: (StockListing & { position: StockPosition })[] = [];
   const unheld: StockListing[] = [];
@@ -95,11 +99,20 @@ export const listStocks = (
 
     const quote = quotes?.[stock.type];
     const position = stockPosition(stock, token, product, quote?.priceUsd);
-    if (position) held.push({ stock, product, quote, position });
-    else unheld.push({ stock, product, quote, position });
+    if (position) {
+      const unrealizedReturn = stockUnrealizedReturn(
+        stockCostBasis(stock, activities),
+        position.units,
+        quote?.priceUsd,
+      );
+      held.push({ stock, product, quote, position, unrealizedReturn });
+    } else {
+      unheld.push({ stock, product, quote, position });
+    }
   }
   held.sort((a, b) => (b.position.valueUsd ?? -1) - (a.position.valueUsd ?? -1));
-  return { held, unheld };
+  const { total, complete } = sumKnownValues(held.map(item => item.position.valueUsd));
+  return { held, unheld, heldValueUsd: complete ? total : undefined };
 };
 
 /** Ticker, company, stock token or share, case-insensitive. */

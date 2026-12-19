@@ -5,12 +5,13 @@ import { ChevronRight } from 'lucide-react-native';
 import { useRequireStocks } from '@/components/Stocks/TurnOn/StocksTurnOnProvider';
 import { Text } from '@/components/ui/text';
 import { type StockQuote } from '@/hooks/useStockPrices';
-import { type StockVaultType } from '@/lib/types';
+import { type ActivityEvent, type StockVaultType } from '@/lib/types';
 
 import EarnStockRow from './EarnStockRow';
 import { type EarnProduct } from './EarnView';
 import { listStocks } from './stockHoldings';
 import { type HeldStockToken } from './useStockProducts';
+import { formatYieldUsd } from './yieldProducts';
 
 const EARN_STOCKS_PREVIEW_COUNT = 4;
 
@@ -26,7 +27,9 @@ export default function EarnStocksSection({
   products,
   stockTokens,
   quotes,
+  activities,
   isLoading,
+  isLoadingQuotes,
   onOpenProduct,
   onSeeAll,
 }: {
@@ -34,12 +37,14 @@ export default function EarnStocksSection({
   products: EarnProduct[];
   stockTokens: HeldStockToken[];
   quotes: Partial<Record<StockVaultType, StockQuote>> | undefined;
+  activities: ActivityEvent[];
   isLoading: boolean;
+  isLoadingQuotes?: boolean;
   onOpenProduct: (type: StockVaultType) => void;
   onSeeAll: () => void;
 }) {
   const requireStocks = useRequireStocks();
-  const { held, unheld } = listStocks(products, stockTokens, quotes);
+  const { held, unheld, heldValueUsd } = listStocks(products, stockTokens, quotes, activities);
   const shown = (held.length ? held : unheld.filter(item => item.product)).slice(
     0,
     EARN_STOCKS_PREVIEW_COUNT,
@@ -48,14 +53,21 @@ export default function EarnStocksSection({
 
   return (
     <View className="gap-3">
-      <Text className="text-[16px] leading-5 text-white/50">Stocks</Text>
+      <View className="flex-row items-center justify-between gap-2">
+        <Text className="text-[16px] leading-5 text-white/50">Stocks</Text>
+        {held.length > 0 && (
+          <Text className="text-[16px] leading-5 text-white">
+            {formatYieldUsd(isLoading ? undefined : heldValueUsd)}
+          </Text>
+        )}
+      </View>
       <View className="overflow-hidden rounded-[20px] bg-[#1C1C1C]">
         {shown.map((listing, index) => (
           <Fragment key={listing.stock.type}>
             {index > 0 && <Divider />}
             <EarnStockRow
               listing={listing}
-              isLoading={isLoading}
+              isLoading={isLoadingQuotes && !listing.quote}
               onPress={() =>
                 requireStocks({
                   source: 'stock_yield_row',

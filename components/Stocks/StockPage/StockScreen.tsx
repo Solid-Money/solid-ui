@@ -4,6 +4,7 @@ import { Href, router } from 'expo-router';
 import { Address, formatUnits } from 'viem';
 import { base } from 'viem/chains';
 
+import { stockPosition } from '@/components/Earn/stockHoldings';
 import { useStockProducts } from '@/components/Earn/useStockProducts';
 import { yieldManagementPath } from '@/components/Earn/yieldProducts';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
@@ -47,6 +48,7 @@ import {
   activityTimeMs,
   stockActivityRows,
   stockCostBasis,
+  stockUnrealizedReturn,
   stockYieldEarned,
 } from './stockPosition';
 import StockPriceChart from './StockPriceChart';
@@ -128,6 +130,8 @@ function StockScreenContent({ stock }: { stock: StockVault }) {
 
   const events = useMemo(() => activities ?? [], [activities]);
   const costBasis = useMemo(() => stockCostBasis(stock, events), [stock, events]);
+  const position = stockPosition(stock, token, product, quote?.priceUsd);
+  const unrealizedReturn = stockUnrealizedReturn(costBasis, position?.units ?? 0, quote?.priceUsd);
   const activityRows = useMemo(
     () => stockActivityRows(stock, events).slice(0, ACTIVITY_ROWS),
     [stock, events],
@@ -281,6 +285,7 @@ function StockScreenContent({ stock }: { stock: StockVault }) {
               changeUsd: quote?.changeUsd,
               yieldEarned,
               costBasis,
+              unrealizedReturn,
               hasYield,
             }}
           />

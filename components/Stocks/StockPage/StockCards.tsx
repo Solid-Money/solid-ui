@@ -20,7 +20,12 @@ import {
   formatSignedUsd,
   formatStockUsd,
 } from './format';
-import { type StockActivityKind, type StockActivityRow } from './stockPosition';
+import {
+  type StockActivityKind,
+  type StockActivityRow,
+  type StockCostBasis,
+  type stockUnrealizedReturn,
+} from './stockPosition';
 
 const GREEN = '#94F27F';
 const RED = '#FF7B72';
@@ -135,8 +140,8 @@ export type StockPositionFigures = {
   changeUsd: number | undefined;
   /** Stock tokens paid as yield so far; undefined when it can't be worked out. */
   yieldEarned: number | undefined;
-  /** The average price of the buys paid in dollars, and how many there were. */
-  costBasis: { averagePrice: number; units: number; buys: number } | undefined;
+  costBasis: StockCostBasis | undefined;
+  unrealizedReturn: ReturnType<typeof stockUnrealizedReturn>;
   /** Whether the stock has a yield. */
   hasYield: boolean;
 };
@@ -152,7 +157,16 @@ export const StockPositionCard = ({
   stock: StockVault;
   figures: StockPositionFigures;
 }) => {
-  const { notEarning, earning, priceUsd, changeUsd, yieldEarned, costBasis, hasYield } = figures;
+  const {
+    notEarning,
+    earning,
+    priceUsd,
+    changeUsd,
+    yieldEarned,
+    costBasis,
+    unrealizedReturn,
+    hasYield,
+  } = figures;
   const total = notEarning + earning;
   const unit = stock.ticker;
   const value = priceUsd !== undefined ? total * priceUsd : undefined;
@@ -166,16 +180,13 @@ export const StockPositionCard = ({
       subColor: today === undefined ? undefined : today < 0 ? RED : GREEN,
     },
   ];
-  if (costBasis && priceUsd !== undefined) {
-    // On the shares bought and still held: a received share has no price paid.
-    const held = Math.min(costBasis.units, total);
-    const gain = held * (priceUsd - costBasis.averagePrice);
-    const percent = (priceUsd / costBasis.averagePrice - 1) * 100;
+  if (unrealizedReturn) {
+    const { gainUsd, gainPercent } = unrealizedReturn;
     stats.push({
       label: 'Total return',
-      value: formatSignedUsd(gain),
-      valueColor: gain < 0 ? RED : GREEN,
-      sub: `${formatSignedPercent(percent, 1)} on what you bought`,
+      value: formatSignedUsd(gainUsd),
+      valueColor: gainUsd < 0 ? RED : GREEN,
+      sub: `${formatSignedPercent(gainPercent, 1)} on what you bought`,
     });
   }
   if (yieldEarned !== undefined && hasYield) {
