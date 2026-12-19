@@ -222,7 +222,7 @@ export default function SignupEmail() {
 
       // Send OTP
       const response = await initSignupOtp(data.email);
-      setOtpId(response.otpId);
+      setOtpId(response.otpId, response.otpEncryptionTargetBundle);
       setEmail(data.email);
       setMarketingConsent(data.marketingConsent);
       setLastOtpSentAt(Date.now());

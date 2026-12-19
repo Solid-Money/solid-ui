@@ -43,6 +43,13 @@ jest.mock('@/lib/errors', () => ({
   showErrorToast: jest.fn(),
 }));
 jest.mock('@/lib/utils', () => ({ withRefreshToken: (fn: () => unknown) => fn() }));
+// Encryption to Turnkey's enclave is covered in lib/__tests__/turnkeyOtp.test.ts;
+// here it only has to show which code went to which target.
+jest.mock('@/lib/turnkeyOtp', () => ({
+  prepareOtpCode: jest.fn(async (otpCode: string, target?: string) =>
+    target ? { body: { encryptedOtpBundle: `${otpCode}@${target}` } } : { body: { otpCode } },
+  ),
+}));
 jest.mock('@/store/useUserStore', () => ({
   useUserStore: (select: (state: { updateUser: jest.Mock }) => unknown) =>
     select({ updateUser: jest.fn() }),
@@ -98,7 +105,7 @@ describe('useEmailManagement — passkey-confirmed email change', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    mockInit.mockResolvedValue({ otpId: 'otp-1' });
+    mockInit.mockResolvedValue({ otpId: 'otp-1', otpEncryptionTargetBundle: 'target-1' });
     mockVerify.mockResolvedValue({
       success: true,
       stepUpRequired: true,
@@ -168,6 +175,27 @@ describe('useEmailManagement — passkey-confirmed email change', () => {
     );
   });
 
+  it('sends the code encrypted to the target its request came with', async () => {
+    const latest = await renderHook();
+    await requestCode(latest);
+    await submitCode(latest);
+
+    expect(mockVerify).toHaveBeenCalledWith(
+      'otp-1',
+      { encryptedOtpBundle: '123456@target-1' },
+      NEW_EMAIL,
+    );
+  });
+
+  it('sends the code as typed when the request came with no target', async () => {
+    mockInit.mockResolvedValue({ otpId: 'otp-1' });
+    const latest = await renderHook();
+    await requestCode(latest);
+    await submitCode(latest);
+
+    expect(mockVerify).toHaveBeenCalledWith('otp-1', { otpCode: '123456' }, NEW_EMAIL);
+  });
+
   it('keeps working against a backend that saves on verify', async () => {
     mockVerify.mockResolvedValue({ success: true, verificationToken: 'vt-1' });
     const latest = await renderHook();
@@ -189,12 +217,16 @@ describe('useEmailManagement — passkey-confirmed email change', () => {
     await submitCode(latest);
     expect(latest().awaitingPasskey).toBe(true);
 
-    mockInit.mockResolvedValue({ otpId: 'otp-2' });
+    mockInit.mockResolvedValue({ otpId: 'otp-2', otpEncryptionTargetBundle: 'target-2' });
     await requestCode(latest);
     await submitCode(latest);
 
     expect(mockVerify).toHaveBeenCalledTimes(2);
-    expect(mockVerify).toHaveBeenLastCalledWith('otp-2', '123456', NEW_EMAIL);
+    expect(mockVerify).toHaveBeenLastCalledWith(
+      'otp-2',
+      { encryptedOtpBundle: '123456@target-2' },
+      NEW_EMAIL,
+    );
     expect(mockConfirm).toHaveBeenLastCalledWith('otp-2', SIGNED);
   });
 });

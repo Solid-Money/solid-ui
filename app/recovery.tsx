@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
   ActivityIndicator,
@@ -27,9 +27,21 @@ import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { useDimension } from '@/hooks/useDimension';
 import { usePrefetchBotProtection } from '@/hooks/usePrefetchBotProtection';
-import { initRecoveryOtp, verifyRecoveryOtp } from '@/lib/api';
+import {
+  completeRecoveryLogin,
+  initRecoveryOtp,
+  type RecoverySession,
+  verifyRecoveryOtp,
+} from '@/lib/api';
 import { getAsset } from '@/lib/assets';
 import { getUserErrorMessage } from '@/lib/errors';
+import { UserCopyError } from '@/lib/errors/UserCopyError';
+import {
+  type OtpSigningKey,
+  prepareOtpCode,
+  RECOVERY_LOGIN_MISMATCH_MESSAGE,
+  signRecoveryLogin,
+} from '@/lib/turnkeyOtp';
 import { buildRecoveryPasskeyName, isTurnkeySessionError } from '@/lib/utils/passkey';
 import { getPasskeyErrorDetails } from '@/lib/utils/passkeyErrors';
 import { selectLastKnownIdentity, useUserStore } from '@/store/useUserStore';
@@ -93,6 +105,27 @@ export default function Recovery() {
   );
 }
 
+/** The backend's code for a recovery login that lapsed or was already used. */
+const RECOVERY_LOGIN_EXPIRED_CODE = 'RECOVERY_LOGIN_EXPIRED';
+
+/** A verified recovery code whose login this device still has to sign. */
+type PendingRecoveryLogin = {
+  otpId: string;
+  loginMessage: string;
+  /** Epoch ms. */
+  loginExpiresAt: number;
+  /** The session key the login opens a session for. */
+  sessionPublicKey: string;
+  /** The key the code was encrypted with: the one the login must be signed by. */
+  key: OtpSigningKey;
+};
+
+/** Signs the login and opens the recovered session. */
+const openRecoveryLogin = async (login: PendingRecoveryLogin): Promise<RecoverySession> => {
+  const signature = await signRecoveryLogin(login.loginMessage, login.sessionPublicKey, login.key);
+  return completeRecoveryLogin(login.otpId, signature);
+};
+
 function RecoveryPasskey() {
   const router = useRouter();
   const { isDesktop } = useDimension();
@@ -113,12 +146,15 @@ function RecoveryPasskey() {
   // OTP step can honestly say when the recovery started from a username.
   const [emailHint, setEmailHint] = useState('');
   const [otpId, setOtpId] = useState('');
-  const [recoveryData, setRecoveryData] = useState<{
-    credentialBundle: string;
-    userId: string;
-    organizationId: string;
-    expiresAt?: number;
-  } | null>(null);
+  // What the code gets encrypted to before it leaves the device. Replaced with
+  // every new code: a code only decrypts against the target it was issued with.
+  const [otpEncryptionTarget, setOtpEncryptionTarget] = useState<string | undefined>();
+  const [recoveryData, setRecoveryData] = useState<RecoverySession | null>(null);
+  // A code that verified but whose login has not opened yet (the connection
+  // dropped, or the signature was refused). The code is spent, so a retry
+  // only signs and sends the login again, with the same keys, until it lapses.
+  // Memory only: the key it holds signs one login and is never stored.
+  const pendingLoginRef = useRef<PendingRecoveryLogin | null>(null);
 
   // Only an address can be cross-checked on verify; a username recovery leaves
   // the account to be resolved from the challenge the backend issued.
@@ -141,6 +177,7 @@ function RecoveryPasskey() {
       // have, and for an email recovery it is the right answer anyway.
       setEmailHint(response.emailHint || data.identifier);
       setOtpId(response.otpId);
+      setOtpEncryptionTarget(response.otpEncryptionTargetBundle);
       setStep(STEPS.OTP_VERIFY);
     } catch (err: any) {
       console.error('Failed to send OTP:', err);
@@ -160,36 +197,72 @@ function RecoveryPasskey() {
       setApiError('');
 
       try {
-        // Create API key pair FIRST - this stores the private key locally
-        const publicKey = await createApiKeyPair();
+        let recovered: RecoverySession;
+        const pending = pendingLoginRef.current;
 
-        if (!publicKey) {
-          throw new Error('Failed to create session key');
+        if (pending && pending.otpId === otpId && pending.loginExpiresAt > Date.now()) {
+          recovered = await openRecoveryLogin(pending);
+        } else {
+          pendingLoginRef.current = null;
+
+          // Create API key pair FIRST - this stores the private key locally
+          const publicKey = await createApiKeyPair();
+
+          if (!publicKey) {
+            throw new Error('Failed to create session key');
+          }
+
+          // The code leaves the device encrypted to Turnkey's enclave, with a
+          // throwaway key that is then the only key able to sign the login.
+          const code = await prepareOtpCode(data.otpCode, otpEncryptionTarget);
+          const verifyResponse = await verifyRecoveryOtp(
+            otpId,
+            code.body,
+            verifiedEmail,
+            publicKey,
+          );
+
+          if ('loginRequired' in verifyResponse && verifyResponse.loginRequired) {
+            // The code checked out; the session opens once this device signs
+            // the login for its own session key with the key the code went with.
+            if (!code.key) {
+              throw new UserCopyError(RECOVERY_LOGIN_MISMATCH_MESSAGE);
+            }
+            const login: PendingRecoveryLogin = {
+              otpId,
+              loginMessage: verifyResponse.loginMessage,
+              loginExpiresAt: verifyResponse.loginExpiresAt,
+              sessionPublicKey: publicKey,
+              key: code.key,
+            };
+            pendingLoginRef.current = login;
+            recovered = await openRecoveryLogin(login);
+          } else {
+            // A backend that predates encrypted codes opens the session itself.
+            recovered = verifyResponse as RecoverySession;
+          }
         }
+        pendingLoginRef.current = null;
 
-        // Verify OTP via backend - backend also calls otpLogin and returns credentialBundle
-        const verifyResponse = await verifyRecoveryOtp(
-          otpId,
-          data.otpCode,
-          verifiedEmail,
-          publicKey,
-        );
-
-        if (!verifyResponse.credentialBundle) {
+        if (!recovered.credentialBundle) {
           throw new Error('Failed to verify code');
         }
 
         // Import the session using the credential bundle (JWT)
-        await storeSession({ sessionToken: verifyResponse.credentialBundle });
+        await storeSession({ sessionToken: recovered.credentialBundle });
 
         // Store recovery data for passkey creation
-        setRecoveryData(verifyResponse);
+        setRecoveryData(recovered);
         // The add-passkey step has no field to type in, so the code's keyboard
         // has nothing left to do but sit over the "Create passkey" button.
         Keyboard.dismiss();
         setStep(STEPS.ADD_PASSKEY);
       } catch (err: any) {
         console.error('Failed to verify OTP:', err);
+        if (err?.code === RECOVERY_LOGIN_EXPIRED_CODE) {
+          // Nothing left to retry with; "Resend code" starts a fresh one.
+          pendingLoginRef.current = null;
+        }
         setApiError(
           getUserErrorMessage(err, { action: 'account' }) ||
             'Invalid verification code. Please try again.',
@@ -198,7 +271,7 @@ function RecoveryPasskey() {
         setLoading(false);
       }
     },
-    [otpId, verifiedEmail, createApiKeyPair, storeSession],
+    [otpId, otpEncryptionTarget, verifiedEmail, createApiKeyPair, storeSession],
   );
 
   // Every credential Turnkey holds for the recovered account, read with the
@@ -357,6 +430,8 @@ function RecoveryPasskey() {
       }
 
       setOtpId(response.otpId);
+      setOtpEncryptionTarget(response.otpEncryptionTargetBundle);
+      pendingLoginRef.current = null;
     } catch (err: any) {
       console.error('Failed to resend OTP:', err);
       setApiError(
