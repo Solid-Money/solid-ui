@@ -1,8 +1,11 @@
 import { ActivityIndicator, View } from 'react-native';
 
+import { pointsLabel, topSavingsRate } from '@/components/Rewards/NewRewards/pointsProgram';
 import { Text } from '@/components/ui/text';
 import { useDimension } from '@/hooks/useDimension';
-import { useRewardsConfig } from '@/hooks/useRewards';
+import { usePointsProgram, useRewardsConfig } from '@/hooks/useRewards';
+import { type PointsProgramView } from '@/lib/types';
+import { formatNumber } from '@/lib/utils';
 
 import RewardBenefit from './RewardBenefit';
 
@@ -14,8 +17,11 @@ const SAVE_DEPOSIT_TOOLTIP = 'Amount deposited is calculated across the USDC, FU
 const CARD_BALANCE_TOOLTIP =
   'Points accrue every hour on the balance available on your card, on top of the points you earn when you spend it';
 
-// Default when the backend has not sent a rate yet: 1 point per $1 per hour.
-const DEFAULT_CARD_BALANCE_POINTS_PER_HOUR = 1;
+// In a points season balances earn once a day, on the day's lowest balance.
+const SEASON_SAVE_TOOLTIP =
+  'Each vault has its own rate. Points count your lowest balance of the day';
+const SEASON_CARD_BALANCE_TOOLTIP =
+  'Points accrue every day on your lowest card balance, on top of the points you earn when you spend it';
 
 interface EarningMethod {
   icon: string;
@@ -25,12 +31,72 @@ interface EarningMethod {
   tooltipAnalyticsContext?: string;
 }
 
+/** A live points season's rates, per $1 of activity and per $1 held per day. */
+const seasonEarningMethods = ({ rates, referral }: PointsProgramView): EarningMethod[] => {
+  const savingsRate = topSavingsRate(rates.balances);
+  const cardBalanceRate = rates.balances.idleCardBalance;
+  return [
+    ...(savingsRate > 0
+      ? [
+          {
+            icon: 'images/save-yellow.png',
+            title: 'Save',
+            description: `Up to ${pointsLabel(savingsRate)} a day for every $1 saved`,
+            tooltip: SEASON_SAVE_TOOLTIP,
+            tooltipAnalyticsContext: 'rewards_save_deposit_vaults',
+          },
+        ]
+      : []),
+    ...(rates.cardSpendPerUsd > 0
+      ? [
+          {
+            icon: 'images/spend-yellow.png',
+            title: 'Spend',
+            description: `${pointsLabel(rates.cardSpendPerUsd)} per $1 spent`,
+          },
+        ]
+      : []),
+    ...(cardBalanceRate > 0
+      ? [
+          {
+            icon: 'images/dollar-yellow.png',
+            title: 'Card balance',
+            description: `${pointsLabel(cardBalanceRate)} a day for every $1 on your card`,
+            tooltip: SEASON_CARD_BALANCE_TOOLTIP,
+            tooltipAnalyticsContext: 'rewards_card_balance_holding',
+          },
+        ]
+      : []),
+    ...(referral.recurringEnabled && referral.recurringShare > 0
+      ? [
+          {
+            icon: 'images/invite-yellow.png',
+            title: 'Invite friends',
+            description: `Earn ${formatNumber(referral.recurringShare * 100, 2, 0)}% of their points`,
+          },
+        ]
+      : []),
+    ...(rates.swapPerUsd > 0
+      ? [
+          {
+            icon: 'images/swap-yellow.png',
+            title: 'Swap',
+            description: `${pointsLabel(rates.swapPerUsd)} per $1 swapped`,
+          },
+        ]
+      : []),
+  ];
+};
+
 const EarnPointsSection = () => {
   const { data: config, isLoading } = useRewardsConfig();
+  const { data: program, isLoading: isProgramLoading } = usePointsProgram();
   const { isScreenMedium } = useDimension();
 
   // Format earning methods based on config
   const getEarningMethods = (): EarningMethod[] => {
+    if (program?.live) return seasonEarningMethods(program);
+
     if (!config) {
       // Fallback values while loading
       return [
@@ -63,25 +129,28 @@ const EarnPointsSection = () => {
     }
 
     const { points, referral } = config;
+    // Season 1 rates: the points program's when the backend has it, the
+    // rewards config's otherwise (the same values).
+    const legacy = program?.legacy;
 
     // Format holding funds description
-    const holdingDesc = `${points.holdingFundsMultiplier} point/hour for every $1 deposited`;
+    const holdingDesc = `${legacy?.holdingPerUsdPerHour ?? points.holdingFundsMultiplier} point/hour for every $1 deposited`;
 
     // Format card spend description (points per dollar for every $1 spent)
-    const spendPoints = points.cardSpendPointsPerDollar;
+    const spendPoints = legacy?.cardSpendPerUsd ?? points.cardSpendPointsPerDollar;
     const spendDesc = `${spendPoints.toLocaleString()} points per $1 spent`;
 
     // Format card balance description, quoted per hour to match Save above.
     const cardBalancePoints =
-      points.cardBalancePointsPerDollarPerHour ?? DEFAULT_CARD_BALANCE_POINTS_PER_HOUR;
-    const cardBalanceDesc = `${cardBalancePoints.toLocaleString()} point/hour for every $1 on your card`;
+      legacy?.cardBalancePerUsdPerHour ?? points.cardBalancePointsPerDollarPerHour;
+    const cardBalanceDesc = `${(cardBalancePoints ?? 0).toLocaleString()} point/hour for every $1 on your card`;
 
     // Format referral description
     const referralPercent = referral.recurringPercentage * 100;
     const referralDesc = `Earn ${referralPercent}% of their daily points`;
 
     // Format swap description (points per dollar for typical swap)
-    const swapPoints = points.swapPointsPerDollar;
+    const swapPoints = legacy?.swapPerUsd ?? points.swapPointsPerDollar;
     const swapDesc = `${swapPoints.toLocaleString()} points per $1 swapped`;
 
     return [
@@ -95,7 +164,7 @@ const EarnPointsSection = () => {
       { icon: 'images/spend-yellow.png', title: 'Spend', description: spendDesc },
       // Only advertise card balance points while the backend is accruing them;
       // the rate is behind a config switch for a staged rollout.
-      ...(points.cardBalanceEnabled === false
+      ...(points.cardBalanceEnabled === false || !cardBalancePoints
         ? []
         : [
             {
@@ -121,7 +190,7 @@ const EarnPointsSection = () => {
           Earn points for every action you take with Solid and unlock rewards
         </Text>
       </View>
-      {isLoading ? (
+      {isLoading || isProgramLoading ? (
         <View className="items-center justify-center py-8">
           <ActivityIndicator />
         </View>

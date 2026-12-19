@@ -143,6 +143,7 @@ import {
   OnrampAutomationRail,
   OnrampAutomationResponseDto,
   Points,
+  PointsProgramView,
   ProductFeeQuote,
   ProductFeeRates,
   PromotionsBannerResponse,
@@ -2778,6 +2779,32 @@ export const fetchPoints = async (): Promise<Points> => {
 
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_REWARDS_API_BASE_URL}/rewards/v1/points/user-summary`,
+    {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+/**
+ * How points are earned for the signed-in user: the season (if any), its rates,
+ * the Season 1 rates that apply until it starts, and the user's own multiplier,
+ * bonuses and season points. A backend without points seasons answers 404, so
+ * callers treat any failure as "no season info", never as a blocker.
+ */
+export const fetchPointsProgram = async (): Promise<PointsProgramView> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_REWARDS_API_BASE_URL}/rewards/v1/points/program`,
     {
       method: 'GET',
       headers: {

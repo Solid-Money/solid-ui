@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import PageLayout from '@/components/PageLayout';
 import PointsTitle from '@/components/Points/PointsTitle';
 import ReferralProgramBanner from '@/components/Points/ReferralProgramBanner';
+import { pointsLabel, topSavingsRate } from '@/components/Rewards/NewRewards/pointsProgram';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
@@ -13,6 +14,7 @@ import { useCountdownTimer } from '@/hooks/useCountdownTimer';
 import { useDimension } from '@/hooks/useDimension';
 import { useHoldingFundsPointsMultiplier } from '@/hooks/useHoldingFundsPointsMultiplier';
 import { usePoints } from '@/hooks/usePoints';
+import { usePointsProgram } from '@/hooks/useRewards';
 import { getAsset } from '@/lib/assets';
 import { RewardsType } from '@/lib/types';
 import { formatNumber } from '@/lib/utils';
@@ -20,16 +22,32 @@ import { formatNumber } from '@/lib/utils';
 export default function Points() {
   const { points, isLoading: isPointsLoading } = usePoints();
   const { multiplier } = useHoldingFundsPointsMultiplier();
+  const { data: program } = usePointsProgram();
   const { isScreenMedium } = useDimension();
   const countdownTime = useCountdownTimer(points.nextRewardTime);
 
   const referrer = points.userRefferer;
 
-  const depositRewards = points.userRewardsSummary.rewardsByType.find(
-    r => r.type === RewardsType.DEPOSIT,
-  );
+  // Season 1 pays balances by the hour; a live season pays them by the day,
+  // each vault at its own rate, so the best of those is quoted.
+  const seasonRate = program?.live ? topSavingsRate(program.rates.balances) : 0;
+  const hourlyRate = program ? program.legacy.holdingPerUsdPerHour : multiplier;
+  const holdingRate = seasonRate || hourlyRate || undefined;
+  const holdingRateLabel = seasonRate
+    ? `Earn up to ${pointsLabel(seasonRate)} per $1 a day`
+    : hourlyRate
+      ? `Earn ${pointsLabel(hourlyRate)} per $1 per hour`
+      : 'Earn points on every $1 you deposit';
 
-  const depositPoints = depositRewards?.totalPoints || 0;
+  // Season 1 counts savings and card balance hourly, a season every balance daily.
+  const balanceTypes = [
+    RewardsType.DEPOSIT,
+    RewardsType.HOLDING_CARD_BALANCE,
+    RewardsType.SEASON_BALANCE,
+  ];
+  const depositPoints = points.userRewardsSummary.rewardsByType
+    .filter(r => balanceTypes.includes(r.type))
+    .reduce((sum, r) => sum + (r.totalPoints || 0), 0);
 
   const pageHeader = (
     <View className="mx-auto w-full max-w-7xl px-4 pb-[10px] pt-4 md:pb-9 md:pt-12">
@@ -82,7 +100,7 @@ export default function Points() {
               <View className="flex-col gap-4">
                 <View className="flex-col gap-6 md:flex-row md:gap-28">
                   <View className="gap-1">
-                    <Text className="text-rewards/70 md:text-lg">From deposits</Text>
+                    <Text className="text-rewards/70 md:text-lg">From balances</Text>
                     <View className="flex-row items-center">
                       <Text className="native:leading-[1.2] text-4xl font-semibold text-rewards md:text-4.5xl">
                         {formatNumber(depositPoints, 0, 0)}
@@ -153,16 +171,14 @@ export default function Points() {
                 className="flex h-[70px] w-[70px] items-center justify-center rounded-full md:h-[90px] md:w-[90px]"
               >
                 <Text className="text-xl font-semibold text-[#C693E5] md:text-2xl">
-                  {multiplier}X
+                  {holdingRate ? `${formatNumber(holdingRate, 2, 0)}X` : ''}
                 </Text>
               </LinearGradient>
               <View className="ml-2 flex-1 flex-col md:ml-5">
                 <Text className="text-xl font-semibold md:text-2xl">
                   Deposit and earn points automatically
                 </Text>
-                <Text className="text-base text-white/70 md:text-lg">
-                  Earn {multiplier} points per $1 per hour
-                </Text>
+                <Text className="text-base text-white/70 md:text-lg">{holdingRateLabel}</Text>
               </View>
             </View>
             <Button

@@ -2670,6 +2670,16 @@ export enum RewardsType {
   REFERRAL_SIGNUP = 'referral_signup',
   RECURRING_REFERRAL = 'recurring_referral',
   DAILY_LOGIN = 'daily_login',
+  CARD_SPEND = 'card_spend',
+  SWAP = 'swap',
+  BOOST = 'boost',
+  HOLDING_CARD_BALANCE = 'holding_card_balance',
+  /** Points Season 2: the daily points on every balance (Earn, card, Credit). */
+  SEASON_BALANCE = 'season_balance',
+  AI_API_SPEND = 'ai_api_spend',
+  MEMBERSHIP = 'membership',
+  /** Points Season 2: a first-time bonus. */
+  BONUS = 'bonus',
 }
 
 export enum FromCurrency {
@@ -2705,6 +2715,11 @@ export interface Points {
   };
   userRefferer: string;
   leaderboardPosition?: number;
+  /**
+   * Points earned since the points season started; null (or absent, on an
+   * older backend) when no season is running.
+   */
+  seasonPoints?: number | null;
 }
 
 export enum RewardsTier {
@@ -3733,8 +3748,101 @@ export interface LeaderboardUser {
   walletAgeInDays?: number;
 }
 
+/** The points season a leaderboard ranks. */
+export interface LeaderboardSeason {
+  id: string;
+  name: string;
+  startAt: string | null;
+}
+
 export interface LeaderboardResponse {
   users: LeaderboardUser[];
+  /**
+   * Set while the leaderboard ranks a points season: `points` are then the
+   * season's points. Null, or absent on an older backend, for all-time points.
+   */
+  season?: LeaderboardSeason | null;
+}
+
+/** Points Season 2: points per $1 per day held, per balance. */
+export interface PointsProgramBalanceRates {
+  /** USD Yield (soUSD). */
+  usd: number;
+  /** EUR Yield (soEUR). */
+  eur: number;
+  /** BTC vault. */
+  btc: number;
+  /** ETH vault. */
+  eth: number;
+  /** FUSE in Earn, not locked. */
+  fuse: number;
+  lockedFuse: number;
+  /** What the user borrowed through Credit. */
+  creditBorrowed: number;
+  /** Balance left on the card. */
+  idleCardBalance: number;
+}
+
+export type PointsProgramBonusKey =
+  | 'card'
+  | 'firstDeposit'
+  | 'firstSwap'
+  | 'firstStock'
+  | 'firstEarnDeposit'
+  | 'firstAiApiCall';
+
+/**
+ * How points are earned for the signed-in user (`GET /rewards/v1/points/program`).
+ *
+ * While `live` is false the Season 1 rules still apply: `legacy` holds their
+ * rates, and `season` (when set) is a season that is announced but has not
+ * started yet. A rate of 0 means that source earns nothing.
+ */
+export interface PointsProgramView {
+  /** Season rules are in force now. */
+  live: boolean;
+  /** A season is announced and starts later. */
+  scheduled: boolean;
+  /** Null when no season is set up. */
+  season: { id: string; name: string; startAt: string | null; endAt: string | null } | null;
+  rates: {
+    cardSpendPerUsd: number;
+    cardSpendFuseCashbackPerUsd: number;
+    /** Swaps, stock buys included. */
+    swapPerUsd: number;
+    /** Swap volume per day that earns points; 0 = no cap. */
+    swapDailyCapUsd: number;
+    aiApiPerUsd: number;
+    membershipPerUsd: number;
+    balances: PointsProgramBalanceRates;
+  };
+  /** Season 1 rates: what applies while `live` is false. */
+  legacy: {
+    cardSpendPerUsd: number;
+    swapPerUsd: number;
+    holdingPerUsdPerHour: number;
+    cardBalancePerUsdPerHour: number;
+  };
+  multipliers: { prime: number; ultra: number };
+  /** 1 Core, 2 Prime, 3 Ultra. */
+  myTier: 1 | 2 | 3;
+  /** What the user's own activity and balance points are multiplied by. */
+  myMultiplier: number;
+  referral: {
+    recurringEnabled: boolean;
+    /** Fraction of friends' points, e.g. 0.1. */
+    recurringShare: number;
+    boostEnabled: boolean;
+    /** Fraction, e.g. 0.1. */
+    boostShare: number;
+    /** The friend's boost lasts this many days after they sign up. */
+    boostWindowDays: number;
+  };
+  bonuses: { key: PointsProgramBonusKey; points: number; earned: boolean }[];
+  /** Points earned since the season started (0 before). */
+  seasonPoints: number;
+  /** All-time points. */
+  totalPoints: number;
 }
 
 export interface ActivityEventMetadata {
