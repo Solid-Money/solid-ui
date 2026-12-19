@@ -6,8 +6,11 @@ import {
   YIELD_PRODUCT_ORDER,
   yieldProductName,
 } from '@/components/Earn/yieldProducts';
+import { STOCK_VAULTS } from '@/constants/stockVaults';
 import { isSoBtcConfigured } from '@/lib/soBtc';
 import { VaultType } from '@/lib/types';
+
+jest.mock('@/lib/wagmi', () => ({}));
 
 describe('yield products', () => {
   // BTC Yield sits between ETH and FUSE, and only in a build with both soBTC deployments.
@@ -17,6 +20,7 @@ describe('yield products', () => {
       'ETH Yield',
       ...(isSoBtcConfigured ? ['BTC Yield'] : []),
       'FUSE Yield',
+      ...STOCK_VAULTS.map(({ ticker }) => `${ticker} Yield`),
     ]);
   });
 
