@@ -8,6 +8,7 @@ import { fuse } from 'viem/chains';
 import { useShallow } from 'zustand/react/shallow';
 
 import ContractAddressWarning from '@/components/Send/ContractAddressWarning';
+import RecipientSafetyNotice from '@/components/Send/RecipientSafetyNotice';
 import SaveContact from '@/components/Send/SaveContact';
 import { Button } from '@/components/ui/button';
 import Skeleton from '@/components/ui/skeleton';
@@ -16,17 +17,20 @@ import { SEND_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useActivity } from '@/hooks/useActivity';
 import { AddressBookFormData, useAddressBook } from '@/hooks/useAddressBook';
+import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
 import useCrossChainSend, { CrossChainSendQuoteExpiredError } from '@/hooks/useCrossChainSend';
 import { useCrossChainSendConfig } from '@/hooks/useCrossChainSendConfig';
 import { useCrossChainSendQuote } from '@/hooks/useCrossChainSendQuote';
 import { useIsContract } from '@/hooks/useIsContract';
+import { useRecipientSafety } from '@/hooks/useRecipientSafety';
 import useSend from '@/hooks/useSend';
 import { useTotp } from '@/hooks/useTotp';
+import { formatAddress } from '@/lib/addressPoisoning';
 import { track } from '@/lib/analytics';
 import { sanitizeTechnicalMessage, showFailureSheet } from '@/lib/errors';
 import { Status, TokenType, TransactionStatus, TransactionType } from '@/lib/types';
 import { CrossChainSendQuote } from '@/lib/types/cross-chain-send';
-import { cn, eclipseAddress, formatNumber } from '@/lib/utils';
+import { cn, formatNumber } from '@/lib/utils';
 import { formatLD, getCrossChainSendToken, OTHER_EXCHANGE } from '@/lib/utils/cross-chain-send';
 import { useSendStore } from '@/store/useSendStore';
 
@@ -46,6 +50,7 @@ const CrossChainReview: React.FC = () => {
     address,
     name,
     destinationChainId,
+    recipientSource,
     setTransaction,
     setModal,
     setName,
@@ -57,6 +62,7 @@ const CrossChainReview: React.FC = () => {
       address: state.address,
       name: state.name,
       destinationChainId: state.destinationChainId,
+      recipientSource: state.recipientSource,
       setTransaction: state.setTransaction,
       setModal: state.setModal,
       setName: state.setName,
@@ -64,7 +70,21 @@ const CrossChainReview: React.FC = () => {
     })),
   );
   const { getNetwork } = useCrossChainSendConfig();
-  const { activities, refetchAll } = useActivity();
+  const { activities, isLoading: isActivityLoading, refetchAll } = useActivity();
+  const poisoningConfig = useAddressPoisoningConfig();
+  const recipientSafety = useRecipientSafety(address, activities, isActivityLoading);
+  // Ticked for this address only: a new recipient asks again.
+  const [lookalikeConfirmed, setLookalikeConfirmed] = useState(false);
+  useEffect(() => setLookalikeConfirmed(false), [address]);
+  const isLookalikeUnconfirmed = recipientSafety.requiresConfirmation && !lookalikeConfirmed;
+  const recipientAnalytics = useMemo(
+    () => ({
+      recipient_source: recipientSource,
+      is_new_recipient: !recipientSafety.isKnown,
+      is_lookalike_recipient: !!recipientSafety.imitates,
+    }),
+    [recipientSource, recipientSafety.isKnown, recipientSafety.imitates],
+  );
 
   const token = getCrossChainSendToken(selectedToken);
   const displayToken = token ?? 'USDC';
@@ -165,6 +185,7 @@ const CrossChainReview: React.FC = () => {
         amount,
         to_address: address,
         source: 'cross_chain_send_fuse',
+        ...recipientAnalytics,
       });
       const transaction = await sameChain.send(amount, address as Address);
       setTransaction({ amount: Number(amount), address: address as Address });
@@ -191,7 +212,16 @@ const CrossChainReview: React.FC = () => {
         details: { amount, token: selectedToken.contractTickerSymbol, network: fuse.name },
       });
     }
-  }, [selectedToken, amount, address, sameChain, setTransaction, refetchAll, setModal]);
+  }, [
+    selectedToken,
+    amount,
+    address,
+    sameChain,
+    setTransaction,
+    refetchAll,
+    setModal,
+    recipientAnalytics,
+  ]);
 
   const handleCrossChainSend = useCallback(async () => {
     if (!selectedToken || !token || !quote || !address || destinationChainId === null) return;
@@ -206,6 +236,7 @@ const CrossChainReview: React.FC = () => {
         exchange: OTHER_EXCHANGE,
         amount,
         quote,
+        analytics: recipientAnalytics,
       });
       if (result.status === 'requote') {
         setRequoted(result.quote);
@@ -236,16 +267,24 @@ const CrossChainReview: React.FC = () => {
     setCrossChainQuote,
     refetchAll,
     refetchQuote,
+    recipientAnalytics,
   ]);
 
   const handleSend = useCallback(async () => {
+    if (isLookalikeUnconfirmed) return;
     await saveContactIfAsked();
     if (isFuseDestination) {
       await handleSameChainSend();
     } else {
       await handleCrossChainSend();
     }
-  }, [saveContactIfAsked, isFuseDestination, handleSameChainSend, handleCrossChainSend]);
+  }, [
+    isLookalikeUnconfirmed,
+    saveContactIfAsked,
+    isFuseDestination,
+    handleSameChainSend,
+    handleCrossChainSend,
+  ]);
 
   if (!selectedToken || !amount || !address || destinationChainId === null) {
     return (
@@ -265,9 +304,8 @@ const CrossChainReview: React.FC = () => {
   const quoted = (text: (q: CrossChainSendQuote) => string, className?: string) =>
     quote && !quoteError ? value(text(quote), className) : <ValueSkeleton />;
 
-  const toLabel = name
-    ? `${name} · ${eclipseAddress(address as Address)}`
-    : eclipseAddress(address as Address);
+  const shortAddress = formatAddress(address, poisoningConfig);
+  const toLabel = name ? `${name} · ${shortAddress}` : shortAddress;
 
   const rows: DetailRowSpec[] = [
     { key: 'to', label: 'To', value: value(toLabel) },
@@ -310,7 +348,9 @@ const CrossChainReview: React.FC = () => {
   ];
 
   const canSend =
-    !isSendLoading && (isFuseDestination || (!!quote && !quoteError && !isQuoteLoading));
+    !isSendLoading &&
+    !isLookalikeUnconfirmed &&
+    (isFuseDestination || (!!quote && !quoteError && !isQuoteLoading));
 
   return (
     <View className="flex-1 justify-between gap-8">
@@ -343,7 +383,8 @@ const CrossChainReview: React.FC = () => {
                 ? `Make sure this address can receive ${displayToken} on Fuse.`
                 : `Make sure this address accepts ${displayToken} on ${network?.name}. On an exchange, pick ${network?.name} as the deposit network.`}
             </Text>
-            {isFirstSendToDestination ? (
+            {/* The safety note below already says "first time" for an address never paid. */}
+            {isFirstSendToDestination && !recipientSafety.showNewRecipientNote ? (
               <Text className="text-sm leading-[18px] text-white/70">
                 First time sending to this address on {network?.name}.
               </Text>
@@ -353,7 +394,16 @@ const CrossChainReview: React.FC = () => {
 
         {isContract ? <ContractAddressWarning chainName={network?.name ?? 'this network'} /> : null}
 
-        {isContact ? (
+        <RecipientSafetyNotice
+          address={address}
+          safety={recipientSafety}
+          config={poisoningConfig}
+          confirmed={lookalikeConfirmed}
+          onConfirmedChange={setLookalikeConfirmed}
+          flow="cross_chain_send"
+        />
+
+        {isContact && !recipientSafety.imitates ? (
           <SaveContact
             control={nameControl as Control<AddressBookFormData>}
             errors={nameErrors}

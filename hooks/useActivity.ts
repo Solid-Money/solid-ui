@@ -5,9 +5,11 @@ import { useShallow } from 'zustand/react/shallow';
 import { getStockVaultByTicker } from '@/constants/stockVaults';
 import { getVaultKey } from '@/constants/withdraw';
 import { isStockVaultRow } from '@/graphql/queries/stockVaults';
+import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
 import { useListedTokens } from '@/hooks/useListedTokens';
 import useUser from '@/hooks/useUser';
 import { constructActivity } from '@/lib/activityEvents';
+import { isPoisonedActivity } from '@/lib/addressPoisoning';
 import { fetchActivityEvents } from '@/lib/api';
 import { ActivityEvent, TransactionStatus, TransactionType, VaultType } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
@@ -125,6 +127,7 @@ export function useActivity() {
     hasStockWithdraws ? user?.safeAddress : undefined,
   );
   const listedTokens = useListedTokens();
+  const poisoningConfig = useAddressPoisoningConfig();
 
   const withdraws = userTransactions?.withdraws;
   const eurWithdraws = eurTransactions?.withdraws;
@@ -372,6 +375,10 @@ export function useActivity() {
         }
         // Airdropped spam tokens: hidden on the same list the balances use.
         if (isUnlistedTokenReceive(activity, listedTokens)) return false;
+        // Address poisoning the backend has not swept yet (or swept while the
+        // app was closed): zero-value transfers and fake-token sends an indexer
+        // wrote, per the dashboard's switches.
+        if (isPoisonedActivity(activity, listedTokens, poisoningConfig)) return false;
         return true;
       })
       .sort((a, b) => parseInt(b.timestamp) - parseInt(a.timestamp));
@@ -384,6 +391,7 @@ export function useActivity() {
     fuseWithdraws,
     stockWithdraws,
     listedTokens,
+    poisoningConfig,
     baseWithdrawRequests,
   ]);
 

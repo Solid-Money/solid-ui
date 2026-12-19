@@ -43,6 +43,7 @@ import { path } from '@/constants/path';
 import { getStockVaultByShareSymbol, getStockVaultByStockSymbol } from '@/constants/stockVaults';
 import { getTransactionCategory, TRANSACTION_DETAILS } from '@/constants/transaction';
 import { useActivity } from '@/hooks/useActivity';
+import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
 import useCancelOnchainWithdraw, {
   getCancelWithdrawTarget,
 } from '@/hooks/useCancelOnchainWithdraw';
@@ -51,7 +52,9 @@ import { useCardProvider } from '@/hooks/useCardProvider';
 import { cardTransactionQueryKey, useCardTransactionFromList } from '@/hooks/useCardTransactions';
 import { useCashbacks } from '@/hooks/useCashbacks';
 import { useContactNames } from '@/hooks/useContactNames';
+import { useKnownRecipients } from '@/hooks/useRecipientSafety';
 import { useTransactionReceiptPolling } from '@/hooks/useTransactionReceiptPolling';
+import { findImitatedAddress, formatAddress, isIndexerActivity } from '@/lib/addressPoisoning';
 import { fetchActivityEvent, getCardTransaction } from '@/lib/api';
 import { getAsset } from '@/lib/assets';
 import { cashbackBaseUsd, usedCardCredit } from '@/lib/cardCredit';
@@ -1133,6 +1136,8 @@ export default function ActivityDetail() {
   const isTransfer =
     finalActivity?.type === TransactionType.SEND || finalActivity?.type === TransactionType.RECEIVE;
   const contacts = useContactNames({ enabled: isTransfer });
+  const poisoningConfig = useAddressPoisoningConfig();
+  const { known: knownRecipients } = useKnownRecipients(cachedActivities);
   const displayTitle = finalActivity ? getTransferTitle(finalActivity, contacts) : '';
   const displayAmount = finalActivity
     ? `${formatDecimalAmount(finalActivity.amount, Infinity)} ${formatActivitySymbol(finalActivity.symbol)}`
@@ -1325,12 +1330,26 @@ export default function ActivityDetail() {
           : undefined;
     // Not the zero address (a mint's sender, which names no one) nor Solid's bridge contract
     // (sending to it is always refused): neither is a contact to save.
+    // Nor, per the dashboard's address-poisoning settings, the recipient of a send the app did not
+    // make (an indexer row: a poisoner's zero-value `transferFrom` reads as the user's own send), or
+    // an address that only looks like someone the user pays: saving either would make it trusted.
+    const isUnverifiedSend =
+      finalActivity.type === TransactionType.SEND &&
+      poisoningConfig.appRecentFromAppSendsOnly &&
+      isIndexerActivity(finalActivity);
     const canSaveContact =
       !!counterparty &&
       isEvmAddress(counterparty) &&
       !isAddressEqual(counterparty, zeroAddress) &&
       !isBridgePaymasterAddress(counterparty) &&
-      !contacts.has(counterparty.toLowerCase());
+      !contacts.has(counterparty.toLowerCase()) &&
+      !isUnverifiedSend &&
+      !findImitatedAddress(
+        counterparty,
+        knownRecipients,
+        poisoningConfig.lookalikePrefixLength,
+        poisoningConfig.lookalikeSuffixLength,
+      );
 
     return [
       fromAddress && {
@@ -1338,7 +1357,7 @@ export default function ActivityDetail() {
         label: <Label>Sent from</Label>,
         value: (
           <View className="flex-row items-center gap-1">
-            <Value>{eclipseAddress(fromAddress)}</Value>
+            <Value>{formatAddress(fromAddress, poisoningConfig)}</Value>
             <CopyToClipboard text={fromAddress} />
             {canSaveContact && counterparty === fromAddress && (
               <SaveContactButton address={fromAddress} />
@@ -1351,7 +1370,7 @@ export default function ActivityDetail() {
         label: <Label>Recipient</Label>,
         value: (
           <View className="flex-row items-center gap-1">
-            <Value>{eclipseAddress(toAddress)}</Value>
+            <Value>{formatAddress(toAddress, poisoningConfig)}</Value>
             <CopyToClipboard text={toAddress} />
             {canSaveContact && counterparty === toAddress && (
               <SaveContactButton address={toAddress} />
@@ -1522,6 +1541,8 @@ export default function ActivityDetail() {
   }, [
     finalActivity,
     contacts,
+    poisoningConfig,
+    knownRecipients,
     savingsRows,
     isDeposit,
     isFund,
@@ -1597,7 +1618,7 @@ export default function ActivityDetail() {
         label: <Label>Sent from</Label>,
         value: (
           <View className="flex-row items-center gap-1">
-            <Value>{eclipseAddress(finalActivity.fromAddress)}</Value>
+            <Value>{formatAddress(finalActivity.fromAddress, poisoningConfig)}</Value>
             <CopyToClipboard text={finalActivity.fromAddress} />
           </View>
         ),
@@ -1617,7 +1638,7 @@ export default function ActivityDetail() {
         ),
       },
     ].filter(Boolean) as DetailRow[];
-  }, [finalActivity, depositDestination]);
+  }, [finalActivity, depositDestination, poisoningConfig]);
 
   const depositStatusRows = useMemo(() => {
     if (!finalActivity) return [];

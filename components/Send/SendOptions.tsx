@@ -9,10 +9,12 @@ import { Text } from '@/components/ui/text';
 import { CHAIN_NAMES } from '@/constants/chains';
 import { SEND_MODAL } from '@/constants/modals';
 import { useActivity } from '@/hooks/useActivity';
+import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
 import { useCrossChainSendConfig } from '@/hooks/useCrossChainSendConfig';
+import { formatAddress } from '@/lib/addressPoisoning';
 import { fetchAddressBook } from '@/lib/api';
 import { getRecentSendRecipients, SendRecipient } from '@/lib/sendRecipients';
-import { eclipseAddress, withRefreshToken } from '@/lib/utils';
+import { withRefreshToken } from '@/lib/utils';
 import { getCrossChainSendToken } from '@/lib/utils/cross-chain-send';
 import { recipientNextModal, useSendStore } from '@/store/useSendStore';
 
@@ -51,10 +53,12 @@ const SendOptions: React.FC = () => {
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
   });
+  const poisoningConfig = useAddressPoisoningConfig();
   const recentRecipients = useMemo(
-    () => getRecentSendRecipients(activities, addressBook),
-    [activities, addressBook],
+    () => getRecentSendRecipients(activities, addressBook, poisoningConfig),
+    [activities, addressBook, poisoningConfig],
   );
+  const shortAddress = (address: string) => formatAddress(address, poisoningConfig);
   const query = searchQuery.trim().toLowerCase();
   const isOptions = !query;
   const matches = (recipient: SendRecipient) =>
@@ -75,6 +79,13 @@ const SendOptions: React.FC = () => {
   const handleSelect = (recipient: SendRecipient) => {
     const { walletAddress, name } = recipient;
     setAddress(walletAddress);
+    useSendStore
+      .getState()
+      .setRecipientSource(
+        recentRecipients.some(r => r.walletAddress.toLowerCase() === walletAddress.toLowerCase())
+          ? 'recent'
+          : 'contact',
+      );
     setName(name || '');
     setSearchQuery(name || walletAddress);
     // A saved cross-chain destination can skip the network picker when supported.
@@ -108,14 +119,14 @@ const SendOptions: React.FC = () => {
     <View key={recipient.walletAddress.toLowerCase()} className="flex-row items-center gap-3 py-3">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Send to ${recipient.name || eclipseAddress(recipient.walletAddress)}`}
+        accessibilityLabel={`Send to ${recipient.name || shortAddress(recipient.walletAddress)}`}
         className="min-w-0 flex-1 flex-row items-center gap-3"
         onPress={() => handleSelect(recipient)}
       >
         <RecipientAvatar recipient={recipient} />
         <View className="min-w-0 flex-1 gap-0.5">
           <Text numberOfLines={1} className="text-[16px] font-semibold text-white">
-            {recipient.name || eclipseAddress(recipient.walletAddress)}
+            {recipient.name || shortAddress(recipient.walletAddress)}
           </Text>
           <Text numberOfLines={1} className="text-[13px] text-white/55">
             {recipient.saved ? 'Saved contact' : 'Not saved'}
@@ -128,7 +139,7 @@ const SendOptions: React.FC = () => {
       {!recipient.saved && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Save contact ${eclipseAddress(recipient.walletAddress)}`}
+          accessibilityLabel={`Save contact ${shortAddress(recipient.walletAddress)}`}
           className="h-11 justify-center rounded-full bg-brand/15 px-3 active:opacity-80"
           onPress={() => handleSave(recipient)}
         >
@@ -157,7 +168,7 @@ const SendOptions: React.FC = () => {
                   >
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`Send to ${recipient.name || eclipseAddress(recipient.walletAddress)}`}
+                      accessibilityLabel={`Send to ${recipient.name || shortAddress(recipient.walletAddress)}`}
                       onPress={() => handleSelect(recipient)}
                     >
                       <RecipientAvatar recipient={recipient} compact />

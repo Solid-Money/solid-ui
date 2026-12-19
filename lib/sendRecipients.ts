@@ -1,3 +1,10 @@
+import {
+  AddressPoisoningAppConfig,
+  DEFAULT_ADDRESS_POISONING_APP_CONFIG,
+  isIndexerActivity,
+  isZeroAmount,
+  normalizeAddress,
+} from '@/lib/addressPoisoning';
 import { isBridgePaymasterAddress } from '@/lib/protocolAddresses';
 import {
   ActivityEvent,
@@ -5,13 +12,6 @@ import {
   TransactionStatus,
   TransactionType,
 } from '@/lib/types';
-
-export interface SendRecipient {
-  walletAddress: string;
-  name?: string;
-  chainId?: number;
-  saved: boolean;
-}
 
 /**
  * A successful send to someone, as a recent recipient. A bridge's source leg
@@ -29,29 +29,97 @@ export function isRecentSendActivity(
   );
 }
 
-/** Successful sends, newest first, with case-insensitive contact matching. */
+/**
+ * A send the user can be trusted to have made: the app made it, and it moved
+ * something. An indexer row is never one, whatever its token: a scammer's
+ * `transferFrom(victim, lookalike, 0)` and a fake "USDC" both arrive as indexer
+ * rows from the victim's own address. These are the only sends that make an
+ * address "someone you've paid".
+ */
+export function isAppMadeSend(
+  activity: ActivityEvent,
+): activity is ActivityEvent & { toAddress: string } {
+  return (
+    isRecentSendActivity(activity) &&
+    !activity.deleted &&
+    !isIndexerActivity(activity) &&
+    !isZeroAmount(activity.amount)
+  );
+}
+
+/** The sends Recent may offer, per the dashboard's setting. */
+export function isTrustedRecentSend(
+  activity: ActivityEvent,
+  config: Pick<AddressPoisoningAppConfig, 'appRecentFromAppSendsOnly'>,
+): activity is ActivityEvent & { toAddress: string } {
+  return config.appRecentFromAppSendsOnly
+    ? isAppMadeSend(activity)
+    : isRecentSendActivity(activity);
+}
+
+/**
+ * Addresses the user is known to pay: saved contacts and the recipients of
+ * sends the app made. What a lookalike is checked against.
+ */
+export function knownRecipientAddresses(
+  activities: ActivityEvent[],
+  contacts: { walletAddress: string }[],
+): Set<string> {
+  const known = new Set<string>();
+  for (const contact of contacts) {
+    const address = normalizeAddress(contact.walletAddress);
+    if (address) known.add(address);
+  }
+  for (const activity of Array.isArray(activities) ? activities : []) {
+    if (!isAppMadeSend(activity)) continue;
+    const address = normalizeAddress(activity.toAddress);
+    if (address) known.add(address);
+  }
+  return known;
+}
+
+export interface SendRecipient {
+  walletAddress: string;
+  name?: string;
+  chainId?: number;
+  saved: boolean;
+}
+
+/**
+ * Successful sends, newest first, with case-insensitive contact matching.
+ *
+ * With `appRecentFromAppSendsOnly` on (the default, set on the dashboard),
+ * only sends the app made count: an indexer row of a send the user never made
+ * (a poisoner's zero-value `transferFrom`, a fake "USDC") would otherwise put
+ * the scammer's lookalike at the top of Recent.
+ */
 export function getRecentSendRecipients(
   activities: ActivityEvent[],
   addressBook: AddressBookResponse[],
+  config: Pick<
+    AddressPoisoningAppConfig,
+    'appRecentFromAppSendsOnly'
+  > = DEFAULT_ADDRESS_POISONING_APP_CONFIG,
 ): SendRecipient[] {
   const contacts = new Map(addressBook.map(entry => [entry.walletAddress.toLowerCase(), entry]));
-  const latest = new Map<string, ActivityEvent>();
+  const latest = new Map<string, ActivityEvent & { toAddress: string }>();
   for (const activity of activities) {
-    if (!isRecentSendActivity(activity)) {
+    if (!isTrustedRecentSend(activity, config)) {
       continue;
     }
     const key = activity.toAddress.toLowerCase();
-    if (!latest.has(key) || Number(activity.timestamp) > Number(latest.get(key)!.timestamp)) {
+    const current = latest.get(key);
+    if (!current || Number(activity.timestamp) > Number(current.timestamp)) {
       latest.set(key, activity);
     }
   }
   return [...latest.values()]
     .sort((a, b) => Number(b.timestamp) - Number(a.timestamp))
     .map(activity => {
-      const contact = contacts.get(activity.toAddress!.toLowerCase());
+      const contact = contacts.get(activity.toAddress.toLowerCase());
       const destinationChainId = activity.metadata?.dstChainId;
       return {
-        walletAddress: activity.toAddress!,
+        walletAddress: activity.toAddress,
         name: contact?.name,
         chainId:
           contact?.chainId ??

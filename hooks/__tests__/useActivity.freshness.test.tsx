@@ -47,6 +47,23 @@ jest.mock('@/hooks/useActivityRefresh', () => ({
 jest.mock('@/hooks/useActivityActions', () => ({ useActivityActions: () => ({}) }));
 let mockListedTokens: ReadonlySet<string> | null = null;
 jest.mock('@/hooks/useListedTokens', () => ({ useListedTokens: () => mockListedTokens }));
+let mockPoisoningConfig: Record<string, unknown> | undefined;
+jest.mock('@/hooks/useAddressPoisoningConfig', () => {
+  const { parseAddressPoisoningConfig } = jest.requireActual('@/lib/addressPoisoning');
+  // Stable per input, as the real hook's memo is: a new object every render
+  // would recompute the feed on every render.
+  let lastInput: unknown = Symbol('none');
+  let lastConfig: unknown;
+  return {
+    useAddressPoisoningConfig: () => {
+      if (mockPoisoningConfig !== lastInput) {
+        lastInput = mockPoisoningConfig;
+        lastConfig = parseAddressPoisoningConfig(mockPoisoningConfig);
+      }
+      return lastConfig;
+    },
+  };
+});
 // Base withdraw requests, keyed by request tx hash, as the queue read reports them.
 let mockBaseRequests: Record<
   string,
@@ -179,6 +196,77 @@ describe('Activity withdrawal status freshness', () => {
       'usdc',
       'withdrawal',
     ]);
+  });
+
+  describe('address poisoning', () => {
+    const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+    const transfer = (
+      clientTxId: string,
+      type: TransactionType,
+      amount: string,
+      tokenAddress: string,
+    ): ActivityEvent => ({
+      clientTxId,
+      type,
+      status: TransactionStatus.SUCCESS,
+      amount,
+      title: type,
+      timestamp: '200',
+      symbol: 'USDC',
+      chainId: 8453,
+      toAddress: '0xb1e1e80b3c3c1ab6fbc6e7f1256bfe776fa97a81',
+      metadata: { tokenAddress },
+    });
+    const rows = [
+      withdrawal,
+      // A poisoner's transferFrom(victim, lookalike, 0), indexed as the user's send.
+      transfer('webhook_zero_1', TransactionType.SEND, '0', USDC),
+      // A fake "USDC" sent from the user's wallet to the lookalike.
+      transfer(
+        'blockscout_fake_2',
+        TransactionType.SEND,
+        '230',
+        '0x1111111111111111111111111111111111111111',
+      ),
+      // A real USDC send the indexer saw.
+      transfer('webhook_real_3', TransactionType.SEND, '230', USDC),
+      // A zero send the app made itself is the user's own business.
+      transfer('app_zero_4', TransactionType.SEND, '0', USDC),
+    ];
+
+    beforeEach(() => {
+      mockListedTokens = new Set([`8453:${USDC.toLowerCase()}`]);
+    });
+
+    afterEach(() => {
+      mockPoisoningConfig = undefined;
+    });
+
+    it('hides cached zero-value and fake-token sends an indexer wrote', async () => {
+      useActivityStore.setState({ events: { account: rows } });
+
+      await act(async () => {
+        renderer = create(<Probe />);
+      });
+
+      expect(
+        results
+          .at(-1)
+          ?.activities.map(activity => activity.clientTxId)
+          .sort(),
+      ).toEqual(['app_zero_4', 'webhook_real_3', 'withdrawal'].sort());
+    });
+
+    it('shows them again when the dashboard switches the filters off', async () => {
+      mockPoisoningConfig = { filterZeroValueTransfers: false, filterUnlistedSends: false };
+      useActivityStore.setState({ events: { account: rows } });
+
+      await act(async () => {
+        renderer = create(<Probe />);
+      });
+
+      expect(results.at(-1)?.activities).toHaveLength(rows.length);
+    });
   });
 
   describe('a withdrawal on Base, read from the queue', () => {

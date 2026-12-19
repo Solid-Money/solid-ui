@@ -85,3 +85,29 @@ describe('isRecentSendActivity', () => {
     expect(isRecentSendActivity(send(ADDRESSES.fuse.bridgePaymasterAddress, '1'))).toBe(false);
   });
 });
+
+describe('recent recipients and address poisoning', () => {
+  // A poisoner's zero-value transferFrom(victim, lookalike, 0) is indexed as
+  // the victim's own send: it must not put the lookalike in Recent.
+  const poisoned = send('0xb1e1e80b3c3c1ab6fbc6e7f1256bfe776fa97a81', '900', {
+    clientTxId: 'webhook_0xpoison_3',
+    amount: '0',
+  });
+  const indexedRealSend = send('0xindexed', '800', { clientTxId: 'blockscout_0xreal_1' });
+
+  it('offers only sends the app made, by default', () => {
+    expect(
+      getRecentSendRecipients([poisoned, indexedRealSend, send('0xabc', '100')], []).map(
+        recipient => recipient.walletAddress,
+      ),
+    ).toEqual(['0xabc']);
+  });
+
+  it('offers every successful send when the dashboard switches the rule off', () => {
+    expect(
+      getRecentSendRecipients([indexedRealSend, send('0xabc', '100')], [], {
+        appRecentFromAppSendsOnly: false,
+      }).map(recipient => recipient.walletAddress),
+    ).toEqual(['0xindexed', '0xabc']);
+  });
+});
