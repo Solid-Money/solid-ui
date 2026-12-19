@@ -50,3 +50,24 @@ export function blocksCardActivation(failure: CardActivationFailure | null | und
   if (!failure) return false;
   return !isActivationFailureRetryable(failure);
 }
+
+/**
+ * The backend's refusal when the account already holds a live card from another issuer (T-530):
+ * an account holds cards from one issuer at a time. Terminal, and recorded on the application as
+ * the activation failure of the same code, which clears itself once that card stops standing in
+ * the way.
+ */
+export const OTHER_PROVIDER_CARD_CODE = 'OTHER_PROVIDER_CARD';
+
+/**
+ * Whether a failed card creation is that refusal. The card screen explains it, so the activation
+ * screen hands over to it instead of a toast that invites the same tap again — the loop one
+ * applicant tapped through for five weeks.
+ */
+export function isOtherProviderCardRefusal(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === OTHER_PROVIDER_CARD_CODE
+  );
+}
