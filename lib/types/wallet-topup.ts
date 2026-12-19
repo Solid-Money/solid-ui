@@ -14,6 +14,8 @@ export type WalletTopUpAvailabilityReason =
   | 'disabled'
   | 'not_in_cohort'
   | 'not_wirex_user'
+  /** Wirex does not serve the country it verified the user in; `country` names it. */
+  | 'country_not_supported'
   | 'capability_inactive'
   | 'wirex_unavailable';
 
@@ -59,6 +61,11 @@ export interface WalletTopUpLimit {
 export interface WalletTopUpAvailability {
   available: boolean;
   reason: WalletTopUpAvailabilityReason;
+  /**
+   * The country the region check was made on (ISO 3166-1 alpha-2), or null.
+   * Absent from a backend older than the check.
+   */
+  country?: string | null;
   /** Raw Wirex `WalletTopup` capability status, or null. */
   capabilityStatus: string | null;
   /** Null unless available. */

@@ -2,17 +2,43 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
 
+import { DEPOSIT_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useWalletDeviceAvailability } from '@/hooks/useWalletDeviceAvailability';
 import { useWalletTopUpAvailability } from '@/hooks/useWalletTopUpAvailability';
 import { track } from '@/lib/analytics';
 import {
+  getWalletDeviceCheckProperties,
   getWalletTopUpPlatform,
+  resolveRegionBlockedWalletTopUpEntry,
   resolveWalletTopUpEntry,
+  WALLET_DEVICE_CHECK_NO_ANSWER_MS,
   WALLET_TOPUP_WALLET_APP,
+  WalletDeviceAvailability,
+  WalletDeviceCheck,
   WalletTopUpEntry,
 } from '@/lib/walletTopUp';
 import { useWalletTopUpStore, WalletTopUpSource } from '@/store/useWalletTopUpStore';
+
+import type { DepositModal } from '@/lib/types';
+import type { WalletTopUpPlatform } from '@/lib/types/wallet-topup';
+
+/**
+ * What this app session has reported about the device's wallet check, so the
+ * screens that offer the row — several can be mounted at once — report each
+ * distinct answer, and each kind of silence, once.
+ */
+const reported = { answer: null as string | null, noAnswer: new Set<WalletDeviceCheck>() };
+
+/** Forget what was reported: a test's fresh "app session". */
+export const resetWalletDeviceCheckReports = () => {
+  reported.answer = null;
+  reported.noAnswer.clear();
+};
+
+/** Whether this browser offers Apple Pay at all — Safari's `ApplePaySession`. */
+const hasApplePaySession = () =>
+  typeof window !== 'undefined' && 'ApplePaySession' in (window as object);
 
 /**
  * Whether to offer the Apple Pay / Google Pay top-up row, and with which wallet.
@@ -22,37 +48,103 @@ import { useWalletTopUpStore, WalletTopUpSource } from '@/store/useWalletTopUpSt
  * while either is loading and on any error. On native the device answer only
  * arrives while `WalletTopUpProbe` is mounted, so render it beside the row.
  *
+ * One "no" still shows the row: the backend's refusal because Wirex does not
+ * serve the user's country (`blockedCountry`). A tap then says so, on the same
+ * "not in your region yet" screen the card and the USD account show, and records
+ * the lead — rather than the row vanishing with no reason given.
+ *
  * `recheck` asks the device again, past the SDK's caches — for an Android
  * browser that was told to add a card to Google Wallet first.
  */
-export const useCanWalletTopUp = (): WalletTopUpEntry & { recheck: () => Promise<void> } => {
-  const { availability, isAvailable } = useWalletTopUpAvailability();
-  const { device, recheck } = useWalletDeviceAvailability(availability);
+export const useCanWalletTopUp = (): WalletTopUpEntry & {
+  recheck: () => Promise<void>;
+  /** The backend offers it to this user; the row still waits for the device. */
+  isOffered: boolean;
+  /** Set when the row is shown only to say Wirex does not serve this country. */
+  blockedCountry: string | null;
+  device: WalletDeviceAvailability | null;
+  deviceCheck: WalletDeviceCheck;
+  platform: WalletTopUpPlatform;
+} => {
+  const { availability, isAvailable, blockedCountry } = useWalletTopUpAvailability();
+  const { device, deviceCheck, recheck } = useWalletDeviceAvailability(availability);
+  const platform = getWalletTopUpPlatform(Platform.OS);
 
   return useMemo(
     () => ({
-      ...resolveWalletTopUpEntry(getWalletTopUpPlatform(Platform.OS), isAvailable, device),
+      ...(blockedCountry
+        ? resolveRegionBlockedWalletTopUpEntry(platform, platform === 'web' && hasApplePaySession())
+        : resolveWalletTopUpEntry(platform, isAvailable, device)),
       recheck,
+      isOffered: isAvailable,
+      blockedCountry,
+      device,
+      deviceCheck,
+      platform,
     }),
-    [device, isAvailable, recheck],
+    [blockedCountry, device, deviceCheck, isAvailable, platform, recheck],
   );
+};
+
+/**
+ * Reports what the device's wallet check said on a screen that is showing, for
+ * a user the backend offers the row to — the only record of why a row is
+ * hidden on a phone that cannot pay (no card in Google Wallet, Google Pay
+ * unavailable there, an old WebView), which nothing else on screen shows. And
+ * if the check never answers, that it did not, and how far it got.
+ */
+const useReportWalletDeviceCheck = (
+  entry: ReturnType<typeof useCanWalletTopUp>,
+  isShown: boolean,
+) => {
+  const { isOffered, device, deviceCheck, platform, visible, method, needsCard } = entry;
+  const isWatching = isShown && isOffered;
+
+  useEffect(() => {
+    if (!isWatching || !device) return;
+    const properties = getWalletDeviceCheckProperties(platform, device, {
+      visible,
+      method,
+      needsCard,
+    });
+    const key = JSON.stringify(properties);
+    if (reported.answer === key) return;
+    reported.answer = key;
+    track(TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECKED, properties);
+  }, [device, isWatching, method, needsCard, platform, visible]);
+
+  useEffect(() => {
+    if (!isWatching || device) return;
+    const timer = setTimeout(() => {
+      if (reported.noAnswer.has(deviceCheck)) return;
+      reported.noAnswer.add(deviceCheck);
+      track(TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECK_NO_ANSWER, {
+        platform,
+        check: deviceCheck,
+        waited_ms: WALLET_DEVICE_CHECK_NO_ANSWER_MS,
+      });
+    }, WALLET_DEVICE_CHECK_NO_ANSWER_MS);
+    return () => clearTimeout(timer);
+  }, [device, deviceCheck, isWatching, platform]);
 };
 
 /**
  * The top-up row, for a screen that shows one: whether to show it, and what a tap
  * does. Both rows open the same steps; `open` is how the screen gets to the first
- * of them — the deposit modal's own step, or the card modal's embedded one.
+ * of them — the deposit modal's own steps, or the card modal's embedded ones —
+ * which is the amount, or the region screen for a country Wirex does not serve.
  *
  * `isShown` is for a host mounted before its row is on screen (a closed modal),
  * so the row is only reported as seen when it is.
  */
 export const useWalletTopUpEntry = (
   source: WalletTopUpSource,
-  open: () => void,
+  open: (step: DepositModal) => void,
   isShown = true,
 ) => {
   const entry = useCanWalletTopUp();
-  const { visible, method, needsCard, recheck } = entry;
+  const { visible, method, needsCard, recheck, blockedCountry } = entry;
+  useReportWalletDeviceCheck(entry, isShown);
 
   useEffect(() => {
     if (!visible || !isShown) return;
@@ -60,10 +152,18 @@ export const useWalletTopUpEntry = (
       source,
       payment_method: method,
       needs_card: needsCard,
+      region_blocked: !!blockedCountry,
     });
-  }, [isShown, method, needsCard, source, visible]);
+  }, [blockedCountry, isShown, method, needsCard, source, visible]);
 
   const onPress = useCallback(() => {
+    if (blockedCountry) {
+      // Not a deposit method this user can pick: the region screen says why, and
+      // tracks itself (REGION_UNAVAILABLE_SHOWN), so no method-selected event.
+      useWalletTopUpStore.getState().start(method, source, blockedCountry);
+      open(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION);
+      return;
+    }
     if (needsCard) {
       // Google Pay works here, but no card in Google Wallet qualifies yet. Nothing
       // to check out with until there is; ask again for when they come back.
@@ -82,8 +182,8 @@ export const useWalletTopUpEntry = (
       source,
     });
     useWalletTopUpStore.getState().start(method, source);
-    open();
-  }, [method, needsCard, open, recheck, source]);
+    open(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT);
+  }, [blockedCountry, method, needsCard, open, recheck, source]);
 
   return { ...entry, onPress };
 };

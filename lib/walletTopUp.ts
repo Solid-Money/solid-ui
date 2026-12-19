@@ -66,6 +66,36 @@ export const HIDDEN_WALLET_TOPUP_ENTRY: WalletTopUpEntry = {
 };
 
 /**
+ * Where the device's wallet check is: never started (no SDK, no provider block,
+ * or nothing to ask with), still waiting, failed (web only), or answered.
+ */
+export type WalletDeviceCheck = 'not_started' | 'checking' | 'failed' | 'answered';
+
+/** How long a screen offering the row waits for the device before reporting no answer. */
+export const WALLET_DEVICE_CHECK_NO_ANSWER_MS = 15_000;
+
+/**
+ * What a device answer is reported with. The apps' SDK answers two yes/no
+ * questions only, so the web's extra two are reported on the web alone, where
+ * they mean something — on a phone they would always read false.
+ */
+export const getWalletDeviceCheckProperties = (
+  platform: WalletTopUpPlatform,
+  device: WalletDeviceAvailability,
+  entry: WalletTopUpEntry,
+): Record<string, string | boolean> => ({
+  platform,
+  apple_pay: device.applePay,
+  google_pay: device.googlePay,
+  ...(platform === 'web' && {
+    google_pay_handoff: device.googlePayHandoff,
+    google_pay_needs_card: device.googlePayNeedsCard,
+  }),
+  row_shown: entry.visible,
+  ...(entry.visible && { payment_method: entry.method }),
+});
+
+/**
  * Whether to offer the top-up row, and with which wallet.
  *
  * Fails closed: hidden unless the backend said available AND the device answered.
@@ -96,6 +126,41 @@ export const resolveWalletTopUpEntry = (
   if (device.googlePayNeedsCard) return offer('google_pay', true);
   return HIDDEN_WALLET_TOPUP_ENTRY;
 };
+
+/**
+ * The country the backend refused the top-up in, when that is why it refused:
+ * Wirex does not serve the country it verified the user in. Null for any other
+ * answer, and for a country that is not an ISO alpha-2 code — the region screen
+ * names it, so without one there is nothing to show.
+ */
+export const getWalletTopUpBlockedCountry = (
+  availability: Pick<WalletTopUpAvailability, 'reason' | 'country'> | null | undefined,
+): string | null => {
+  if (availability?.reason !== 'country_not_supported') return null;
+  const code = availability.country?.trim().toUpperCase();
+  return code && /^[A-Z]{2}$/.test(code) ? code : null;
+};
+
+/**
+ * The row for a user whose country Wirex does not serve: shown, so a tap can say
+ * why it is not offered, with the wallet this device would pay with. The device
+ * is never asked — the backend sends no SDK config with a refusal — so it is
+ * the platform's own wallet, and on the web Apple Pay where Safari offers it
+ * (`ApplePaySession`), else Google Pay.
+ */
+export const resolveRegionBlockedWalletTopUpEntry = (
+  platform: WalletTopUpPlatform,
+  hasApplePaySession: boolean,
+): WalletTopUpEntry => ({
+  visible: true,
+  method:
+    platform === 'ios' || (platform === 'web' && hasApplePaySession) ? 'apple_pay' : 'google_pay',
+  needsCard: false,
+});
+
+/** The region screen's headline, naming the wallet the row offered. */
+export const getWalletTopUpRegionTitle = (method: WalletTopUpMethod): string =>
+  `No ${WALLET_TOPUP_METHOD_LABEL[method]} top-ups in your region yet`;
 
 /** The entry row's words, on both the "Deposit with" chooser and the card's funding options. */
 export const getWalletTopUpRowCopy = (
@@ -385,12 +450,20 @@ const WALLET_TOPUP_MODAL_NAMES = new Set<string>([
   DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT.name,
   DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REVIEW.name,
   DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS.name,
+  DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION.name,
 ]);
 
 export const isWalletTopUpModal = (modal: DepositModal | null | undefined): boolean =>
   !!modal && WALLET_TOPUP_MODAL_NAMES.has(modal.name);
 
-/** The status step carries its own headline, so it has no title. */
+/**
+ * The "not in your region" step: a full-screen view with its own back button
+ * and headline, so its host drops the modal's header and padding for it.
+ */
+export const isWalletTopUpRegionModal = (modal: DepositModal | null | undefined): boolean =>
+  modal?.name === DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION.name;
+
+/** The status and region steps carry their own headlines, so they have no title. */
 export const getWalletTopUpTitle = (
   modal: DepositModal,
   method: WalletTopUpMethod,
@@ -404,8 +477,9 @@ export const getWalletTopUpTitle = (
 
 /**
  * Where back goes from a top-up step: `entry` is the screen the row was on (the
- * "Deposit with" chooser, or the card's funding options), and the status step
- * leaves the flow — the card may already be charged, so there is nothing to undo.
+ * "Deposit with" chooser, or the card's funding options) — from the amount and
+ * the region steps — and the status step leaves the flow — the card may already
+ * be charged, so there is nothing to undo.
  */
 export type WalletTopUpBackTarget = DepositModal | 'entry' | 'close';
 
@@ -417,6 +491,9 @@ export const getWalletTopUpBackTarget = (modal: DepositModal): WalletTopUpBackTa
   return 'entry';
 };
 
-/** Back is offered on the amount and review steps only. */
+/**
+ * The modal's back button is offered on the amount and review steps only. The
+ * region step draws its own, which goes where `getWalletTopUpBackTarget` says.
+ */
 export const canGoBackFromWalletTopUp = (modal: DepositModal): boolean =>
-  modal.name !== DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS.name;
+  modal.name !== DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS.name && !isWalletTopUpRegionModal(modal);

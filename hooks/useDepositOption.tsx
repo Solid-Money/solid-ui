@@ -51,6 +51,7 @@ import TransactionStatus from '@/components/TransactionStatus';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { WalletTopUpAmount } from '@/components/WalletTopUp/WalletTopUpAmount';
+import { WalletTopUpRegionUnavailable } from '@/components/WalletTopUp/WalletTopUpRegionUnavailable';
 import { WalletTopUpReview } from '@/components/WalletTopUp/WalletTopUpReview';
 import { WalletTopUpStatus } from '@/components/WalletTopUp/WalletTopUpStatus';
 import { WirexBankAccountPane } from '@/components/WirexBankAccount/WirexBankAccountPane';
@@ -76,6 +77,7 @@ import {
   getWalletTopUpBackTarget,
   getWalletTopUpTitle,
   isWalletTopUpModal,
+  isWalletTopUpRegionModal,
 } from '@/lib/walletTopUp';
 import { useDepositStore } from '@/store/useDepositStore';
 import { useOrchestraStore } from '@/store/useOrchestraStore';
@@ -202,6 +204,9 @@ const useDepositOption = ({
   const isWalletTopUpAmount = currentModal.name === DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT.name;
   const isWalletTopUpReview = currentModal.name === DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REVIEW.name;
   const isWalletTopUpStatus = currentModal.name === DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS.name;
+  // "Not in your region" for a country Wirex does not serve: full-bleed, like
+  // the virtual account's own region screen.
+  const isWalletTopUpRegion = isWalletTopUpRegionModal(currentModal);
   const walletTopUpMethod = useWalletTopUpStore(state => state.method);
   const isPublicAddress = currentModal.name === DEPOSIT_MODAL.OPEN_PUBLIC_ADDRESS.name;
   const isDepositDirectly = currentModal.name === DEPOSIT_MODAL.OPEN_DEPOSIT_DIRECTLY.name;
@@ -416,6 +421,10 @@ const useDepositOption = ({
       return <WalletTopUpStatus />;
     }
 
+    if (isWalletTopUpRegion) {
+      return <WalletTopUpRegionUnavailable onBack={handleBackPress} />;
+    }
+
     if (isPublicAddress) {
       return <WalletDepositAddress />;
     }
@@ -536,6 +545,7 @@ const useDepositOption = ({
     if (isWalletTopUpAmount) return 'wallet-topup-amount';
     if (isWalletTopUpReview) return 'wallet-topup-review';
     if (isWalletTopUpStatus) return 'wallet-topup-status';
+    if (isWalletTopUpRegion) return 'wallet-topup-region';
     if (isPublicAddress) return 'public-address';
     if (isSavingsFund) return 'savings-fund-options';
     if (isSavingsFundNetworks) return 'savings-fund-networks';
@@ -614,7 +624,7 @@ const useDepositOption = ({
   };
 
   const getContentClassName = () => {
-    if (isVirtualAccountApply) {
+    if (isVirtualAccountApply || isWalletTopUpRegion) {
       return 'mt-0 overflow-hidden bg-[#111] px-0 pb-0 pt-0 md:h-[90vh] md:w-screen md:max-w-lg md:!px-0 md:!pt-0';
     }
 
@@ -682,7 +692,7 @@ const useDepositOption = ({
   };
 
   const getContainerClassName = () => {
-    if (isVirtualAccountApply) {
+    if (isVirtualAccountApply || isWalletTopUpRegion) {
       return 'gap-0';
     }
 
@@ -1162,11 +1172,14 @@ const useDepositOption = ({
     isWalletConnector ||
     isPublicAddress ||
     isVirtualAccountDetails ||
-    isVirtualAccountApply;
-  const fillViewportHeight = isPublicAddress || isVirtualAccountDetails || isVirtualAccountApply;
+    isVirtualAccountApply ||
+    isWalletTopUpRegion;
+  const fillViewportHeight =
+    isPublicAddress || isVirtualAccountDetails || isVirtualAccountApply || isWalletTopUpRegion;
   // The chooser draws its own grab handle and centred title, and offers "Close"
-  // as a button, so it needs none of the modal's back/close chrome.
-  const hideHeader = isVirtualAccountApply || isDepositTypeSelection;
+  // as a button, so it needs none of the modal's back/close chrome. The region
+  // screens draw their own back button and headline.
+  const hideHeader = isVirtualAccountApply || isWalletTopUpRegion || isDepositTypeSelection;
 
   return {
     shouldOpen,

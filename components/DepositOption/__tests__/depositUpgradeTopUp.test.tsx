@@ -21,10 +21,12 @@ jest.mock('@/components/WalletTopUp/WalletTopUpIcon', () => 'WalletTopUpIcon');
 jest.mock('@/components/WalletTopUp/WalletTopUpProbe', () => 'WalletTopUpProbe');
 // What the backend and the device answer is the hook's own business (and its own
 // test's); here only whether the row is there, and where it leads.
+// As the real hook does for a user offered it: a tap opens the amount step.
 jest.mock('@/hooks/useCanWalletTopUp', () => ({
-  useWalletTopUpEntry: (_source: string, open: () => void) => ({
+  useWalletTopUpEntry: (_source: string, open: (step: unknown) => void) => ({
     ...mockWalletTopUp,
-    onPress: open,
+    onPress: () =>
+      open(jest.requireActual('@/constants/modals').DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT),
   }),
 }));
 jest.mock('@/hooks/useDimension', () => ({

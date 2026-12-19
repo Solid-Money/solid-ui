@@ -33,9 +33,16 @@ export interface CountryInfo {
 /** Products gated on where the user is. */
 export type GatedProduct = 'card' | 'virtual_account';
 
+/**
+ * Products the "not in your region yet" screen is shown for. The wallet top-up
+ * is gated by the backend on the country Wirex verified, not by a country the
+ * app picks, so it is not a `GatedProduct`.
+ */
+export type RegionInterestProduct = GatedProduct | 'wallet_topup';
+
 /** Body of `POST /accounts/v1/region-interest`. */
 export interface RegionInterestPayload {
-  product: GatedProduct;
+  product: RegionInterestProduct;
   countryCode: string;
   countryName?: string;
   state?: string;
