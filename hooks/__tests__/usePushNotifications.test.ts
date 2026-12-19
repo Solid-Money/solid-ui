@@ -260,6 +260,17 @@ describe('getNotificationRoute', () => {
       ).toEqual('/activity/wirex_bank_deposit_ea6fbc2c-b8da-4a7b-99d1-6a2220352d02');
     });
 
+    it('opens the Apple Pay / Google Pay top-up the push is about, ahead of its Activity link', () => {
+      expect(
+        getNotificationRoute({
+          type: 'deposit-completed',
+          nudge_key: 'deposit-completed-topup',
+          clientTxId: 'wirex_wallet_topup_3f2b9c1e-7d4a-4c8e-9b1f-0a2d6e5c4b3a',
+          link: link('/activity?utm_source=deposit_completed_topup&utm_medium=push'),
+        }),
+      ).toEqual('/activity/wirex_wallet_topup_3f2b9c1e-7d4a-4c8e-9b1f-0a2d6e5c4b3a');
+    });
+
     it('sends the EURC-arrived variant of a bank deposit push to Main currency', () => {
       expect(
         getNotificationRoute({
@@ -274,6 +285,8 @@ describe('getNotificationRoute', () => {
     it.each([
       ['an on-chain receive', 'blockscout_8453_0xabc_incoming'],
       ['a malformed bank deposit id', 'wirex_bank_deposit_../settings'],
+      ['a malformed top-up id', 'wirex_wallet_topup_../settings'],
+      ['another Wirex row', 'wirex_wallet_withdrawal_ea6fbc2c'],
     ])('follows the link for a deposit push on %s', (_label, clientTxId) => {
       expect(
         getNotificationRoute({

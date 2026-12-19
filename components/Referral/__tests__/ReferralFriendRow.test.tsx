@@ -107,6 +107,45 @@ describe('ReferralFriendRow — the referral spend rules', () => {
   });
 });
 
+describe('ReferralFriendRow — a payout delayed on our side', () => {
+  it('says the payout is delayed and that the user will be notified, with no countdown', () => {
+    const onPayoutDue = jest.fn();
+    const text = textOf(
+      render(
+        row({
+          stage: ReferralFriendStage.REWARD_UNLOCKING,
+          payoutEtaAt: '2026-11-01T02:00:00.000Z',
+          payoutDelayed: true,
+        }),
+        { onPayoutDue },
+      ),
+    );
+
+    expect(text).toContain('$25 payout delayed');
+    expect(text).toContain(
+      "The payout is delayed on our side. We retry daily and will notify you when it's paid",
+    );
+    expect(text).not.toContain('unlocks in');
+    expect(text).not.toContain('paying out');
+    // No "paying out…" re-fetch for a payout retried daily.
+    expect(onPayoutDue).not.toHaveBeenCalled();
+  });
+
+  it('keeps the countdown for a reward that is on time', () => {
+    const text = textOf(
+      render(
+        row({
+          stage: ReferralFriendStage.REWARD_UNLOCKING,
+          payoutEtaAt: '2026-11-01T02:00:00.000Z',
+        }),
+      ),
+    );
+
+    expect(text).toContain('$25 unlocks in 3d 4h');
+    expect(text).not.toContain('delayed');
+  });
+});
+
 describe('ReferralFriendRow — a reward that will not pay the referrer', () => {
   it('reads a cancelled reward as not eligible', () => {
     const text = textOf(

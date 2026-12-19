@@ -139,6 +139,34 @@ it('hands a refused claim to the failure sheet, which keeps the backend’s reas
   expect(Toast.show).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
 });
 
+it.each([
+  [
+    'YIELD_BOOST_CLAIMS_PAUSED_NOTIFY',
+    "Your boost is safe. We'll notify you as soon as you can claim it.",
+  ],
+  ['YIELD_BOOST_CLAIMS_PAUSED', 'Your boost is safe. Try again in a little while.'],
+])(
+  'says a claim refused for our payout wallet (%s) is only paused, not a failure',
+  async (code, text2) => {
+    // A 503: the failure sheet would say "Something went wrong on our side".
+    const refusal = Object.assign(new Error('Yield boost claims are paused'), {
+      status: 503,
+      code,
+    });
+    mockClaim.mockRejectedValue(refusal);
+    render();
+
+    await act(async () => claimButton().props.onPress());
+
+    expect(Toast.show).toHaveBeenCalledWith({
+      type: 'info',
+      text1: 'Claims are paused for a moment',
+      text2,
+    });
+    expect(showFailureSheet).not.toHaveBeenCalled();
+  },
+);
+
 it('disables the claim when nothing is claimable yet', () => {
   mockSummaryQuery = { isLoading: false, data: summary({ claimableSoFuse: '0.0' }) };
   render();

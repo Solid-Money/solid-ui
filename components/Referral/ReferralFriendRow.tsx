@@ -164,6 +164,13 @@ export const REFERRER_REWARD_WITHHELD_NOTE =
   "Your friend got their reward; this one doesn't earn you one";
 
 /**
+ * Under a reward the backend reports as delayed (`payoutDelayed`): the payout is
+ * late on Solid's side, it keeps being retried, and a push says when it lands.
+ */
+export const PAYOUT_DELAYED_NOTE =
+  "The payout is delayed on our side. We retry daily and will notify you when it's paid";
+
+/**
  * "$10 of this went to cover a reversed reward" — under a paid reward part or
  * all of which repaid one reversed after it was paid. Null when none of it did.
  */
@@ -189,8 +196,14 @@ export default function ReferralFriendRow({
   const spendTargetUsd = item.spendTargetUsd ?? programSpendTargetUsd;
   const merchantTarget = item.merchantTarget ?? programMerchantTarget;
 
+  // A delayed payout has no countdown: its ETA has passed, and running the
+  // "paying out…" re-fetch for a payout retried daily would poll for hours.
+  const isPayoutDelayed =
+    item.stage === ReferralFriendStage.REWARD_UNLOCKING && !!item.payoutDelayed;
   const countdown = useReferralCountdown(
-    item.stage === ReferralFriendStage.REWARD_UNLOCKING ? item.payoutEtaAt : null,
+    item.stage === ReferralFriendStage.REWARD_UNLOCKING && !isPayoutDelayed
+      ? item.payoutEtaAt
+      : null,
   );
 
   // The countdown running out means the payout sweep is due — not that the
@@ -214,14 +227,16 @@ export default function ReferralFriendRow({
         };
       case ReferralFriendStage.REWARD_UNLOCKING:
         return {
-          detail: {
-            tone: 'unlocking',
-            label: hasElapsed
-              ? `${reward} paying out…`
-              : countdown
-                ? `${reward} unlocks in ${countdown.label}`
-                : `${reward} unlocking`,
-          },
+          detail: isPayoutDelayed
+            ? { tone: 'warning', label: `${reward} payout delayed` }
+            : {
+                tone: 'unlocking',
+                label: hasElapsed
+                  ? `${reward} paying out…`
+                  : countdown
+                    ? `${reward} unlocks in ${countdown.label}`
+                    : `${reward} unlocking`,
+              },
           lifecycle: { tone: 'success', label: 'Qualified' },
           showProgress: false,
         };
@@ -274,7 +289,15 @@ export default function ReferralFriendRow({
           showProgress: false,
         };
     }
-  }, [item.stage, item.rewardUsd, item.spendUsd, spendTargetUsd, countdown, hasElapsed]);
+  }, [
+    item.stage,
+    item.rewardUsd,
+    item.spendUsd,
+    spendTargetUsd,
+    countdown,
+    hasElapsed,
+    isPayoutDelayed,
+  ]);
 
   const isPaidWithProof = item.stage === ReferralFriendStage.PAID && !!item.payoutTxUrl;
 
@@ -322,6 +345,7 @@ export default function ReferralFriendRow({
   // The friend was paid and the referrer was not: say so, rather than leave
   // a bare "Not eligible" next to a friend who clearly qualified.
   const withheldNote = item.referrerRewardWithheld ? REFERRER_REWARD_WITHHELD_NOTE : null;
+  const delayedNote = isPayoutDelayed ? PAYOUT_DELAYED_NOTE : null;
   const offsetNote = debtOffsetNote(item);
 
   const detailChip = presentation.detail ? (
@@ -382,6 +406,9 @@ export default function ReferralFriendRow({
             ) : null}
             {withheldNote ? (
               <Text className="text-xs leading-[14px] text-white/40">{withheldNote}</Text>
+            ) : null}
+            {delayedNote ? (
+              <Text className="text-xs leading-[14px] text-white/40">{delayedNote}</Text>
             ) : null}
             {paidLine ? (
               <Text className="text-xs leading-[14px] text-white/50">Paid {paidLine}</Text>
