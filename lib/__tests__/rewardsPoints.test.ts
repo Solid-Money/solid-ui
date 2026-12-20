@@ -25,22 +25,32 @@ describe('holdingVaultsTooltip', () => {
     );
   });
 
-  it('names every vault when the config does not say', () => {
+  it('names every vault, and locked FUSE, when the config does not say', () => {
     expect(holdingVaultsTooltip()).toBe(
-      'Amount deposited is calculated across the USDC, ETH, FUSE, EURC and BTC vaults',
+      'Amount deposited is calculated across the USDC, ETH, FUSE, EURC and BTC vaults, including FUSE locked for your tier',
+    );
+  });
+
+  it('says when FUSE locked for a tier counts', () => {
+    expect(holdingVaultsTooltip(['soUsd', 'soFuse', 'soFuseLocked'])).toBe(
+      'Amount deposited is calculated across the USDC and FUSE vaults, including FUSE locked for your tier',
+    );
+    expect(holdingVaultsTooltip(['soFuseLocked'])).toBe(
+      'Amount deposited is the FUSE you have locked for your tier',
     );
   });
 });
 
 describe('depositPoints', () => {
-  it('counts corrections of past deposit awards with the awards', () => {
+  it('counts corrections and backfills of deposit awards with the awards', () => {
     expect(
       depositPoints([
         { type: RewardsType.DEPOSIT, totalPoints: 1_000 },
         { type: RewardsType.DEPOSIT_CORRECTION, totalPoints: 250 },
+        { type: RewardsType.DEPOSIT_BACKFILL, totalPoints: 40 },
         { type: RewardsType.RECURRING_REFERRAL, totalPoints: 99 },
       ]),
-    ).toBe(1_250);
+    ).toBe(1_290);
   });
 });
 
