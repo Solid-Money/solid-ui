@@ -7,6 +7,7 @@ import { useCreditInstanceAddresses } from '@/hooks/useCardCreditPositions';
 import { CARD_SPEND_REGISTRATION_QUERY_KEY } from '@/hooks/useCardSpendRegistration';
 import useUser from '@/hooks/useUser';
 import { SolidCashModuleV2_ABI } from '@/lib/abis/SolidCashModuleV2';
+import { scanBlockRanges } from '@/lib/logRanges';
 import { publicClient } from '@/lib/wagmi';
 
 /** A sale of locked collateral to cover part of a loan (`Liquidated`). */
@@ -45,20 +46,44 @@ const MAX_LOOKBACK_STEPS = 4;
 const SALES_REFRESH_MS = 60_000;
 
 /**
- * The sales on one instance in the last week, newest first.
- *
- * `Liquidated` indexes the Safe, so the filter is by topic and the response stays small however
- * many blocks it spans.
+ * Blocks below the head that every read takes again rather than keeps: one of them could still
+ * be reorganised, dropping or moving a sale.
  */
-const readSales = async (
-  chainId: number,
-  moduleAddress: Address,
-  safe: Address,
-): Promise<LoanSaleEvent[]> => {
-  const client = publicClient(chainId);
-  // The lookback in blocks, from the chain's measured block time rather than an assumed one, with
-  // a tenth spare; events are then cut to the week by their own timestamps.
-  const head = await client.getBlock({ blockTag: 'latest' });
+const UNSETTLED_BLOCKS = 64n;
+
+/** Log windows read at once on a first read of the week: about 330 of them on Base. */
+const FIRST_READ_CONCURRENCY = 4;
+
+/**
+ * The sales already read, per chain, module and Safe: up to which block, as of which head time,
+ * and what those blocks held.
+ *
+ * A refresh then reads only the blocks since (a minute on Base is 300, one log call) instead of
+ * the whole week: Alchemy answers at most 10,000 blocks a call, so the week takes about 330.
+ */
+const salesRead = new Map<string, { readTo: bigint; readAt: number; sales: LoanSaleEvent[] }>();
+
+type ChainClient = ReturnType<typeof publicClient>;
+
+/** A `Liquidated` log, as read. */
+interface LiquidatedLog {
+  args: { collateralToken?: Address; repaidUsd?: bigint; collateralSeized?: bigint };
+  blockNumber: bigint;
+  transactionHash: `0x${string}`;
+  logIndex: number;
+}
+
+/**
+ * The block a week before `head`, or a little before it: where a first read of the week starts.
+ *
+ * The lookback in blocks, from the chain's measured block time rather than an assumed one, with
+ * a tenth spare; sales are then cut to the week by their own timestamps.
+ */
+const weekStartBlock = async (
+  client: ChainClient,
+  head: { number: bigint; timestamp: bigint },
+  since: number,
+): Promise<bigint> => {
   const latest = head.number;
   const sampleFrom = latest > BLOCK_TIME_SAMPLE ? latest - BLOCK_TIME_SAMPLE : 0n;
   const sample = await client.getBlock({ blockNumber: sampleFrom });
@@ -67,10 +92,9 @@ const readSales = async (
     sampledBlocks > 0
       ? Math.max(Number(head.timestamp - sample.timestamp) / sampledBlocks, 0.05)
       : 1;
-  const since = Number(head.timestamp) - SALE_LOOKBACK_SECONDS;
   // The estimate is only a starting point: blocks may have been slower earlier in the week. Step
   // further back until the start block is at or before the week's start, so no sale is missed;
-  // anything older is cut by timestamp below. Usually one read confirms the estimate.
+  // anything older is cut by timestamp later. Usually one read confirms the estimate.
   let span = BigInt(Math.ceil((SALE_LOOKBACK_SECONDS / secondsPerBlock) * 1.1));
   let fromBlock = latest > span ? latest - span : 0n;
   for (let step = 0; step < MAX_LOOKBACK_STEPS && fromBlock > 0n; step += 1) {
@@ -79,15 +103,16 @@ const readSales = async (
     span *= 2n;
     fromBlock = latest > span ? latest - span : 0n;
   }
+  return fromBlock;
+};
 
-  const events = await client.getContractEvents({
-    address: moduleAddress,
-    abi: SolidCashModuleV2_ABI,
-    eventName: 'Liquidated',
-    args: { safe },
-    fromBlock,
-    toBlock: latest,
-  });
+/** `Liquidated` logs as sales: each with its block's time and the penalty it ran under. */
+const toSales = async (
+  client: ChainClient,
+  chainId: number,
+  moduleAddress: Address,
+  events: LiquidatedLog[],
+): Promise<LoanSaleEvent[]> => {
   if (events.length === 0) return [];
 
   const blocks = [...new Set(events.map(event => event.blockNumber))];
@@ -141,38 +166,89 @@ const readSales = async (
     ),
   );
 
-  return (
-    events
-      .flatMap(event => {
-        const { collateralToken, repaidUsd, collateralSeized } = event.args;
-        if (!collateralToken || repaidUsd === undefined || collateralSeized === undefined)
-          return [];
-        return [
-          {
-            chainId,
-            token: collateralToken,
-            repaidUsd,
-            seized: collateralSeized,
-            transactionHash: event.transactionHash,
-            timestamp: timestamps.get(event.blockNumber) ?? 0,
-            bonusBps: bonuses.get(bonusKey(collateralToken, event.blockNumber)) ?? null,
-            blockNumber: event.blockNumber,
-            logIndex: event.logIndex,
-          },
-        ];
-      })
-      .filter(sale => sale.timestamp >= since)
-      // Newest first; within one second, the later block, then the later log.
-      .sort((a, b) =>
-        a.timestamp !== b.timestamp
-          ? b.timestamp - a.timestamp
-          : a.blockNumber !== b.blockNumber
-            ? a.blockNumber > b.blockNumber
-              ? -1
-              : 1
-            : b.logIndex - a.logIndex,
-      )
-  );
+  return events.flatMap(event => {
+    const { collateralToken, repaidUsd, collateralSeized } = event.args;
+    if (!collateralToken || repaidUsd === undefined || collateralSeized === undefined) return [];
+    return [
+      {
+        chainId,
+        token: collateralToken,
+        repaidUsd,
+        seized: collateralSeized,
+        transactionHash: event.transactionHash,
+        timestamp: timestamps.get(event.blockNumber) ?? 0,
+        bonusBps: bonuses.get(bonusKey(collateralToken, event.blockNumber)) ?? null,
+        blockNumber: event.blockNumber,
+        logIndex: event.logIndex,
+      },
+    ];
+  });
+};
+
+/** Newest first; within one second, the later block, then the later log. */
+const newestFirst = (a: LoanSaleEvent, b: LoanSaleEvent) =>
+  a.timestamp !== b.timestamp
+    ? b.timestamp - a.timestamp
+    : a.blockNumber !== b.blockNumber
+      ? a.blockNumber > b.blockNumber
+        ? -1
+        : 1
+      : b.logIndex - a.logIndex;
+
+/**
+ * The sales on one instance in the last week, newest first.
+ *
+ * `Liquidated` indexes the Safe, so the filter is by topic and each response stays small. The
+ * first read of the week goes through it 10,000 blocks at a time; later reads take only the
+ * blocks since (see {@link salesRead}).
+ */
+export const readLoanSales = async (
+  chainId: number,
+  moduleAddress: Address,
+  safe: Address,
+): Promise<LoanSaleEvent[]> => {
+  const client = publicClient(chainId);
+  const head = await client.getBlock({ blockTag: 'latest' });
+  const now = Number(head.timestamp);
+  const since = now - SALE_LOOKBACK_SECONDS;
+
+  const key = `${chainId}:${moduleAddress.toLowerCase()}:${safe.toLowerCase()}`;
+  const previous = salesRead.get(key);
+  // Read more than a week ago (the app was away): what it kept is past news, start the week over.
+  const known: { readTo: bigint; readAt: number; sales: LoanSaleEvent[] } =
+    previous && previous.readAt >= since
+      ? previous
+      : { readTo: (await weekStartBlock(client, head, since)) - 1n, readAt: now, sales: [] };
+
+  // Sales in the newest blocks are returned but not kept: the next read takes those blocks again.
+  const settledTo = head.number > UNSETTLED_BLOCKS ? head.number - UNSETTLED_BLOCKS : 0n;
+  const unsettled: LoanSaleEvent[] = [];
+  await scanBlockRanges<LiquidatedLog>({
+    fromBlock: known.readTo + 1n,
+    toBlock: head.number,
+    concurrency: FIRST_READ_CONCURRENCY,
+    read: range =>
+      client.getContractEvents({
+        address: moduleAddress,
+        abi: SolidCashModuleV2_ABI,
+        eventName: 'Liquidated',
+        args: { safe },
+        ...range,
+      }),
+    // Kept as each batch is read, so a failed window costs only the windows from it on.
+    onBatch: async (events, readTo) => {
+      for (const sale of await toSales(client, chainId, moduleAddress, events)) {
+        (sale.blockNumber <= settledTo ? known.sales : unsettled).push(sale);
+      }
+      const keptTo = readTo < settledTo ? readTo : settledTo;
+      if (keptTo > known.readTo) known.readTo = keptTo;
+      known.readAt = now;
+      salesRead.set(key, known);
+    },
+  });
+
+  known.sales = known.sales.filter(sale => sale.timestamp >= since);
+  return [...known.sales, ...unsettled].filter(sale => sale.timestamp >= since).sort(newestFirst);
 };
 
 /**
@@ -197,7 +273,7 @@ export const useLoanSales = ({ enabled }: { enabled: boolean }) => {
         safe,
         instance?.moduleAddress,
       ],
-      queryFn: () => readSales(chainId, instance!.moduleAddress!, safe!),
+      queryFn: () => readLoanSales(chainId, instance!.moduleAddress!, safe!),
       enabled: enabled && Boolean(instance?.live && instance.moduleAddress && safe),
       staleTime: 60_000,
       refetchInterval: SALES_REFRESH_MS,

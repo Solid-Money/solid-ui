@@ -3,6 +3,7 @@ import { base } from 'viem/chains';
 
 import BoringQueue_ABI from '@/lib/abis/BoringQueue';
 import { ADDRESSES } from '@/lib/config';
+import { firstBlockWhere, MAX_LOG_BLOCK_RANGE } from '@/lib/logRanges';
 import { WBTC_ETHEREUM } from '@/lib/soBtc';
 import { publicClient } from '@/lib/wagmi';
 
@@ -22,8 +23,8 @@ import { publicClient } from '@/lib/wagmi';
  * A stock vault's request is told apart on chain instead (`readOutcome`): the queue
  * emits `OnChainWithdrawSolved` or `OnChainWithdrawCancelled` with the request id,
  * once, so a finished request is looked up in those logs. Should the lookup fail
- * (an RPC that limits log ranges) or find neither event, it is `unresolved`: not yet
- * known, so it is read again rather than shown as solved (see
+ * or find neither event, it is `unresolved`: not yet known, so it is read again rather
+ * than shown as solved (see
  * {@link isBaseWithdrawRequestSettled}).
  */
 export type BaseWithdrawRequestStatus =
@@ -61,9 +62,38 @@ export type BaseWithdrawRequest = {
 const USDC_DECIMALS = 6;
 
 /**
- * How a request that left `queue` ended: solved or cancelled, read from the queue's
- * own events from the block it was made in. `unresolved` when neither is found or the
- * logs cannot be read: a cancel must never read as a solve for want of a log.
+ * The blocks a request's ending is in: from the block it was made in to the head, while those
+ * are few enough for one log read. Past that (Alchemy reads at most 10,000 blocks a call, and a
+ * request can end weeks after it was made), the one block it left the queue in: the first whose
+ * outstanding set no longer holds it. An id leaves the set once and never returns, so that block
+ * is bisected for, about 25 reads for a month of Base. Null while the head still holds it: a
+ * node behind the one that said it left.
+ */
+async function blocksRequestEndedIn(
+  client: ReturnType<typeof publicClient>,
+  queue: Address,
+  requestId: Hex,
+  madeIn: bigint,
+): Promise<{ fromBlock: bigint; toBlock: bigint } | null> {
+  const head = await client.getBlockNumber();
+  if (head < madeIn) return null;
+  if (head - madeIn < MAX_LOG_BLOCK_RANGE) return { fromBlock: madeIn, toBlock: head };
+  const left = await firstBlockWhere(madeIn, head, async blockNumber => {
+    const outstanding = await client.readContract({
+      address: queue,
+      abi: BoringQueue_ABI,
+      functionName: 'getRequestIds',
+      blockNumber,
+    });
+    return !outstanding.some(id => id.toLowerCase() === requestId.toLowerCase());
+  });
+  return left === null ? null : { fromBlock: left, toBlock: left };
+}
+
+/**
+ * How a request that left `queue` ended: solved or cancelled, read from the queue's own events
+ * after the block it was made in. `unresolved` when neither is found or the chain cannot be
+ * read: a cancel must never read as a solve for want of a log.
  */
 async function readFinishedOutcome(
   queue: Address,
@@ -73,6 +103,8 @@ async function readFinishedOutcome(
 ): Promise<BaseWithdrawRequestStatus> {
   const client = publicClient(chainId);
   try {
+    const blocks = await blocksRequestEndedIn(client, queue, requestId, fromBlock);
+    if (!blocks) return 'unresolved';
     const [cancelled, solved] = await Promise.all(
       (['OnChainWithdrawCancelled', 'OnChainWithdrawSolved'] as const).map(eventName =>
         client.getContractEvents({
@@ -80,7 +112,7 @@ async function readFinishedOutcome(
           abi: BoringQueue_ABI,
           eventName,
           args: { requestId },
-          fromBlock,
+          ...blocks,
         }),
       ),
     );
