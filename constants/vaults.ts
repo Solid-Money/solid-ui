@@ -14,6 +14,7 @@ import {
   EXPO_PUBLIC_MINIMUM_EUR_DEPOSIT_AMOUNT,
   EXPO_PUBLIC_MINIMUM_FUSE_DEPOSIT_AMOUNT,
   EXPO_PUBLIC_MINIMUM_SPONSOR_AMOUNT,
+  isSoFuseBaseConfigured,
 } from '@/lib/config';
 import { isSoBtcConfigured, SOBTC_ADDRESSES, SOBTC_DECIMALS } from '@/lib/soBtc';
 import { isSoEthBaseConfigured } from '@/lib/soEthWithdraw';
@@ -149,6 +150,11 @@ export const VAULTS: Vault[] = [
         address: ADDRESSES.fuse.fuseVault,
         chainId: fuse.id,
       },
+      // soFUSE on Base, as the vaults move there: the same shares, at the same rate. Kept last:
+      // screens that show one share address read vaults[0].
+      ...(isSoFuseBaseConfigured
+        ? [{ address: ADDRESSES.base.soFuseVault, chainId: base.id }]
+        : []),
     ],
     depositConfig: {
       methods: ['wallet'],

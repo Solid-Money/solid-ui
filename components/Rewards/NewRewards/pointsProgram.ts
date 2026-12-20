@@ -102,15 +102,15 @@ export const legacyRatesFromConfig = (
 
 /** Season 1, holding: what $1 in savings or on the card earns every hour. */
 export const legacyHoldDescription = (rates: LegacyPointsRates | undefined) => {
-  if (!rates) return 'All your balances count. Money in your savings vault or card earns points.';
+  if (!rates) return 'All your balances count. Money in your savings vaults or card earns points.';
   const savings = rates.holdingPerUsdPerHour;
   const card = rates.cardBalancePerUsdPerHour;
   if (isPositive(savings) && savings === card) {
-    return `All your balances count. Every $1 in your savings vault or card earns ${pointsLabel(savings)} every hour.`;
+    return `All your balances count. Every $1 in your savings vaults or card earns ${pointsLabel(savings)} every hour.`;
   }
   const parts = [
     isPositive(savings) &&
-      `Every $1 in your savings vault earns ${pointsLabel(savings)} every hour.`,
+      `Every $1 in your savings vaults earns ${pointsLabel(savings)} every hour.`,
     isPositive(card) && `Every $1 on your card earns ${pointsLabel(card)} every hour.`,
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(' ') : undefined;

@@ -121,6 +121,11 @@ describe('isSourceReceiptFinalizable', () => {
     expect(isSourceReceiptFinalizable(TransactionType.CARD_DEPOSIT)).toBe(false);
   });
 
+  // Shares moved over a vault's teller land minutes later, through LayerZero.
+  it('is false for vault shares moved over a teller', () => {
+    expect(isSourceReceiptFinalizable(TransactionType.BRIDGE)).toBe(false);
+  });
+
   it('is true for same-chain types resolved by a source-chain receipt', () => {
     expect(isSourceReceiptFinalizable(TransactionType.SEND)).toBe(true);
     expect(isSourceReceiptFinalizable(TransactionType.CARD_TRANSACTION)).toBe(true);

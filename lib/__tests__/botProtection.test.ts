@@ -11,6 +11,7 @@ import {
   prefetchBotProtection,
   resetBotProtectionForTests,
   startBotProtection,
+  TURNSTILE_HEADER,
 } from '@/lib/botProtection';
 import { reportError } from '@/lib/telemetry/reportError';
 
@@ -29,12 +30,19 @@ jest.mock('@react-native-firebase/app', () => ({
 
 jest.mock('@/lib/telemetry/reportError', () => ({ reportError: jest.fn() }));
 
+const mockRequestDeviceCheckToken = jest.fn();
+jest.mock('@/lib/deviceCheckFallback', () => ({
+  requestDeviceCheckToken: () => mockRequestDeviceCheckToken(),
+}));
+
 const mockReportError = reportError as jest.MockedFunction<typeof reportError>;
 
 const IOS_APP_ID = '1:71770671644:ios:705dcdc1c053524fa92dd9';
 
 /** How long a request waits for a token (TOKEN_WAIT_MS). */
 const TOKEN_WAIT_MS = 15_000;
+/** How long, once App Check has failed in a launch, before falling back (RETRY_WAIT_MS). */
+const RETRY_WAIT_MS = 3_000;
 
 /** A promise the test settles by hand, as a slow attestation would. */
 const deferred = <T>() => {
@@ -73,6 +81,8 @@ describe('getBotProtectionHeaders (native, App Check)', () => {
     mockGetToken.mockReset().mockResolvedValue({ token: 'app-check-token' });
     mockGetApp.mockReset().mockReturnValue({ options: { appId: IOS_APP_ID } });
     mockReportError.mockReset();
+    // No device check to fall back on unless a test says so.
+    mockRequestDeviceCheckToken.mockReset().mockResolvedValue(null);
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
@@ -81,6 +91,71 @@ describe('getBotProtectionHeaders (native, App Check)', () => {
       [APP_CHECK_HEADER]: 'app-check-token',
     });
     expect(mockGetToken).toHaveBeenCalledWith({ app: 'instance' }, false);
+    expect(mockRequestDeviceCheckToken).not.toHaveBeenCalled();
+  });
+
+  describe('falling back on the device check', () => {
+    it('sends a device-check token when App Check refuses', async () => {
+      mockGetToken.mockRejectedValue(nativeFirebaseError('appCheck/token-error', 'refused'));
+      mockRequestDeviceCheckToken.mockResolvedValue('turnstile-token');
+
+      await expect(getBotProtectionHeaders()).resolves.toEqual({
+        [TURNSTILE_HEADER]: 'turnstile-token',
+      });
+      // The App Check failure is still reported, for the Errors page.
+      expect(mockReportError.mock.calls[0][0]).toMatchObject({ code: 'app_check_token' });
+    });
+
+    it('sends a device-check token when this build has no App Check', async () => {
+      mockInitializeAppCheck.mockRejectedValue(new Error('native module not found'));
+      mockRequestDeviceCheckToken.mockResolvedValue('turnstile-token');
+
+      await expect(getBotProtectionHeaders()).resolves.toEqual({
+        [TURNSTILE_HEADER]: 'turnstile-token',
+      });
+    });
+
+    it('falls back after the wait when attestation hangs, and waits less next time', async () => {
+      jest.useFakeTimers();
+      mockGetToken.mockReturnValue(new Promise(() => undefined));
+      mockRequestDeviceCheckToken.mockResolvedValue('turnstile-token');
+
+      const first = getBotProtectionHeaders();
+      await jest.advanceTimersByTimeAsync(TOKEN_WAIT_MS - 1);
+      expect(mockRequestDeviceCheckToken).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(first).resolves.toEqual({ [TURNSTILE_HEADER]: 'turnstile-token' });
+
+      const second = getBotProtectionHeaders();
+      await jest.advanceTimersByTimeAsync(RETRY_WAIT_MS);
+      await expect(second).resolves.toEqual({ [TURNSTILE_HEADER]: 'turnstile-token' });
+      expect(mockRequestDeviceCheckToken).toHaveBeenCalledTimes(2);
+    });
+
+    it('waits the full time again once App Check has given a token', async () => {
+      jest.useFakeTimers();
+      mockGetToken.mockRejectedValueOnce(nativeFirebaseError('appCheck/token-error', 'flaky'));
+      await getBotProtectionHeaders();
+
+      // Succeeds now: later requests are back to the full wait.
+      await expect(getBotProtectionHeaders()).resolves.toEqual({
+        [APP_CHECK_HEADER]: 'app-check-token',
+      });
+      mockGetToken.mockReturnValue(new Promise(() => undefined));
+      const slow = getBotProtectionHeaders();
+      await jest.advanceTimersByTimeAsync(RETRY_WAIT_MS);
+      expect(mockRequestDeviceCheckToken).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(TOKEN_WAIT_MS - RETRY_WAIT_MS);
+      await slow;
+      expect(mockRequestDeviceCheckToken).toHaveBeenCalledTimes(2);
+    });
+
+    it('sends nothing when the device check gives no token either', async () => {
+      mockGetToken.mockRejectedValue(nativeFirebaseError('appCheck/token-error', 'refused'));
+      mockRequestDeviceCheckToken.mockRejectedValue(new Error('unexpected'));
+
+      await expect(getBotProtectionHeaders()).resolves.toEqual({});
+    });
   });
 
   it('initializes App Check once, without background refresh', async () => {

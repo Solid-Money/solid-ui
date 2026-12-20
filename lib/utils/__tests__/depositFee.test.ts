@@ -3,9 +3,11 @@ import { arbitrum, base, bsc, fuse, mainnet, polygon } from 'viem/chains';
 import { CardProvider } from '@/lib/types';
 import {
   DEFAULT_DEPOSIT_FEE_RATE_PPM,
+  formatDepositFeeNotice,
   formatDepositFeePercent,
   getDepositFeeDestinationType,
   getDepositFeeRatePpm,
+  resolveDepositFee,
   resolveDepositFeeRatePpm,
 } from '@/lib/utils/depositFee';
 
@@ -234,5 +236,69 @@ describe('formatDepositFeePercent', () => {
     expect(formatDepositFeePercent(1)).toBe('0.0001%');
     expect(formatDepositFeePercent(10_000)).toBe('1%');
     expect(formatDepositFeePercent(12_500)).toBe('1.25%');
+  });
+});
+
+describe('resolveDepositFee', () => {
+  const rulePpm = DEFAULT_DEPOSIT_FEE_RATE_PPM;
+
+  it("quotes the backend's rate and the tier's flat fee together", () => {
+    expect(
+      resolveDepositFee({
+        rulePpm,
+        quote: { applies: true, ratePpm: 300, flatFeeUsd: 1 },
+        quoteFailed: false,
+      }),
+    ).toEqual({ ratePpm: 300, flatFeeUsd: 1 });
+  });
+
+  it('quotes a tier that pays only the flat fee', () => {
+    expect(
+      resolveDepositFee({
+        rulePpm,
+        quote: { applies: true, ratePpm: 0, flatFeeUsd: 1 },
+        quoteFailed: false,
+      }),
+    ).toEqual({ ratePpm: 0, flatFeeUsd: 1 });
+  });
+
+  it('reads no flat fee from a backend that does not send one', () => {
+    expect(
+      resolveDepositFee({ rulePpm, quote: { applies: true, ratePpm: 300 }, quoteFailed: false }),
+    ).toEqual({ ratePpm: 300, flatFeeUsd: 0 });
+  });
+
+  it('is free when the backend waives the deposit for the tier', () => {
+    expect(
+      resolveDepositFee({
+        rulePpm,
+        quote: { applies: false, ratePpm: 0, flatFeeUsd: 0 },
+        quoteFailed: false,
+      }),
+    ).toEqual({ ratePpm: 0, flatFeeUsd: 0 });
+  });
+});
+
+describe('formatDepositFeeNotice', () => {
+  it('names the flat fee and the rate', () => {
+    expect(formatDepositFeeNotice({ ratePpm: 300, flatFeeUsd: 1 })).toBe(
+      '$1.00 + 0.03% fee will be charged for deposits on this network',
+    );
+  });
+
+  it('names the flat fee alone for a tier that pays no rate', () => {
+    expect(formatDepositFeeNotice({ ratePpm: 0, flatFeeUsd: 0.5 })).toBe(
+      '$0.50 fee will be charged for deposits on this network',
+    );
+  });
+
+  it('keeps the rate-only line unchanged', () => {
+    expect(formatDepositFeeNotice({ ratePpm: 300, flatFeeUsd: 0 })).toBe(
+      '0.03% fee will be charged for deposits on this network',
+    );
+  });
+
+  it('is nothing for a free deposit', () => {
+    expect(formatDepositFeeNotice({ ratePpm: 0, flatFeeUsd: 0 })).toBeNull();
   });
 });

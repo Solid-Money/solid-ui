@@ -139,6 +139,11 @@ export const SWAP_LIST: readonly SwapListing[] = [
   listed(bsc.id, '0x1ba42e5193dfa8b03d15dd1b86a3113bbbef8eeb', 'ZEC', 'crypto'),
   // The swap catalogue and Home preset use the deployed Fuse USD share in every build.
   listed(fuse.id, PRODUCTION_VAULT_ADDRESSES.fuse.vault, 'USD Yield', 'earn'),
+  // USD and EUR Yield on Base trade against USDC and EURC in pools LI.FI routes. Base soUSD is
+  // production's in every build: QA has none, so it isn't in QA's catalogue and stays off the
+  // pickers there. soEUR has a deployment in each, so it follows the build.
+  listed(base.id, PRODUCTION_VAULT_ADDRESSES.base.vault, 'USD Yield', 'earn'),
+  listed(base.id, ADDRESSES.base.soEurcVault, 'EUR Yield', 'earn'),
   listed(fuse.id, ADDRESSES.fuse.fuseVault, 'FUSE Yield', 'earn'),
   // Coinbase's tokenized stocks on Base (AAPLc…): what the stock vaults take, bought here
   // before a deposit. One row each, named by its symbol.
@@ -196,4 +201,65 @@ export function solidBridgeRoute(from: CoinRef, to: CoinRef): SolidBridgeRoute |
   const landed = SOLID_BRIDGE_COINS.find(coin => sameCoin(coin, to));
   if (!sent || !landed || sent.token !== landed.token) return undefined;
   return { token: sent.token, srcChainId: from.chainId, dstChainId: to.chainId };
+}
+
+/** LayerZero endpoint ids of the chains a yield share moves between. */
+export const YIELD_BRIDGE_LZ_EID: Readonly<Record<number, number>> = {
+  [fuse.id]: 30138,
+  [base.id]: 30184,
+};
+
+/**
+ * Yield shares that move between Fuse and Base over their vault's own LayerZero teller, by row:
+ * the share token and teller on each chain. The tellers' `bridge` is public, and the teller
+ * burns the shares from the caller itself, so no approval is needed. Addresses follow the build;
+ * a chain with no deployment in this build (QA's Base soUSD) offers no move.
+ */
+const YIELD_BRIDGE_SHARES: readonly {
+  name: string;
+  legs: Readonly<Record<number, { share: Address; teller: Address }>>;
+}[] = [
+  {
+    name: 'USD Yield',
+    legs: {
+      [fuse.id]: { share: ADDRESSES.fuse.vault, teller: ADDRESSES.fuse.teller },
+      [base.id]: { share: ADDRESSES.base.vault, teller: ADDRESSES.base.teller },
+    },
+  },
+];
+
+export interface YieldBridgeRoute {
+  /** The row both shares are: "USD Yield". */
+  name: string;
+  srcChainId: number;
+  dstChainId: number;
+  /** The share sent, on the source chain. */
+  srcShare: Address;
+  /** The source chain's teller, which burns the shares and sends the message. */
+  srcTeller: Address;
+}
+
+/**
+ * The same yield share moving between Fuse and Base: one for one over the vault's teller, with no
+ * swap fee. The Safe pays LayerZero's fee in the source chain's native coin (FUSE or ETH) with
+ * the call; nothing sponsors it. Any other pair is undefined.
+ */
+export function yieldBridgeRoute(from: CoinRef, to: CoinRef): YieldBridgeRoute | undefined {
+  if (from.chainId === to.chainId) return undefined;
+  for (const { name, legs } of YIELD_BRIDGE_SHARES) {
+    const src = legs[from.chainId];
+    const dst = legs[to.chainId];
+    if (!src || !dst) continue;
+    if ([src.share, src.teller, dst.share, dst.teller].includes(zeroAddress)) continue;
+    if (!sameCoin({ chainId: from.chainId, address: src.share }, from)) continue;
+    if (!sameCoin({ chainId: to.chainId, address: dst.share }, to)) continue;
+    return {
+      name,
+      srcChainId: from.chainId,
+      dstChainId: to.chainId,
+      srcShare: src.share,
+      srcTeller: src.teller,
+    };
+  }
+  return undefined;
 }

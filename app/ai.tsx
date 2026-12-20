@@ -13,6 +13,7 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useDimension } from '@/hooks/useDimension';
 import { track } from '@/lib/analytics';
 import { fetchAiApiPricing } from '@/lib/api/ai-api';
+import { pushGetApiKeyClick } from '@/lib/gtm';
 import { useUserStore } from '@/store/useUserStore';
 
 /** Public entry point. Only the normal protected route can fetch keys or charge a Wallet. */
@@ -42,7 +43,10 @@ export default function AiPage() {
     useUserStore
       .getState()
       .setRedirectFrom(create ? `${path.AI_API}?create=1` : String(path.AI_API));
-    if (create) track(TRACKING_EVENTS.AI_API_GET_KEY_PRESSED, { source: 'public', key_count: 0 });
+    if (create) {
+      track(TRACKING_EVENTS.AI_API_GET_KEY_PRESSED, { source: 'public', key_count: 0 });
+      pushGetApiKeyClick();
+    }
     router.push(known ? path.WELCOME : create ? path.SIGNUP_EMAIL : path.ONBOARDING);
   };
   const login = () => start(false);

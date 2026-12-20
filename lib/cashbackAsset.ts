@@ -653,7 +653,9 @@ export const isCashbackAssetState = (value: unknown): value is CashbackAssetStat
     isTextOrNull(change.resetsAt) &&
     isRecord(rules) &&
     isAmount(rules.fuseShare) &&
-    isAmount(rules.exampleUsd)
+    isAmount(rules.exampleUsd) &&
+    (rules.fuseOnlySources === undefined ||
+      (Array.isArray(rules.fuseOnlySources) && rules.fuseOnlySources.every(isText)))
   );
 };
 

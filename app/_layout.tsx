@@ -37,6 +37,7 @@ import { injectSpeedInsights } from '@vercel/speed-insights';
 import { WagmiProvider } from 'wagmi';
 
 import DeferredModalProviders from '@/components/DeferredModalProviders';
+import { DeviceCheckHost } from '@/components/DeviceCheckHost';
 import AppErrorBoundary from '@/components/ErrorBoundary';
 import Intercom from '@/components/Intercom/index';
 import { LazyThirdwebProvider } from '@/components/LazyThirdwebProvider';
@@ -569,6 +570,7 @@ function RootLayout() {
                       )}
                     </BottomSheetModalProvider>
                     {Platform.OS !== 'web' && <OtaUpdateGate />}
+                    {Platform.OS !== 'web' && <DeviceCheckHost />}
                   </GestureHandlerRootView>
                 </Intercom>
               </ApolloProvider>

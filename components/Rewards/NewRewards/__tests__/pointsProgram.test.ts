@@ -178,7 +178,7 @@ describe('Season 1 copy', () => {
     const legacy = program().legacy;
 
     expect(legacyHoldDescription(legacy)).toBe(
-      'All your balances count. Every $1 in your savings vault or card earns 1 point every hour.',
+      'All your balances count. Every $1 in your savings vaults or card earns 1 point every hour.',
     );
     expect(legacyMoveDescription({ ...legacy, swapPerUsd: 2 })).toBe(
       'Every $1 you spend with your card earns 1 point. Every $1 you swap earns 2 points.',
@@ -193,7 +193,7 @@ describe('Season 1 copy', () => {
         holdingPerUsdPerHour: 5,
         cardBalancePerUsdPerHour: 0,
       }),
-    ).toBe('Every $1 in your savings vault earns 5 points every hour.');
+    ).toBe('Every $1 in your savings vaults earns 5 points every hour.');
     expect(
       legacyMoveDescription({
         cardSpendPerUsd: 0,

@@ -16,6 +16,7 @@ import { useHoldingFundsPointsMultiplier } from '@/hooks/useHoldingFundsPointsMu
 import { usePoints } from '@/hooks/usePoints';
 import { usePointsProgram } from '@/hooks/useRewards';
 import { getAsset } from '@/lib/assets';
+import { depositPoints } from '@/lib/rewardsPoints';
 import { RewardsType } from '@/lib/types';
 import { formatNumber } from '@/lib/utils';
 
@@ -39,15 +40,9 @@ export default function Points() {
       ? `Earn ${pointsLabel(hourlyRate)} per $1 per hour`
       : 'Earn points on every $1 you deposit';
 
-  // Season 1 counts savings and card balance hourly, a season every balance daily.
-  const balanceTypes = [
-    RewardsType.DEPOSIT,
-    RewardsType.HOLDING_CARD_BALANCE,
-    RewardsType.SEASON_BALANCE,
-  ];
-  const depositPoints = points.userRewardsSummary.rewardsByType
-    .filter(r => balanceTypes.includes(r.type))
-    .reduce((sum, r) => sum + (r.totalPoints || 0), 0);
+  // Balance awards — Season 1's hourly ones, a season's daily ones — and the
+  // corrections that made up any of them that paid short.
+  const fromDeposits = depositPoints(points.userRewardsSummary.rewardsByType);
 
   const pageHeader = (
     <View className="mx-auto w-full max-w-7xl px-4 pb-[10px] pt-4 md:pb-9 md:pt-12">
@@ -103,7 +98,7 @@ export default function Points() {
                     <Text className="text-rewards/70 md:text-lg">From balances</Text>
                     <View className="flex-row items-center">
                       <Text className="native:leading-[1.2] text-4xl font-semibold text-rewards md:text-4.5xl">
-                        {formatNumber(depositPoints, 0, 0)}
+                        {formatNumber(fromDeposits, 0, 0)}
                       </Text>
                     </View>
                   </View>
