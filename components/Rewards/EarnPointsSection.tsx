@@ -1,6 +1,10 @@
 import { ActivityIndicator, View } from 'react-native';
 
-import { pointsLabel, topSavingsRate } from '@/components/Rewards/NewRewards/pointsProgram';
+import {
+  legacyRatesFromConfig,
+  pointsLabel,
+  topSavingsRate,
+} from '@/components/Rewards/NewRewards/pointsProgram';
 import { Text } from '@/components/ui/text';
 import { useDimension } from '@/hooks/useDimension';
 import { usePointsProgram, useRewardsConfig } from '@/hooks/useRewards';
@@ -128,53 +132,63 @@ const EarnPointsSection = () => {
 
     const { points, referral } = config;
     // Season 1 rates: the points program's when the backend has it, the
-    // rewards config's otherwise (the same values).
-    const legacy = program?.legacy;
-
-    // Format holding funds description
-    const holdingDesc = `${legacy?.holdingPerUsdPerHour ?? points.holdingFundsMultiplier} point/hour for every $1 deposited`;
-
-    // Format card spend description (points per dollar for every $1 spent)
-    const spendPoints = legacy?.cardSpendPerUsd ?? points.cardSpendPointsPerDollar;
-    const spendDesc = `${spendPoints.toLocaleString()} points per $1 spent`;
-
-    // Format card balance description, quoted per hour to match Save above.
-    const cardBalancePoints =
-      legacy?.cardBalancePerUsdPerHour ?? points.cardBalancePointsPerDollarPerHour;
-    const cardBalanceDesc = `${(cardBalancePoints ?? 0).toLocaleString()} point/hour for every $1 on your card`;
+    // rewards config's otherwise (the same values, a switched-off source as
+    // 0). A source that earns nothing is left out rather than shown as 0.
+    const legacy = program?.legacy ?? legacyRatesFromConfig(config);
+    const holdingRate = legacy?.holdingPerUsdPerHour ?? 0;
+    const spendRate = legacy?.cardSpendPerUsd ?? 0;
+    const cardBalanceRate = legacy?.cardBalancePerUsdPerHour ?? 0;
+    const swapRate = legacy?.swapPerUsd ?? 0;
 
     // Format referral description
     const referralPercent = referral.recurringPercentage * 100;
     const referralDesc = `Earn ${referralPercent}% of their daily points`;
 
-    // Format swap description (points per dollar for typical swap)
-    const swapPoints = legacy?.swapPerUsd ?? points.swapPointsPerDollar;
-    const swapDesc = `${swapPoints.toLocaleString()} points per $1 swapped`;
-
     return [
-      {
-        icon: 'images/save-yellow.png',
-        title: 'Save',
-        description: holdingDesc,
-        tooltip: holdingVaultsTooltip(points.holdingFundsCountedVaults),
-        tooltipAnalyticsContext: 'rewards_save_deposit_vaults',
-      },
-      { icon: 'images/spend-yellow.png', title: 'Spend', description: spendDesc },
-      // Only advertise card balance points while the backend is accruing them;
-      // the rate is behind a config switch for a staged rollout.
-      ...(points.cardBalanceEnabled === false || !cardBalancePoints
-        ? []
-        : [
+      ...(holdingRate > 0
+        ? [
+            {
+              icon: 'images/save-yellow.png',
+              title: 'Save',
+              description: `${holdingRate} point/hour for every $1 deposited`,
+              tooltip: holdingVaultsTooltip(points.holdingFundsCountedVaults),
+              tooltipAnalyticsContext: 'rewards_save_deposit_vaults',
+            },
+          ]
+        : []),
+      ...(spendRate > 0
+        ? [
+            {
+              icon: 'images/spend-yellow.png',
+              title: 'Spend',
+              description: `${spendRate.toLocaleString()} points per $1 spent`,
+            },
+          ]
+        : []),
+      // Card balance points are behind a config switch for a staged rollout:
+      // advertised only while the backend is accruing them, quoted per hour to
+      // match Save above.
+      ...(cardBalanceRate > 0
+        ? [
             {
               icon: 'images/dollar-yellow.png',
               title: 'Card balance',
-              description: cardBalanceDesc,
+              description: `${cardBalanceRate.toLocaleString()} point/hour for every $1 on your card`,
               tooltip: CARD_BALANCE_TOOLTIP,
               tooltipAnalyticsContext: 'rewards_card_balance_holding',
             },
-          ]),
+          ]
+        : []),
       { icon: 'images/invite-yellow.png', title: 'Invite friends', description: referralDesc },
-      { icon: 'images/swap-yellow.png', title: 'Swap', description: swapDesc },
+      ...(swapRate > 0
+        ? [
+            {
+              icon: 'images/swap-yellow.png',
+              title: 'Swap',
+              description: `${swapRate.toLocaleString()} points per $1 swapped`,
+            },
+          ]
+        : []),
     ];
   };
 

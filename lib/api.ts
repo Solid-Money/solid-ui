@@ -21,6 +21,7 @@ import { readCashoutLimits } from '@/lib/cashoutLimits';
 import { fetchTokenTransferWithFallback } from '@/lib/data-source';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { parsePointsProgramView } from '@/lib/pointsProgramView';
 import { readQrPayConfig } from '@/lib/qrPay';
 import { TIER_MEMBERSHIP_PAYMENT_MODES } from '@/lib/tierUpgrade';
 import { toTransfiError, TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
@@ -2817,7 +2818,9 @@ export const fetchPointsProgram = async (): Promise<PointsProgramView> => {
   );
 
   if (!response.ok) throw response;
-  return response.json();
+  // Checked before use: a malformed reply fails the query, and callers fall
+  // back to the Season 1 copy instead of throwing while they render.
+  return parsePointsProgramView(await response.json());
 };
 
 export const fetchReferralSummary = async (): Promise<ReferralSummary> => {

@@ -1,3 +1,5 @@
+import { format } from 'date-fns';
+
 import {
   formatSeasonDate,
   legacyHoldDescription,
@@ -141,9 +143,15 @@ describe('seasonRateSections', () => {
   });
 });
 
+// The labels show dates in the device's time zone, so the expected days are
+// formatted the same way: the suite passes in any zone.
+const localDay = (iso: string, pattern = 'MMM d') => format(new Date(iso), pattern);
+
 describe('seasonStatusLabel', () => {
   it('says when a live season started', () => {
-    expect(seasonStatusLabel(program(), NOW)).toBe('Season 2 started on Jan 5');
+    expect(seasonStatusLabel(program(), NOW)).toBe(
+      `Season 2 started on ${localDay('2027-01-05T12:00:00Z')}`,
+    );
   });
 
   it('says when an announced season starts', () => {
@@ -156,7 +164,7 @@ describe('seasonStatusLabel', () => {
         }),
         NOW,
       ),
-    ).toBe('Season 2 starts on Feb 1');
+    ).toBe(`Season 2 starts on ${localDay('2027-02-01T12:00:00Z')}`);
   });
 
   it('says nothing without a season', () => {
@@ -167,7 +175,9 @@ describe('seasonStatusLabel', () => {
 
 describe('formatSeasonDate', () => {
   it('adds the year only when it is not this one', () => {
-    expect(formatSeasonDate('2028-03-02T12:00:00Z', NOW)).toBe('Mar 2, 2028');
+    expect(formatSeasonDate('2028-03-02T12:00:00Z', NOW)).toBe(
+      localDay('2028-03-02T12:00:00Z', 'MMM d, yyyy'),
+    );
     expect(formatSeasonDate('not a date', NOW)).toBeUndefined();
     expect(formatSeasonDate(null, NOW)).toBeUndefined();
   });
