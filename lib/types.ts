@@ -2675,8 +2675,14 @@ export interface TokenBalance {
 
 export enum RewardsType {
   DEPOSIT = 'holding_deposited_funds',
+  /** Holding points a past deposit award paid short, credited by a correction. */
+  DEPOSIT_CORRECTION = 'holding_points_correction',
+  CARD_BALANCE = 'holding_card_balance',
+  CARD_SPEND = 'card_spend',
+  SWAP = 'swap',
   REFERRAL_SIGNUP = 'referral_signup',
   RECURRING_REFERRAL = 'recurring_referral',
+  BOOST = 'boost',
   DAILY_LOGIN = 'daily_login',
 }
 
@@ -3269,6 +3275,8 @@ export interface PointsEarningConfig {
   holdingFundsMultiplier: number;
   /** Points per $1 of card balance held, per HOUR. */
   cardBalancePointsPerDollarPerHour?: number;
+  /** The vaults whose savings earn holding points (soUsd, soEth, soFuse, soEur, soBtc). */
+  holdingFundsCountedVaults?: string[];
 }
 
 export interface FullRewardsConfig {
