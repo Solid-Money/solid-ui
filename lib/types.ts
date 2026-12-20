@@ -113,8 +113,16 @@ export interface DepositFeeQuote {
   applies: boolean;
   /** Why it is or is not (a backend `DepositFeeReason`). */
   reason: string;
-  /** The rate, in parts per million (0.03% = 300). 0 when free. */
+  /**
+   * The rate, in parts per million (0.03% = 300). 0 when free, and 0 for a
+   * tier that pays only the flat fee.
+   */
   ratePpm: number;
+  /**
+   * The flat fee the user's tier pays on top of the rate, in USD. 0 (or absent,
+   * from a backend that predates it) when there is none.
+   */
+  flatFeeUsd?: number;
   /** Chain the deposit is delivered on; deposits sent from it are free. */
   deliveryChainId: number;
 }

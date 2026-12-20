@@ -4,10 +4,10 @@ import { CardProvider } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import {
   DepositFeeProduct,
-  formatDepositFeePercent,
+  formatDepositFeeNotice,
   getDepositFeeDestinationType,
   getDepositFeeRatePpm,
-  resolveDepositFeeRatePpm,
+  resolveDepositFee,
 } from '@/lib/utils/depositFee';
 
 type DepositFeeNoticeProps = {
@@ -35,9 +35,10 @@ type DepositFeeNoticeProps = {
 
 /**
  * The fee line under a deposit address. Renders nothing when the deposit is
- * free, and nothing until the backend has said at what rate it is not:
+ * free, and nothing until the backend has said what it charges:
  * `getDepositFeeRatePpm` decides which deposits can be charged, and the
- * backend's quote what they pay.
+ * backend's quote what they pay (a rate, a flat fee for the user's tier, or
+ * both).
  */
 const DepositFeeNotice = ({
   product,
@@ -65,15 +66,12 @@ const DepositFeeNotice = ({
   });
   // No currency means nothing to ask the backend about, which is the same as it
   // not answering: quote the default.
-  const ratePpm = resolveDepositFeeRatePpm({ rulePpm, quote, quoteFailed: isError || !symbol });
+  const fee = resolveDepositFee({ rulePpm, quote, quoteFailed: isError || !symbol });
+  const line = fee ? formatDepositFeeNotice(fee) : null;
 
-  if (!ratePpm) return null;
+  if (!line) return null;
 
-  return (
-    <Text className={cn('text-center text-sm text-white/50', className)}>
-      {`${formatDepositFeePercent(ratePpm)} fee will be charged for deposits on this network`}
-    </Text>
-  );
+  return <Text className={cn('text-center text-sm text-white/50', className)}>{line}</Text>;
 };
 
 export default DepositFeeNotice;
