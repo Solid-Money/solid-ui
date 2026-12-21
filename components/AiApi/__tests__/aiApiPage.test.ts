@@ -11,6 +11,7 @@ import {
   savingsPercent,
   searchModels,
   tokenPair,
+  tokenPrice,
 } from '@/components/AiApi/aiApiPage';
 
 import type { AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
@@ -97,6 +98,9 @@ describe('AI API page', () => {
       savingsPercent({ ...m, openRouterInputUsdPerMTok: undefined, officialInputUsdPerMTok: 0.06 }),
     ).toBeNull();
     expect(savingsPercent({ ...m, openRouterInputUsdPerMTok: 0.04 })).toBeNull();
+  });
+  it('rounds half-micro-dollar rates like Antseed', () => {
+    expect(tokenPrice(0.0515625)).toBe('$0.051563');
   });
   it('calculates remaining eligible spend and stops at the monthly cap', () => {
     const remaining = (cashbackUsd: number, cap = 50) =>

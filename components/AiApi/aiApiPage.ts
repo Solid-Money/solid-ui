@@ -36,7 +36,9 @@ export function tokenPrice(amount: number | undefined) {
   if (amount == null || !Number.isFinite(amount) || amount < 0) return '—';
   if (amount === 0) return '$0';
   if (amount < 0.000001) return '<$0.000001';
-  return '$' + amount.toFixed(6).replace(/(\.\d{2}\d*?)0+$/, '$1');
+  // Round in micro-dollars so decimal ties display like Antseed's quotes.
+  const rounded = Math.round(amount * 1_000_000) / 1_000_000;
+  return '$' + rounded.toFixed(6).replace(/(\.\d{2}\d*?)0+$/, '$1');
 }
 export const chargedPair = (m: AiApiModel, rate = 0) =>
   [m.inputUsdPerMTok, m.outputUsdPerMTok].map(n => tokenPrice(n * (1 - rate))).join(' / ');
