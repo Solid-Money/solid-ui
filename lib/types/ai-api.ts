@@ -166,6 +166,8 @@ export interface AiApiPublicPricing {
   cashbackSettlementDays: number;
   walletMinimumUsd?: number;
   freeRequestsPerDay?: number;
+  /** Requests one key can have running at once; missing on an older backend. */
+  maxConcurrentRequestsPerKey?: number;
 }
 
 export interface AiApiFirstRequest {
@@ -177,6 +179,8 @@ export interface AiApiFirstRequest {
 export interface AiApiOverview {
   walletMinimumUsd?: number;
   freeRequestsPerDay?: number;
+  /** Requests one key can have running at once; missing on an older backend. */
+  maxConcurrentRequestsPerKey?: number;
   available: boolean;
   /** The user's tier's AI cashback: 0.5 is 50%. */
   cashbackRate: number;

@@ -12,6 +12,7 @@ export type AiApiOffer = Pick<
   | 'cashbackSettlementDays'
   | 'walletMinimumUsd'
   | 'freeRequestsPerDay'
+  | 'maxConcurrentRequestsPerKey'
   | 'modelList'
 >;
 
@@ -22,6 +23,34 @@ export const billingAsset = (tokens: readonly string[]) =>
 
 export const minimumNotice = (minimum: number, tokens: readonly string[]) =>
   `Keep at least ${formatAiApiAmount(minimum)} in ${billingAsset(tokens)}, even for free models.`;
+
+/**
+ * The usage limits in a sentence or two, from the backend's settings: null
+ * when an older backend sends neither, so the question is left out.
+ */
+export function usageLimitsCopy({
+  freeRequestsPerDay,
+  maxConcurrentRequestsPerKey,
+}: Pick<AiApiOverview, 'freeRequestsPerDay' | 'maxConcurrentRequestsPerKey'>) {
+  if (freeRequestsPerDay == null && maxConcurrentRequestsPerKey == null) return null;
+  const parts: string[] = [];
+  if (maxConcurrentRequestsPerKey) {
+    parts.push(
+      `Each key can run up to ${maxConcurrentRequestsPerKey} ${
+        maxConcurrentRequestsPerKey === 1 ? 'request' : 'requests'
+      } at the same time.`,
+    );
+  }
+  if (freeRequestsPerDay) {
+    parts.push(
+      `Free models allow ${freeRequestsPerDay} ${
+        freeRequestsPerDay === 1 ? 'request' : 'requests'
+      } per account each day.`,
+    );
+  }
+  parts.push('You can also set a monthly spending limit on each key.');
+  return parts.join(' ');
+}
 
 export const pricePair = (model: AiApiModel) => model.inputUsdPerMTok + model.outputUsdPerMTok;
 
