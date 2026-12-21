@@ -4,6 +4,7 @@ import { Pressable, View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
+import { EMPTY_AI_API_FILTERS, filterAiApiModels } from './aiApiFilters';
 import { formatAiApiDiscount, formatAiApiRate } from './aiApiFormat';
 import { AiApiModelTabs } from './AiApiIntroModels';
 import AiApiModelDetails, { benchmarkPair, PriceChevron } from './AiApiModelDetails';
@@ -55,7 +56,7 @@ export function Saving({ model }: { model: AiApiModel }) {
 
 const PREVIEW_ROWS = 8;
 
-/** Sort by combined charge, compare input rates before cashback. */
+/** Keep popularity order and compare input rates before cashback. */
 export default function AiApiPriceTable({
   models,
   rate,
@@ -68,7 +69,8 @@ export default function AiApiPriceTable({
   capReached?: boolean;
 }) {
   const [query, setQuery] = useState('');
-  const { paid, free } = catalogForPage(searchModels(models, query));
+  const [filters, setFilters] = useState(EMPTY_AI_API_FILTERS);
+  const { paid, free } = catalogForPage(filterAiApiModels(searchModels(models, query), filters));
   const [selected, setSelected] = useState<AiApiModelTab>('paid');
   const [all, setAll] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -99,7 +101,7 @@ export default function AiApiPriceTable({
                   : 'Input / output per 1M tokens. Savings compare input prices.'}
           </Text>
         </View>
-        {query.length || (paid.length && free.length) ? (
+        {query.length || filters.maker || filters.seller || (paid.length && free.length) ? (
           <View className="w-[332px] rounded-full bg-card">
             <AiApiModelTabs
               showFreeDot={false}
@@ -115,6 +117,13 @@ export default function AiApiPriceTable({
         ) : null}
       </View>
       <AiApiModelSearch
+        models={models}
+        filters={filters}
+        onFiltersChange={next => {
+          setFilters(next);
+          setExpanded(null);
+          setAll(false);
+        }}
         value={query}
         empty={!paid.length && !free.length}
         onChange={text => {

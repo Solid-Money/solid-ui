@@ -1,5 +1,6 @@
 import { aiApiModelIsFree, formatAiApiLimit, formatAiApiRate, formatAiApiUsd } from './aiApiFormat';
 import { getAntseedModelSlug } from './aiApiLinks';
+import { modelMaker } from './modelBrand';
 
 import type { AiApiCashbackTier, AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
 
@@ -153,7 +154,7 @@ export function searchModels(models: AiApiModel[], query: string) {
   const terms = query.trim().split(/\s+/).map(normalize).filter(Boolean);
   if (!terms.length) return query.trim() ? [] : models;
   return models.filter(model => {
-    const fields = [model.name, model.id, model.provider ?? ''].map(normalize);
+    const fields = [model.name, model.id, modelMaker(model), model.sellerName ?? ''].map(normalize);
     return terms.every(term => fields.some(field => field.includes(term)));
   });
 }

@@ -1,3 +1,4 @@
+import { aiApiFilterOptions, filterAiApiModels } from '@/components/AiApi/aiApiFilters';
 import {
   type AiApiOffer,
   capLine,
@@ -101,6 +102,41 @@ describe('AI API page', () => {
   });
   it('rounds half-micro-dollar rates like Antseed', () => {
     expect(tokenPrice(0.0515625)).toBe('$0.051563');
+  });
+  it('filters by model maker and selected seller without changing popularity order', () => {
+    const flash = {
+      ...model('DeepSeek Flash', 0.1, 0.4),
+      id: 'deepseek-v4-flash',
+      sellerName: 'Banter',
+    };
+    const claude = {
+      ...model('Claude', 2, 10),
+      id: 'claude-opus',
+      provider: 'Anthropic',
+      sellerName: 'Banter',
+    };
+    const otherDeepSeek = {
+      ...flash,
+      id: 'deepseek-v4-1-flash',
+      sellerName: 'Open Forge',
+      inputUsdPerMTok: 0,
+      outputUsdPerMTok: 0,
+    };
+    const catalog = [flash, claude, otherDeepSeek];
+
+    expect(aiApiFilterOptions(catalog)).toEqual({
+      maker: ['Anthropic', 'DeepSeek'],
+      seller: ['Banter', 'Open Forge'],
+    });
+    expect(filterAiApiModels(catalog, { maker: 'DeepSeek', seller: '' })).toEqual([
+      flash,
+      otherDeepSeek,
+    ]);
+    expect(filterAiApiModels(catalog, { maker: 'DeepSeek', seller: 'Open Forge' })).toEqual([
+      otherDeepSeek,
+    ]);
+    expect(filterAiApiModels(catalog, { maker: 'Anthropic', seller: 'Open Forge' })).toEqual([]);
+    expect(searchModels(catalog, 'flash banter')).toEqual([flash]);
   });
   it('calculates remaining eligible spend and stops at the monthly cap', () => {
     const remaining = (cashbackUsd: number, cap = 50) =>
