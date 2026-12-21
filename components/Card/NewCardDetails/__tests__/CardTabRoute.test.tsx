@@ -3,10 +3,12 @@ import { Redirect } from 'expo-router';
 
 import Card from '@/app/(protected)/(tabs)/card';
 import { path } from '@/constants/path';
+import { RewardsTier } from '@/lib/types';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 const mockAccess = { hasFeature: false, ready: true };
 let mockLegacyEntry: string | undefined;
+let mockTier: RewardsTier | undefined;
 
 jest.mock('expo-router', () => ({
   Redirect: 'Redirect',
@@ -21,6 +23,9 @@ jest.mock('@/hooks/useCardStatus', () => ({
   useCardStatus: () => ({ data: { status: 'ACTIVE' }, isLoading: false }),
 }));
 jest.mock('@/hooks/useFeatureAccess', () => ({ useUiRefreshAccess: () => mockAccess }));
+jest.mock('@/hooks/useRewards', () => ({
+  useRewardsUserData: () => ({ data: mockTier ? { currentTier: mockTier } : undefined }),
+}));
 jest.mock('@/store/useUserStore', () => ({
   useUserStore: (select: (state: unknown) => string) =>
     select({ users: [{ selected: true, userId: 'test' }] }),
@@ -50,6 +55,7 @@ beforeEach(() => {
   mockAccess.hasFeature = false;
   mockAccess.ready = true;
   mockLegacyEntry = undefined;
+  mockTier = undefined;
 });
 
 afterEach(() => act(() => root?.unmount()));
@@ -67,10 +73,20 @@ it('waits for access when a signed-in user opens the Card route directly', () =>
   expect(root.root.findAllByType('CardTabScreen')).toHaveLength(0);
 });
 
-it('renders the new tab when the server grants access', () => {
+it.each([RewardsTier.CORE, RewardsTier.PRIME, RewardsTier.ULTRA])(
+  'passes the account’s %s tier to the new Card tab',
+  tier => {
+    mockAccess.hasFeature = true;
+    mockTier = tier;
+    render();
+    expect(root.root.findByType('CardTabScreen').props.tier).toBe(tier);
+  },
+);
+
+it('uses Core while the account tier is unavailable', () => {
   mockAccess.hasFeature = true;
   render();
-  expect(root.root.findAllByType('CardTabScreen')).toHaveLength(1);
+  expect(root.root.findByType('CardTabScreen').props.tier).toBe(RewardsTier.CORE);
 });
 
 it('continues to resolve old onboarding links for pilot users', () => {

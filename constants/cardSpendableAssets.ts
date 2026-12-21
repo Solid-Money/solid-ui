@@ -3,6 +3,7 @@ import { base, fuse } from 'viem/chains';
 
 import { USDC_STARGATE, USDT_STARGATE } from '@/constants/addresses';
 import { BRIDGE_TOKENS, EURC_TOKENS } from '@/constants/bridge';
+import { getStockVaultByShareAddress, getStockVaultByStockAddress } from '@/constants/stockVaults';
 import { WALLET_DEPOSIT_TOKENS } from '@/constants/walletDepositTokens';
 import { ADDRESSES } from '@/lib/config';
 import { isSoBtcConfigured, SOBTC_ADDRESSES } from '@/lib/soBtc';
@@ -130,6 +131,11 @@ const baseTokenSymbol = (address: string): string | undefined => {
   if (address === EURC_TOKENS[base.id]?.address.toLowerCase()) return 'EURC';
   if (address === BASE_CBZEC) return 'cbZEC';
   if (address === BASE_WBTC) return 'WBTC';
+  // The stocks (AAPLc) and their Stock Yield shares (soAAPL). Only a v3 Safe's list names them.
+  const share = getStockVaultByShareAddress(address);
+  if (share) return share.shareSymbol;
+  const stock = getStockVaultByStockAddress(address);
+  if (stock) return stock.stockToken.symbol;
   return WALLET_DEPOSIT_TOKENS.find(token => token.contracts[base.id]?.toLowerCase() === address)
     ?.symbol;
 };

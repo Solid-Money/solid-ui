@@ -1,0 +1,123 @@
+import {
+  type AiApiOffer,
+  capLine,
+  catalogForPage,
+  chargedPair,
+  formatAiApiAmount,
+  fundingShortfall,
+  heroCopy,
+  remainingDiscountedSpend,
+  savingsPercent,
+  searchModels,
+  tokenPair,
+} from '@/components/AiApi/aiApiPage';
+
+import type { AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
+
+const model = (name: string, input: number, output: number): AiApiModel => ({
+  name,
+  id: name,
+  provider: null,
+  logoUrl: null,
+  inputUsdPerMTok: input,
+  outputUsdPerMTok: output,
+  officialInputUsdPerMTok: null,
+  officialOutputUsdPerMTok: null,
+});
+const offer: AiApiOffer = {
+  models: [
+    model('GPT', 1, 8),
+    model('Free', 0, 0),
+    model('Gemini', 2, 3),
+    model('Claude Opus', 4, 20),
+  ],
+  cashbackRate: 0.5,
+  cashbackMonthlyCapUsd: 50,
+  cashbackTier: 'Core',
+  cashbackSettlementDays: 14,
+  cashbackTiers: [
+    { tier: 'Core', rate: 0.5, monthlyCapUsd: 50 },
+    { tier: 'Prime', rate: 0.5, monthlyCapUsd: 100 },
+    { tier: 'Ultra', rate: 0.5, monthlyCapUsd: 200 },
+  ],
+};
+
+describe('AI API page', () => {
+  it('keeps the service popularity order while sorting the paid table by equal token volumes', () => {
+    const { popular, example, free, paid } = catalogForPage(offer.models);
+    expect(popular.map(m => m.name)).toEqual(['GPT', 'Gemini', 'Claude Opus']);
+    expect(example.name).toBe('Claude Opus');
+    expect(free.map(m => m.name)).toEqual(['Free']);
+    expect(paid.map(m => m.name)).toEqual(['Gemini', 'GPT', 'Claude Opus']);
+    expect(offer.models[0].name).toBe('GPT');
+  });
+  it('derives the headline, spending thresholds and tier coverage from current terms', () => {
+    const { headline } = heroCopy(offer);
+    const cap = capLine(0.5, offer.cashbackTiers!);
+    expect(headline).toContain('Get 50% back.');
+    expect(cap).toContain('$100 on Core, $200 on Prime, $400 on Ultra');
+    expect(heroCopy({ ...offer, cashbackRate: 0.25 }).headline).not.toContain('half price');
+    expect(heroCopy({ ...offer, models: offer.models.slice(0, 1) }).headline).not.toContain(
+      'Claude',
+    );
+    expect(
+      capLine(0.25, [
+        { tier: 'Core', rate: 0.25, monthlyCapUsd: 20 },
+        ...offer.cashbackTiers!.slice(1),
+      ]),
+    ).toBe('25% back on your first $80 on Core each month.');
+    expect(capLine(0, [])).not.toMatch(/cashback|half/i);
+  });
+  it('keeps precise effective prices separate from the charge and the input benchmark', () => {
+    const m = { ...model('DeepSeek', 0.045, 0.09), openRouterInputUsdPerMTok: 0.06 };
+    expect(tokenPair(m, 0.1)).toBe('$0.0405 in · $0.081 out');
+    expect(chargedPair(m)).toBe('$0.045 / $0.09');
+    expect(savingsPercent(m)).toBe(25);
+    expect(
+      savingsPercent({ ...m, openRouterInputUsdPerMTok: undefined, officialInputUsdPerMTok: 0.06 }),
+    ).toBeNull();
+    expect(savingsPercent({ ...m, openRouterInputUsdPerMTok: 0.04 })).toBeNull();
+  });
+  it('calculates remaining eligible spend and stops at the monthly cap', () => {
+    const remaining = (cashbackUsd: number, cap = 50) =>
+      remainingDiscountedSpend({
+        ...offer,
+        cashbackMonthlyCapUsd: cap,
+        month: { cashbackUsd },
+      } as AiApiOverview);
+    expect(remaining(21.4)).toBeCloseTo(57.2);
+    expect(remaining(50)).toBe(0);
+    expect(remaining(51)).toBe(0);
+    expect(remaining(30, 0)).toBeNull();
+  });
+  it('uses the server shortfall including unpaid usage, even when the balance looks sufficient', () => {
+    const billing = {
+      walletBalanceUsd: 10,
+      openChargeUsd: 0,
+      walletShortfallUsd: 1.25,
+    } as AiApiOverview['billing'];
+    expect(fundingShortfall(billing)).toBe(1.25);
+    expect(fundingShortfall({ ...billing, walletBalanceUsd: 0, walletShortfallUsd: 0 })).toBe(0);
+  });
+  it('waits for unknown balances and rounds legacy shortfalls up to the cent', () => {
+    const billing = { walletBalanceUsd: null, openChargeUsd: 0 } as AiApiOverview['billing'];
+    expect(fundingShortfall(billing)).toBeNull();
+    expect(fundingShortfall({ ...billing, walletBalanceUsd: 0 })).toBe(1);
+    expect(fundingShortfall({ ...billing, walletBalanceUsd: 1 })).toBe(0);
+    expect(fundingShortfall({ ...billing, walletBalanceUsd: 1.75, openChargeUsd: 0.005 }, 2)).toBe(
+      0.26,
+    );
+    expect(formatAiApiAmount(0.75)).toBe('$0.75');
+    expect(formatAiApiAmount(1)).toBe('$1');
+  });
+});
+
+it('searches across free and paid by name, model ID and provider', () => {
+  const paid = { ...model('Flash 0731', 1, 2), id: 'deepseek-v4-flash-0731', provider: 'DeepSeek' };
+  const free = { ...model('Small', 0, 0), id: 'mistral/small', provider: 'Mistral' };
+  const models = [paid, free];
+  expect(searchModels(models, ' deepSeek V4 ')).toEqual([paid]);
+  expect(searchModels(models, 'MISTRAL/small')).toEqual([free]);
+  expect(searchModels(models, 'unknown')).toEqual([]);
+  expect(searchModels(models, '  ')).toEqual(models);
+});

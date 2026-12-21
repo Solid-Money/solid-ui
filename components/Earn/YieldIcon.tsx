@@ -38,7 +38,7 @@ interface YieldIconProps {
   ringColor?: string;
 }
 
-/** Yield product icons (a stock vault's is its ticker), and with `live` their share tokens. */
+/** Yield product icons (a stock vault's is its company logo), and with `live` their share tokens. */
 export default function YieldIcon({
   vaultType,
   size = 40,

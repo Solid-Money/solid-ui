@@ -263,3 +263,9 @@ export const pushApiKeyCreated = (keyId: string, userEmail?: string) =>
 
 /** A new Solid account exists. */
 export const pushSignUp = () => pushConversion({ event: 'sign_up' });
+
+/**
+ * Someone pressed "Get your API key" on the public AI page. It counts intent,
+ * not keys: `api_key_created` is the conversion that says a key exists.
+ */
+export const pushGetApiKeyClick = () => pushConversion({ event: 'get_api_key_click' });

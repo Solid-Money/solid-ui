@@ -18,6 +18,7 @@ jest.mock('expo-image', () => ({ Image: 'Image' }));
 jest.mock('lucide-react-native', () => ({
   Check: 'Check',
   ChevronDown: 'ChevronDown',
+  CircleAlert: 'CircleAlert',
   Info: 'Info',
 }));
 jest.mock('@/components/Card/CardFund/CardFundGroup', () => 'CardFundGroup');

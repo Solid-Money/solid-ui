@@ -1,7 +1,9 @@
 import React from 'react';
+import { zeroAddress } from 'viem';
 
 import SwapAssetPicker from '@/components/Swap/flow/SwapAssetPicker';
 import { SWAP_MODAL } from '@/constants/modals';
+import { swapAssetKey } from '@/constants/swapChains';
 import { PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
 import { HOME_SWAP_PRESET } from '@/lib/swapDefaults';
 import { SwapAsset } from '@/lib/types/lifi-swap';
@@ -21,7 +23,7 @@ jest.mock('@/components/Swap/SwapAssetLogo', () => ({
   default: 'SwapAssetLogo',
 }));
 jest.mock('@/constants/chains', () => ({
-  CHAIN_NAMES: { 122: 'Fuse', 8453: 'Base' },
+  CHAIN_NAMES: { 1: 'Ethereum', 122: 'Fuse', 8453: 'Base' },
   CHAIN_ICONS: {},
 }));
 jest.mock('@/lib/utils', () => ({
@@ -147,6 +149,22 @@ it('asks which network to pay from for a coin held on more than one', () => {
   expect(mockSetModal).toHaveBeenCalledWith(SWAP_MODAL.OPEN_FORM);
 });
 
+it('lets a user pay with Mainnet ETH even with dust on Base', () => {
+  const eth = {
+    ...coin('ETH', 1, zeroAddress, 0.02527),
+    decimals: 18,
+    isNative: true,
+    balanceRaw: 25_270_000_000_000_000n,
+    balanceUsd: 34.72,
+  };
+  mockAssets = [{ ...eth, chainId: 8453, balance: 1e-18, balanceRaw: 1n, balanceUsd: 0 }, eth];
+  mount();
+  press('Ethereum,');
+  expect(button('Ethereum on Base')).toBeDefined();
+  press('Ethereum on Ethereum');
+  expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.INPUT, eth);
+});
+
 it('rounds the exact balance after combining networks with different decimals', () => {
   mockAssets = [
     { ...usdcFuse, balance: 1.005, balanceRaw: 1_005_000n },
@@ -196,21 +214,23 @@ it('clears "You get" when the network paid from can’t reach it', () => {
   expect(mockSelectCurrency).toHaveBeenCalledWith(SwapField.OUTPUT, undefined, 42161);
 });
 
-it('offers Fuse coins for a Base coin and selects a single-network result directly', () => {
+it('excludes the Base input and coins available only on other networks', () => {
   mockFrom = usdcBase;
+  mockAssets.push(usdtBase, usdYield);
   mount('get');
-  expect(text()).toContain('USD Coin');
-  press('Tether, USDT, Fuse');
-  expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.OUTPUT, usdtFuse);
+  expect(text()).not.toContain('USD Coin');
+  expect(text()).not.toContain('USD Yield');
+  expect(button('Earn')).toBeUndefined();
+  press('Tether, USDT, Base');
+  expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.OUTPUT, usdtBase);
 });
 
-it('offers Base coins for a Fuse coin, asking which network', () => {
+it('selects Base directly even when other networks are reachable from Fuse', () => {
   mockFrom = usdtFuse;
+  mockReachable = new Set([usdcBase, usdcFuse].map(swapAssetKey));
   mount('get');
-  press('USD Coin,');
-  expect(button('USD Coin on Fuse').props.accessibilityLabel).toBe('USD Coin on Fuse');
-  expect(button('USD Coin on Base').props.accessibilityLabel).toBe('USD Coin on Base');
-  press('USD Coin on Base');
+  expect(text()).not.toContain('networks');
+  press('USD Coin, USDC, Base');
   expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.OUTPUT, usdcBase);
 });
 
@@ -236,13 +256,14 @@ it('shows and selects the held USD Yield contract used by the Home swap preset',
 });
 
 it('filters You get by category and starts searches across categories', () => {
-  mockAssets.push(usdYield);
+  mockAssets.push(aaplBase, usdtBase, usdYield);
   mount('get');
-  press('Earn');
-  expect(text()).toContain('USD Yield');
+  press('Stocks');
+  expect(text()).toContain('Apple');
   expect(text()).not.toContain('USD Coin');
   search('teth');
-  expect(text()).toContain('Tether');
+  expect(button('Tether, USDT, Base')).toBeDefined();
+  search('yield');
   expect(text()).not.toContain('USD Yield');
   search('doge');
   expect(text()).toContain('No coins match “doge”');
@@ -268,7 +289,11 @@ it('waits for destination routes before showing selectable results on first open
 
   mockReachable = new Set();
   act(() => root.update(getPicker()));
-  expect(button('USD Coin, USDC, Fuse')).toBeDefined();
+  expect(button('USD Coin,')).toBeUndefined();
+
+  mockReachable = null;
+  act(() => root.update(getPicker()));
+  expect(button('USD Coin, USDC, Base')).toBeDefined();
   expect(text()).not.toContain('2 networks');
 });
 
@@ -308,5 +333,5 @@ it('draws the selected filter label dark on its white chip', () => {
   const label = (name: string) =>
     root.root.findAll((node: any) => node.type === 'Text' && node.props.children === name)[0];
   expect(label('All').props.style).toEqual({ color: '#111111' });
-  expect(label('Crypto').props.style).toBeUndefined();
+  expect(label('Stablecoins').props.style).toBeUndefined();
 });

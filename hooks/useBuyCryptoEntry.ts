@@ -35,10 +35,16 @@ import { useTransfiStore } from '@/store/useTransfiStore';
 export const useBuyCryptoEntry = (
   navigateOverride?: BuyCryptoNavigate,
   kycFlow?: TransfiKycFlow,
+  /**
+   * Whether the screen that pressed is still there. Asked once the status
+   * check returns, and by the verification route: an answer that comes back
+   * after it closed leads nowhere.
+   */
+  isActive?: () => boolean,
 ) => {
   const globalNavigate = useDepositStore(state => state.setModal);
   const setModal = navigateOverride ?? globalNavigate;
-  const routeToKyc = useBuyCryptoKycRoute(setModal, kycFlow);
+  const routeToKyc = useBuyCryptoKycRoute(setModal, kycFlow, isActive);
   const setError = useTransfiStore(state => state.setError);
   const [isChecking, setIsChecking] = useState(false);
 
@@ -58,6 +64,7 @@ export const useBuyCryptoEntry = (
     setIsChecking(true);
     try {
       const status = await withRefreshToken(() => getTransfiStatus());
+      if (isActive && !isActive()) return;
       if (status?.unsupportedCountry) {
         setError(unsupportedCountryError(status.unsupportedCountry, kycFlow === 'transfi_cashout'));
         setModal(DEPOSIT_MODAL.OPEN_BUY_CRYPTO_ERROR);
@@ -83,11 +90,12 @@ export const useBuyCryptoEntry = (
       // Surface the failure (missing route / auth / network) instead of
       // silently sending the user to KYC, then fall back to the identity flow.
       console.error('TransFi status check failed:', err);
+      if (isActive && !isActive()) return;
       await routeToKyc();
     } finally {
       setIsChecking(false);
     }
-  }, [isChecking, kycFlow, routeToKyc, setError, setModal]);
+  }, [isActive, isChecking, kycFlow, routeToKyc, setError, setModal]);
 
   return { handleBuyCryptoPress, isChecking };
 };

@@ -283,13 +283,14 @@ export const CashoutDetailsForm = ({
   );
 };
 
-const SelectField = ({
+/** A dropdown of options, searchable past {@link SEARCHABLE_OPTIONS}; shared by other forms. */
+export const SelectField = ({
   field,
   value,
   onChange,
   error,
 }: {
-  field: TransfiPayoutField;
+  field: Pick<TransfiPayoutField, 'label' | 'options'>;
   value?: string;
   onChange: (value: string) => void;
   error: boolean;

@@ -34,6 +34,7 @@ const OUTGOING_BADGE_TYPES = new Set<TransactionType>([
   TransactionType.WITHDRAW_COLLATERAL,
   TransactionType.WIREX_BANK_PAYOUT,
   TransactionType.CASH_OUT,
+  TransactionType.QR_PAYMENT,
 ]);
 
 type ActivityTokenIconProps = {

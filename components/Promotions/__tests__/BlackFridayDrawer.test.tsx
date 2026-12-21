@@ -24,7 +24,7 @@ jest.mock('@/hooks/useReferralCountdown', () => ({
   useReferralCountdown: () => ({ isElapsed: false, label: '7d 12h' }),
 }));
 
-const prime = { beforeUsd: 199, saleUsd: 139, endsAt: '2026-12-04T00:00:00Z', preview: false };
+const prime = { beforeUsd: 199, saleUsd: 139, endsAt: '2026-12-04T00:00:00Z' };
 const ultra = { ...prime, beforeUsd: 999, saleUsd: 699 };
 let root: ReturnType<typeof create>;
 

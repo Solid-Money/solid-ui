@@ -1,11 +1,9 @@
 import { ReactNode, useMemo, useState } from 'react';
 import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
 
 import { CardRevealValues } from '@/components/Card/NewCardDetails/cardRevealValues';
 import CopyButton from '@/components/Card/NewCardDetails/CopyButton';
 import { Text } from '@/components/ui/text';
-import { getAsset } from '@/lib/assets';
 
 import type { CardRevealSlot, CardRevealSlotBox } from '@/lib/wirexRevealSdk.types';
 
@@ -39,10 +37,7 @@ interface PillProps {
   scale: number;
 }
 
-/**
- * The value and copy affordance sitting over one of the ovals in the artwork. The
- * oval itself isn't drawn here — it's part of card-flipped.png.
- */
+/** The value and copy affordance sitting over an oval in the card artwork. */
 const Pill = ({ width, value, onCopy, accessibilityLabel, scale }: PillProps) => (
   <View style={{ alignItems: 'center', flexDirection: 'row', height: PILL.height * scale, width }}>
     <Text
@@ -95,20 +90,7 @@ interface CardRevealFaceProps {
   renderSecureSlot?: (slot: CardRevealSlot, box: CardRevealSlotBox) => ReactNode;
 }
 
-/**
- * The card's revealed face (Figma 21742:4089), drawn as the design's own artwork with
- * only the values and copy glyphs placed over it.
- *
- * The whole face is one export: the frosted band, the three empty glass ovals and —
- * importantly — a card with no VISA Platinum logo, which the front face has and this
- * one doesn't. It's laid over the front artwork rather than replacing it, so the card
- * keeps its drop shadow and both faces stay exactly the same size through the flip;
- * covering the body is what hides the logo.
- *
- * Positioned as a percentage of the card BODY. visa-platinum-card.png wraps that body
- * in a baked-in drop shadow, so `body` insets this overlay to the body's edges first —
- * then the design's own fractions apply directly.
- */
+/** Positions the revealed values and copy buttons over the back artwork's glass ovals. */
 const CardRevealFace = ({
   values,
   onCopyNumber,
@@ -165,12 +147,6 @@ const CardRevealFace = ({
 
   return (
     <View pointerEvents="box-none" style={styles.body} onLayout={handleLayout}>
-      <Image
-        source={getAsset('images/card-flipped.png')}
-        style={StyleSheet.absoluteFill}
-        contentFit="fill"
-        pointerEvents="none"
-      />
       {/* Nothing to place until the card has been measured. It's built while the pane
           is idle and invisible, so this never shows as a missing frame. */}
       {bodyWidth > 0 && (

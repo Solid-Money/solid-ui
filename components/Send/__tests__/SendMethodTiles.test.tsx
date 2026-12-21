@@ -10,7 +10,8 @@ jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/lib/assets', () => ({ getAsset: (path: string) => path }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
 jest.mock('@/hooks/useFeatureAccess', () => ({
-  useHasFeature: (feature: string) => feature === 'cashout' && mockGate.hasCashout,
+  useHasFeature: (feature: string) =>
+    (feature === 'cashout' && mockGate.hasCashout) || (feature === 'qrPay' && mockGate.hasQrPay),
 }));
 jest.mock('@/hooks/useTransfiCountryAvailability', () => ({
   useTransfiCountryAvailability: () => ({
@@ -21,6 +22,16 @@ jest.mock('@/hooks/useTransfiCountryAvailability', () => ({
 jest.mock('@/hooks/useCashout', () => ({
   useCashoutEntry: () => ({ startCashout: jest.fn(), isChecking: false }),
 }));
+jest.mock('@/hooks/useQrPay', () => ({
+  useQrPayEntry: () => ({ startQrPay: mockStartQrPay, isChecking: false }),
+}));
+jest.mock('@/components/Send/QrPay/QrPayRail', () => ({
+  QR_PAY_RAILS: [{ currency: 'BRL', rail: 'PIX' }],
+  RailFlag: 'RailFlag',
+}));
+jest.mock('@/store/useQrPayStore', () => ({
+  useQrPayStore: (selector: (state: any) => unknown) => selector({ reset: mockResetQrPay }),
+}));
 jest.mock('@/store/useCashoutStore', () => ({
   useCashoutStore: (selector: (state: any) => unknown) => selector({ reset: jest.fn() }),
 }));
@@ -28,7 +39,9 @@ jest.mock('@/store/useSendStore', () => ({
   useSendStore: (selector: (state: any) => unknown) => selector({ setModal: jest.fn() }),
 }));
 
-const mockGate = { hasCashout: true, isCountryServed: true };
+const mockGate = { hasCashout: true, isCountryServed: true, hasQrPay: false };
+const mockStartQrPay = jest.fn();
+const mockResetQrPay = jest.fn();
 
 /** The method tiles on screen, by title, with whether each can be pressed. */
 const tiles = () => {
@@ -52,6 +65,9 @@ beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   mockGate.hasCashout = true;
   mockGate.isCountryServed = true;
+  mockGate.hasQrPay = false;
+  mockStartQrPay.mockClear();
+  mockResetQrPay.mockClear();
 });
 
 it('offers Local payout to a whitelisted user in a country TransFi serves', () => {
@@ -72,4 +88,30 @@ it('greys Local payout out for a whitelisted user TransFi does not serve', () =>
     { title: 'Crypto', disabled: false },
     { title: 'Local payout', disabled: true },
   ]);
+});
+
+it('offers Scan to pay to a user on its whitelist', () => {
+  mockGate.hasQrPay = true;
+  expect(tiles()).toEqual([
+    { title: 'Crypto', disabled: false },
+    { title: 'Local payout', disabled: false },
+    { title: 'Scan to pay', disabled: false },
+  ]);
+});
+
+it('starts Scan to Pay afresh from its tile', () => {
+  mockGate.hasQrPay = true;
+  let root: any;
+  act(() => {
+    root = create(<SendMethodTiles />);
+  });
+  const [tile] = root.root.findAll(
+    (node: any) =>
+      typeof node.props.onPress === 'function' &&
+      node.props.accessibilityLabel?.startsWith('Scan to pay'),
+  );
+  act(() => tile.props.onPress());
+  expect(mockResetQrPay).toHaveBeenCalled();
+  expect(mockStartQrPay).toHaveBeenCalledWith('tile');
+  act(() => root.unmount());
 });

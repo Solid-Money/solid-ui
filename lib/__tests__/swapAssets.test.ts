@@ -16,6 +16,22 @@ import { SwapAssetWithBalance } from '@/lib/types/lifi-swap';
 
 /** The stock tokens on Base, last in "You get" (AAPLc…). */
 const STOCKS = STOCK_VAULTS.map(stock => stock.stockToken.symbol);
+const NETWORK_CRYPTO = [
+  'ETH',
+  'WETH',
+  'cbBTC',
+  'WBTC',
+  'AAVE',
+  'ENA',
+  'SOL',
+  'UNI',
+  'BNB',
+  'ARB',
+  'NEAR',
+  'PAXG',
+  'WLD',
+  'ZEC',
+];
 const FUSE = 122;
 const BASE = 8453;
 const ETHEREUM = 1;
@@ -27,6 +43,7 @@ const POLYGON = 137;
 const LIST_NAME: Record<string, string> = {
   USDCe: 'USDC',
   soUSD: 'USD Yield',
+  soEUR: 'EUR Yield',
   soFUSE: 'FUSE Yield',
 };
 
@@ -98,7 +115,7 @@ describe('You pay', () => {
   const fuseNative = asset('FUSE', FUSE, 145, { balanceUsd: 1.2 });
   const wfuse = asset('WFUSE', FUSE, 10, { balanceUsd: 0.1 });
   const ethBase = asset('ETH', BASE, 0.0081, { balanceUsd: 31.46 });
-  // Held, but not on the swap list.
+  // Held, but not swappable: on the swap list, not in this environment's catalogue.
   const usdYieldBase = asset('soUSD', BASE, 5, { swappable: false, balanceUsd: 5.41 });
   const usdcArbitrum = asset('USDC', ARBITRUM, 3);
   const ethYield = asset('soETH', FUSE, 2);
@@ -161,6 +178,16 @@ describe('You pay', () => {
     expect(keys(rows)).toEqual(['USDC', 'USD Yield']);
   });
 
+  it('joins USD Yield on Base to the Fuse row, and lists EUR Yield under Earn', () => {
+    const soUsdBase = asset('soUSD', BASE, 5, { balanceUsd: 5.47 });
+    const soEur = asset('soEUR', BASE, 10, { balanceUsd: 0 });
+    const rows = payAssetRows([usdYield, soUsdBase, soEur]);
+
+    expect(keys(rows)).toEqual(['USD Yield', 'EUR Yield']);
+    expect(rows[0].members).toEqual([usdYield, soUsdBase]);
+    expect(rows[1]).toMatchObject({ name: 'EUR Yield', category: 'earn', asset: soEur });
+  });
+
   it('shows nothing when nothing held can be swapped', () => {
     expect(payAssetRows([usdcArbitrum, ethYield, notHeld])).toEqual([]);
   });
@@ -186,12 +213,46 @@ describe('You get', () => {
     asset('soETH', FUSE),
     asset('FUSE', BASE),
     asset('soUSD', ETHEREUM),
-    asset('ETH', ETHEREUM, 0, { address: zeroAddress }),
+    asset('ETH', ARBITRUM, 0, { address: zeroAddress }),
     asset('USDC', ARBITRUM),
     asset('VOLT', FUSE),
   ];
   const all = [...listed, ...unlisted];
   const offered = getAssetRows;
+
+  it('prefers Mainnet ETH for Mainnet USDC and respects network-specific routes', () => {
+    const from = find('USDC', ETHEREUM);
+    const eth = find('ETH', ETHEREUM);
+    const baseEth = find('ETH', BASE);
+    const row = (reachable: Set<string> | null) =>
+      offered(all, { from, reachable }).find(item => item.key === 'ETH');
+    expect(row(null)?.members).toEqual([eth, baseEth, find('ETH', BSC)]);
+    expect(row(new Set([key(baseEth)]))?.members).toEqual([baseEth]);
+  });
+
+  it.each([
+    [ETHEREUM, ['WETH', 'WBTC', 'cbBTC', 'AAVE', 'UNI', 'ARB', 'ENA', 'NEAR', 'PAXG', 'WLD']],
+    [BSC, ['BNB', 'ETH', 'WBTC', 'AAVE', 'UNI', 'NEAR', 'SOL', 'ZEC']],
+    [BASE, ['EURe']],
+  ] as const)(
+    'offers the verified USDC pairs on chain %i in both directions',
+    (chainId, symbols) => {
+      const usdc = find('USDC', chainId);
+      for (const symbol of symbols) {
+        const token = find(symbol, chainId);
+        expect(token).toBeDefined();
+        const held = { ...token, balanceRaw: 1n };
+        expect(payAssetRows([held])[0]?.asset).toBe(held);
+        for (const [from, to] of [
+          [usdc, token],
+          [token, usdc],
+        ]) {
+          const rows = offered(all, { from, reachable: new Set([key(to)]) });
+          expect(rows.find(row => row.key === to.symbol)?.asset).toBe(to);
+        }
+      }
+    },
+  );
 
   it('lists only what the paying coin can become, nothing off the swap list', () => {
     const from = find('USDC', FUSE);
@@ -200,18 +261,13 @@ describe('You get', () => {
       'USDC',
       'USDT',
       'EURC',
+      'EURe',
       'USD Yield',
+      'EUR Yield',
       'FUSE Yield',
       'FUSE',
       'WFUSE',
-      'ETH',
-      'WETH',
-      'cbBTC',
-      'WBTC',
-      'AAVE',
-      'ENA',
-      'SOL',
-      'UNI',
+      ...NETWORK_CRYPTO,
       ...STOCKS,
     ]);
     expect(rows.find(row => row.key === 'EURC')).toMatchObject({
@@ -245,17 +301,14 @@ describe('You get', () => {
       'USDC',
       'USDT',
       'EURC',
+      'EURe',
+      // USD Yield on Base: another coin than the Fuse share being paid with.
+      'USD Yield',
+      'EUR Yield',
       'FUSE Yield',
       'FUSE',
       'WFUSE',
-      'ETH',
-      'WETH',
-      'cbBTC',
-      'WBTC',
-      'AAVE',
-      'ENA',
-      'SOL',
-      'UNI',
+      ...NETWORK_CRYPTO,
       ...STOCKS,
     ]);
     const [usdc, , eurc] = rows;
@@ -274,17 +327,7 @@ describe('You get', () => {
   it('offers WFUSE and the other networks’ coins for FUSE', () => {
     const from = find('FUSE', FUSE);
     const crypto = offered(all, { from, reachable: null }).filter(row => row.category === 'crypto');
-    expect(keys(crypto)).toEqual([
-      'WFUSE',
-      'ETH',
-      'WETH',
-      'cbBTC',
-      'WBTC',
-      'AAVE',
-      'ENA',
-      'SOL',
-      'UNI',
-    ]);
+    expect(keys(crypto)).toEqual(['WFUSE', ...NETWORK_CRYPTO]);
   });
 
   // The flow hands FUSE to WFUSE to the old wrap form when "You get" is the
@@ -301,18 +344,13 @@ describe('You get', () => {
       'USDC',
       'USDT',
       'EURC',
+      'EURe',
       'USD Yield',
+      'EUR Yield',
       'FUSE Yield',
       'FUSE',
       'WFUSE',
-      'ETH',
-      'WETH',
-      'cbBTC',
-      'WBTC',
-      'AAVE',
-      'ENA',
-      'SOL',
-      'UNI',
+      ...NETWORK_CRYPTO,
       ...STOCKS,
     ]);
     const [usdc, usdt, eurc] = rows;
@@ -320,6 +358,24 @@ describe('You get', () => {
     expect(usdt.asset).toBe(find('USDT', BASE));
     expect(usdt.members).toContain(find('USDT', FUSE));
     expect(eurc.asset).toBe(find('EURC', BASE));
+  });
+
+  it('delivers USD and EUR Yield on Base for a Base coin when the backend routes there', () => {
+    const from = find('EURC', BASE);
+    const reachable = new Set([key(find('soUSD', BASE)), key(find('soEUR', BASE))]);
+    const rows = offered(all, { from, reachable });
+    const row = (key: string) => rows.find(candidate => candidate.key === key)!;
+
+    // Base first, as the paying network; Fuse's share still arrives over the paymaster.
+    expect(row('USD Yield').members).toEqual([find('soUSD', BASE), find('soUSD', FUSE)]);
+    expect(row('EUR Yield')).toMatchObject({ category: 'earn', asset: find('soEUR', BASE) });
+  });
+
+  it('leaves out USD and EUR Yield on Base when the backend has no route there', () => {
+    const rows = offered(all, { from: find('EURC', BASE), reachable: new Set<string>() });
+
+    expect(keys(rows)).not.toContain('EUR Yield');
+    expect(rows.find(row => row.key === 'USD Yield')?.members).toEqual([find('soUSD', FUSE)]);
   });
 
   it('delivers on the paying network when it can, then Fuse, then Base before Ethereum', () => {
@@ -330,8 +386,9 @@ describe('You get', () => {
       find('USDC', BSC),
       find('USDT', FUSE),
       find('EURC', BASE),
+      find('EURe', BASE),
     ]);
-    expect(rows.find(row => row.key === 'ETH')?.asset).toBe(find('ETH', BASE));
+    expect(rows.find(row => row.key === 'ETH')?.asset).toBe(find('ETH', BSC));
   });
 
   it('keeps to the backend’s routes off Fuse once it has them, and offers Fuse whatever they say', () => {

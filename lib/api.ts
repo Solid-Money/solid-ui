@@ -14,14 +14,17 @@ import {
 } from '@/constants/alchemy';
 import { MOCK_REWARDS_USER_DATA, MOCK_TIER_BENEFITS } from '@/constants/rewards';
 import { isStockVaultType } from '@/constants/stockVaults';
+import { authorizeAlchemyAxiosRequest, forgetRefusedAlchemyToken } from '@/lib/alchemyAuth';
 import { Cooldown, createBatchedLoader } from '@/lib/batchedLoader';
 import { getBotProtectionHeaders } from '@/lib/botProtection';
 import { readCashoutLimits } from '@/lib/cashoutLimits';
 import { fetchTokenTransferWithFallback } from '@/lib/data-source';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { parsePointsProgramView } from '@/lib/pointsProgramView';
+import { readQrPayConfig } from '@/lib/qrPay';
 import { TIER_MEMBERSHIP_PAYMENT_MODES } from '@/lib/tierUpgrade';
-import { toTransfiError } from '@/lib/transfiErrors';
+import { toTransfiError, TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
 import { BridgeApiTransfer } from '@/lib/types/bank-transfer';
 import {
   WalletTopUpAvailability,
@@ -142,6 +145,7 @@ import {
   OnrampAutomationRail,
   OnrampAutomationResponseDto,
   Points,
+  PointsProgramView,
   ProductFeeQuote,
   ProductFeeRates,
   PromotionsBannerResponse,
@@ -151,6 +155,10 @@ import {
   ProvisioningSessionRequest,
   ProvisioningSessionResponse,
   ProvisioningStepInput,
+  QrPayConfig,
+  QrPayDecodeResult,
+  QrPayPayment,
+  QrPayQuote,
   RainConsumerType,
   RainContractResponseDto,
   RainKycSubmitResponse,
@@ -222,6 +230,9 @@ import {
   WhatsNew,
   WirexCardRegistrationConfirmRequest,
   WirexCardRegistrationResponse,
+  WirexQuestionnaireAnswerError,
+  WirexQuestionnaireAnswers,
+  WirexQuestionnaireForUser,
   WirexRevealSessionResponse,
   WirexThreeDsDecisionResponse,
   WirexThreeDsRequestsResponse,
@@ -352,14 +363,19 @@ axios.interceptors.response.use(response => response, captureAxiosError);
  * returns null on web and no header is attached there.
  *
  * `axios.create()` starts with no interceptors, so this instance sends neither
- * the JWT nor the platform headers. Error reporting is kept so failures against
- * these hosts stay visible in Sentry.
+ * the JWT nor the platform headers; Alchemy requests get the Alchemy JWT (or
+ * the fallback API key) from lib/alchemyAuth.ts instead. Error reporting is
+ * kept so failures against these hosts stay visible in Sentry.
  *
  * Same reasoning as the dedicated instance in `lib/alchemy.ts`.
  */
 export const externalAxios = axios.create();
 
-externalAxios.interceptors.response.use(response => response, captureAxiosError);
+externalAxios.interceptors.request.use(authorizeAlchemyAxiosRequest);
+externalAxios.interceptors.response.use(
+  response => response,
+  error => forgetRefusedAlchemyToken(error).catch(captureAxiosError),
+);
 
 export const refreshToken = async () => {
   const refreshTokenValue = getRefreshToken();
@@ -661,7 +677,8 @@ const fetchBackendPrices = async (body: {
 
 const fetchAlchemyPricesBySymbol = async (symbols: string[]) => {
   // externalAxios (not the global axios): Alchemy 401s when the Solid JWT is
-  // attached, which zeroes out every price on native builds.
+  // attached, which zeroes out every price on native builds. Its own
+  // interceptor attaches the Alchemy JWT instead.
   const response = await externalAxios.get<TokenPriceUsd>(
     `${ALCHEMY_PRICES_URL}/by-symbol?${symbols.map(s => `symbols=${encodeURIComponent(s)}`).join('&')}`,
     { timeout: ALCHEMY_REQUEST_TIMEOUT_MS },
@@ -1556,6 +1573,160 @@ export const getPhysicalCardShippingData = async (): Promise<{
   return response.json();
 };
 
+// --- Wirex KYC questionnaire ---
+
+/**
+ * A refused questionnaire submission: the {@link ApiError} with the server's
+ * per-question errors (`WIREX_QUESTIONNAIRE_INVALID`), so the screen can put
+ * each message under its question.
+ */
+export class WirexQuestionnaireError extends ApiError {
+  readonly answerErrors: WirexQuestionnaireAnswerError[];
+
+  constructor(base: ApiError, answerErrors: WirexQuestionnaireAnswerError[]) {
+    super(base.status, base.message, base.code, base.requestId);
+    this.name = 'WirexQuestionnaireError';
+    this.answerErrors = answerErrors;
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/** Text the screen may render: a string, or absent (nothing is shown). Never an object. */
+const isOptionalText = (value: unknown): boolean =>
+  value === undefined || value === null || typeof value === 'string';
+
+/**
+ * A condition the visibility rules can evaluate, or none. A partial one would
+ * never hold, hiding its section or question without a word.
+ */
+const isCondition = (value: unknown): boolean =>
+  value === undefined ||
+  value === null ||
+  (isRecord(value) &&
+    typeof value.sectionId === 'string' &&
+    typeof value.itemId === 'string' &&
+    (value.operator === 'equals' || value.operator === 'notEquals') &&
+    typeof value.value === 'string');
+
+/**
+ * Every level of the definition the screen reads: sections, their items, and
+ * their options, including the text each one renders.
+ */
+const isQuestionnaireShape = (questionnaire: unknown): boolean =>
+  isRecord(questionnaire) &&
+  typeof questionnaire.id === 'string' &&
+  Array.isArray(questionnaire.sections) &&
+  questionnaire.sections.every(
+    (section: unknown) =>
+      isRecord(section) &&
+      typeof section.id === 'string' &&
+      isOptionalText(section.title) &&
+      isOptionalText(section.description) &&
+      isCondition(section.condition) &&
+      Array.isArray(section.items) &&
+      section.items.every(
+        (item: unknown) =>
+          isRecord(item) &&
+          typeof item.id === 'string' &&
+          typeof item.type === 'string' &&
+          typeof item.required === 'boolean' &&
+          isCondition(item.condition) &&
+          isOptionalText(item.title) &&
+          isOptionalText(item.description) &&
+          isOptionalText(item.placeholder) &&
+          Array.isArray(item.options) &&
+          item.options.every(
+            (option: unknown) =>
+              isRecord(option) && typeof option.value === 'string' && isOptionalText(option.title),
+          ),
+      ),
+  );
+
+const QUESTIONNAIRE_STATES: unknown[] = ['required', 'processing', 'submitted'];
+
+/** The whole response the screen renders: the questionnaire and the copy and limits around it. */
+const isQuestionnaireResponse = (result: unknown): result is WirexQuestionnaireForUser =>
+  isRecord(result) &&
+  isQuestionnaireShape(result.questionnaire) &&
+  QUESTIONNAIRE_STATES.includes(result.state) &&
+  (result.deadline === null || typeof result.deadline === 'string') &&
+  typeof result.title === 'string' &&
+  typeof result.body === 'string' &&
+  typeof result.dismissible === 'boolean' &&
+  typeof result.textMaxLength === 'number' &&
+  Number.isFinite(result.textMaxLength) &&
+  result.textMaxLength > 0;
+
+/** The questionnaire for this user, or null when they are not asked (404). */
+export const getWirexQuestionnaire = async (): Promise<WirexQuestionnaireForUser | null> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/cards/wirex-questionnaire`,
+    {
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+    },
+  );
+
+  if (response.status === 404) return null;
+
+  if (!response.ok) throw await toApiError(response, 'Could not load the questions.');
+
+  const result: unknown = await response.json();
+  // Network data is untrusted: a malformed response fails the query, not the render.
+  if (!isQuestionnaireResponse(result)) {
+    throw new Error('Could not load the questions.');
+  }
+  return result;
+};
+
+/** Send the answers. `submitted`: Wirex has them; `processing`: they are on their way. */
+export const submitWirexQuestionnaire = async (body: {
+  questionnaireId: string;
+  answers: WirexQuestionnaireAnswers;
+}): Promise<{ state: 'submitted' | 'processing' }> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/cards/wirex-questionnaire`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        'Content-Type': 'application/json',
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      body: JSON.stringify(body),
+    },
+  );
+
+  if (!response.ok) {
+    const details = await response
+      .clone()
+      .json()
+      .catch(() => null);
+    const base = await toApiError(response, 'Could not send your answers.');
+    const answerErrors: WirexQuestionnaireAnswerError[] = Array.isArray(details?.errors)
+      ? details.errors.filter(
+          (entry: Partial<WirexQuestionnaireAnswerError> | null) =>
+            typeof entry?.sectionId === 'string' &&
+            typeof entry.itemId === 'string' &&
+            typeof entry.message === 'string',
+        )
+      : [];
+    throw new WirexQuestionnaireError(base, answerErrors);
+  }
+
+  return response.json();
+};
+
 export const getCardStatus = async (): Promise<CardStatusResponse | null> => {
   const jwt = getJWTToken();
 
@@ -2258,6 +2429,122 @@ export const getTransfiCashoutOrder = async (
   return response.json();
 };
 
+// -----------------------------------------------------------------------------
+// Scan to Pay (TransFi QR payouts). Same error contract as cash-out:
+// `{ code, message, action }`, read into a TransfiError.
+// -----------------------------------------------------------------------------
+
+const QR_PAY_BASE = () => `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/transfi/qr-pay`;
+
+/**
+ * Currencies open, the chains the USDC can come from, and how long a quote
+ * lasts. A body without those is refused like a failed request.
+ */
+export const getQrPayConfig = async (): Promise<QrPayConfig> => {
+  const response = await fetch(`${QR_PAY_BASE()}/config`, {
+    credentials: 'include',
+    headers: transfiHeaders(),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  const config = readQrPayConfig(await response.json().catch(() => undefined));
+  if (!config) {
+    throw new TransfiError(
+      TRANSFI_ERROR_CODE.UNKNOWN,
+      'retry',
+      'Scan to Pay isn’t available right now. Try again in a moment.',
+      0,
+    );
+  }
+  return config;
+};
+
+/**
+ * Read a scanned code: its rail, merchant, and amount if it fixes one. A POST,
+ * so the raw code never lands in a URL. `currency` is only a hint for a code
+ * that isn't EMVCo (TransFi's `sandbox_qr_…` codes).
+ */
+export const decodeQrPayCode = async (
+  qrCode: string,
+  currency?: string,
+): Promise<QrPayDecodeResult> => {
+  const response = await fetch(`${QR_PAY_BASE()}/decode`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+    body: JSON.stringify(currency ? { qrCode, currency } : { qrCode }),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Price a decoded code. `localAmount` is required for a static code only. */
+export const getQrPayQuote = async (
+  decodeId: string,
+  localAmount?: string,
+  signal?: AbortSignal,
+): Promise<QrPayQuote> => {
+  const response = await fetch(`${QR_PAY_BASE()}/quote`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+    body: JSON.stringify(localAmount ? { decodeId, localAmount } : { decodeId }),
+    signal,
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/**
+ * Open a payment from a live quote; resolves with where to send exactly how
+ * much USDC. The same `idempotencyKey` returns the same payment, so a retried
+ * press never opens a second one.
+ */
+export const createQrPayment = async (
+  body: { quoteId: string; chainId: number; tokenSymbol: string },
+  idempotencyKey: string,
+): Promise<QrPayPayment> => {
+  const response = await fetch(`${QR_PAY_BASE()}/payments`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+      ...transfiHeaders(),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Report the on-chain hash of the USDC transfer that funds a payment. */
+export const submitQrPayFunding = async (
+  paymentId: string,
+  txHash: string,
+): Promise<QrPayPayment> => {
+  const response = await fetch(
+    `${QR_PAY_BASE()}/payments/${encodeURIComponent(paymentId)}/funding`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+      body: JSON.stringify({ txHash }),
+    },
+  );
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Poll a payment. */
+export const getQrPayment = async (paymentId: string): Promise<QrPayPayment> => {
+  const response = await fetch(`${QR_PAY_BASE()}/payments/${encodeURIComponent(paymentId)}`, {
+    credentials: 'include',
+    headers: transfiHeaders(),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
 /** Rain MPP: wallet eligibility, or null when there is no card to provision. */
 export const getWalletEligibility = async (): Promise<WalletEligibilityResponse | null> => {
   const jwt = getJWTToken();
@@ -2490,24 +2777,6 @@ export const logRegionInterest = async (payload: RegionInterestPayload): Promise
   }
 };
 
-export const getSubOrgIdByUsername = async (username: string) => {
-  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/sub-org-id`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getPlatformHeaders(),
-      ...(await getBotProtectionHeaders()),
-    },
-    credentials: 'include',
-    body: JSON.stringify({
-      filterType: 'USERNAME',
-      filterValue: username,
-    }),
-  });
-  if (!response.ok) throw response;
-  return response.json();
-};
-
 export const fetchPoints = async (): Promise<Points> => {
   const jwt = getJWTToken();
 
@@ -2526,6 +2795,34 @@ export const fetchPoints = async (): Promise<Points> => {
 
   if (!response.ok) throw response;
   return response.json();
+};
+
+/**
+ * How points are earned for the signed-in user: the season (if any), its rates,
+ * the Season 1 rates that apply until it starts, and the user's own multiplier,
+ * bonuses and season points. A backend without points seasons answers 404, so
+ * callers treat any failure as "no season info", never as a blocker.
+ */
+export const fetchPointsProgram = async (): Promise<PointsProgramView> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_REWARDS_API_BASE_URL}/rewards/v1/points/program`,
+    {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+  // Checked before use: a malformed reply fails the query, and callers fall
+  // back to the Season 1 copy instead of throwing while they render.
+  return parsePointsProgramView(await response.json());
 };
 
 export const fetchReferralSummary = async (): Promise<ReferralSummary> => {

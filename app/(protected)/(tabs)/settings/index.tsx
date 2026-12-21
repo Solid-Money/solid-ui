@@ -7,6 +7,7 @@ import PageLayout from '@/components/PageLayout';
 import ProfileAvatar from '@/components/Profile/ProfileAvatar';
 import ProfileHubIcon from '@/components/Profile/ProfileHubIcon';
 import { ProfileRow, ProfileRowGroup, ProfileSectionLabel } from '@/components/Profile/ProfileRow';
+import CashbackAssetIcon from '@/components/Rewards/CashbackAsset/CashbackAssetIcon';
 import TierMembershipSheet from '@/components/Rewards/NewRewards/TierMembershipSheet';
 import TrustpilotReviewCard from '@/components/Trustpilot/TrustpilotReviewCard';
 import { BackButton } from '@/components/ui/back-button';
@@ -15,6 +16,7 @@ import { path } from '@/constants/path';
 import { getTierDisplayName } from '@/constants/rewards';
 import { SOCIAL_LINKS, type SocialLink } from '@/constants/social';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { useCashbackAsset } from '@/hooks/useCashbackAsset';
 import useNotificationPermissionStatus from '@/hooks/useNotificationPermissionStatus';
 import { useReferralSummary, useRewardsUserData } from '@/hooks/useRewards';
 import { useTotp } from '@/hooks/useTotp';
@@ -60,6 +62,8 @@ export default function Settings() {
   const { data: referralSummary } = useReferralSummary();
   const { isVerified: isTotpOn, isLoading: isTotpLoading, refetch: refetchTotp } = useTotp();
   const { status: notificationStatus } = useNotificationPermissionStatus();
+  // Only for users the server gives the picker to (tagged team members while staged).
+  const { state: cashbackAsset } = useCashbackAsset();
 
   // Setting up 2FA happens a screen away, so "Add 2FA" is re-checked on the way back.
   useFocusEffect(
@@ -124,6 +128,21 @@ export default function Settings() {
             title={referrerUsd ? `Refer & earn ${formatWholeDollars(referrerUsd)}` : 'Refer & earn'}
             onPress={() => router.push(path.REFERRAL_PROGRAM)}
           />
+          {cashbackAsset ? (
+            <ProfileRow
+              variant="hub"
+              icon={<CashbackAssetIcon asset={cashbackAsset.current.asset} size={36} bare />}
+              title={cashbackAsset.copy.settingsRowTitle}
+              value={cashbackAsset.current.label}
+              onPress={() => {
+                track(TRACKING_EVENTS.CASHBACK_ASSET_ENTRY_PRESSED, {
+                  entry: 'settings',
+                  current: cashbackAsset.current.asset,
+                });
+                router.push(path.SETTINGS_CASHBACK_ASSET);
+              }}
+            />
+          ) : null}
         </ProfileRowGroup>
 
         <ProfileRowGroup variant="hub">

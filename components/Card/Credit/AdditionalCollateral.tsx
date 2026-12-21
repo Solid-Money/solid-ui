@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import CardAssetAddButton, { getCardAssetVault } from '@/components/Card/CardAssetAddButton';
 import { collateralDiscoveryKey } from '@/components/Card/Credit/collateralDiscovery';
 import {
   assetName,
@@ -10,67 +11,21 @@ import {
 } from '@/components/Card/Credit/creditUi';
 import { CreditCollateralMark, CreditGlyph } from '@/components/Card/Credit/loanSafetyUi';
 import { formatLtv } from '@/components/Card/NewCardDetails/SpendMode/useCreditModeFigures';
-import { getWalletDepositRow } from '@/components/DepositOption/WalletDepositAddress/constants';
 import { useWalletDepositViewer } from '@/components/DepositOption/WalletDepositAddress/useWalletDepositViewer';
 import { Text } from '@/components/ui/text';
-import { DEPOSIT_MODAL } from '@/constants/modals';
-import { WALLET_DEPOSIT_TOKENS } from '@/constants/walletDepositTokens';
 import { useBaseCollateralCatalog } from '@/hooks/useCardCreditPositions';
 import { useEuroSpendEnablement } from '@/hooks/useEuroSpendEnablement';
-import { useOpenDepositFlow } from '@/hooks/useOpenDepositFlow';
-import { useVaultDepositEntry } from '@/hooks/useVaultDepositEntry';
 import { showErrorToast } from '@/lib/errors';
 import {
   collateralAssetKeyOf,
   DEFAULT_COLLATERAL_ORDER,
   sortByCollateralOrder,
 } from '@/lib/utils/collateralOrder';
-import { LIVE_VAULTS } from '@/lib/vaults';
-import { useDepositStore } from '@/store/useDepositStore';
 
 import type { BaseCollateralPreview, CollateralCatalogAsset } from '@/hooks/useCardCreditPositions';
-import type { VaultType } from '@/lib/types';
 
 const PREVIEW_COUNT = 3;
 const DEPOSIT_SOURCE = 'credit_collateral';
-
-const AddButton = ({ name, onPress }: { name: string; onPress: () => void }) => (
-  <Pressable
-    accessibilityLabel={`Add ${name}`}
-    accessibilityRole="button"
-    className="shrink-0 rounded-full bg-white/10 px-4 py-[7px] active:opacity-70"
-    hitSlop={4}
-    onPress={onPress}
-  >
-    <Text className="text-[14px] font-semibold text-white">Add</Text>
-  </Pressable>
-);
-
-const AddYield = ({ name, vaultType }: { name: string; vaultType: VaultType }) => {
-  const { modal, onBeforeOpen } = useVaultDepositEntry(vaultType);
-  const openDepositFlow = useOpenDepositFlow();
-
-  return (
-    <AddButton
-      name={name}
-      onPress={() => {
-        onBeforeOpen();
-        openDepositFlow({
-          modal,
-          source: DEPOSIT_SOURCE,
-          buttonText: `Add ${name}`,
-          preserveSelectedVault: true,
-        });
-      }}
-    />
-  );
-};
-
-const openCryptoDeposit = ({ chainId, symbol }: CollateralCatalogAsset) => {
-  const { setModal, setWalletDeposit } = useDepositStore.getState();
-  setWalletDeposit({ chainId, symbol, coin: undefined, isChangingToken: false, toSafe: true });
-  setModal(DEPOSIT_MODAL.OPEN_PUBLIC_ADDRESS);
-};
 
 const EnableBaseCollateral = () => {
   const base = useEuroSpendEnablement();
@@ -165,22 +120,8 @@ export const AdditionalCollateral = ({
           </View>
         ) : null}
         {visible.map(({ asset, isPreview }, index) => {
-          const address = asset.token.toLowerCase();
-          const vault = LIVE_VAULTS.find(candidate =>
-            candidate.vaults.some(
-              share => share.chainId === asset.chainId && share.address.toLowerCase() === address,
-            ),
-          );
+          const vault = getCardAssetVault(asset);
           const name = vault?.vaultName ?? assetName(asset);
-          const canDepositToken =
-            !isPreview &&
-            !vault &&
-            WALLET_DEPOSIT_TOKENS.some(
-              token =>
-                token.symbol === asset.symbol &&
-                token.contracts[asset.chainId]?.toLowerCase() === address,
-            ) &&
-            getWalletDepositRow(asset.chainId, asset.symbol, viewer).kind === 'own';
           return (
             <Fragment key={collateralDiscoveryKey(asset)}>
               {index > 0 ? <View style={styles.divider} /> : null}
@@ -195,10 +136,13 @@ export const AdditionalCollateral = ({
                     {vault ? ' · keeps earning' : ''}
                   </Text>
                 </View>
-                {!isPreview && vault ? (
-                  <AddYield name={name} vaultType={vault.type} />
-                ) : canDepositToken ? (
-                  <AddButton name={name} onPress={() => openCryptoDeposit(asset)} />
+                {!isPreview ? (
+                  <CardAssetAddButton
+                    asset={asset}
+                    name={name}
+                    source={DEPOSIT_SOURCE}
+                    viewer={viewer}
+                  />
                 ) : null}
               </View>
             </Fragment>

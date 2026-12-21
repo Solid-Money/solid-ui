@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import PageLayout from '@/components/PageLayout';
 import PointsTitle from '@/components/Points/PointsTitle';
 import ReferralProgramBanner from '@/components/Points/ReferralProgramBanner';
+import { pointsLabel, topSavingsRate } from '@/components/Rewards/NewRewards/pointsProgram';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
@@ -13,23 +14,42 @@ import { useCountdownTimer } from '@/hooks/useCountdownTimer';
 import { useDimension } from '@/hooks/useDimension';
 import { useHoldingFundsPointsMultiplier } from '@/hooks/useHoldingFundsPointsMultiplier';
 import { usePoints } from '@/hooks/usePoints';
+import { usePointsProgram } from '@/hooks/useRewards';
 import { getAsset } from '@/lib/assets';
+import { depositPoints } from '@/lib/rewardsPoints';
 import { RewardsType } from '@/lib/types';
 import { formatNumber } from '@/lib/utils';
 
 export default function Points() {
   const { points, isLoading: isPointsLoading } = usePoints();
   const { multiplier } = useHoldingFundsPointsMultiplier();
+  const { data: program } = usePointsProgram();
   const { isScreenMedium } = useDimension();
   const countdownTime = useCountdownTimer(points.nextRewardTime);
 
   const referrer = points.userRefferer;
 
-  const depositRewards = points.userRewardsSummary.rewardsByType.find(
-    r => r.type === RewardsType.DEPOSIT,
-  );
+  // Season 1 pays balances by the hour; a live season pays them by the day,
+  // each vault at its own rate, so the best of those is quoted. A live season
+  // never falls back to Season 1's rate: with no savings rate, savings earn
+  // nothing and the offer is left out.
+  const isLive = Boolean(program?.live);
+  const seasonRate = program?.live ? topSavingsRate(program.rates.balances) : 0;
+  const hourlyRate = isLive ? 0 : program ? program.legacy.holdingPerUsdPerHour : multiplier;
+  const holdingRate = (isLive ? seasonRate : hourlyRate) || undefined;
+  // Known rates that pay nothing leave the offer out, Season 1's as well as a
+  // live season's. With no points program (an older backend) the offer stays,
+  // on the multiplier's wording.
+  const showSavingsOffer = isLive ? seasonRate > 0 : program ? (hourlyRate ?? 0) > 0 : true;
+  const holdingRateLabel = isLive
+    ? `Earn up to ${pointsLabel(seasonRate)} per $1 a day`
+    : hourlyRate
+      ? `Earn ${pointsLabel(hourlyRate)} per $1 per hour`
+      : 'Earn points on every $1 you deposit';
 
-  const depositPoints = depositRewards?.totalPoints || 0;
+  // Balance awards — Season 1's hourly ones, a season's daily ones — and the
+  // corrections that made up any of them that paid short.
+  const fromDeposits = depositPoints(points.userRewardsSummary.rewardsByType);
 
   const pageHeader = (
     <View className="mx-auto w-full max-w-7xl px-4 pb-[10px] pt-4 md:pb-9 md:pt-12">
@@ -82,10 +102,10 @@ export default function Points() {
               <View className="flex-col gap-4">
                 <View className="flex-col gap-6 md:flex-row md:gap-28">
                   <View className="gap-1">
-                    <Text className="text-rewards/70 md:text-lg">From deposits</Text>
+                    <Text className="text-rewards/70 md:text-lg">From balances</Text>
                     <View className="flex-row items-center">
                       <Text className="native:leading-[1.2] text-4xl font-semibold text-rewards md:text-4.5xl">
-                        {formatNumber(depositPoints, 0, 0)}
+                        {formatNumber(fromDeposits, 0, 0)}
                       </Text>
                     </View>
                   </View>
@@ -144,39 +164,39 @@ export default function Points() {
         </LinearGradient>
 
         <View className="min-h-44 gap-6 md:flex-row">
-          <View className="h-full w-full flex-1 flex-col justify-between rounded-twice bg-card p-6">
-            <View className="flex-row items-center gap-2">
-              <LinearGradient
-                colors={['rgba(165, 84, 234, 0.25)', 'rgba(165, 84, 234, 0.17)']}
-                start={{ x: 0.1965, y: 0 }}
-                end={{ x: 0.7962, y: 1 }}
-                className="flex h-[70px] w-[70px] items-center justify-center rounded-full md:h-[90px] md:w-[90px]"
+          {showSavingsOffer ? (
+            <View className="h-full w-full flex-1 flex-col justify-between rounded-twice bg-card p-6">
+              <View className="flex-row items-center gap-2">
+                <LinearGradient
+                  colors={['rgba(165, 84, 234, 0.25)', 'rgba(165, 84, 234, 0.17)']}
+                  start={{ x: 0.1965, y: 0 }}
+                  end={{ x: 0.7962, y: 1 }}
+                  className="flex h-[70px] w-[70px] items-center justify-center rounded-full md:h-[90px] md:w-[90px]"
+                >
+                  <Text className="text-xl font-semibold text-[#C693E5] md:text-2xl">
+                    {holdingRate ? `${formatNumber(holdingRate, 2, 0)}X` : ''}
+                  </Text>
+                </LinearGradient>
+                <View className="ml-2 flex-1 flex-col md:ml-5">
+                  <Text className="text-xl font-semibold md:text-2xl">
+                    Deposit and earn points automatically
+                  </Text>
+                  <Text className="text-base text-white/70 md:text-lg">{holdingRateLabel}</Text>
+                </View>
+              </View>
+              <Button
+                variant="secondary"
+                className="mt-7 h-10 rounded-xl border-0 bg-[#303030] px-6 md:h-12"
+                onPress={() => {
+                  router.push(path.SAVINGS);
+                }}
               >
-                <Text className="text-xl font-semibold text-[#C693E5] md:text-2xl">
-                  {multiplier}X
-                </Text>
-              </LinearGradient>
-              <View className="ml-2 flex-1 flex-col md:ml-5">
-                <Text className="text-xl font-semibold md:text-2xl">
-                  Deposit and earn points automatically
-                </Text>
-                <Text className="text-base text-white/70 md:text-lg">
-                  Earn {multiplier} points per $1 per hour
-                </Text>
-              </View>
+                <View className="flex-row items-center gap-4">
+                  <Text className="font-bold">Start earning</Text>
+                </View>
+              </Button>
             </View>
-            <Button
-              variant="secondary"
-              className="mt-7 h-10 rounded-xl border-0 bg-[#303030] px-6 md:h-12"
-              onPress={() => {
-                router.push(path.SAVINGS);
-              }}
-            >
-              <View className="flex-row items-center gap-4">
-                <Text className="font-bold">Start earning</Text>
-              </View>
-            </Button>
-          </View>
+          ) : null}
           {/* Referral program banner (opens the referral popup), shown to all
               users as part of the referral program launch. */}
           <ReferralProgramBanner />

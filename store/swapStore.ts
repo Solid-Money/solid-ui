@@ -27,7 +27,13 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 
 import { SWAP_MODAL } from '@/constants/modals';
-import { isLifiRoute, SolidBridgeRoute, solidBridgeRoute } from '@/constants/swapChains';
+import {
+  isLifiRoute,
+  SolidBridgeRoute,
+  solidBridgeRoute,
+  YieldBridgeRoute,
+  yieldBridgeRoute,
+} from '@/constants/swapChains';
 import { soUSDC_TOKEN, USDC_STARGATE_TOKEN } from '@/constants/tokens';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useReadAlgebraPoolGlobalState, useReadAlgebraPoolTickSpacing } from '@/generated/wagmi';
@@ -96,6 +102,7 @@ export type SwapEntryPoint =
   | 'savings'
   | 'dashboard'
   | 'card_fund'
+  | 'card_assets'
   | 'not_enough_to_pay'
   /** "Add funds" on the AI API screen: anything held in Solid, into USDC on Base. */
   | 'ai_api'
@@ -125,6 +132,11 @@ export interface SwapReceipt {
     /** Decimals of the coin sent, which the send's amounts are in. */
     sentDecimals: number;
   };
+  /**
+   * Set when a yield share moved over its vault's LayerZero teller
+   * (`yieldBridgeRoute`), followed on LayerZero Scan by `transactionHash`.
+   */
+  layerzero?: true;
 }
 
 export interface OpenSwapOptions {
@@ -242,7 +254,8 @@ export const useSwapState = create<SwapState>((set, get) => ({
         lastFocusedField: SwapField.INPUT,
         typedValue: amount ?? '',
         previousModal: get().currentModal,
-        currentModal: SWAP_MODAL.OPEN_FORM,
+        currentModal:
+          entryPoint === 'card_assets' ? SWAP_MODAL.OPEN_MOVE_TO_BASE : SWAP_MODAL.OPEN_FORM,
       });
       const state = get();
       track(TRACKING_EVENTS.SWAP_MODAL_VIEWED, {
@@ -297,6 +310,23 @@ export function useSolidBridgeRoute(): SolidBridgeRoute | undefined {
     () =>
       input.currencyId && output.currencyId
         ? solidBridgeRoute(
+            { chainId: input.chainId, address: input.currencyId },
+            { chainId: output.chainId, address: output.currencyId },
+          )
+        : undefined,
+    [input.chainId, input.currencyId, output.chainId, output.currencyId],
+  );
+}
+
+/** The move over a vault's teller the pair takes, if it takes one: a yield share between Fuse and Base. */
+export function useYieldBridgeRoute(): YieldBridgeRoute | undefined {
+  const { input, output } = useSwapState(
+    useShallow(state => ({ input: state[SwapField.INPUT], output: state[SwapField.OUTPUT] })),
+  );
+  return useMemo(
+    () =>
+      input.currencyId && output.currencyId
+        ? yieldBridgeRoute(
             { chainId: input.chainId, address: input.currencyId },
             { chainId: output.chainId, address: output.currencyId },
           )

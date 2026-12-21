@@ -185,7 +185,7 @@ const CashbackDetailsCard = memo(function CashbackDetailsCard({
   const toggle = useCallback(() => setIsExpanded(expanded => !expanded), []);
   const openBenefits = useCallback(() => router.push(path.REWARDS_BENEFITS), []);
 
-  const { isIneligible, footer, timing, tierLabel, rateLabel, band } = breakdown;
+  const { isIneligible, footer, timing, tierLabel, rateLabel, band, purchaseLimit } = breakdown;
   const hasDetails = !isIneligible && !!(band || tierLabel || timing || footer);
   const amountTone = isIneligible ? 'text-white/50' : 'text-brand';
 
@@ -260,6 +260,16 @@ const CashbackDetailsCard = memo(function CashbackDetailsCard({
           }
         />
       )}
+
+      {/* Always shown: it is what explains a small cashback on a large
+          purchase, before anyone thinks to open the details. */}
+      {!isIneligible && purchaseLimit ? (
+        <DetailRow
+          label="Earned on"
+          value={<Text className={VALUE}>{purchaseLimit.valueLabel}</Text>}
+          note={purchaseLimit.note}
+        />
+      ) : null}
 
       {hasDetails && isExpanded && (
         <>

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Address, type Chain, encodeFunctionData } from 'viem';
 import { base } from 'viem/chains';
 
+import { fundingShortfall } from '@/components/AiApi/aiApiPage';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import useUser from '@/hooks/useUser';
 import { Safe_ABI } from '@/lib/abis/Safe';
@@ -12,6 +13,7 @@ import {
   confirmAiApiBilling,
   createAiApiKey,
   deleteAiApiKey,
+  fetchAiApiFirstRequest,
   fetchAiApiOverview,
   retryAiApiBilling,
   updateAiApiKey,
@@ -72,7 +74,10 @@ export const isAiApiWaitingForFunds = (overview: AiApiOverview | undefined): boo
     (!!overview.account?.paused && overview.account.pausedReason === 'wallet_empty'));
 
 /** The AI API dashboard: keys, this month's spend and cashback, billing state. */
-export const useAiApiOverview = ({ enabled = true }: { enabled?: boolean } = {}) => {
+export const useAiApiOverview = ({
+  enabled = true,
+  waitingForDeposit = false,
+}: { enabled?: boolean; waitingForDeposit?: boolean } = {}) => {
   const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
   return useQuery<AiApiOverview>({
     queryKey: aiApiQueryKey(userId),
@@ -80,7 +85,33 @@ export const useAiApiOverview = ({ enabled = true }: { enabled?: boolean } = {})
     enabled: enabled && !!userId,
     staleTime: 30 * 1000,
     refetchInterval: query =>
-      isAiApiWaitingForFunds(query.state.data) ? AI_API_FUNDS_POLL_MS : false,
+      isAiApiWaitingForFunds(query.state.data) ||
+      (waitingForDeposit &&
+        query.state.data &&
+        (fundingShortfall(query.state.data.billing, query.state.data.walletMinimumUsd) ?? 1) > 0)
+        ? AI_API_FUNDS_POLL_MS
+        : false,
+  });
+};
+
+/** Only poll the newly issued key. A dashboard refresh would also read the chain. */
+export const useAiApiFirstRequest = (keyId: string | null, owner: string | null) => {
+  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: ['ai-api-first-request', userId, keyId],
+    enabled: !!keyId && !!owner && owner === userId,
+    queryFn: async () => {
+      if (!keyId || owner !== selectedUserId()) throw new Error('Your account changed.');
+      const result = await withRefreshToken(asSelectedAccount(() => fetchAiApiFirstRequest(keyId)));
+      if (result.firstRequest)
+        void queryClient.invalidateQueries({ queryKey: aiApiQueryKey(userId) });
+      return result;
+    },
+    refetchInterval: query =>
+      query.state.data?.firstRequest ? false : query.state.status === 'error' ? 30000 : 5000,
+    retry: false,
+    gcTime: 0,
   });
 };
 
@@ -249,6 +280,7 @@ export const useCreateAiApiKey = () => {
   const { allow, isAllowing } = useAllowAiApiCharges();
 
   const mutation = useMutation({
+    gcTime: 0,
     mutationFn: async (input: {
       name: string;
       monthlyLimitUsd: number;

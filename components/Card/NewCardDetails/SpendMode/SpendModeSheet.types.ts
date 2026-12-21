@@ -1,3 +1,4 @@
+import type { CardAssetsMode } from '@/components/Card/CardAssets/cardAssetLists';
 import type { SpendMode } from '@/components/Card/NewCardDetails/SpendMode/spendModes';
 
 export interface SpendModeSheetProps {
@@ -18,6 +19,5 @@ export interface SpendModeSheetProps {
   onViewCreditDetails: () => void;
   /** Opens the add-funds flow from the balance panel. */
   onAddFunds?: () => void;
-  /** Opens the Spend order screen from "Edit order" on the Cash panel. */
-  onEditOrder?: () => void;
+  onViewCardAssets: (mode: CardAssetsMode) => void;
 }

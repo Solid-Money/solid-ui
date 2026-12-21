@@ -37,6 +37,7 @@ import { injectSpeedInsights } from '@vercel/speed-insights';
 import { WagmiProvider } from 'wagmi';
 
 import DeferredModalProviders from '@/components/DeferredModalProviders';
+import { DeviceCheckHost } from '@/components/DeviceCheckHost';
 import AppErrorBoundary from '@/components/ErrorBoundary';
 import Intercom from '@/components/Intercom/index';
 import { LazyThirdwebProvider } from '@/components/LazyThirdwebProvider';
@@ -57,6 +58,7 @@ import { useTrackingTransparency } from '@/hooks/useTrackingTransparency';
 import { useTrackUserPlatform } from '@/hooks/useTrackUserPlatform';
 import { useWhatsNew } from '@/hooks/useWhatsNew';
 import { initAnalytics, track, trackScreen } from '@/lib/analytics';
+import { startBotProtection } from '@/lib/botProtection';
 import {
   EXPO_PUBLIC_ENVIRONMENT,
   EXPO_PUBLIC_SENTRY_DSN,
@@ -240,6 +242,27 @@ function WhatsNewWrapper() {
   );
 }
 
+function WhatsNewRouteGate() {
+  const { notificationPermission } = useGlobalSearchParams();
+  return notificationPermission === 'open' ? null : <WhatsNewWrapper />;
+}
+
+function RouteTracking({ analyticsReady }: { analyticsReady: boolean }) {
+  const pathname = usePathname();
+  const params = useGlobalSearchParams();
+
+  useEffect(() => {
+    // Wait for the analytics SDK so the first page view has the configured endpoint.
+    if (analyticsReady) trackScreen(pathname, params);
+  }, [pathname, params, analyticsReady]);
+
+  useEffect(() => {
+    setCurrentScreen(pathname);
+  }, [pathname]);
+
+  return null;
+}
+
 // On native, React Query's focus and online managers have no default wiring:
 // `refetchOnWindowFocus` listens to `visibilitychange` (web-only) and
 // `refetchOnReconnect` has no transport to detect connectivity. Without this
@@ -290,6 +313,10 @@ installHomeLoadTiming(queryClient);
 // Start renewing an expired session now, while the bundle finishes loading, so
 // the first requests go out with a valid token instead of failing with 401.
 void ensureFreshAccessToken();
+
+// Start App Check now (native only; no token is fetched), so its App Attest /
+// Play Integrity provider is in place before sign-up or recovery asks for one.
+startBotProtection();
 
 function RootLayout() {
   const [appIsReady, setAppIsReady] = useState(false);
@@ -368,9 +395,6 @@ function RootLayout() {
       }).catch(e => console.warn('Error loading secondary fonts:', e));
     }
   }, [criticalFontsLoaded]);
-  const pathname = usePathname();
-  const params = useGlobalSearchParams();
-
   useEffect(() => {
     // Only run on Web and only in production
     if (Platform.OS === 'web' && isProduction) {
@@ -427,36 +451,13 @@ function RootLayout() {
     }
   }, [splashScreenHidden]);
 
-  // Track screen views on all platforms (web, iOS, Android)
-  // trackScreen() handles platform-specific routing internally:
-  // - Amplitude: tracks on all platforms
-  // - Firebase: tracks on web only
-  useEffect(() => {
-    // Wait until analytics is initialized before tracking screen views. On
-    // web the SDK has no proxy/serverUrl configured until init() runs, so an
-    // early Page Viewed would be queued and flushed to the wrong endpoint (or
-    // lost). Gating on analyticsReady also re-fires this effect once init
-    // completes, capturing the landing screen with full attribution context.
-    if (!analyticsReady) return;
-    trackScreen(pathname, params);
-  }, [pathname, params, analyticsReady]);
-
-  // Error reports carry the screen the user was on.
-  useEffect(() => {
-    setCurrentScreen(pathname);
-  }, [pathname]);
-
   useEffect(() => {
     if (fontError) {
       console.error('Error loading fonts:', fontError);
     }
   }, [fontError]);
 
-  if (!appIsReady || !criticalFontsLoaded) {
-    return null;
-  }
-
-  return (
+  const app = appIsReady && criticalFontsLoaded && (
     <SafeAreaProvider style={{ flex: 1 }}>
       {Platform.OS === 'android' && (
         <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
@@ -545,6 +546,10 @@ function RootLayout() {
                             animation: 'none',
                           }}
                         />
+                        <Stack.Screen
+                          name="ai"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
                         {/* The public invite page an invite link opens. */}
                         <Stack.Screen
                           name="invite/[code]"
@@ -556,9 +561,7 @@ function RootLayout() {
                       </Stack>
                       <PortalHost />
                       <DeferredModalProviders />
-                      {hasSelectedUser && params.notificationPermission !== 'open' && (
-                        <WhatsNewWrapper />
-                      )}
+                      {hasSelectedUser && <WhatsNewRouteGate />}
                       {hasSelectedUser && Platform.OS !== 'web' && (
                         <>
                           <CashbackStoreReviewTrigger />
@@ -567,6 +570,7 @@ function RootLayout() {
                       )}
                     </BottomSheetModalProvider>
                     {Platform.OS !== 'web' && <OtaUpdateGate />}
+                    {Platform.OS !== 'web' && <DeviceCheckHost />}
                   </GestureHandlerRootView>
                 </Intercom>
               </ApolloProvider>
@@ -576,6 +580,13 @@ function RootLayout() {
         <AppToast />
       </TurnkeyProvider>
     </SafeAreaProvider>
+  );
+
+  return (
+    <>
+      <RouteTracking analyticsReady={analyticsReady} />
+      {app}
+    </>
   );
 }
 

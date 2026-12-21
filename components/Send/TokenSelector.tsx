@@ -4,21 +4,21 @@ import { formatUnits } from 'viem';
 import { fuse } from 'viem/chains';
 import { useShallow } from 'zustand/react/shallow';
 
-import RenderTokenIcon from '@/components/RenderTokenIcon';
+import SendTokenIcon from '@/components/Send/SendTokenIcon';
 import { Text } from '@/components/ui/text';
 import { getBridgeChain } from '@/constants/bridge';
 import { SEND_MODAL } from '@/constants/modals';
 import { isSameCoin } from '@/hooks/useCoinBreakdown';
 import { useCrossChainSendConfig } from '@/hooks/useCrossChainSendConfig';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
-import getTokenIcon from '@/lib/getTokenIcon';
 import { TokenBalance } from '@/lib/types';
 import { cn, formatNumber } from '@/lib/utils';
 import { getCrossChainSendToken, isCrossChainSendToken } from '@/lib/utils/cross-chain-send';
-import { getChain } from '@/lib/wagmi';
+import { sendNetworkName, sendTokenSubtitle, sendTokenSymbol } from '@/lib/utils/sendTokenDisplay';
 import { useSendStore } from '@/store/useSendStore';
 
 import ToInput from './ToInput';
+import { formatTokenFiatValue, tokenFiatRank, useSoEurPricingFor } from './tokenFiatValue';
 
 const TokenSelector: React.FC = () => {
   // Use useShallow for object selection to prevent unnecessary re-renders
@@ -61,8 +61,8 @@ const TokenSelector: React.FC = () => {
     isLoading,
   } = useWalletTokens();
 
-  // Combine and sort tokens by USD value (descending)
-  const allTokens = useMemo(() => {
+  // Every chain's tokens, narrowed to the bridge's in the cross-chain flow.
+  const eligibleTokens = useMemo(() => {
     const combined = [
       ...ethereumTokens,
       ...fuseTokens,
@@ -74,22 +74,13 @@ const TokenSelector: React.FC = () => {
     ];
     // In the bridge flow: the bridgeable Fuse stablecoins, plus the coin being
     // sent on its other chains, which leave the bridge for the regular send.
-    const eligible = isCrossChain
+    return isCrossChain
       ? combined.filter(
           t =>
             isCrossChainSendToken(t) ||
             (!!selectedToken && t.chainId !== fuse.id && isSameCoin(selectedToken, t)),
         )
       : combined;
-    return eligible.sort((a, b) => {
-      const balanceA = Number(formatUnits(BigInt(a.balance || '0'), a.contractDecimals));
-      const balanceUSD_A = balanceA * (a.quoteRate || 0);
-
-      const balanceB = Number(formatUnits(BigInt(b.balance || '0'), b.contractDecimals));
-      const balanceUSD_B = balanceB * (b.quoteRate || 0);
-
-      return balanceUSD_B - balanceUSD_A; // Descending order
-    });
   }, [
     ethereumTokens,
     fuseTokens,
@@ -101,6 +92,21 @@ const TokenSelector: React.FC = () => {
     isCrossChain,
     selectedToken,
   ]);
+
+  // soEURC has no USD quote; its row is valued in the main currency (see tokenFiatValue).
+  const soEurPricing = useSoEurPricingFor(eligibleTokens);
+
+  // Largest holding first, in dollars, soEURC included (see tokenFiatRank). Only
+  // orders the list.
+  const allTokens = useMemo(() => {
+    const value = (token: TokenBalance) =>
+      tokenFiatRank(
+        token,
+        Number(formatUnits(BigInt(token.balance || '0'), token.contractDecimals)),
+        soEurPricing,
+      );
+    return [...eligibleTokens].sort((a, b) => value(b) - value(a));
+  }, [eligibleTokens, soEurPricing]);
 
   const handleTokenSelect = useCallback(
     (token: TokenBalance) => {
@@ -173,7 +179,6 @@ const TokenSelector: React.FC = () => {
                 formatUnits(BigInt(token.balance) || 0n, token.contractDecimals),
               );
 
-              const balanceUSD = balance * (token.quoteRate || 0);
               const isSelected =
                 selectedToken?.contractAddress === token.contractAddress &&
                 selectedToken?.chainId === token.chainId;
@@ -187,26 +192,29 @@ const TokenSelector: React.FC = () => {
                   onPress={() => handleTokenSelect(token)}
                 >
                   <View className="flex-1 flex-row items-center gap-3">
-                    <RenderTokenIcon
-                      tokenIcon={getTokenIcon({
-                        logoUrl: token.logoUrl,
-                        tokenSymbol: token.contractTickerSymbol,
-                        size: 40,
-                      })}
-                      size={40}
-                    />
+                    <SendTokenIcon token={token} size={40} />
                     <View className="flex-1">
-                      <Text className="text-lg font-semibold">{token.contractTickerSymbol}</Text>
-                      <Text className="text-sm font-medium opacity-50">
-                        {token.contractTickerSymbol} on{' '}
-                        {getBridgeChain(token.chainId)?.name ?? getChain(token.chainId)?.name}
+                      <View className="flex-row flex-wrap items-center gap-2">
+                        <Text className="text-lg font-semibold">{sendTokenSymbol(token)}</Text>
+                        {/* The network as a chip, not grey small print: the same
+                            coin on two networks is two different choices. */}
+                        <View className="rounded-full bg-foreground/10 px-2 py-0.5">
+                          <Text className="text-xs font-semibold">
+                            {getBridgeChain(token.chainId)?.name ?? sendNetworkName(token.chainId)}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text className="text-sm font-medium opacity-50" numberOfLines={1}>
+                        {sendTokenSubtitle(token)}
                         {isCrossChain && !isCrossChainSendToken(token) ? ' · regular send' : ''}
                       </Text>
                     </View>
                   </View>
 
                   <View className="items-end">
-                    <Text className="text-lg font-semibold">${formatNumber(balanceUSD, 2)}</Text>
+                    <Text className="text-lg font-semibold">
+                      {formatTokenFiatValue(token, balance, soEurPricing)}
+                    </Text>
                     <Text className="text-sm font-medium opacity-50">
                       {formatNumber(balance, 2)}
                     </Text>

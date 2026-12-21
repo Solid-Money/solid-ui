@@ -91,4 +91,58 @@ describe('useBuyCryptoEntry', () => {
       'Cashing out to local currency isn’t available in Ukraine yet.',
     );
   });
+
+  describe('when the screen that pressed can close meanwhile', () => {
+    /** Press with `isActive`, closing the screen while the status check is out if `close`. */
+    const pressWhile = async (status: TransfiStatusResponse, close: boolean) => {
+      let answer: (value: TransfiStatusResponse) => void = () => undefined;
+      mockStatus.mockReturnValue(new Promise(resolve => (answer = resolve)));
+      const navigate = jest.fn();
+      let active = true;
+      const handles: (() => Promise<void>)[] = [];
+      const Probe = () => {
+        handles.push(
+          useBuyCryptoEntry(navigate, 'transfi_cashout', () => active).handleBuyCryptoPress,
+        );
+        return null;
+      };
+      let root: any;
+      await act(async () => {
+        root = create(<Probe />);
+      });
+      let pressed: Promise<void> | undefined;
+      act(() => {
+        pressed = handles[handles.length - 1]?.();
+      });
+      if (close) active = false;
+      await act(async () => {
+        answer(status);
+        await pressed;
+      });
+      await act(async () => {
+        root.unmount();
+      });
+      return navigate;
+    };
+
+    it('goes nowhere when the status comes back after it closed', async () => {
+      let navigate = await pressWhile({ status: 'ready' }, true);
+      expect(navigate).not.toHaveBeenCalled();
+
+      navigate = await pressWhile({ status: 'needs_kyc' }, true);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(mockRouteToKyc).not.toHaveBeenCalled();
+
+      await pressWhile({ status: 'can_share', unsupportedCountry: 'RU' }, true);
+      expect(useTransfiStore.getState().error).toBeNull();
+    });
+
+    it('carries on as usual while it is still open', async () => {
+      const navigate = await pressWhile({ status: 'ready' }, false);
+      expect(navigate).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_BUY_CRYPTO_AMOUNT);
+
+      await pressWhile({ status: 'needs_kyc' }, false);
+      expect(mockRouteToKyc).toHaveBeenCalled();
+    });
+  });
 });

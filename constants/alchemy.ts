@@ -1,7 +1,5 @@
 import { arbitrum, base, bsc, mainnet, optimism, polygon } from 'viem/chains';
 
-import { EXPO_PUBLIC_ALCHEMY_API_KEY } from '@/lib/config';
-
 /**
  * Alchemy is the primary on-chain data provider for these chains;
  * Blockscout is used as fallback on Alchemy failure. Fuse (122) is not
@@ -17,13 +15,17 @@ export const ALCHEMY_SUPPORTED_CHAIN_IDS: ReadonlySet<number> = new Set([
   optimism.id,
 ]);
 
+/**
+ * Keyless: each request is given the signed-in user's Alchemy JWT, or the
+ * fallback API key, as it leaves (see `lib/alchemyAuth.ts`).
+ */
 export const ALCHEMY_CHAIN_URLS: Record<number, string> = {
-  [mainnet.id]: `https://eth-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [base.id]: `https://base-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [polygon.id]: `https://polygon-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [arbitrum.id]: `https://arb-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [bsc.id]: `https://bnb-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
-  [optimism.id]: `https://opt-mainnet.g.alchemy.com/v2/${EXPO_PUBLIC_ALCHEMY_API_KEY}`,
+  [mainnet.id]: 'https://eth-mainnet.g.alchemy.com/v2',
+  [base.id]: 'https://base-mainnet.g.alchemy.com/v2',
+  [polygon.id]: 'https://polygon-mainnet.g.alchemy.com/v2',
+  [arbitrum.id]: 'https://arb-mainnet.g.alchemy.com/v2',
+  [bsc.id]: 'https://bnb-mainnet.g.alchemy.com/v2',
+  [optimism.id]: 'https://opt-mainnet.g.alchemy.com/v2',
 };
 
 export const isAlchemyChain = (chainId: number): boolean =>
@@ -56,7 +58,8 @@ export const BACKEND_PRICE_CHAIN_IDS: ReadonlySet<number> = new Set([
   bsc.id,
 ]);
 
-export const ALCHEMY_PRICES_URL = `https://api.g.alchemy.com/prices/v1/${EXPO_PUBLIC_ALCHEMY_API_KEY}/tokens`;
+/** Keyless, like `ALCHEMY_CHAIN_URLS`: `lib/alchemyAuth.ts` authorizes each request. */
+export const ALCHEMY_PRICES_URL = 'https://api.g.alchemy.com/prices/v1/tokens';
 
 /**
  * Symbols per `tokens/by-symbol` request, and addresses per `tokens/by-address`

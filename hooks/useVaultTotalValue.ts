@@ -16,12 +16,10 @@ export function useVaultTotalValue(vault: Vault) {
 
   return useQuery({
     queryKey: ['vaultTotalValue', vault.name, address, balance, exchangeRate],
-    queryFn: () => {
-      const rate = exchangeRate ?? 1;
-      const value = (balance ?? 0) * rate;
-      return Promise.resolve(value);
-    },
-    enabled: !!address && balance !== undefined,
+    // Waits for the rate: shares are never valued one-to-one, which undervalued soFUSE and
+    // soETH by their whole accrued yield.
+    queryFn: () => Promise.resolve((balance ?? 0) * (exchangeRate as number)),
+    enabled: !!address && balance !== undefined && exchangeRate !== undefined,
     staleTime: 30_000,
   });
 }

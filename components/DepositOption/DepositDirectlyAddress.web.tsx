@@ -9,6 +9,7 @@ import {
   SOUSD_ICON,
   useDepositDirectlyData,
 } from '@/components/DepositOption/DepositDirectlyAddress.shared';
+import MexcDepositWarning from '@/components/DepositOption/MexcDepositWarning';
 import NeedHelp from '@/components/NeedHelp';
 import ResponsiveDialog from '@/components/ResponsiveDialog';
 import TooltipPopover from '@/components/Tooltip';
@@ -156,7 +157,9 @@ const DepositDirectlyAddress = () => {
         </View>
       </View>
 
-      <View className="mt-2 w-full rounded-[20px] bg-card p-4 md:px-6 md:py-4">
+      <MexcDepositWarning className="mt-2" />
+
+      <View className="w-full rounded-[20px] bg-card p-4 md:px-6 md:py-4">
         <View className="flex flex-col gap-4">
           <View className="flex flex-row items-center justify-center">
             <Text className="text-center text-lg font-semibold tracking-wide text-foreground">

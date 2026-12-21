@@ -1,16 +1,13 @@
-import { Pressable, useWindowDimensions, View } from 'react-native';
-import { Image } from 'expo-image';
+import { useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { formatUnits, parseUnits } from 'viem';
 
 import { formatYieldAmount, openYieldProduct } from '@/components/Earn/yieldProducts';
-import { Text } from '@/components/ui/text';
 import { getVaultKey } from '@/constants/withdraw';
 import { useMaxAPY } from '@/hooks/useAnalytics';
 import { useSavingsVaults } from '@/hooks/useSavingsVaults';
 import { formatTokenAmount, portfolioAssetId } from '@/lib/portfolio';
 import { TokenBalance, Vault, VaultType } from '@/lib/types';
-import { cn } from '@/lib/utils';
 import { formatTokenUnits, sumTokenUnits, TokenUnits } from '@/lib/utils/tokenUnits';
 import { getVaultCurrencySymbol } from '@/lib/vaultCurrency';
 import {
@@ -19,6 +16,8 @@ import {
   getVaultDepositToken,
   LIVE_VAULTS,
 } from '@/lib/vaults';
+
+import EarnBanner from './EarnBanner';
 
 const EARN_BANNER_SYMBOLS = ['USDC', 'USDT', 'EURC', 'ETH'];
 const EARN_BANNER_VAULTS = LIVE_VAULTS.filter(vault =>
@@ -95,8 +94,6 @@ const EarnBannerRow = ({ vault, symbol, balance, balanceUsd }: EarnOffer) => {
   const vaultKey = getVaultKey(vault.vaultToken);
   const savings = vaults.find(holding => holding.key === vaultKey);
   const name = vault.vaultName;
-  const slim = width < SLIM_BANNER_BREAKPOINT;
-  const iconSize = slim ? 16 : 18;
   const apyText = Number.isFinite(maxAPY) && maxAPY > 0 ? maxAPY.toFixed(1) : '0.0';
   const apyTenths = parseUnits(apyText, 1);
   const apyLabel = apyTenths > 0n ? `${apyText}%` : undefined;
@@ -127,63 +124,14 @@ const EarnBannerRow = ({ vault, symbol, balance, balanceUsd }: EarnOffer) => {
   }
 
   return (
-    <Pressable
-      accessibilityRole="button"
+    <EarnBanner
+      rate={apyLabel}
+      subject={`${apyLabel ? 'a year ' : ''}on ${savings ? `this ${idleLabel}` : `your ${symbol}`}`}
+      subtitle={subtitle}
+      slim={width < SLIM_BANNER_BREAKPOINT}
       accessibilityHint={`Opens ${name}`}
       onPress={() => router.push(openYieldProduct(vault.type))}
-      className={cn(
-        'flex-row items-center px-3.5 py-3 active:opacity-80',
-        slim ? 'min-h-11 gap-2.5 rounded-[14px] bg-brand/10' : 'gap-3 rounded-2xl bg-brand/[0.08]',
-      )}
-    >
-      <View
-        className={cn(
-          'shrink-0 items-center justify-center',
-          !slim && 'h-9 w-9 rounded-full bg-[#263A22]',
-        )}
-      >
-        <Image
-          source={
-            slim
-              ? require('@/assets/images/coin-earn/trending-up-slim.svg')
-              : require('@/assets/images/coin-earn/trending-up.svg')
-          }
-          style={{ width: iconSize, height: iconSize }}
-          contentFit="contain"
-        />
-      </View>
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text
-          // Under 390pt the title is the only text, and it now carries an amount of any length.
-          numberOfLines={slim ? 1 : undefined}
-          adjustsFontSizeToFit={slim}
-          minimumFontScale={0.7}
-          className={
-            slim
-              ? 'text-[14px] font-medium leading-[19px] text-brand'
-              : 'text-[16px] font-semibold leading-[22px] text-white'
-          }
-        >
-          Earn{' '}
-          {apyLabel && !slim ? (
-            <Text className="font-semibold text-brand web:!align-baseline">{apyLabel}</Text>
-          ) : (
-            (apyLabel ?? 'yield')
-          )}
-          {`${apyLabel ? ' a year' : ''} on ${savings ? `this ${idleLabel}` : `your ${symbol}`}`}
-        </Text>
-        {!slim && <Text className="text-[14px] leading-5 text-white/[0.65]">{subtitle}</Text>}
-      </View>
-      <Image
-        source={
-          slim
-            ? require('@/assets/images/coin-earn/chevron-right-slim.svg')
-            : require('@/assets/images/coin-earn/chevron-right.svg')
-        }
-        style={{ width: iconSize, height: iconSize }}
-        contentFit="contain"
-      />
-    </Pressable>
+    />
   );
 };
 

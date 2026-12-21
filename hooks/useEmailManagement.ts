@@ -18,6 +18,7 @@ import {
   isRateLimitedError,
 } from '@/constants/errors';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { usePrefetchBotProtection } from '@/hooks/usePrefetchBotProtection';
 import useUser from '@/hooks/useUser';
 import { track } from '@/lib/analytics';
 import { confirmEmailChange, initGenericOtp, verifyGenericOtp } from '@/lib/api';
@@ -136,6 +137,11 @@ export const useEmailManagement = (
 
   const watchedEmail = emailForm.watch('email');
   const watchedOtp = otpForm.watch('otpCode');
+
+  // Sending the code is protected. Prefetch once the user starts typing an
+  // address: the modals using this hook can be mounted while hidden, and a
+  // token costs an App Attest / Play Integrity call.
+  usePrefetchBotProtection(step === 'email' && !!watchedEmail);
 
   // Clear rate limit error when email changes
   useEffect(() => {

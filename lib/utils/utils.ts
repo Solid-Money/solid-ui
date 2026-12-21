@@ -7,6 +7,7 @@ import { Address, keccak256, toHex, zeroAddress } from 'viem';
 
 import { getUsdcAddress } from '@/constants/bridge';
 import { getStockVaultByShareAddress } from '@/constants/stockVaults';
+import { setAlchemyAuthPreflight } from '@/lib/alchemyAuth';
 import { refreshToken, setAuthPreflight } from '@/lib/api';
 import {
   ADDRESSES,
@@ -345,6 +346,8 @@ export const ensureFreshAccessToken = async (): Promise<void> => {
 // from here because lib/api.ts can't import this module (this one imports it).
 // Optional call: test suites that mock lib/api don't provide it.
 setAuthPreflight?.(ensureFreshAccessToken);
+// And so does the Alchemy token request, before it is sent.
+setAlchemyAuthPreflight?.(ensureFreshAccessToken);
 
 /**
  * Ends the session as suspended when `error` is the backend's suspension
@@ -466,9 +469,15 @@ export const isSoUSDFuse = (contractAddress: string): boolean => {
   return contractAddress.toLowerCase() === ADDRESSES.fuse.vault.toLowerCase();
 };
 
+/** soFUSE shares, on Fuse or, once deployed there, on Base: priced at the soFUSE rate, never as FUSE. */
 export const isSoFUSEToken = (contractAddress: string): boolean => {
   if (!contractAddress) return false;
-  return contractAddress.toLowerCase() === ADDRESSES.fuse.fuseVault.toLowerCase();
+  const address = contractAddress.toLowerCase();
+  if (address === ADDRESSES.fuse.fuseVault.toLowerCase()) return true;
+  return (
+    ADDRESSES.base.soFuseVault !== zeroAddress &&
+    address === ADDRESSES.base.soFuseVault.toLowerCase()
+  );
 };
 
 /** soUSD on Base: deposits made on Base keep their shares there, where the card spends them. */

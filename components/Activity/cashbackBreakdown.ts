@@ -15,6 +15,11 @@ import {
   resolveCashbackBands,
   utcBandMonth,
 } from '@/lib/cashbackBands';
+import {
+  earningRateOf,
+  type LimitedPurchase,
+  limitedPurchaseOf,
+} from '@/lib/cashbackPurchaseLimit';
 import { IS_TIER_CASHBACK_HARDCODED } from '@/lib/config';
 import {
   resolveTierCashbackRate,
@@ -87,6 +92,12 @@ export interface CashbackBreakdown {
    * and why it earned the rate it did (Figma 31621:17452 / 31621:17568).
    */
   band?: Pick<CashbackRowBandBreakdown, 'spentRowLabel' | 'spentLabel' | 'note'>;
+  /**
+   * For a purchase a per-purchase limit cut: "$500.00 of $2,000.00", and that
+   * only that first part earned. The amount and the rate above are already
+   * the limited ones.
+   */
+  purchaseLimit?: { valueLabel: string; note: string };
   timing?: CashbackTiming;
   footer?: CashbackFooter;
 }
@@ -121,7 +132,11 @@ const resolvePurchaseAmount = (
   cashback: Cashback | undefined,
   currency: CashbackCurrency,
   purchaseUsd: number | null,
+  limited: LimitedPurchase | null,
 ): number | null => {
+  // A limited purchase earned on its first part only, and would have on the
+  // next tier too: the upsell is priced on that part, in the row's currency.
+  if (limited) return limited.eligible;
   if (currency !== 'EUR') return purchaseUsd;
   const euros = Math.abs(parseFloat(cashback?.fiatAmount ?? ''));
   return Number.isFinite(euros) ? euros : null;
@@ -311,6 +326,24 @@ export const buildCashbackBreakdown = ({
   let tierLabel: string | undefined;
   let band: CashbackBreakdown['band'];
 
+  // A purchase a per-purchase limit cut stores its rate scaled to the whole
+  // purchase (3% on the first $500 of $2,000 is stored as 0.75%), so the rate
+  // quoted, the tier matched and the upsell are all read off the earning part.
+  const limited = info.isIneligible ? null : limitedPurchaseOf(cashback);
+  const limitCurrency: CashbackCurrency = cashback?.currency ?? 'USD';
+  const purchaseLimit: CashbackBreakdown['purchaseLimit'] = limited
+    ? {
+        valueLabel: `${formatAmount(limited.eligible, limitCurrency)} of ${formatAmount(
+          limited.purchase,
+          limitCurrency,
+        )}`,
+        note: `Cashback is earned on the first part of each purchase. Only the first ${formatAmount(
+          limited.eligible,
+          limitCurrency,
+        )} of this one earned it.`,
+      }
+    : undefined;
+
   if (isSubscription) {
     const categoryKey = info.subscriptionCategory;
     const category = subscriptionCategoryLabel(categoryKey);
@@ -339,7 +372,7 @@ export const buildCashbackBreakdown = ({
   } else {
     typeLabel = 'Standard';
     const storedRate = isUsableNumber(cashback?.cashbackPercentage)
-      ? cashback.cashbackPercentage * 100
+      ? earningRateOf(cashback.cashbackPercentage * 100, limited)
       : undefined;
     rate = storedRate ?? (rewardsData ? resolveUserCashbackRate(rewardsData) : undefined);
     if (rate !== undefined && rate > 0) rateLabel = formatCashbackRate(rate);
@@ -368,7 +401,7 @@ export const buildCashbackBreakdown = ({
         : { value: 0, currency: 'USD' as CashbackCurrency }),
       rate,
     };
-    const purchaseAmount = resolvePurchaseAmount(cashback, earned.currency, purchaseUsd);
+    const purchaseAmount = resolvePurchaseAmount(cashback, earned.currency, purchaseUsd, limited);
     footer =
       (!isSubscription
         ? resolveUpsell(currentTier, earned, purchaseAmount, cashback, rewardsData, tierBenefits)
@@ -389,6 +422,7 @@ export const buildCashbackBreakdown = ({
     rateLabel,
     tierLabel,
     band,
+    purchaseLimit,
     timing: resolveTiming(info, cashback),
     footer,
   };
