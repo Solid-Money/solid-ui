@@ -74,9 +74,14 @@ const modelKey = (value: string) =>
     .toLowerCase()
     .replace(/[.\s]+/g, '-');
 
+export const getAntseedModelSlug = (model: Pick<AiApiModel, 'id' | 'name'>) => {
+  const id = model.id.slice(model.id.lastIndexOf('/') + 1);
+  return antseedModelSlugs.get(modelKey(id)) ?? antseedModelSlugs.get(modelKey(model.name));
+};
+
 export const getAntseedModelUrl = (model: Pick<AiApiModel, 'id' | 'name'>): `https://${string}` => {
   const id = model.id.slice(model.id.lastIndexOf('/') + 1);
-  const slug = antseedModelSlugs.get(modelKey(id)) ?? antseedModelSlugs.get(modelKey(model.name));
+  const slug = getAntseedModelSlug(model);
   return slug
     ? `${ANTSEED_STATS_ORIGIN}/models/${slug}`
     : `${ANTSEED_STATS_ORIGIN}/network?q=${encodeURIComponent(model.name.trim() || id)}`;
