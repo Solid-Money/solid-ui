@@ -20,6 +20,11 @@ const FUSE_TELLER: Address = '0x220d4667AA06E0Aa39f62c601690848f2e48BC15';
 const BASE_SOUSD: Address = '0x3c0c8f95D7f4265B2dc5575eBc37a6945c7a7A31';
 const BASE_TELLER: Address = '0xf84cAB7b080fDE4C19C303bd7A1A60beEbe11c13';
 const BASE_USDC: Address = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+/** Production's soFUSE share and teller on each chain. */
+const FUSE_SOFUSE: Address = '0xb33c8F0b0816fd147FCF896C594a3ef408845e2C';
+const FUSE_SOFUSE_TELLER: Address = '0x4Aa13c96d45FDF14731acEF8F6a2DBf17D6BD53c';
+const BASE_SOFUSE: Address = '0x3fcd0406ea6996d7218aA1301313Cc16E4747835';
+const BASE_SOFUSE_TELLER: Address = '0x8DF1F39cf82525969689c5da0Ea8E9CB36e93238';
 const SAFE: Address = '0x1111111111111111111111111111111111111111';
 
 type SwapChains = typeof import('@/constants/swapChains');
@@ -41,8 +46,20 @@ const load = (
         ...actual,
         ADDRESSES: {
           ...actual.ADDRESSES,
-          fuse: { ...actual.ADDRESSES.fuse, vault: FUSE_SOUSD, teller: FUSE_TELLER },
-          base: { ...actual.ADDRESSES.base, vault: baseLeg.vault, teller: baseLeg.teller },
+          fuse: {
+            ...actual.ADDRESSES.fuse,
+            vault: FUSE_SOUSD,
+            teller: FUSE_TELLER,
+            fuseVault: FUSE_SOFUSE,
+            fuseTeller: FUSE_SOFUSE_TELLER,
+          },
+          base: {
+            ...actual.ADDRESSES.base,
+            vault: baseLeg.vault,
+            teller: baseLeg.teller,
+            soFuseVault: BASE_SOFUSE,
+            soFuseTeller: BASE_SOFUSE_TELLER,
+          },
         },
       };
     });
@@ -97,6 +114,54 @@ describe('yieldBridgeRoute', () => {
         { chainId: fuse.id, address: FUSE_SOUSD },
       ),
     ).toMatchObject({ srcChainId: base.id, dstChainId: fuse.id, srcTeller: BASE_TELLER });
+  });
+
+  it('moves FUSE Yield between Fuse and Base over each side\u2019s soFUSE teller', () => {
+    expect(
+      chains.yieldBridgeRoute(
+        { chainId: fuse.id, address: FUSE_SOFUSE },
+        { chainId: base.id, address: BASE_SOFUSE.toLowerCase() },
+      ),
+    ).toEqual({
+      name: 'FUSE Yield',
+      srcChainId: fuse.id,
+      dstChainId: base.id,
+      srcShare: FUSE_SOFUSE,
+      srcTeller: FUSE_SOFUSE_TELLER,
+    });
+    expect(
+      chains.yieldBridgeRoute(
+        { chainId: base.id, address: BASE_SOFUSE },
+        { chainId: fuse.id, address: FUSE_SOFUSE },
+      ),
+    ).toMatchObject({ name: 'FUSE Yield', srcTeller: BASE_SOFUSE_TELLER });
+  });
+
+  it('never moves one yield share into another', () => {
+    expect(
+      chains.yieldBridgeRoute(
+        { chainId: fuse.id, address: FUSE_SOUSD },
+        { chainId: base.id, address: BASE_SOFUSE },
+      ),
+    ).toBeUndefined();
+    expect(
+      chains.yieldBridgeRoute(
+        { chainId: fuse.id, address: FUSE_SOFUSE },
+        { chainId: base.id, address: BASE_SOUSD },
+      ),
+    ).toBeUndefined();
+  });
+
+  it('lists FUSE Yield on Base in the swap list', () => {
+    expect(
+      chains.SWAP_LIST.some(
+        listing =>
+          listing.chainId === base.id &&
+          listing.address === BASE_SOFUSE &&
+          listing.name === 'FUSE Yield' &&
+          listing.category === 'earn',
+      ),
+    ).toBe(true);
   });
 
   it('takes no other pair', () => {

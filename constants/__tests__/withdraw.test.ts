@@ -1,4 +1,11 @@
-import { getVaultKey, isSolidTokenSymbol, VAULT_META } from '@/constants/withdraw';
+import { base, fuse } from 'viem/chains';
+
+import {
+  getVaultKey,
+  isSolidTokenSymbol,
+  soFuseDestinationNetwork,
+  VAULT_META,
+} from '@/constants/withdraw';
 
 describe('withdraw vault token symbols', () => {
   it('recognizes soUSDC as a USD vault position', () => {
@@ -27,5 +34,13 @@ describe('withdraw vault token symbols', () => {
       destinationNetwork: 'Base',
       requiresBridge: false,
     });
+  });
+
+  it('withdraws soFUSE where it sits: Base shares on Base, the rest on Fuse', () => {
+    expect(getVaultKey('soFUSE')).toBe('FUSE');
+    expect(VAULT_META.FUSE.requiresBridge).toBe(false);
+    expect(soFuseDestinationNetwork(base.id)).toBe('Base');
+    expect(soFuseDestinationNetwork(fuse.id)).toBe('Fuse');
+    expect(soFuseDestinationNetwork(undefined)).toBe('Fuse');
   });
 });

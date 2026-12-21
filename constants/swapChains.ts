@@ -90,7 +90,7 @@ const listed = (
  * The swap list: exactly what the new pickers offer, in the order "You get"
  * lists them. By contract rather than symbol, since the catalogue also carries
  * look-alikes that aren't swapped here: Fuse's deprecated bridged USDC and USDT,
- * FUSE bridged to other networks, soUSD and soETH outside Fuse. The catalogue
+ * FUSE bridged to networks other than Base, soUSD and soETH outside Fuse. The catalogue
  * still supplies names, decimals and logos, and has to list each ERC-20 for the
  * backend to quote it.
  */
@@ -107,9 +107,15 @@ export const SWAP_LIST: readonly SwapListing[] = [
   listed(base.id, '0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42', 'EURC', 'stablecoins'),
   listed(mainnet.id, '0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c', 'EURC', 'stablecoins'),
   listed(base.id, '0xbf6e2966a9c3d99c9e4d069e04f7bdb9c8aa762c', 'EURe', 'stablecoins'),
-  // ETH groups native Ether on Base and Ethereum with Binance-Peg ETH on BNB Chain.
+  // FUSE and WFUSE at home: FUSE to WFUSE and back is the old wrap screen; any other Fuse coin
+  // reaches WFUSE on Algebra. FUSE on Base too (the ERC-20 Fuse's LayerZero token bridge mints,
+  // which Base soFUSE takes and FUSE cashback pays there): one "FUSE" row with native FUSE,
+  // swapped through LI.FI (Aerodrome's FUSE/WETH pool on Base). Into Fuse it reaches WFUSE or
+  // USDC; native FUSE on Fuse has no LI.FI route from any network.
   listed(fuse.id, zeroAddress, 'FUSE', 'crypto'),
+  listed(base.id, '0x01facC69EC7360640AA5898E852326752801674A', 'FUSE', 'crypto'),
   listed(fuse.id, WRAPPED_FUSE, 'WFUSE', 'crypto'),
+  // ETH groups native Ether on Base and Ethereum with Binance-Peg ETH on BNB Chain.
   listed(base.id, zeroAddress, 'ETH', 'crypto'),
   listed(mainnet.id, zeroAddress, 'ETH', 'crypto'),
   listed(bsc.id, '0x2170ed0880ac9a755fd29b2688956bd959f933f8', 'ETH', 'crypto'),
@@ -145,6 +151,12 @@ export const SWAP_LIST: readonly SwapListing[] = [
   listed(base.id, PRODUCTION_VAULT_ADDRESSES.base.vault, 'USD Yield', 'earn'),
   listed(base.id, ADDRESSES.base.soEurcVault, 'EUR Yield', 'earn'),
   listed(fuse.id, ADDRESSES.fuse.fuseVault, 'FUSE Yield', 'earn'),
+  // FUSE Yield on Base (soFUSE, production only): moves one for one with the Fuse share over the
+  // tellers (YIELD_BRIDGE_SHARES); against Base FUSE and other Base coins it needs a pool LI.FI
+  // routes, and the quote has the last word until there is one.
+  ...(ADDRESSES.base.soFuseVault !== zeroAddress
+    ? [listed(base.id, ADDRESSES.base.soFuseVault, 'FUSE Yield', 'earn')]
+    : []),
   // Coinbase's tokenized stocks on Base (AAPLc…): what the stock vaults take, bought here
   // before a deposit. One row each, named by its symbol.
   ...STOCK_VAULTS.map(stock =>
@@ -224,6 +236,14 @@ const YIELD_BRIDGE_SHARES: readonly {
     legs: {
       [fuse.id]: { share: ADDRESSES.fuse.vault, teller: ADDRESSES.fuse.teller },
       [base.id]: { share: ADDRESSES.base.vault, teller: ADDRESSES.base.teller },
+    },
+  },
+  {
+    // soFUSE: both tellers' bridge is public and they are peered (Fuse eid 30138, Base 30184).
+    name: 'FUSE Yield',
+    legs: {
+      [fuse.id]: { share: ADDRESSES.fuse.fuseVault, teller: ADDRESSES.fuse.fuseTeller },
+      [base.id]: { share: ADDRESSES.base.soFuseVault, teller: ADDRESSES.base.soFuseTeller },
     },
   },
 ];

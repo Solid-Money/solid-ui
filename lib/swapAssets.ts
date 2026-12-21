@@ -1,3 +1,4 @@
+import { zeroAddress } from 'viem';
 import { fuse } from 'viem/chains';
 
 import { fallbackTierFees, formatFeeValue } from '@/components/Rewards/NewRewards/tierFees';
@@ -214,6 +215,10 @@ export function payAssetRows(assets: SwapAssetWithBalance[]): SwapAssetRow[] {
  * coin) and into Fuse from another network (LI.FI's route map doesn't list
  * Stargate with the paymaster paying its fee).
  */
+/** Native FUSE on Fuse, which only Algebra and the wrap screen reach. */
+const isNativeFuse = (asset: SwapAsset) =>
+  asset.chainId === fuse.id && asset.address.toLowerCase() === zeroAddress;
+
 export function getAssetRows(
   assets: SwapAssetWithBalance[],
   {
@@ -235,8 +240,12 @@ export function getAssetRows(
     if (!isSwapPairOpen(from.chainId, asset.chainId)) return false;
     // Arriving on Fuse: Algebra from a Fuse coin, and from another network
     // Stargate with the paymaster paying its fee, which LI.FI's route map
-    // doesn't list. The quote has the last word on those.
-    if (asset.chainId === fuse.id) return true;
+    // doesn't list. The quote has the last word on those, except native FUSE:
+    // LI.FI reaches it from no other network (it delivers WFUSE), so from off
+    // Fuse it isn't offered and the FUSE row keeps only FUSE on Base.
+    if (asset.chainId === fuse.id) {
+      return from.chainId === fuse.id || !isNativeFuse(asset);
+    }
     // Leaving Fuse, the backend lists only the coins a sponsored swap delivers.
     return !reachable || reachable.has(swapAssetKey(asset));
   };

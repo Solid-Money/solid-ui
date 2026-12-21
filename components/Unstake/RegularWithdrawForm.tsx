@@ -22,20 +22,26 @@ import { Text } from '@/components/ui/text';
 import { WalletTokenButton } from '@/components/WalletTokenSelector';
 import { UNSTAKE_MODAL } from '@/constants/modals';
 import { getStockVaultByShareSymbol } from '@/constants/stockVaults';
-import { getVaultKey, isSolidTokenSymbol } from '@/constants/withdraw';
+import { getVaultKey, isSolidTokenSymbol, soFuseDestinationNetwork } from '@/constants/withdraw';
 import useBridgeForWithdraw from '@/hooks/useBridgeForWithdraw';
 import useBridgeSoEthBaseToMainnet from '@/hooks/useBridgeSoEthBaseToMainnet';
 import useBridgeToMainnetSoEth from '@/hooks/useBridgeToMainnetSoEth';
 import { useTierBalance, useTierBalanceOutflowWarning } from '@/hooks/useTierBalance';
 import { useTokenPriceUsd } from '@/hooks/useToken';
 import useUser from '@/hooks/useUser';
-import { useFuseVaultBalance, useSoEthVaultBalance, useSoFuseVaultBalance } from '@/hooks/useVault';
+import {
+  useFuseVaultBalance,
+  useSoEthVaultBalance,
+  useSoFuseBaseVaultBalance,
+  useSoFuseVaultBalance,
+} from '@/hooks/useVault';
 import { useVaultExchangeRate } from '@/hooks/useVaultExchangeRate';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
 import useWithdraw from '@/hooks/useWithdraw';
 import useWithdrawSoEth from '@/hooks/useWithdrawSoEth';
 import useWithdrawSoEurc from '@/hooks/useWithdrawSoEurc';
 import useWithdrawSoFuse from '@/hooks/useWithdrawSoFuse';
+import useWithdrawSoFuseBase from '@/hooks/useWithdrawSoFuseBase';
 import useWithdrawStockVault from '@/hooks/useWithdrawStockVault';
 import { ADDRESSES } from '@/lib/config';
 import { showFailureSheet } from '@/lib/errors';
@@ -142,12 +148,13 @@ const RegularWithdrawForm = () => {
   const { data: soEthBalanceWei, isLoading: isLoadingSoEthBalance } = useSoEthVaultBalance(
     user?.safeAddress as Address,
   );
+  const { data: soFuseBaseBalanceWei, isLoading: isLoadingSoFuseBaseBalance } =
+    useSoFuseBaseVaultBalance(user?.safeAddress as Address);
 
   const isSoFuse = selectedToken?.contractTickerSymbol?.toLowerCase() === 'sofuse';
-  // soFUSE held on Base counts toward the FUSE balance, but its withdrawal queue isn't in this
-  // version of the app. The Fuse queue only takes the Safe's Fuse shares, so it is not offered here.
-  const isSoFuseOnBase = isSoFuse && selectedToken?.chainId === base.id;
   const isSoEth = selectedToken?.contractTickerSymbol?.toLowerCase() === 'soeth';
+  // soFUSE withdraws where it sits, in one step: WFUSE on Fuse, or Base FUSE from the Base queue.
+  const isSoFuseOnBase = isSoFuse && selectedToken?.chainId === base.id;
   // soEURC withdraws in one step on Base, like soFUSE on Fuse, and is shown in EUR.
   // The new Base deployments report the share's on-chain symbol as soEUR.
   const isSoEurc = getVaultKey(selectedToken?.contractTickerSymbol) === 'EUR';
@@ -162,8 +169,18 @@ const RegularWithdrawForm = () => {
   const isSoEthOnBaseUnavailable =
     isSoEthOnBase && !isSoEthBaseConfigured && session?.vault !== 'ETH';
   const soEthWithdrawChain = SOETH_WITHDRAW_CHAINS[mainnet.id];
+  // soFUSE on Base is estimated at the Base accountant, which its queue pays out at.
   const { data: exchangeRate } = useVaultExchangeRate(
-    stockVault?.ticker ?? (isSoFuse ? 'FUSE' : isSoEth ? 'ETH' : isSoEurc ? 'EUR' : 'USDC'),
+    stockVault?.ticker ??
+      (isSoFuse
+        ? isSoFuseOnBase
+          ? 'FUSE_BASE'
+          : 'FUSE'
+        : isSoEth
+          ? 'ETH'
+          : isSoEurc
+            ? 'EUR'
+            : 'USDC'),
   );
   const tokenType = selectedToken?.type || TokenType.ERC20;
   const isNative = tokenType === TokenType.NATIVE;
@@ -195,8 +212,11 @@ const RegularWithdrawForm = () => {
   // soETH balance of 0.361164894291325699 becomes 0.3611648942913257, and
   // withdrawing that reverts because it is more than the Safe holds.
   const { balanceWei, balanceDecimals } = useMemo(() => {
-    if (isSoFuse && !isSoFuseOnBase) {
-      return { balanceWei: soFuseBalanceWei ?? 0n, balanceDecimals: 18 };
+    if (isSoFuse) {
+      return {
+        balanceWei: (isSoFuseOnBase ? soFuseBaseBalanceWei : soFuseBalanceWei) ?? 0n,
+        balanceDecimals: 18,
+      };
     }
     // soETH on Fuse reads the Fuse vault; on Ethereum or Base, the selected token's own balance.
     if (isSoEth && selectedToken?.chainId === fuse.id) {
@@ -225,6 +245,7 @@ const RegularWithdrawForm = () => {
     balance,
     formattedBalance,
     soFuseBalanceWei,
+    soFuseBaseBalanceWei,
     soEthBalanceWei,
   ]);
 
@@ -273,6 +294,22 @@ const RegularWithdrawForm = () => {
 
   const watchedAmount = watch('amount');
 
+  // "You will receive", in fixed point: the typed shares x the rate x (1 - the 0.01% solver fee).
+  // The rate comes in as a display number and is fixed to 18 places once; the amount never passes
+  // through a float. Display only: the submitted amount is the typed one.
+  const payoutEstimate = useMemo(() => {
+    if (!watchedAmount) return 0;
+    let shares: bigint;
+    try {
+      shares = parseUnits(watchedAmount, balanceDecimals);
+    } catch {
+      return 0;
+    }
+    const rate = parseUnits((exchangeRate ?? 1).toFixed(18), 18);
+    const received = (shares * rate * 9_999n) / (10n ** 18n * 10_000n);
+    return Number(formatUnits(received, balanceDecimals));
+  }, [watchedAmount, balanceDecimals, exchangeRate]);
+
   // Where soUSD is withdrawn. A resumed withdraw goes where step 1 bridged its
   // shares, whatever token is selected now; a session from before the move has
   // no chain and went to Ethereum. Otherwise shares already on Base or Ethereum
@@ -295,6 +332,7 @@ const RegularWithdrawForm = () => {
   const { withdraw, withdrawStatus, isAllowanceLoading } = useWithdraw(withdrawChainId);
   const { withdrawSoEth, withdrawSoEthStatus } = useWithdrawSoEth(mainnet.id);
   const { withdrawSoFuse, withdrawSoFuseStatus } = useWithdrawSoFuse();
+  const { withdrawSoFuseBase, withdrawSoFuseBaseStatus } = useWithdrawSoFuseBase();
   const { withdrawSoEurc, withdrawSoEurcStatus } = useWithdrawSoEurc();
   const { withdrawStockVault, withdrawStockVaultStatus } = useWithdrawStockVault();
   const isBridgeLoading = bridgeStatus === Status.PENDING;
@@ -302,7 +340,8 @@ const RegularWithdrawForm = () => {
     bridgeSoEthStatus === Status.PENDING || bridgeSoEthFromBaseStatus === Status.PENDING;
   const isWithdrawLoading = withdrawStatus === Status.PENDING;
   const isWithdrawSoEthLoading = withdrawSoEthStatus === Status.PENDING;
-  const isWithdrawSoFuseLoading = withdrawSoFuseStatus === Status.PENDING;
+  const isWithdrawSoFuseLoading =
+    withdrawSoFuseStatus === Status.PENDING || withdrawSoFuseBaseStatus === Status.PENDING;
   const isWithdrawSoEurcLoading = withdrawSoEurcStatus === Status.PENDING;
   const isWithdrawStockLoading = withdrawStockVaultStatus === Status.PENDING;
   // soEURC and the stock vaults both withdraw through a queue on Base, in one step.
@@ -492,8 +531,12 @@ const RegularWithdrawForm = () => {
 
   const onSoFuseSubmit = async (data: WithdrawFormData) => {
     proceedPastWarning();
+    // Read before the await: the selection can change while the request is out.
+    const onBase = isSoFuseOnBase;
     try {
-      const transaction = await withdrawSoFuse(data.amount.toString());
+      const transaction = onBase
+        ? await withdrawSoFuseBase(data.amount.toString())
+        : await withdrawSoFuse(data.amount.toString());
       setTransaction({
         amount: Number(data.amount),
         symbol: 'FUSE',
@@ -503,10 +546,12 @@ const RegularWithdrawForm = () => {
       Toast.show({
         type: 'success',
         text1: 'Withdraw submitted',
-        text2: `${data.amount} soFUSE → WFUSE on Fuse`,
+        text2: `${data.amount} soFUSE → ${onBase ? 'FUSE on Base' : 'WFUSE on Fuse'}`,
         props: {
           badgeText: 'Onchain',
-          link: `https://explorer.fuse.io/tx/${transaction.transactionHash}`,
+          link: onBase
+            ? `${base.blockExplorers.default.url}/tx/${transaction.transactionHash}`
+            : `https://explorer.fuse.io/tx/${transaction.transactionHash}`,
           linkText: eclipseAddress(transaction.transactionHash),
           image: getTokenIcon({ tokenSymbol: 'FUSE' }),
         },
@@ -630,11 +675,11 @@ const RegularWithdrawForm = () => {
     }
   };
 
-  // soEURC, the stock vaults and soFUSE on Base read their balance from the selected token itself
-  // (the generic ERC-20 read above), not from a Fuse vault.
+  // soEURC and the stock vaults read their balance from the selected token itself (the generic
+  // ERC-20 read above); soFUSE reads its own vault on the chain it sits on.
   const isVaultBalanceLoading = isSoFuse
     ? isSoFuseOnBase
-      ? isLoading
+      ? isLoadingSoFuseBaseBalance
       : isLoadingSoFuseBalance
     : isSoEth
       ? selectedToken?.chainId === fuse.id
@@ -643,10 +688,15 @@ const RegularWithdrawForm = () => {
       : isSoEurc || stockVault
         ? isLoading
         : isLoadingFuseBalance;
+  // A Base soFUSE balance read that finished without data (failed) is unknown, not zero: it shows
+  // as unavailable and blocks the withdrawal, rather than reading as an empty position.
+  const isSoFuseBaseBalanceUnavailable =
+    isSoFuseOnBase && !isLoadingSoFuseBaseBalance && soFuseBaseBalanceWei === undefined;
 
   const isWithdrawFormDisabled = () => {
     return (
       isVaultBalanceLoading ||
+      isSoFuseBaseBalanceUnavailable ||
       !isBridgeValid ||
       !watchedAmount ||
       (isSoEth ? isBridgeSoEthLoading : isBridgeLoading) ||
@@ -665,7 +715,7 @@ const RegularWithdrawForm = () => {
     stockVault?.stockToken.symbol ??
     (isSoFuse ? 'FUSE' : isSoEth ? 'WETH' : isSoEurc ? 'EURC' : 'USDC');
   const destinationLabel = isSoFuse
-    ? 'WFUSE on Fuse'
+    ? `${isSoFuseOnBase ? 'FUSE' : 'WFUSE'} on ${soFuseDestinationNetwork(selectedToken?.chainId)}`
     : isSoEth
       ? `WETH on ${soEthWithdrawChain.name}`
       : isSoEurc || stockVault
@@ -684,7 +734,9 @@ const RegularWithdrawForm = () => {
                 <Text className="text-base opacity-50">
                   {isLoading || isVaultBalanceLoading
                     ? '...'
-                    : `${formatNumber(balanceAmount, 2)} ${selectedToken.contractTickerSymbol}`}
+                    : isSoFuseBaseBalanceUnavailable
+                      ? 'Balance unavailable'
+                      : `${formatNumber(balanceAmount, 2)} ${selectedToken.contractTickerSymbol}`}
                 </Text>
                 {balanceAmount > 0 && !hasPendingSession && <Max onPress={handleMaxPress} />}
               </View>
@@ -730,67 +782,53 @@ const RegularWithdrawForm = () => {
             <Text className="text-sm text-red-400">{errors.amount.message as string}</Text>
           )}
         </View>
-        {/* The destination and payout describe the Fuse queue, which soFUSE held on Base can't use
-            here: only the unavailable notice under Actions is shown for it. */}
-        {!isSoFuseOnBase && (
-          <>
-            {/* To */}
-            <View className="mb-4 mt-4 gap-2">
-              <Text className="text-base font-medium opacity-70">To</Text>
-              <View className="flex-row items-center justify-between gap-2 rounded-2xl bg-card p-4">
-                <View className="flex-row items-center gap-1.5">
-                  <RenderTokenIcon
-                    tokenIcon={getTokenIcon({
-                      tokenSymbol: destinationSymbol,
-                      size: 28,
-                    })}
-                    size={28}
-                  />
-                  <View className="flex-col">
-                    <Text className="text-base">{destinationLabel}</Text>
-                  </View>
-                </View>
+        {/* To */}
+        <View className="mb-4 mt-4 gap-2">
+          <Text className="text-base font-medium opacity-70">To</Text>
+          <View className="flex-row items-center justify-between gap-2 rounded-2xl bg-card p-4">
+            <View className="flex-row items-center gap-1.5">
+              <RenderTokenIcon
+                tokenIcon={getTokenIcon({
+                  tokenSymbol: destinationSymbol,
+                  size: 28,
+                })}
+                size={28}
+              />
+              <View className="flex-col">
+                <Text className="text-base">{destinationLabel}</Text>
               </View>
             </View>
-            <TokenDetails>
-              <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
-                <View className="flex-row items-center gap-2">
-                  <Text className="text-base text-muted-foreground">Destination</Text>
-                </View>
-                <View className="ml-auto shrink-0 flex-row items-center gap-2">
-                  <Wallet size={24} color="white" />
-                  <Text className="text-base font-semibold">Wallet</Text>
-                </View>
-              </View>
-              <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
-                <Text className="text-base text-muted-foreground">Solver fee</Text>
-                <View className="ml-auto shrink-0 flex-row items-baseline gap-2">
-                  <Text className="text-base font-semibold">0.01%</Text>
-                </View>
-              </View>
-              <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
-                <Text className="text-base text-muted-foreground">You will receive</Text>
-                <View className="ml-auto shrink-0 flex-row items-baseline gap-2">
-                  <Text className="text-base font-semibold">
-                    {watchedAmount
-                      ? `${formatNumber(Number(watchedAmount) * (exchangeRate ?? 1) * 0.9999)} ${destinationSymbol}`
-                      : `0 ${destinationSymbol}`}
-                  </Text>
-                </View>
-              </View>
-            </TokenDetails>
-          </>
-        )}
+          </View>
+        </View>
+        <TokenDetails>
+          <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
+            <View className="flex-row items-center gap-2">
+              <Text className="text-base text-muted-foreground">Destination</Text>
+            </View>
+            <View className="ml-auto shrink-0 flex-row items-center gap-2">
+              <Wallet size={24} color="white" />
+              <Text className="text-base font-semibold">Wallet</Text>
+            </View>
+          </View>
+          <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
+            <Text className="text-base text-muted-foreground">Solver fee</Text>
+            <View className="ml-auto shrink-0 flex-row items-baseline gap-2">
+              <Text className="text-base font-semibold">0.01%</Text>
+            </View>
+          </View>
+          <View className="flex-row items-center justify-between gap-2 px-5 py-6 md:gap-10 md:p-5">
+            <Text className="text-base text-muted-foreground">You will receive</Text>
+            <View className="ml-auto shrink-0 flex-row items-baseline gap-2">
+              <Text className="text-base font-semibold">
+                {`${formatNumber(payoutEstimate)} ${destinationSymbol}`}
+              </Text>
+            </View>
+          </View>
+        </TokenDetails>
         <TierBalanceOutflowNotice warning={tierBalanceWarning} />
         <Text className="text-base font-medium opacity-70">Actions</Text>
         <TokenDetails>
-          {isSoFuseOnBase ? (
-            <View className="px-5 py-6 md:p-5">
-              <Text className="text-base text-muted-foreground">
-                Withdrawing soFUSE held on Base isn&apos;t available in this version of the app.
-              </Text>
-            </View>
-          ) : isSoFuse ? (
+          {isSoFuse ? (
             <View className="px-5 py-6 md:p-5">
               <View className="mb-4 flex-row items-center justify-between">
                 <View className="flex-row items-center gap-2">
@@ -800,6 +838,12 @@ const RegularWithdrawForm = () => {
                   />
                   <Text className="text-base font-bold text-white">Withdraw to FUSE</Text>
                 </View>
+                {/* The Base queue, like soEURC's: an estimate, not a promise. */}
+                {isSoFuseOnBase ? (
+                  <Text className="text-base font-medium text-muted-foreground">
+                    Usually within 3 days
+                  </Text>
+                ) : null}
               </View>
               <Button
                 variant="brand"

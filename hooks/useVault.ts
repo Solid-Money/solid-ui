@@ -1,12 +1,13 @@
 import { QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { secondsToMilliseconds } from 'date-fns';
 import { Address, formatUnits } from 'viem';
-import { fuse, mainnet } from 'viem/chains';
+import { base, fuse, mainnet } from 'viem/chains';
 import { readContractQueryOptions } from 'wagmi/query';
 
 import { VAULTS } from '@/constants/vaults';
 import FuseVault from '@/lib/abis/FuseVault';
 import { ADDRESSES } from '@/lib/config';
+import { isSoFuseBaseConfigured } from '@/lib/soFuseBase';
 import { Vault } from '@/lib/types';
 import { config } from '@/lib/wagmi';
 import { selectIsRealtimeLive, useRealtimeStore } from '@/store/useRealtimeStore';
@@ -84,6 +85,20 @@ export const useSoFuseVaultBalance = (safeAddress: Address) => {
     queryFn: () =>
       fetchVaultBalanceWei(queryClient, safeAddress, fuse.id, ADDRESSES.fuse.fuseVault),
     enabled: !!safeAddress,
+    staleTime: VAULT_STALE_TIME,
+    gcTime: VAULT_GC_TIME,
+  });
+};
+
+/** soFUSE held on Base, in wei. Never read in a build without a Base soFUSE deployment. */
+export const useSoFuseBaseVaultBalance = (safeAddress: Address) => {
+  const queryClient = useQueryClient();
+
+  return useQuery({
+    queryKey: [VAULT, 'balanceSoFuseBaseWei', safeAddress],
+    queryFn: () =>
+      fetchVaultBalanceWei(queryClient, safeAddress, base.id, ADDRESSES.base.soFuseVault),
+    enabled: !!safeAddress && isSoFuseBaseConfigured,
     staleTime: VAULT_STALE_TIME,
     gcTime: VAULT_GC_TIME,
   });

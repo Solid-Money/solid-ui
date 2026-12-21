@@ -65,6 +65,10 @@ import { useAttributionStore } from '@/store/useAttributionStore';
 import { useDepositStore } from '@/store/useDepositStore';
 import { selectedRewardsUserId, useRewardsUpgradeStore } from '@/store/useRewardsUpgradeStore';
 
+/** Why a Base FUSE deposit from an external wallet is refused, shown under the form. */
+const SOFUSE_EOA_BASE_UNSUPPORTED =
+  'Deposit FUSE on Base from your Solid wallet, or FUSE on Fuse from this wallet';
+
 function getGaslessText(
   minAmount: string,
   tokenSymbol: string | undefined,
@@ -123,7 +127,6 @@ function DepositToVaultForm() {
   const { user } = useUser();
   const { isScreenMedium } = useDimension();
   const { vault, depositConfig, isVaultResolving } = useVaultDepositConfig();
-  const { data: vaultExchangeRate } = useVaultExchangeRate(vault.name);
   const {
     ethereumTokens,
     fuseTokens,
@@ -398,7 +401,17 @@ function DepositToVaultForm() {
   const isBtcEoaOnBase = isBtcVault && !depositFromSolid && normalizedSelection.chainId === base.id;
   /** One hook's value for the soBTC vault, from the Solid wallet or the external one. */
   const btcPick = <T,>(solid: T, eoa: T) => (useSolidForBtc ? solid : eoa);
-  const isNativeFuse = isFuseVault && normalizedSelection.principalToken === 'FUSE';
+  // soFUSE takes FUSE on Base from the Solid wallet only: the Safe deposits into the Base teller
+  // itself. A connected wallet there would mint the shares to itself, so it is refused up front.
+  const isFuseOnBase = isFuseVault && normalizedSelection.chainId === base.id;
+  const isFuseEoaOnBase = isFuseOnBase && !depositFromSolid;
+  // The preview quotes the accountant the deposit mints at: on Base, the Base one.
+  const { data: vaultExchangeRate } = useVaultExchangeRate(isFuseOnBase ? 'FUSE_BASE' : vault.name);
+  // Native FUSE is Fuse's own coin. 'FUSE' on Base is an ERC-20: no wrapping, no gas reserve.
+  const isNativeFuse =
+    isFuseVault &&
+    normalizedSelection.chainId === fuse.id &&
+    normalizedSelection.principalToken === 'FUSE';
   const useSolidForFuse = isFuseVault && depositFromSolid;
   const useSolidForEth = isEthVault && depositFromSolid;
   const useSolidForEur = isEurVault && depositFromSolid;
@@ -728,6 +741,7 @@ function DepositToVaultForm() {
 
   const getButtonText = () => {
     if (isBtcEoaOnBase) return 'Use your Solid wallet for WBTC on Base';
+    if (isFuseEoaOnBase) return 'Use your Solid wallet for FUSE on Base';
     if (errors.amount) return errors.amount.message;
     if (!isValid || !watchedAmount) return 'Enter an amount';
     if (depositStatusForVault.status === Status.PENDING) return depositStatusForVault.message;
@@ -747,11 +761,13 @@ function DepositToVaultForm() {
 
     // A Base WBTC deposit lands on Base in its own transaction; an Ethereum one bridges, like soUSD.
     const isBtcOnBase = isBtcVault && normalizedSelection.chainId === base.id;
-    const explorerUrl = isFuseVault
-      ? explorerUrls[fuse.id]?.blockscout
-      : isEurVault || stockVault || isBtcOnBase
-        ? base.blockExplorers.default.url
-        : explorerUrls[layerzero.id]?.layerzeroscan;
+    const explorerUrl = isFuseOnBase
+      ? base.blockExplorers.default.url
+      : isFuseVault
+        ? explorerUrls[fuse.id]?.blockscout
+        : isEurVault || stockVault || isBtcOnBase
+          ? base.blockExplorers.default.url
+          : explorerUrls[layerzero.id]?.layerzeroscan;
 
     const toastToken = stockVault
       ? stockVault.stockToken.symbol
@@ -843,7 +859,14 @@ function DepositToVaultForm() {
   };
 
   const isFormDisabled = () => {
-    return isBtcEoaOnBase || isVaultResolving || isLoading || !isValid || !watchedAmount;
+    return (
+      isBtcEoaOnBase ||
+      isFuseEoaOnBase ||
+      isVaultResolving ||
+      isLoading ||
+      !isValid ||
+      !watchedAmount
+    );
   };
 
   return (
@@ -1034,9 +1057,11 @@ function DepositToVaultForm() {
                   <Text className="max-w-xs text-sm text-muted-foreground">
                     {isBtcEoaOnBase
                       ? SOBTC_EOA_BASE_UNSUPPORTED
-                      : isBtcVault
-                        ? getSoBtcDepositNote(normalizedSelection.chainId)
-                        : getGaslessText(vault.minimumAmount, selectedTokenInfo?.name, isSponsor)}
+                      : isFuseEoaOnBase
+                        ? SOFUSE_EOA_BASE_UNSUPPORTED
+                        : isBtcVault
+                          ? getSoBtcDepositNote(normalizedSelection.chainId)
+                          : getGaslessText(vault.minimumAmount, selectedTokenInfo?.name, isSponsor)}
                   </Text>
                 </View>
               </View>
