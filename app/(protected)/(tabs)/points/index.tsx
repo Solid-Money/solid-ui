@@ -37,7 +37,10 @@ export default function Points() {
   const seasonRate = program?.live ? topSavingsRate(program.rates.balances) : 0;
   const hourlyRate = isLive ? 0 : program ? program.legacy.holdingPerUsdPerHour : multiplier;
   const holdingRate = (isLive ? seasonRate : hourlyRate) || undefined;
-  const showSavingsOffer = !isLive || seasonRate > 0;
+  // Known rates that pay nothing leave the offer out, Season 1's as well as a
+  // live season's. With no points program (an older backend) the offer stays,
+  // on the multiplier's wording.
+  const showSavingsOffer = isLive ? seasonRate > 0 : program ? (hourlyRate ?? 0) > 0 : true;
   const holdingRateLabel = isLive
     ? `Earn up to ${pointsLabel(seasonRate)} per $1 a day`
     : hourlyRate

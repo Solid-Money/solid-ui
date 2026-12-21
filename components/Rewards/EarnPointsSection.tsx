@@ -99,8 +99,13 @@ const EarnPointsSection = () => {
   const getEarningMethods = (): EarningMethod[] => {
     if (program?.live) return seasonEarningMethods(program);
 
-    if (!config) {
-      // Fallback values while loading
+    // Season 1 rates: the points program's when the backend has it, the
+    // rewards config's otherwise (the same values, a switched-off source as
+    // 0). A source that earns nothing is left out rather than shown as 0.
+    const legacy = program?.legacy ?? legacyRatesFromConfig(config);
+
+    if (!legacy) {
+      // Neither source has answered (or an older backend): generic rows.
       return [
         {
           icon: 'images/save-yellow.png',
@@ -130,19 +135,20 @@ const EarnPointsSection = () => {
       ];
     }
 
-    const { points, referral } = config;
-    // Season 1 rates: the points program's when the backend has it, the
-    // rewards config's otherwise (the same values, a switched-off source as
-    // 0). A source that earns nothing is left out rather than shown as 0.
-    const legacy = program?.legacy ?? legacyRatesFromConfig(config);
-    const holdingRate = legacy?.holdingPerUsdPerHour ?? 0;
-    const spendRate = legacy?.cardSpendPerUsd ?? 0;
-    const cardBalanceRate = legacy?.cardBalancePerUsdPerHour ?? 0;
-    const swapRate = legacy?.swapPerUsd ?? 0;
+    const holdingRate = legacy.holdingPerUsdPerHour;
+    const spendRate = legacy.cardSpendPerUsd;
+    const cardBalanceRate = legacy.cardBalancePerUsdPerHour;
+    const swapRate = legacy.swapPerUsd;
 
-    // Format referral description
-    const referralPercent = referral.recurringPercentage * 100;
-    const referralDesc = `Earn ${referralPercent}% of their daily points`;
+    // The referral share and the counted vaults come from the rewards
+    // config; without it, the points program's referral settings stand in.
+    const referralShare = config
+      ? config.referral.recurringPercentage
+      : program?.referral.recurringEnabled
+        ? program.referral.recurringShare
+        : 0;
+    const showReferral = Boolean(config) || referralShare > 0;
+    const referralDesc = `Earn ${formatNumber(referralShare * 100, 2, 0)}% of their daily points`;
 
     return [
       ...(holdingRate > 0
@@ -151,7 +157,7 @@ const EarnPointsSection = () => {
               icon: 'images/save-yellow.png',
               title: 'Save',
               description: `${holdingRate} point/hour for every $1 deposited`,
-              tooltip: holdingVaultsTooltip(points.holdingFundsCountedVaults),
+              tooltip: holdingVaultsTooltip(config?.points.holdingFundsCountedVaults),
               tooltipAnalyticsContext: 'rewards_save_deposit_vaults',
             },
           ]
@@ -179,7 +185,9 @@ const EarnPointsSection = () => {
             },
           ]
         : []),
-      { icon: 'images/invite-yellow.png', title: 'Invite friends', description: referralDesc },
+      ...(showReferral
+        ? [{ icon: 'images/invite-yellow.png', title: 'Invite friends', description: referralDesc }]
+        : []),
       ...(swapRate > 0
         ? [
             {
