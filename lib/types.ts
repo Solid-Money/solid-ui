@@ -1010,6 +1010,12 @@ export interface CardActivationFailure {
   /** False when retrying is genuinely worth a try; true when it cannot help. */
   terminal: boolean;
   occurredAt?: string | null;
+  /**
+   * When the server reopens card activation by itself, for a card name error
+   * the issuer's card system raised. Missing when nothing will reopen it, and
+   * from servers that predate it.
+   */
+  retryAt?: string | null;
 }
 
 /**
