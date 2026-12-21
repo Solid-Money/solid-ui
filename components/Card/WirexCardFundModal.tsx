@@ -49,6 +49,7 @@ import {
   canGoBackFromWalletTopUp,
   getWalletTopUpBackTarget,
   getWalletTopUpTitle,
+  isWalletTopUpRegionModal,
 } from '@/lib/walletTopUp';
 import { useSwapState } from '@/store/swapStore';
 import { useTransfiStore } from '@/store/useTransfiStore';
@@ -250,15 +251,13 @@ export default function WirexCardFundModal({
     },
     [handleOpenChange],
   );
-  const openWalletTopUp = useCallback(
-    () => navigateWalletTopUp(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT),
-    [navigateWalletTopUp],
-  );
   const walletTopUp = useWalletTopUpEntry(
     'card_fund',
-    openWalletTopUp,
+    navigateWalletTopUp,
     isOpen && stepState.current === 'options' && !buyCryptoModal && !walletTopUpModal,
   );
+  // "Not in your region": a full-screen view with its own back button and headline.
+  const isWalletTopUpRegion = isWalletTopUpRegionModal(walletTopUpModal);
 
   const handleTokenPress = useCallback(
     (symbol: string) => {
@@ -462,7 +461,13 @@ export default function WirexCardFundModal({
       return <BuyCryptoFlowContent modal={buyCryptoModal} navigate={navigateBuyCrypto} />;
     }
     if (walletTopUpModal) {
-      return <WalletTopUpFlowContent modal={walletTopUpModal} navigate={navigateWalletTopUp} />;
+      return (
+        <WalletTopUpFlowContent
+          modal={walletTopUpModal}
+          navigate={navigateWalletTopUp}
+          onBack={handleBack}
+        />
+      );
     }
     if (step === 'options') {
       return (
@@ -580,8 +585,17 @@ export default function WirexCardFundModal({
       title={title}
       titleIcon={titleIcon}
       // The funding flow is designed at phone width; 450px keeps the desktop
-      // card at the same proportions instead of stretching to max-w-lg.
-      contentClassName="md:max-w-[450px]"
+      // card at the same proportions instead of stretching to max-w-lg. The
+      // region screen is full-bleed, as the deposit dialog shows it.
+      contentClassName={
+        isWalletTopUpRegion
+          ? 'mt-0 overflow-hidden bg-[#111] px-0 pb-0 pt-0 md:h-[90vh] md:w-screen md:max-w-[450px] md:!px-0 md:!pt-0'
+          : 'md:max-w-[450px]'
+      }
+      containerClassName={isWalletTopUpRegion ? 'gap-0' : undefined}
+      hideHeader={isWalletTopUpRegion}
+      disableScroll={isWalletTopUpRegion}
+      fillViewportHeight={isWalletTopUpRegion}
       showBackButton={canGoBack}
       onBackPress={handleBack}
       shouldAnimate={previousModal.name !== 'close'}
