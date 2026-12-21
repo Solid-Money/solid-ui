@@ -1,4 +1,6 @@
 import { aiApiModelIsFree, formatAiApiLimit, formatAiApiRate, formatAiApiUsd } from './aiApiFormat';
+import { getAntseedModelSlug } from './aiApiLinks';
+import { modelMaker } from './modelBrand';
 
 import type { AiApiCashbackTier, AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
 
@@ -35,7 +37,9 @@ export function tokenPrice(amount: number | undefined) {
   if (amount == null || !Number.isFinite(amount) || amount < 0) return '—';
   if (amount === 0) return '$0';
   if (amount < 0.000001) return '<$0.000001';
-  return '$' + amount.toFixed(6).replace(/(\.\d{2}\d*?)0+$/, '$1');
+  // Round in micro-dollars so decimal ties display like Antseed's quotes.
+  const rounded = Math.round(amount * 1_000_000) / 1_000_000;
+  return '$' + rounded.toFixed(6).replace(/(\.\d{2}\d*?)0+$/, '$1');
 }
 export const chargedPair = (m: AiApiModel, rate = 0) =>
   [m.inputUsdPerMTok, m.outputUsdPerMTok].map(n => tokenPrice(n * (1 - rate))).join(' / ');
@@ -51,12 +55,41 @@ export const routerPair = (m: AiApiModel) =>
       tokenPrice(m.openRouterOutputUsdPerMTok) +
       ' out'
     : '—';
+
+type AntseedRankedModel = { model: string; display: string };
+
+/** Rank the Solid offers by Antseed usage, keeping Solid's order for unranked models. */
+export function orderByAntseedPopularity(models: AiApiModel[], ranking: AntseedRankedModel[]) {
+  if (!ranking.length) return models;
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const ranksById = new Map(ranking.map(({ model }, index) => [normalize(model), index]));
+  const ranksByName = new Map<string, number>();
+  for (const [index, { display }] of ranking.entries()) {
+    const key = normalize(display);
+    if (key && !ranksByName.has(key)) ranksByName.set(key, index);
+  }
+  const rank = (model: AiApiModel) => {
+    const slug = getAntseedModelSlug(model);
+    const id = model.id.slice(model.id.lastIndexOf('/') + 1);
+    return (
+      (slug ? ranksById.get(normalize(slug)) : undefined) ??
+      ranksById.get(normalize(id)) ??
+      ranksByName.get(normalize(model.name)) ??
+      ranking.length
+    );
+  };
+  return models
+    .map(model => ({ model, rank: rank(model) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ model }) => model);
+}
+
 export function catalogForPage(models: AiApiModel[]) {
   const paid = models.filter(model => !aiApiModelIsFree(model));
   const free = models.filter(aiApiModelIsFree);
   const popular = paid.slice(0, 4);
   const example = paid.find(model => /claude opus/i.test(model.name)) ?? paid[0];
-  return { popular, example, free, paid: paid.sort((a, b) => pricePair(a) - pricePair(b)) };
+  return { popular, example, free, paid };
 }
 
 export function capLine(rate: number, tiers: AiApiCashbackTier[]) {
@@ -121,7 +154,7 @@ export function searchModels(models: AiApiModel[], query: string) {
   const terms = query.trim().split(/\s+/).map(normalize).filter(Boolean);
   if (!terms.length) return query.trim() ? [] : models;
   return models.filter(model => {
-    const fields = [model.name, model.id, model.provider ?? ''].map(normalize);
+    const fields = [model.name, model.id, modelMaker(model)].map(normalize);
     return terms.every(term => fields.some(field => field.includes(term)));
   });
 }

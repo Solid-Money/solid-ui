@@ -1,3 +1,4 @@
+import { countAiApiLabs, filterAiApiModels } from '@/components/AiApi/aiApiFilters';
 import {
   type AiApiOffer,
   capLine,
@@ -6,10 +7,12 @@ import {
   formatAiApiAmount,
   fundingShortfall,
   heroCopy,
+  orderByAntseedPopularity,
   remainingDiscountedSpend,
   savingsPercent,
   searchModels,
   tokenPair,
+  tokenPrice,
 } from '@/components/AiApi/aiApiPage';
 
 import type { AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
@@ -43,13 +46,32 @@ const offer: AiApiOffer = {
 };
 
 describe('AI API page', () => {
-  it('keeps the service popularity order while sorting the paid table by equal token volumes', () => {
+  it('keeps the service popularity order for both the preview and full table', () => {
     const { popular, example, free, paid } = catalogForPage(offer.models);
     expect(popular.map(m => m.name)).toEqual(['GPT', 'Gemini', 'Claude Opus']);
     expect(example.name).toBe('Claude Opus');
     expect(free.map(m => m.name)).toEqual(['Free']);
-    expect(paid.map(m => m.name)).toEqual(['Gemini', 'GPT', 'Claude Opus']);
+    expect(paid.map(m => m.name)).toEqual(['GPT', 'Gemini', 'Claude Opus']);
     expect(offer.models[0].name).toBe('GPT');
+  });
+
+  it('orders paid and free Solid offers by Antseed rank and keeps unranked offers in order', () => {
+    const firstUnranked = model('First unranked', 1, 2);
+    const gpt = { ...model('GPT 6.1 Sol', 2, 8), id: 'gpt-6.1-sol' };
+    const deepSeek = { ...model('DeepSeek V4.1 Flash', 0, 0), id: 'deepseek/deepseek-v4.1-flash' };
+    const claude = { ...model('Claude 5.5', 4, 20), id: 'claude-opus-5-5' };
+    const lastUnranked = model('Last unranked', 0.01, 0.02);
+    const original = [firstUnranked, gpt, deepSeek, claude, lastUnranked];
+    const ranked = orderByAntseedPopularity(original, [
+      { model: 'deepseek-v4-1-flash', display: 'DeepSeek V4.1 Flash' },
+      { model: 'claude-opus-5-5', display: 'Claude Opus 5.5' },
+      { model: 'openai-gpt-61-sol', display: 'GPT 6.1 Sol' },
+    ]);
+
+    expect(ranked).toEqual([deepSeek, claude, gpt, firstUnranked, lastUnranked]);
+    expect(catalogForPage(ranked).paid).toEqual([claude, gpt, firstUnranked, lastUnranked]);
+    expect(original[0]).toBe(firstUnranked);
+    expect(orderByAntseedPopularity(original, [])).toBe(original);
   });
   it('derives the headline, spending thresholds and tier coverage from current terms', () => {
     const { headline } = heroCopy(offer);
@@ -77,6 +99,48 @@ describe('AI API page', () => {
       savingsPercent({ ...m, openRouterInputUsdPerMTok: undefined, officialInputUsdPerMTok: 0.06 }),
     ).toBeNull();
     expect(savingsPercent({ ...m, openRouterInputUsdPerMTok: 0.04 })).toBeNull();
+  });
+  it('rounds half-micro-dollar rates like Antseed', () => {
+    expect(tokenPrice(0.0515625)).toBe('$0.051563');
+  });
+  it('counts labs and combines advertised capabilities without changing popularity order', () => {
+    const flash: AiApiModel = {
+      ...model('DeepSeek Flash', 0.1, 0.4),
+      id: 'deepseek-v4-flash',
+      capabilities: ['chat', 'coding', 'vision'],
+    };
+    const claude: AiApiModel = {
+      ...model('Claude', 2, 10),
+      id: 'claude-opus',
+      provider: 'Anthropic',
+      capabilities: ['chat', 'reasoning'],
+    };
+    const otherDeepSeek: AiApiModel = {
+      ...flash,
+      id: 'deepseek-v4-1-flash',
+      inputUsdPerMTok: 0,
+      outputUsdPerMTok: 0,
+      capabilities: ['chat', 'coding'],
+    };
+    const untagged = model('Unknown model', 1, 1);
+    const catalog = [flash, claude, otherDeepSeek, untagged];
+
+    expect(countAiApiLabs(catalog)).toEqual([
+      { lab: 'DeepSeek', count: 2 },
+      { lab: 'Anthropic', count: 1 },
+    ]);
+    expect(filterAiApiModels(catalog, { maker: 'DeepSeek', capabilities: ['coding'] })).toEqual([
+      flash,
+      otherDeepSeek,
+    ]);
+    expect(
+      filterAiApiModels(catalog, { maker: 'DeepSeek', capabilities: ['coding', 'vision'] }),
+    ).toEqual([flash]);
+    expect(filterAiApiModels(catalog, { maker: 'Anthropic', capabilities: ['vision'] })).toEqual(
+      [],
+    );
+    expect(filterAiApiModels(catalog, { maker: '', capabilities: [] })).toEqual(catalog);
+    expect(searchModels(catalog, 'deepseek flash')).toEqual([flash, otherDeepSeek]);
   });
   it('calculates remaining eligible spend and stops at the monthly cap', () => {
     const remaining = (cashbackUsd: number, cap = 50) =>

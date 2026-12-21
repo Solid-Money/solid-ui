@@ -4,7 +4,8 @@ import { Pressable, View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
-import { formatAiApiDiscount, formatAiApiRate } from './aiApiFormat';
+import { EMPTY_AI_API_FILTERS, filterAiApiModels } from './aiApiFilters';
+import { aiApiModelIsFree, formatAiApiDiscount, formatAiApiRate } from './aiApiFormat';
 import { AiApiModelTabs } from './AiApiIntroModels';
 import AiApiModelDetails, { benchmarkPair, PriceChevron } from './AiApiModelDetails';
 import AiApiModelLogo from './AiApiModelLogo';
@@ -55,7 +56,7 @@ export function Saving({ model }: { model: AiApiModel }) {
 
 const PREVIEW_ROWS = 8;
 
-/** Sort by combined charge, compare input rates before cashback. */
+/** Keep popularity order and compare input rates before cashback. */
 export default function AiApiPriceTable({
   models,
   rate,
@@ -70,7 +71,9 @@ export default function AiApiPriceTable({
   capped: boolean;
 }) {
   const [query, setQuery] = useState('');
-  const { paid, free } = catalogForPage(searchModels(models, query));
+  const [filters, setFilters] = useState(EMPTY_AI_API_FILTERS);
+  const searched = searchModels(models, query);
+  const { paid, free } = catalogForPage(filterAiApiModels(searched, filters));
   const [selected, setSelected] = useState<AiApiModelTab>('paid');
   const [all, setAll] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -101,7 +104,10 @@ export default function AiApiPriceTable({
                   : 'Input / output per 1M tokens. Savings compare input prices.'}
           </Text>
         </View>
-        {query.length || (paid.length && free.length) ? (
+        {query.length ||
+        filters.maker ||
+        filters.capabilities.length ||
+        (paid.length && free.length) ? (
           <View className="w-[332px] rounded-full bg-card">
             <AiApiModelTabs
               showFreeDot={false}
@@ -117,6 +123,14 @@ export default function AiApiPriceTable({
         ) : null}
       </View>
       <AiApiModelSearch
+        models={models}
+        labScope={searched.filter(model => aiApiModelIsFree(model) === isFree)}
+        filters={filters}
+        onFiltersChange={next => {
+          setFilters(next);
+          setExpanded(null);
+          setAll(false);
+        }}
         value={query}
         empty={!paid.length && !free.length}
         onChange={text => {

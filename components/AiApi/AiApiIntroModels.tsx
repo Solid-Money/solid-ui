@@ -5,6 +5,7 @@ import { ExternalLink } from '@/components/ExternalLink';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
+import { EMPTY_AI_API_FILTERS, filterAiApiModels } from './aiApiFilters';
 import {
   aiApiModelIsFree,
   formatAiApiDiscount,
@@ -28,6 +29,7 @@ import AiApiModelLogo from './AiApiModelLogo';
 import AiApiModelSearch from './AiApiModelSearch';
 import { chargedPair, savingsPercent, searchModels } from './aiApiPage';
 import { AiApiCopyPill, AiApiIntroChevron } from './AiApiPrimitives';
+import { useAntseedPopularModels } from './useAntseedPopularModels';
 
 import type { AiApiModel, AiApiModelList, AiApiSavingsBasis } from '@/lib/types/ai-api';
 
@@ -482,7 +484,10 @@ function NetworkModels({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [query, setQuery] = useState('');
-  const results = searchModels(models, query);
+  const [filters, setFilters] = useState(EMPTY_AI_API_FILTERS);
+  const rankedModels = useAntseedPopularModels(models);
+  const searched = searchModels(rankedModels, query);
+  const results = filterAiApiModels(searched, filters);
   const paid = results.filter(m => !aiApiModelIsFree(m)),
     free = results.filter(aiApiModelIsFree);
   const tab = free.length && (!paid.length || chosen === 'free') ? 'free' : 'paid';
@@ -497,7 +502,10 @@ function NetworkModels({
           Input / output per 1M tokens{rate ? ' after ' + formatAiApiRate(rate) + ' cashback' : ''}
         </Text>
       </View>
-      {query.length || (paid.length && free.length) ? (
+      {query.length ||
+      filters.maker ||
+      filters.capabilities.length ||
+      (paid.length && free.length) ? (
         <AiApiModelTabs
           showFreeDot={false}
           tab={tab}
@@ -510,6 +518,14 @@ function NetworkModels({
         />
       ) : null}
       <AiApiModelSearch
+        models={models}
+        labScope={searched.filter(model => aiApiModelIsFree(model) === (tab === 'free'))}
+        filters={filters}
+        onFiltersChange={next => {
+          setFilters(next);
+          setExpanded(null);
+          setAll(false);
+        }}
         value={query}
         empty={!paid.length && !free.length}
         onChange={text => {

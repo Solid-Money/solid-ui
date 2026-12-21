@@ -74,6 +74,19 @@ export interface AiApiBilling {
   walletShortfallUsd?: number | null;
 }
 
+export const AI_API_MODEL_CAPABILITIES = [
+  'chat',
+  'coding',
+  'reasoning',
+  'vision',
+  'tools',
+  'web',
+  'long-context',
+  'translation',
+] as const;
+
+export type AiApiModelCapability = (typeof AI_API_MODEL_CAPABILITIES)[number];
+
 /** One model on the price list. Prices are USD per million tokens. */
 export interface AiApiModel {
   id: string;
@@ -92,6 +105,7 @@ export interface AiApiModel {
   openRouterOutputUsdPerMTok?: number;
   networkPricing?: boolean;
   sellerName?: string;
+  capabilities?: AiApiModelCapability[];
   /** The model maker's own list price; null when we don't show a discount. */
   officialInputUsdPerMTok: number | null;
   officialOutputUsdPerMTok: number | null;
