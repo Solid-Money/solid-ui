@@ -5,9 +5,12 @@
  */
 import {
   getBotProtectionHeaders,
+  INTERACTIVE_TIMEOUT_MS,
   prefetchBotProtection,
+  PROMPT_TITLE,
   resetBotProtectionForTests,
   startBotProtection,
+  TOKEN_TIMEOUT_MS,
   TURNSTILE_HEADER,
 } from '@/lib/botProtection.web';
 
@@ -16,6 +19,20 @@ jest.mock('@/lib/config', () => ({ EXPO_PUBLIC_TURNSTILE_SITE_KEY: 'site-key' })
 type Callbacks = {
   callback: (token: string) => void;
   'error-callback': () => boolean;
+  'before-interactive-callback': () => void;
+};
+
+/** Just enough of an element for the widget's container and its prompt. */
+type FakeElement = {
+  tag: string;
+  style: Record<string, string>;
+  attributes: Record<string, string>;
+  children: FakeElement[];
+  textContent: string;
+  onclick: (() => void) | null;
+  setAttribute: (name: string, value: string) => void;
+  removeAttribute: (name: string) => void;
+  appendChild: (child: FakeElement) => void;
 };
 
 describe('getBotProtectionHeaders (web, Turnstile)', () => {
@@ -25,8 +42,19 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
   let reset: jest.Mock;
   /** What the next execute() answers with: a token, an error, or nothing. */
   let nextOutcome: { token?: string; error?: boolean } | null;
+  let elements: FakeElement[];
 
   const globals = globalThis as unknown as Record<string, unknown>;
+
+  const byTestId = (id: string) => {
+    const found = elements.find(node => node.attributes['data-testid'] === id);
+    if (!found) throw new Error(`no element ${id}`);
+    return found;
+  };
+  /** Whether the prompt is asking: a dialog with its title showing. */
+  const asking = () =>
+    byTestId('turnstile-prompt').attributes.role === 'dialog' &&
+    byTestId('turnstile-prompt-title').style.display === 'block';
 
   beforeEach(() => {
     jest.useRealTimers();
@@ -45,7 +73,28 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
     });
     reset = jest.fn();
 
-    const element = () => ({ style: {}, setAttribute: jest.fn() });
+    elements = [];
+    const element = (tag: string): FakeElement => {
+      const node: FakeElement = {
+        tag,
+        style: {},
+        attributes: {},
+        children: [],
+        textContent: '',
+        onclick: null,
+        setAttribute: (name, value) => {
+          node.attributes[name] = value;
+        },
+        removeAttribute: name => {
+          delete node.attributes[name];
+        },
+        appendChild: child => {
+          node.children.push(child);
+        },
+      };
+      elements.push(node);
+      return node;
+    };
     globals.window = { turnstile: { render, execute, reset } };
     globals.document = {
       createElement: jest.fn(element),
@@ -64,14 +113,72 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
       [TURNSTILE_HEADER]: 'turnstile-1',
     });
     expect(render).toHaveBeenCalledWith(
-      expect.anything(),
+      byTestId('turnstile-widget'),
       expect.objectContaining({
         sitekey: 'site-key',
         execution: 'execute',
         appearance: 'interaction-only',
+        theme: 'dark',
       }),
     );
     expect(execute).toHaveBeenCalledWith('widget-1');
+    // Nothing on screen, and nothing in the way of the page.
+    expect(asking()).toBe(false);
+    expect(byTestId('turnstile-prompt').style.pointerEvents).toBe('none');
+  });
+
+  describe('when Cloudflare asks the person to tick the box', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      // The challenge turns interactive instead of answering.
+      execute.mockImplementation(() => callbacks['before-interactive-callback']());
+    });
+
+    it('says so in a centred card holding the checkbox, and waits longer', async () => {
+      const headers = getBotProtectionHeaders();
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(asking()).toBe(true);
+      const overlay = byTestId('turnstile-prompt');
+      expect(overlay.attributes['aria-modal']).toBe('true');
+      expect(overlay.style.pointerEvents).toBe('auto');
+      expect(byTestId('turnstile-prompt-title').textContent).toBe(PROMPT_TITLE);
+      expect(byTestId('turnstile-prompt-card').children).toContain(byTestId('turnstile-widget'));
+
+      // Past the invisible challenge's limit, the person still has time.
+      await jest.advanceTimersByTimeAsync(TOKEN_TIMEOUT_MS + 1_000);
+      callbacks.callback('ticked');
+
+      await expect(headers).resolves.toEqual({ [TURNSTILE_HEADER]: 'ticked' });
+      expect(asking()).toBe(false);
+    });
+
+    it('gives up after the longer wait when the box is never ticked', async () => {
+      const headers = getBotProtectionHeaders();
+      await jest.advanceTimersByTimeAsync(INTERACTIVE_TIMEOUT_MS);
+
+      await expect(headers).resolves.toEqual({});
+      expect(asking()).toBe(false);
+    });
+
+    it('lets the person cancel, and the next request starts afresh', async () => {
+      const headers = getBotProtectionHeaders();
+      await jest.advanceTimersByTimeAsync(0);
+      byTestId('turnstile-prompt-cancel').onclick?.();
+
+      await expect(headers).resolves.toEqual({});
+      expect(asking()).toBe(false);
+
+      // A late answer from the abandoned challenge settles nothing.
+      callbacks.callback('late');
+
+      execute.mockImplementation(() => callbacks.callback('turnstile-2'));
+      await expect(getBotProtectionHeaders()).resolves.toEqual({
+        [TURNSTILE_HEADER]: 'turnstile-2',
+      });
+      expect(reset).toHaveBeenCalledWith('widget-1');
+      expect(render).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('gets a fresh token per request, reusing the widget', async () => {
