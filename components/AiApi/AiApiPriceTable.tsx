@@ -5,7 +5,7 @@ import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
 import { EMPTY_AI_API_FILTERS, filterAiApiModels } from './aiApiFilters';
-import { formatAiApiDiscount, formatAiApiRate } from './aiApiFormat';
+import { aiApiModelIsFree, formatAiApiDiscount, formatAiApiRate } from './aiApiFormat';
 import { AiApiModelTabs } from './AiApiIntroModels';
 import AiApiModelDetails, { benchmarkPair, PriceChevron } from './AiApiModelDetails';
 import AiApiModelLogo from './AiApiModelLogo';
@@ -70,7 +70,8 @@ export default function AiApiPriceTable({
 }) {
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState(EMPTY_AI_API_FILTERS);
-  const { paid, free } = catalogForPage(filterAiApiModels(searchModels(models, query), filters));
+  const searched = searchModels(models, query);
+  const { paid, free } = catalogForPage(filterAiApiModels(searched, filters));
   const [selected, setSelected] = useState<AiApiModelTab>('paid');
   const [all, setAll] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -101,7 +102,10 @@ export default function AiApiPriceTable({
                   : 'Input / output per 1M tokens. Savings compare input prices.'}
           </Text>
         </View>
-        {query.length || filters.maker || filters.seller || (paid.length && free.length) ? (
+        {query.length ||
+        filters.maker ||
+        filters.capabilities.length ||
+        (paid.length && free.length) ? (
           <View className="w-[332px] rounded-full bg-card">
             <AiApiModelTabs
               showFreeDot={false}
@@ -118,6 +122,7 @@ export default function AiApiPriceTable({
       </View>
       <AiApiModelSearch
         models={models}
+        labScope={searched.filter(model => aiApiModelIsFree(model) === isFree)}
         filters={filters}
         onFiltersChange={next => {
           setFilters(next);

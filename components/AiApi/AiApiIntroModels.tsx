@@ -486,7 +486,8 @@ function NetworkModels({
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState(EMPTY_AI_API_FILTERS);
   const rankedModels = useAntseedPopularModels(models);
-  const results = filterAiApiModels(searchModels(rankedModels, query), filters);
+  const searched = searchModels(rankedModels, query);
+  const results = filterAiApiModels(searched, filters);
   const paid = results.filter(m => !aiApiModelIsFree(m)),
     free = results.filter(aiApiModelIsFree);
   const tab = free.length && (!paid.length || chosen === 'free') ? 'free' : 'paid';
@@ -501,7 +502,10 @@ function NetworkModels({
           Input / output per 1M tokens{rate ? ' after ' + formatAiApiRate(rate) + ' cashback' : ''}
         </Text>
       </View>
-      {query.length || filters.maker || filters.seller || (paid.length && free.length) ? (
+      {query.length ||
+      filters.maker ||
+      filters.capabilities.length ||
+      (paid.length && free.length) ? (
         <AiApiModelTabs
           showFreeDot={false}
           tab={tab}
@@ -515,6 +519,7 @@ function NetworkModels({
       ) : null}
       <AiApiModelSearch
         models={models}
+        labScope={searched.filter(model => aiApiModelIsFree(model) === (tab === 'free'))}
         filters={filters}
         onFiltersChange={next => {
           setFilters(next);

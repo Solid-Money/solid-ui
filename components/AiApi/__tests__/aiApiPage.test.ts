@@ -1,4 +1,4 @@
-import { aiApiFilterOptions, filterAiApiModels } from '@/components/AiApi/aiApiFilters';
+import { countAiApiLabs, filterAiApiModels } from '@/components/AiApi/aiApiFilters';
 import {
   type AiApiOffer,
   capLine,
@@ -103,40 +103,44 @@ describe('AI API page', () => {
   it('rounds half-micro-dollar rates like Antseed', () => {
     expect(tokenPrice(0.0515625)).toBe('$0.051563');
   });
-  it('filters by model maker and selected seller without changing popularity order', () => {
-    const flash = {
+  it('counts labs and combines advertised capabilities without changing popularity order', () => {
+    const flash: AiApiModel = {
       ...model('DeepSeek Flash', 0.1, 0.4),
       id: 'deepseek-v4-flash',
-      sellerName: 'Banter',
+      capabilities: ['chat', 'coding', 'vision'],
     };
-    const claude = {
+    const claude: AiApiModel = {
       ...model('Claude', 2, 10),
       id: 'claude-opus',
       provider: 'Anthropic',
-      sellerName: 'Banter',
+      capabilities: ['chat', 'reasoning'],
     };
-    const otherDeepSeek = {
+    const otherDeepSeek: AiApiModel = {
       ...flash,
       id: 'deepseek-v4-1-flash',
-      sellerName: 'Open Forge',
       inputUsdPerMTok: 0,
       outputUsdPerMTok: 0,
+      capabilities: ['chat', 'coding'],
     };
-    const catalog = [flash, claude, otherDeepSeek];
+    const untagged = model('Unknown model', 1, 1);
+    const catalog = [flash, claude, otherDeepSeek, untagged];
 
-    expect(aiApiFilterOptions(catalog)).toEqual({
-      maker: ['Anthropic', 'DeepSeek'],
-      seller: ['Banter', 'Open Forge'],
-    });
-    expect(filterAiApiModels(catalog, { maker: 'DeepSeek', seller: '' })).toEqual([
+    expect(countAiApiLabs(catalog)).toEqual([
+      { lab: 'DeepSeek', count: 2 },
+      { lab: 'Anthropic', count: 1 },
+    ]);
+    expect(filterAiApiModels(catalog, { maker: 'DeepSeek', capabilities: ['coding'] })).toEqual([
       flash,
       otherDeepSeek,
     ]);
-    expect(filterAiApiModels(catalog, { maker: 'DeepSeek', seller: 'Open Forge' })).toEqual([
-      otherDeepSeek,
-    ]);
-    expect(filterAiApiModels(catalog, { maker: 'Anthropic', seller: 'Open Forge' })).toEqual([]);
-    expect(searchModels(catalog, 'flash banter')).toEqual([flash]);
+    expect(
+      filterAiApiModels(catalog, { maker: 'DeepSeek', capabilities: ['coding', 'vision'] }),
+    ).toEqual([flash]);
+    expect(filterAiApiModels(catalog, { maker: 'Anthropic', capabilities: ['vision'] })).toEqual(
+      [],
+    );
+    expect(filterAiApiModels(catalog, { maker: '', capabilities: [] })).toEqual(catalog);
+    expect(searchModels(catalog, 'deepseek flash')).toEqual([flash, otherDeepSeek]);
   });
   it('calculates remaining eligible spend and stops at the monthly cap', () => {
     const remaining = (cashbackUsd: number, cap = 50) =>
