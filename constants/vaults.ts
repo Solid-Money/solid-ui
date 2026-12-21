@@ -14,10 +14,10 @@ import {
   EXPO_PUBLIC_MINIMUM_EUR_DEPOSIT_AMOUNT,
   EXPO_PUBLIC_MINIMUM_FUSE_DEPOSIT_AMOUNT,
   EXPO_PUBLIC_MINIMUM_SPONSOR_AMOUNT,
+  isSoFuseBaseConfigured,
 } from '@/lib/config';
 import { isSoBtcConfigured, SOBTC_ADDRESSES, SOBTC_DECIMALS } from '@/lib/soBtc';
 import { isSoEthBaseConfigured } from '@/lib/soEthWithdraw';
-import { isSoFuseBaseConfigured } from '@/lib/soFuseBase';
 import { Vault, VaultType } from '@/lib/types';
 
 const BRIDGE_CHAIN_IDS = Object.keys(BRIDGE_TOKENS).map(Number);

@@ -7,6 +7,7 @@ import { ChevronDown } from 'lucide-react-native';
 import CardFundGroup from '@/components/Card/CardFund/CardFundGroup';
 import CardFundRow from '@/components/Card/CardFund/CardFundRow';
 import CopyToClipboard from '@/components/CopyToClipboard';
+import MexcDepositWarning from '@/components/DepositOption/MexcDepositWarning';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { getBridgeChain } from '@/constants/bridge';
@@ -106,6 +107,7 @@ const RhinoDepositAddress = ({
 
   return (
     <View className="gap-y-4">
+      <MexcDepositWarning />
       <View className="items-center gap-y-3 rounded-[15px] bg-card px-4 py-6">
         <View className="flex-row items-center justify-center">
           <Text className="text-lg font-medium text-white" selectable>

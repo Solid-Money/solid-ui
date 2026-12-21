@@ -509,6 +509,16 @@ export const ADDRESSES: Addresses = {
   },
 };
 
+/**
+ * Whether this build has a Base soFUSE deployment: share, teller, accountant and queue all set.
+ * Without one, soFUSE is read, deposited and withdrawn on Fuse only.
+ */
+export const isSoFuseBaseConfigured =
+  ADDRESSES.base.soFuseVault !== ZERO_ADDRESS &&
+  ADDRESSES.base.soFuseTeller !== ZERO_ADDRESS &&
+  ADDRESSES.base.soFuseAccountant !== ZERO_ADDRESS &&
+  ADDRESSES.base.soFuseBoringQueue !== ZERO_ADDRESS;
+
 export const USER = {
   storageKey: 'flash_user',
   passkeyStorageKey: 'flash_passkey_list',

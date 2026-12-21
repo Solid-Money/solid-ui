@@ -113,8 +113,16 @@ export interface DepositFeeQuote {
   applies: boolean;
   /** Why it is or is not (a backend `DepositFeeReason`). */
   reason: string;
-  /** The rate, in parts per million (0.03% = 300). 0 when free. */
+  /**
+   * The rate, in parts per million (0.03% = 300). 0 when free, and 0 for a
+   * tier that pays only the flat fee.
+   */
   ratePpm: number;
+  /**
+   * The flat fee the user's tier pays on top of the rate, in USD. 0 (or absent,
+   * from a backend that predates it) when there is none.
+   */
+  flatFeeUsd?: number;
   /** Chain the deposit is delivered on; deposits sent from it are free. */
   deliveryChainId: number;
 }
@@ -2667,8 +2675,14 @@ export interface TokenBalance {
 
 export enum RewardsType {
   DEPOSIT = 'holding_deposited_funds',
+  /** Holding points a past deposit award paid short, credited by a correction. */
+  DEPOSIT_CORRECTION = 'holding_points_correction',
+  CARD_BALANCE = 'holding_card_balance',
+  CARD_SPEND = 'card_spend',
+  SWAP = 'swap',
   REFERRAL_SIGNUP = 'referral_signup',
   RECURRING_REFERRAL = 'recurring_referral',
+  BOOST = 'boost',
   DAILY_LOGIN = 'daily_login',
 }
 
@@ -3261,6 +3275,8 @@ export interface PointsEarningConfig {
   holdingFundsMultiplier: number;
   /** Points per $1 of card balance held, per HOUR. */
   cardBalancePointsPerDollarPerHour?: number;
+  /** The vaults whose savings earn holding points (soUsd, soEth, soFuse, soEur, soBtc). */
+  holdingFundsCountedVaults?: string[];
 }
 
 export interface FullRewardsConfig {

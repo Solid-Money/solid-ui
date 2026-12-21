@@ -659,8 +659,8 @@ const RegularWithdrawForm = () => {
     }
   };
 
-  // soEURC and the stock vaults read their balance from the selected token itself
-  // (the generic ERC-20 read above), not from the soUSD Fuse vault.
+  // soEURC and the stock vaults read their balance from the selected token itself (the generic
+  // ERC-20 read above); soFUSE reads its own vault on the chain it sits on.
   const isVaultBalanceLoading = isSoFuse
     ? isSoFuseOnBase
       ? isLoadingSoFuseBaseBalance

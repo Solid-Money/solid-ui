@@ -14,7 +14,32 @@ import { useDimension } from '@/hooks/useDimension';
 import { formatPercent, formatRewardUsd } from '@/lib/cashbackAsset';
 import { cn } from '@/lib/utils';
 
-import type { AvailableCashbackAssetState } from '@/lib/types/cashback-asset';
+import type {
+  AvailableCashbackAssetState,
+  CashbackAssetRewardSource,
+} from '@/lib/types/cashback-asset';
+
+/**
+ * The point for rewards always paid in FUSE, whatever the user picks
+ * (referral rewards, AI API cashback); null when there are none.
+ */
+function fuseOnlyPoint(
+  sources: CashbackAssetRewardSource[] | undefined,
+): { title: string; description: string } | null {
+  const referral = sources?.includes('referral') ?? false;
+  const aiApi = sources?.includes('ai_api_cashback') ?? false;
+  if (!referral && !aiApi) return null;
+  return {
+    title:
+      referral && aiApi
+        ? 'Referral and AI API rewards are in FUSE'
+        : referral
+          ? 'Referral rewards are in FUSE'
+          : 'AI API cashback is in FUSE',
+    description:
+      'Always paid in full in FUSE, whatever you pick, and claimed in Rewards. Your pick is for card cashback.',
+  };
+}
 
 export default function CashbackAssetExplainer({
   rules,
@@ -35,6 +60,7 @@ export default function CashbackAssetExplainer({
     { label: 'Paid in FUSE', amount: fullCashback, highlighted: true },
     { label: 'Paid in any other asset', amount: formatRewardUsd(rules.exampleUsd * otherShare) },
   ];
+  const fuseOnly = fuseOnlyPoint(rules.fuseOnlySources);
   const points = [
     { title: 'FUSE pays 100%', description: 'Pick FUSE and you keep all of your cashback.' },
     {
@@ -49,6 +75,7 @@ export default function CashbackAssetExplainer({
       description:
         'Cashback arrives in its yield version, like soUSD, and you claim it in Rewards.',
     },
+    ...(fuseOnly ? [fuseOnly] : []),
     {
       title: hasChangeLimit ? 'Change your cashback asset' : 'Change anytime',
       description: 'A new pick applies to future cashback only.',

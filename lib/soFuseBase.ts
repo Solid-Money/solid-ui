@@ -6,7 +6,6 @@ import {
   erc20Abi,
   formatEther,
   parseAbiParameters,
-  zeroAddress,
 } from 'viem';
 import { readContract } from 'viem/actions';
 import { base, fuse } from 'viem/chains';
@@ -14,7 +13,7 @@ import { base, fuse } from 'viem/chains';
 import Accountant from '@/lib/abis/Accountant';
 import BoringQueue_ABI from '@/lib/abis/BoringQueue';
 import ETHEREUM_TELLER_ABI from '@/lib/abis/EthereumTeller';
-import { ADDRESSES } from '@/lib/config';
+import { ADDRESSES, isSoFuseBaseConfigured } from '@/lib/config';
 import { publicClient } from '@/lib/wagmi';
 
 /**
@@ -31,12 +30,8 @@ import { publicClient } from '@/lib/wagmi';
  * Production only: every path is off until the Base addresses are set (`isSoFuseBaseConfigured`).
  */
 
-/** Whether this build has a Base soFUSE deployment. Every Base soFUSE path is off without one. */
-export const isSoFuseBaseConfigured =
-  ADDRESSES.base.soFuseVault !== zeroAddress &&
-  ADDRESSES.base.soFuseTeller !== zeroAddress &&
-  ADDRESSES.base.soFuseAccountant !== zeroAddress &&
-  ADDRESSES.base.soFuseBoringQueue !== zeroAddress;
+/** Whether this build has a Base soFUSE deployment (defined in lib/config, re-exported here). */
+export { isSoFuseBaseConfigured };
 
 export const SOFUSE_DECIMALS = 18;
 

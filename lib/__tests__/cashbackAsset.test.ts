@@ -586,6 +586,25 @@ describe('cashback responses', () => {
 
   it('refuses an answer missing what the screens read', () => {
     expect(isCashbackAssetState(null)).toBe(false);
+    // Rewards always paid in FUSE: optional, and a list of sources when sent.
+    expect(
+      isCashbackAssetState({
+        ...state(),
+        rules: { fuseShare: 0.1, exampleUsd: 10, fuseOnlySources: ['referral', 'ai_api_cashback'] },
+      }),
+    ).toBe(true);
+    expect(
+      isCashbackAssetState({
+        ...state(),
+        rules: { fuseShare: 0.1, exampleUsd: 10, fuseOnlySources: [] },
+      }),
+    ).toBe(true);
+    expect(
+      isCashbackAssetState({
+        ...state(),
+        rules: { fuseShare: 0.1, exampleUsd: 10, fuseOnlySources: 'referral' },
+      }),
+    ).toBe(false);
     expect(isCashbackAssetState({ ...state(), assets: undefined })).toBe(false);
     expect(isCashbackAssetState({ ...state(), copy: { pickerTitle: 3 } })).toBe(false);
     expect(isCashbackAssetRewardsView({ ...rewards(), readyUsd: '47.32' })).toBe(false);

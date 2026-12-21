@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { path, wirexCountrySelectionPath } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
@@ -17,7 +17,11 @@ import {
 } from '@/lib/utils';
 import { isCardIssuanceUnderReview } from '@/lib/utils/cardReviewState';
 import { isKycAwaitingDecision } from '@/lib/utils/kyc/verificationProgress';
-import { isWirexOnboarding, resolveWirexOnboardingStep } from '@/lib/utils/wirexOnboarding';
+import {
+  hasBlockingWirexActivationFailure,
+  isWirexOnboarding,
+  resolveWirexOnboardingStep,
+} from '@/lib/utils/wirexOnboarding';
 import { useCountryStore } from '@/store/useCountryStore';
 
 export function useActivateCard() {
@@ -56,29 +60,7 @@ export function useActivateCard() {
   // Wirex/Sumsub flow reports are folded into one answer upstream.
   const awaitingKycDecision = isKycAwaitingDecision(cardStatusResponse);
 
-  // Country check logic (Rain-first: Bridge-only = no card). Skip when user already has card,
-  // has confirmed country, or has Rain application status (already in KYC flow).
   const userHasCard = hasCard(cardStatusResponse);
-  const hasRainApplicationStatus = hasCardStatusWithRainApplication(cardStatusResponse);
-  // A card already ordered clears the gate too — this screen is where a pending
-  // card waits, and re-running an IP check on someone mid-issuance would bounce a
-  // traveller (or anyone behind a VPN) into country selection and restart the
-  // onboarding they just finished. A submitted verification clears it for the
-  // same reason, and needs saying separately: a Wirex/Sumsub applicant has no
-  // Rain application for the clause above to catch, so an IP guess could bounce
-  // one mid-decision into country selection — which is the "we just show the
-  // verify page again" loop this screen exists to end. A cardholder replacing a
-  // closed card has held a card from this issuer already, so the gate has
-  // nothing left to ask them either.
-  const skipCountryCheck =
-    countryConfirmed === 'true' ||
-    userHasCard ||
-    hasPendingCard(cardStatusResponse) ||
-    canReplaceClosedCard(cardStatusResponse) ||
-    hasRainApplicationStatus ||
-    awaitingKycDecision;
-  const { checkingCountry } = useCountryCheck({ skip: skipCountryCheck });
-  const isCheckingCountry = !skipCountryCheck && checkingCountry;
 
   // Card steps
   const {
@@ -112,15 +94,32 @@ export function useActivateCard() {
     countryConfirmed !== 'true' &&
     countrySource !== 'manual';
 
-  useEffect(() => {
-    if (needsCountryStep) router.replace(wirexCountrySelectionPath());
-  }, [needsCountryStep, router]);
+  const isResolvingWirexFlow =
+    (!statusNamesIssuer && isResolvingIssuer) || needsCountryStep || wirexStep === 'approved';
 
-  // Approved with no card: the Approved screen, directly — from the waiting screen, the push and
-  // the Home banner alike, all of which land here.
-  useEffect(() => {
-    if (wirexStep === 'approved') router.replace(path.CARD_READY);
-  }, [wirexStep, router]);
+  // Wait for status before asking about location. An existing card, a submitted
+  // application or a final issuance error already determines what to show.
+  // Wirex handles its own country step and approval redirect below.
+  const { checkingCountry: isCheckingCountry } = useCountryCheck({
+    skip:
+      isCardStatusLoading ||
+      isResolvingWirexFlow ||
+      countryConfirmed === 'true' ||
+      userHasCard ||
+      hasPendingCard(cardStatusResponse) ||
+      canReplaceClosedCard(cardStatusResponse) ||
+      hasCardStatusWithRainApplication(cardStatusResponse) ||
+      awaitingKycDecision ||
+      hasBlockingWirexActivationFailure(cardStatusResponse),
+  });
+
+  useFocusEffect(
+    useCallback(() => {
+      if (isCardStatusLoading) return;
+      if (needsCountryStep) router.replace(wirexCountrySelectionPath());
+      else if (wirexStep === 'approved') router.replace(path.CARD_READY);
+    }, [isCardStatusLoading, needsCountryStep, router, wirexStep]),
+  );
 
   // Derived: under review state — the screen shows "your card is on its way"
   // instead of a steps list the user cannot move. Previously read from the
@@ -192,8 +191,7 @@ export function useActivateCard() {
     isCheckingCountry,
     // Still asking which issuer would serve a user `/cards/status` cannot place yet, or on the way
     // to a screen the Wirex flow redirects to — either way nothing should render underneath.
-    isResolvingWirexFlow:
-      (!statusNamesIssuer && isResolvingIssuer) || needsCountryStep || wirexStep === 'approved',
+    isResolvingWirexFlow,
     // The Wirex onboarding screen to render in place of the steps list, or null for everyone
     // else (Rain, an unknown issuer, every cardholder).
     wirexStep,

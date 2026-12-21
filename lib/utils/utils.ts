@@ -469,6 +469,7 @@ export const isSoUSDFuse = (contractAddress: string): boolean => {
   return contractAddress.toLowerCase() === ADDRESSES.fuse.vault.toLowerCase();
 };
 
+/** soFUSE on Fuse. */
 export const isSoFUSEFuse = (contractAddress: string): boolean => {
   if (!contractAddress) return false;
   return contractAddress.toLowerCase() === ADDRESSES.fuse.fuseVault.toLowerCase();
