@@ -33,11 +33,12 @@ const AiApiModelLogo = ({
   /** The colour behind the initials, `#FF6900`; the card grey when unset. */
   color?: string | null;
 }) => {
-  const [failed, setFailed] = useState<string | null>(null);
-  const remote = model.logoUrl && failed !== model.logoUrl ? model.logoUrl : null;
-  const source = remote
-    ? { uri: remote }
-    : (modelBrand(model.id ?? '') ?? modelBrand(model.name) ?? modelBrand(model.provider ?? ''));
+  const [failedRemote, setFailedRemote] = useState<string | null>(null);
+  const [failedBrand, setFailedBrand] = useState<number>();
+  const remote = model.logoUrl && failedRemote !== model.logoUrl ? model.logoUrl : null;
+  const brand =
+    modelBrand(model.id ?? '') ?? modelBrand(model.name) ?? modelBrand(model.provider ?? '');
+  const source = remote ? { uri: remote } : brand !== failedBrand ? brand : undefined;
   const imageSize =
     remote || source === require('@/assets/ai-brands/deepseek.png') ? size : size * 0.68;
   const letters = initials || (model.provider || model.name).trim().charAt(0).toUpperCase() || '?';
@@ -56,7 +57,7 @@ const AiApiModelLogo = ({
           style={{ width: imageSize, height: imageSize }}
           contentFit="cover"
           accessibilityIgnoresInvertColors
-          onError={() => setFailed(remote)}
+          onError={remote ? () => setFailedRemote(remote) : () => setFailedBrand(brand)}
         />
       ) : (
         <>
