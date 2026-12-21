@@ -29,6 +29,25 @@ jest.mock('@/constants/chains', () => ({
 jest.mock('@/lib/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
 }));
+// The yield shares the tellers move between Fuse and Base, as `chainId:address` pairs. Jest
+// runs as a QA build, whose real table has no Base shares, so the test names its own pair.
+let mockYieldPairs: [string, string][] = [];
+jest.mock('@/constants/swapChains', () => {
+  const actual = jest.requireActual('@/constants/swapChains');
+  return {
+    ...actual,
+    yieldBridgeRoute: (
+      from: { chainId: number; address: string },
+      to: { chainId: number; address: string },
+    ) => {
+      const key = (c: { chainId: number; address: string }) =>
+        `${c.chainId}:${c.address.toLowerCase()}`;
+      return mockYieldPairs.some(([a, b]) => a === key(from) && b === key(to))
+        ? { name: 'Yield', srcChainId: from.chainId, dstChainId: to.chainId }
+        : undefined;
+    },
+  };
+});
 jest.mock('@/hooks/swap/useSwapAssets', () => ({
   useSwapAssets: () => ({ assets: mockAssets, isLoading: mockAssetsLoading }),
 }));
@@ -130,6 +149,7 @@ beforeEach(() => {
   mockReachable = null;
   mockFrom = undefined;
   mockPair = NO_PAIR;
+  mockYieldPairs = [];
 });
 afterEach(() => act(() => root.unmount()));
 
@@ -223,6 +243,38 @@ it('excludes the Base input and coins available only on other networks', () => {
   expect(button('Earn')).toBeUndefined();
   press('Tether, USDT, Base');
   expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.OUTPUT, usdtBase);
+});
+
+// soUSD is listed at production's addresses in every build, so it stands in for any yield share.
+const usdYieldBase = coin('soUSD', 8453, PRODUCTION_VAULT_ADDRESSES.base.vault, 10);
+
+it('offers a Base yield share its Fuse counterpart, named by network', () => {
+  mockYieldPairs = [[swapAssetKey(usdYieldBase), swapAssetKey(usdYield)]];
+  mockFrom = usdYieldBase;
+  mockAssets.push(usdYield, usdYieldBase);
+  mount('get');
+  expect(text()).toContain('soUSD · Fuse');
+  press('USD Yield, soUSD · Fuse');
+  expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.OUTPUT, usdYield);
+});
+
+it('offers a Fuse yield share its Base counterpart, named by network', () => {
+  mockYieldPairs = [[swapAssetKey(usdYield), swapAssetKey(usdYieldBase)]];
+  mockFrom = usdYield;
+  mockAssets.push(usdYield, usdYieldBase);
+  mount('get');
+  press('USD Yield, soUSD · Base');
+  expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.OUTPUT, usdYieldBase);
+});
+
+it('adds only the counterpart, no other Fuse coin, when paying with a yield share', () => {
+  mockYieldPairs = [[swapAssetKey(usdYieldBase), swapAssetKey(usdYield)]];
+  mockFrom = usdYieldBase;
+  mockAssets.push(usdYield, usdYieldBase);
+  mount('get');
+  // USDC on Fuse stays off: the USD Coin row has Base alone.
+  expect(text()).not.toContain('networks');
+  expect(button('USD Coin, USDC, Base')).toBeDefined();
 });
 
 it('selects Base directly even when other networks are reachable from Fuse', () => {
