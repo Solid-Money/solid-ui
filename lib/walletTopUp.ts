@@ -137,8 +137,11 @@ export const getWalletTopUpBlockedCountry = (
   availability: Pick<WalletTopUpAvailability, 'reason' | 'country'> | null | undefined,
 ): string | null => {
   if (availability?.reason !== 'country_not_supported') return null;
-  const code = availability.country?.trim().toUpperCase();
-  return code && /^[A-Z]{2}$/.test(code) ? code : null;
+  // Read off the wire: anything but a string is no country.
+  const raw: unknown = availability.country;
+  if (typeof raw !== 'string') return null;
+  const code = raw.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) ? code : null;
 };
 
 /**

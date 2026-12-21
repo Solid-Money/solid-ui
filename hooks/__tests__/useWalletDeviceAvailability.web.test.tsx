@@ -360,6 +360,21 @@ describe('deviceCheck', () => {
     expect(checks[checks.length - 1]).toBe('answered');
   });
 
+  it('says checking while a remembered answer stands in, and answered only once the fresh probe does', async () => {
+    await mountChecks(M1);
+    await reload();
+
+    const pending = deferredSdk();
+    const checks = await mountChecks(M1);
+    // The row shows what this browser got last time, but the device has not
+    // answered this time.
+    expect(checks[checks.length - 1]).toBe('checking');
+
+    await pending[0].answer({ applePay: false, googlePay: true });
+    await settle();
+    expect(checks[checks.length - 1]).toBe('answered');
+  });
+
   it('says failed when the frame could not be asked', async () => {
     mockCheck.mockRejectedValue(new Error('frame did not load'));
     const checks = await mountChecks(M1);

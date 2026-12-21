@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
 
@@ -28,11 +28,11 @@ import type { WalletTopUpPlatform } from '@/lib/types/wallet-topup';
  * screens that offer the row — several can be mounted at once — report each
  * distinct answer, and each kind of silence, once.
  */
-const reported = { answer: null as string | null, noAnswer: new Set<WalletDeviceCheck>() };
+const reported = { answers: new Set<string>(), noAnswer: new Set<WalletDeviceCheck>() };
 
 /** Forget what was reported: a test's fresh "app session". */
 export const resetWalletDeviceCheckReports = () => {
-  reported.answer = null;
+  reported.answers.clear();
   reported.noAnswer.clear();
 };
 
@@ -99,33 +99,46 @@ const useReportWalletDeviceCheck = (
 ) => {
   const { isOffered, device, deviceCheck, platform, visible, method, needsCard } = entry;
   const isWatching = isShown && isOffered;
+  // Only a fresh answer: a remembered one stands in for the row while the
+  // check runs, and is not what the device said this time.
+  const isAnswered = deviceCheck === 'answered';
 
   useEffect(() => {
-    if (!isWatching || !device) return;
+    if (!isWatching || !isAnswered || !device) return;
     const properties = getWalletDeviceCheckProperties(platform, device, {
       visible,
       method,
       needsCard,
     });
     const key = JSON.stringify(properties);
-    if (reported.answer === key) return;
-    reported.answer = key;
+    // Every answer already sent, not just the last: a recheck going A → B → A
+    // has nothing new to say the second time.
+    if (reported.answers.has(key)) return;
+    reported.answers.add(key);
     track(TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECKED, properties);
-  }, [device, isWatching, method, needsCard, platform, visible]);
+  }, [device, isAnswered, isWatching, method, needsCard, platform, visible]);
+
+  // How far the check got, read when the deadline expires: the deadline runs
+  // from when the screen started waiting, not from the check's latest stage.
+  const stage = useRef(deviceCheck);
+  useEffect(() => {
+    stage.current = deviceCheck;
+  }, [deviceCheck]);
 
   useEffect(() => {
-    if (!isWatching || device) return;
+    if (!isWatching || isAnswered) return;
     const timer = setTimeout(() => {
-      if (reported.noAnswer.has(deviceCheck)) return;
-      reported.noAnswer.add(deviceCheck);
+      const check = stage.current;
+      if (reported.noAnswer.has(check)) return;
+      reported.noAnswer.add(check);
       track(TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECK_NO_ANSWER, {
         platform,
-        check: deviceCheck,
+        check,
         waited_ms: WALLET_DEVICE_CHECK_NO_ANSWER_MS,
       });
     }, WALLET_DEVICE_CHECK_NO_ANSWER_MS);
     return () => clearTimeout(timer);
-  }, [device, deviceCheck, isWatching, platform]);
+  }, [isAnswered, isWatching, platform]);
 };
 
 /**

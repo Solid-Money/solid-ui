@@ -110,7 +110,7 @@ export const useWalletDeviceAvailability = (
     return device;
   }, [clientId, environment, identity, walletConfig]);
 
-  const { data, isError } = useQuery({
+  const { data, isError, isPlaceholderData } = useQuery({
     queryKey,
     queryFn: probe,
     // Shown only while the probe runs, and only for this exact identity.
@@ -131,11 +131,13 @@ export const useWalletDeviceAvailability = (
   }, [canProbe, probe, queryClient, queryKey]);
 
   const device = canProbe && !isError ? (data ?? null) : null;
+  // A remembered answer stands in for the row, but the check is still running:
+  // only the fresh probe's answer is `answered`.
   const deviceCheck: WalletDeviceCheck = !canProbe
     ? 'not_started'
     : isError
       ? 'failed'
-      : device
+      : device && !isPlaceholderData
         ? 'answered'
         : 'checking';
 

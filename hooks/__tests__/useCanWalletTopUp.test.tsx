@@ -32,15 +32,21 @@ jest.mock('@/hooks/useWalletTopUpAvailability', () => ({
 jest.mock('@/hooks/useWalletDeviceAvailability', () => ({
   useWalletDeviceAvailability: () => ({
     device: mockDevice.current,
-    deviceCheck: mockDevice.current ? 'answered' : mockDevice.check,
+    deviceCheck: mockDevice.stage ?? (mockDevice.current ? 'answered' : mockDevice.check),
     recheck: mockRecheck,
   }),
 }));
 
 const mockBackend = { isAvailable: true, blockedCountry: null as string | null };
-const mockDevice: { current: WalletDeviceAvailability | null; check: WalletDeviceCheck } = {
+const mockDevice: {
+  current: WalletDeviceAvailability | null;
+  check: WalletDeviceCheck;
+  /** Set to report a stage whatever `current` holds (a remembered answer standing in). */
+  stage: WalletDeviceCheck | null;
+} = {
   current: null,
   check: 'checking',
+  stage: null,
 };
 const mockRecheck = jest.fn(async () => {});
 const mockTrack = track as jest.MockedFunction<typeof track>;
@@ -68,7 +74,11 @@ const renderEntry = (open: (step: DepositModal) => void, isShown = true) => {
   act(() => {
     root = create(<Probe />);
   });
-  return { entry: () => seen[seen.length - 1], unmount: () => act(() => root.unmount()) };
+  return {
+    entry: () => seen[seen.length - 1],
+    rerender: () => act(() => root.update(<Probe />)),
+    unmount: () => act(() => root.unmount()),
+  };
 };
 
 beforeEach(() => {
@@ -78,6 +88,7 @@ beforeEach(() => {
   mockBackend.blockedCountry = null;
   mockDevice.current = null;
   mockDevice.check = 'checking';
+  mockDevice.stage = null;
   resetWalletDeviceCheckReports();
   useWalletTopUpStore.getState().reset();
   Platform.OS = 'ios';
@@ -332,6 +343,77 @@ describe('the device check', () => {
     expect(checked()).toHaveLength(2);
     expect(checked()[1][1]).toMatchObject({ apple_pay: false, row_shown: false });
     third.unmount();
+  });
+
+  it('reports an answer it already sent once, even after a different one in between', () => {
+    Platform.OS = 'android';
+    mockDevice.current = device({ googlePayNeedsCard: true });
+    const { rerender, unmount } = renderEntry(jest.fn());
+    // A recheck after the user adds a card, then the card is removed.
+    mockDevice.current = device({ googlePay: true });
+    rerender();
+    mockDevice.current = device({ googlePayNeedsCard: true });
+    rerender();
+
+    expect(checked()).toHaveLength(2);
+    unmount();
+  });
+
+  it('treats a remembered answer as a check still running: shown, not reported, and timed', () => {
+    jest.useFakeTimers();
+    Platform.OS = 'web';
+    mockDevice.current = device({ googlePay: true });
+    mockDevice.stage = 'checking';
+    const { entry, rerender, unmount } = renderEntry(jest.fn());
+
+    // The row still shows what the device said last time…
+    expect(entry().visible).toBe(true);
+    // …but that is not what it said this time.
+    expect(checked()).toHaveLength(0);
+    act(() => {
+      jest.advanceTimersByTime(15_000);
+    });
+    expect(noAnswer()).toEqual([
+      [
+        TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECK_NO_ANSWER,
+        { platform: 'web', check: 'checking', waited_ms: 15_000 },
+      ],
+    ]);
+
+    // The fresh probe answers: that is the answer reported.
+    mockDevice.stage = null;
+    rerender();
+    expect(checked()).toHaveLength(1);
+    unmount();
+  });
+
+  it('times the silence from when the screen opened, whatever stage the check reaches', () => {
+    jest.useFakeTimers();
+    Platform.OS = 'android';
+    mockDevice.check = 'not_started';
+    const { rerender, unmount } = renderEntry(jest.fn());
+
+    act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    // The check starts 10s in; the deadline does not move.
+    mockDevice.check = 'checking';
+    rerender();
+    act(() => {
+      jest.advanceTimersByTime(4_999);
+    });
+    expect(noAnswer()).toHaveLength(0);
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    // Reported 15s after opening, with the stage it had reached by then.
+    expect(noAnswer()).toEqual([
+      [
+        TRACKING_EVENTS.WALLET_TOPUP_DEVICE_CHECK_NO_ANSWER,
+        { platform: 'android', check: 'checking', waited_ms: 15_000 },
+      ],
+    ]);
+    unmount();
   });
 
   it('reports nothing for a screen that is not showing, or a user not offered the row', () => {

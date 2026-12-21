@@ -118,6 +118,18 @@ describe('a country Wirex does not serve', () => {
     }
   });
 
+  it('reads no country off a body whose country is not a string, rather than throwing', () => {
+    // Off the wire: the type says string, the response may not.
+    for (const country of [123, true, { code: 'IL' }, ['IL']]) {
+      expect(
+        getWalletTopUpBlockedCountry({
+          reason: 'country_not_supported',
+          country: country as unknown as string,
+        }),
+      ).toBe(null);
+    }
+  });
+
   it("offers the platform's own wallet, and on the web Apple Pay only where Safari has it", () => {
     expect(resolveRegionBlockedWalletTopUpEntry('ios', false)).toEqual({
       visible: true,
