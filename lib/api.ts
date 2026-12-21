@@ -21,6 +21,7 @@ import { readCashoutLimits } from '@/lib/cashoutLimits';
 import { fetchTokenTransferWithFallback } from '@/lib/data-source';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { parsePointsProgramView } from '@/lib/pointsProgramView';
 import { readQrPayConfig } from '@/lib/qrPay';
 import { TIER_MEMBERSHIP_PAYMENT_MODES } from '@/lib/tierUpgrade';
 import { toTransfiError, TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
@@ -143,6 +144,7 @@ import {
   OnrampAutomationRail,
   OnrampAutomationResponseDto,
   Points,
+  PointsProgramView,
   ProductFeeQuote,
   ProductFeeRates,
   PromotionsBannerResponse,
@@ -2791,6 +2793,34 @@ export const fetchPoints = async (): Promise<Points> => {
 
   if (!response.ok) throw response;
   return response.json();
+};
+
+/**
+ * How points are earned for the signed-in user: the season (if any), its rates,
+ * the Season 1 rates that apply until it starts, and the user's own multiplier,
+ * bonuses and season points. A backend without points seasons answers 404, so
+ * callers treat any failure as "no season info", never as a blocker.
+ */
+export const fetchPointsProgram = async (): Promise<PointsProgramView> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_REWARDS_API_BASE_URL}/rewards/v1/points/program`,
+    {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+  // Checked before use: a malformed reply fails the query, and callers fall
+  // back to the Season 1 copy instead of throwing while they render.
+  return parsePointsProgramView(await response.json());
 };
 
 export const fetchReferralSummary = async (): Promise<ReferralSummary> => {

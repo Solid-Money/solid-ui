@@ -32,7 +32,7 @@ interface BenefitCardProps {
  * One tier benefit: icon, what the benefit is, and what it applies to. Cards
  * that open a details sheet get their `onPress` from the sheet wrapper.
  */
-const BenefitCard = ({ title, description, icon, onPress }: BenefitCardProps) => {
+export const BenefitCard = ({ title, description, icon, onPress }: BenefitCardProps) => {
   const isSidebarShell = useIsSidebarShell();
   const useDesktopSpacing = Platform.OS === 'web' && isSidebarShell;
 

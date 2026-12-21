@@ -16,6 +16,7 @@ export const useHoldingFundsPointsMultiplier = () => {
   const { data: config } = useRewardsConfig();
 
   return {
+    /** Season 1 points per $1 deposited per hour. */
     multiplier: data?.holdingFundsPointsMultiplier ?? config?.points.holdingFundsMultiplier,
     isLoading,
     error,

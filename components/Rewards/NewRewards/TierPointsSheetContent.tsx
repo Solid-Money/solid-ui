@@ -1,18 +1,32 @@
+import { Fragment, type ReactElement } from 'react';
 import { View } from 'react-native';
 import { Image } from 'expo-image';
+import { Check } from 'lucide-react-native';
 
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
-import { useRewardsConfig } from '@/hooks/useRewards';
+import { usePointsProgram, useRewardsConfig } from '@/hooks/useRewards';
 import { type AssetPath, getAsset } from '@/lib/assets';
-import { holdPointsCopy, movePointsCopy } from '@/lib/rewardsPoints';
 import { getTierDisplayName } from '@/lib/tierNames';
+import { type PointsProgramView } from '@/lib/types';
 import { cn, formatNumber } from '@/lib/utils';
 
 import PointsDrawerStarAnimation from './PointsDrawerStarAnimation';
+import {
+  legacyHoldDescription,
+  legacyMoveDescription,
+  legacyRatesFromConfig,
+  type PointsRateLine,
+  type PointsRateSection,
+  seasonRateSections,
+  seasonStatusLabel,
+} from './pointsProgram';
+import { ReferralsIcon } from './tierBenefitIcons';
 import { getPointsProgressPercent, PointsProgress } from './TierUpgradeCard';
 
 import type { TierPointsSummary } from './TierPointsSheet.types';
+
+const BRAND = '#94F27F';
 
 interface TierPointsSheetContentProps {
   animationSession: number;
@@ -28,45 +42,48 @@ interface TierPointsSheetContentProps {
 interface PointsMethod {
   title: string;
   description: string;
-  icon: {
-    asset: AssetPath;
-    height: number;
-    width: number;
-  };
+  icon: ReactElement;
 }
 
-const POINTS_METHODS: PointsMethod[] = [
-  {
-    title: 'Hold money, earn points',
-    description: holdPointsCopy(),
-    icon: {
-      asset: 'images/rewards-tiers/points-save.svg',
-      width: 19.4179,
-      height: 22.5652,
-    },
-  },
-  {
-    title: 'Move money, earn points',
-    description: movePointsCopy(),
-    icon: {
-      asset: 'images/rewards-tiers/points-swap.svg',
-      width: 27.4014,
-      height: 26.776,
-    },
-  },
-];
+const PointsMethodIcon = ({
+  asset,
+  width,
+  height,
+}: {
+  asset: AssetPath;
+  width: number;
+  height: number;
+}) => (
+  <View className="h-[49px] w-[50px] shrink-0 items-center justify-center rounded-full bg-white/10">
+    <Image source={getAsset(asset)} alt="" contentFit="fill" style={{ width, height }} />
+  </View>
+);
+
+const SAVE_ICON = (
+  <PointsMethodIcon asset="images/rewards-tiers/points-save.svg" width={19.4179} height={22.5652} />
+);
+const SWAP_ICON = (
+  <PointsMethodIcon asset="images/rewards-tiers/points-swap.svg" width={27.4014} height={26.776} />
+);
+
+const SECTION_ICONS: Record<PointsRateSection['key'], ReactElement> = {
+  activity: SWAP_ICON,
+  balances: SAVE_ICON,
+  multipliers: (
+    <PointsMethodIcon
+      asset="images/rewards-tiers/upgrade-card-star.svg"
+      width={24.7275}
+      height={23.5172}
+    />
+  ),
+  referral: <ReferralsIcon />,
+  bonuses: <PointsMethodIcon asset="images/rewards-points-star.svg" width={22.3} height={21.2} />,
+};
 
 const PointsMethodRow = ({ method }: { method: PointsMethod }) => {
   return (
     <View className="flex-row items-start gap-4 overflow-hidden">
-      <View className="h-[49px] w-[50px] shrink-0 items-center justify-center rounded-full bg-white/10">
-        <Image
-          source={getAsset(method.icon.asset)}
-          alt=""
-          contentFit="fill"
-          style={{ width: method.icon.width, height: method.icon.height }}
-        />
-      </View>
+      {method.icon}
       <View className="flex-1 gap-[6px] overflow-hidden">
         <Text
           className="text-white"
@@ -89,6 +106,108 @@ const PointsMethodRow = ({ method }: { method: PointsMethod }) => {
           {method.description}
         </Text>
       </View>
+    </View>
+  );
+};
+
+/** One rate: what earns on the left, how much on the right. */
+const PointsRateRow = ({ line }: { line: PointsRateLine }) => (
+  <View
+    accessible
+    accessibilityLabel={[line.label, line.value, line.note].filter(Boolean).join(', ')}
+    className="flex-row items-center justify-between gap-3"
+  >
+    <View className="flex-1 gap-0.5">
+      <Text
+        className="text-white/70"
+        style={{ fontFamily: 'MonaSans_500Medium', fontSize: 14, lineHeight: 19 }}
+      >
+        {line.label}
+      </Text>
+      {line.note ? (
+        <Text
+          className={line.highlight || line.done ? 'text-brand' : 'text-white/50'}
+          style={{ fontFamily: 'MonaSans_500Medium', fontSize: 12, lineHeight: 16 }}
+        >
+          {line.note}
+        </Text>
+      ) : null}
+    </View>
+    <View className="shrink-0 flex-row items-center gap-1.5">
+      {line.done ? <Check size={16} color={BRAND} strokeWidth={2.5} /> : null}
+      <Text
+        className={line.highlight ? 'text-brand' : 'text-white'}
+        style={{ fontFamily: 'MonaSans_600SemiBold', fontSize: 16, lineHeight: 19 }}
+      >
+        {line.value}
+      </Text>
+    </View>
+  </View>
+);
+
+/** A live season's rates, one card per kind of earning. */
+const SeasonRates = ({ program }: { program: PointsProgramView }) => (
+  <>
+    {seasonRateSections(program).map(section => (
+      <View
+        key={section.key}
+        className="w-full max-w-[352px] gap-4 overflow-hidden rounded-[23px] bg-[#2B2B2B] px-5 py-6"
+      >
+        <PointsMethodRow
+          method={{
+            title: section.title,
+            description: section.caption,
+            icon: SECTION_ICONS[section.key],
+          }}
+        />
+        <View className="h-px bg-white/[0.08]" />
+        {section.lines.map(line => (
+          <PointsRateRow key={line.key} line={line} />
+        ))}
+      </View>
+    ))}
+  </>
+);
+
+/** Season 1: what holding and moving money earn, from the backend's rates. */
+const LegacyRates = ({
+  program,
+  className,
+}: {
+  program?: PointsProgramView;
+  className?: string;
+}) => {
+  // Without the points program (an older backend) the same Season 1 rates come
+  // from the rewards config.
+  const { data: config } = useRewardsConfig();
+  const rates = program?.legacy ?? legacyRatesFromConfig(config);
+  const methods = [
+    {
+      title: 'Hold money, earn points',
+      description: legacyHoldDescription(rates),
+      icon: SAVE_ICON,
+    },
+    {
+      title: 'Move money, earn points',
+      description: legacyMoveDescription(rates),
+      icon: SWAP_ICON,
+    },
+  ].filter((method): method is PointsMethod => Boolean(method.description));
+
+  if (methods.length === 0) return null;
+  return (
+    <View
+      className={cn(
+        'w-full max-w-[352px] overflow-hidden rounded-[23px] bg-[#2B2B2B] px-5 py-6',
+        className,
+      )}
+    >
+      {methods.map((method, index) => (
+        <Fragment key={method.title}>
+          {index > 0 ? <View className="my-5 h-px bg-white/[0.08]" /> : null}
+          <PointsMethodRow method={method} />
+        </Fragment>
+      ))}
     </View>
   );
 };
@@ -117,14 +236,28 @@ const PointsBalance = ({ totalPoints, progress }: TierPointsSummary) => (
   </View>
 );
 
+/** The user's points in the season that is running. */
+const SeasonPoints = ({ name, points }: { name: string; points: number }) => (
+  <View className="w-full max-w-[352px] flex-row items-center justify-between gap-3 rounded-2xl bg-white/5 px-4 py-3">
+    <Text className="flex-1 text-sm font-medium text-white">Your {name} points</Text>
+    <Text className="text-base font-semibold text-white">{formatNumber(points, 2, 0)}</Text>
+  </View>
+);
+
 const TierPointsSheetContent = ({
   animationSession,
   onClose,
   isSheet = true,
   summary,
 }: TierPointsSheetContentProps) => {
-  // The rates as the backend sets them; the shipped ones until it answers.
-  const { data: config } = useRewardsConfig();
+  // No program (an older backend, or it failed): Season 1's two rows, as before.
+  const { data: program } = usePointsProgram();
+  const isLive = Boolean(program?.live && program.season);
+  const seasonLabel = seasonStatusLabel(program);
+  // A live season lists many more rates, so the layout grows with them rather
+  // than keeping the fixed spacing of the two-row design.
+  const isCompact = Boolean(summary) || isLive;
+
   return (
     <View
       className={cn(
@@ -170,20 +303,18 @@ const TierPointsSheetContent = ({
         </>
       )}
 
-      <View
-        className={cn(
-          'w-full max-w-[352px] overflow-hidden rounded-[23px] bg-[#2B2B2B] px-5 py-6',
-          summary ? 'mt-3' : 'mt-[80px] h-[261px]',
-        )}
-      >
-        <PointsMethodRow
-          method={{ ...POINTS_METHODS[0], description: holdPointsCopy(config?.points) }}
-        />
-        <View className="my-5 h-px bg-white/[0.08]" />
-        <PointsMethodRow
-          method={{ ...POINTS_METHODS[1], description: movePointsCopy(config?.points) }}
-        />
-      </View>
+      {seasonLabel ? (
+        <Text className="mt-2 max-w-[352px] text-center text-sm text-white/70">{seasonLabel}</Text>
+      ) : null}
+
+      {isLive && program?.season ? (
+        <View className="mt-3 w-full items-center gap-3">
+          <SeasonPoints name={program.season.name} points={program.seasonPoints} />
+          <SeasonRates program={program} />
+        </View>
+      ) : (
+        <LegacyRates program={program} className={isCompact ? 'mt-3' : 'mt-[80px] min-h-[261px]'} />
+      )}
 
       <Button
         variant="brand"
@@ -192,7 +323,7 @@ const TierPointsSheetContent = ({
         onPress={onClose}
         className={cn(
           'w-full max-w-[352px] transition-all active:scale-95 active:opacity-80',
-          summary ? 'mb-4 mt-6' : 'mt-[73px]',
+          isCompact ? 'mb-4 mt-6' : 'mt-[73px]',
         )}
       >
         <Text

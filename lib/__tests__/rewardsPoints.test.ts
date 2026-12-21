@@ -42,6 +42,17 @@ describe('depositPoints', () => {
       ]),
     ).toBe(1_250);
   });
+
+  it('counts card balance and season balance awards as balance points', () => {
+    expect(
+      depositPoints([
+        { type: RewardsType.DEPOSIT, totalPoints: 1_000 },
+        { type: RewardsType.CARD_BALANCE, totalPoints: 40 },
+        { type: RewardsType.SEASON_BALANCE, totalPoints: 300 },
+        { type: RewardsType.CARD_SPEND, totalPoints: 7 },
+      ]),
+    ).toBe(1_340);
+  });
 });
 
 describe('points copy', () => {
