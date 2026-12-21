@@ -85,12 +85,10 @@ export default function AiApiModelSearch({
   const selectedLab = filters.maker
     ? (labs.find(option => option.lab === filters.maker) ?? { lab: filters.maker, count: 0 })
     : null;
+  if (selectedLab?.count === 0) labs.push(selectedLab);
   let shownLabs = showAllLabs ? labs : labs.slice(0, LAB_PREVIEW_LIMIT);
-  if (selectedLab && !shownLabs.some(option => option.lab === selectedLab.lab)) {
-    shownLabs = [
-      ...(showAllLabs ? shownLabs : shownLabs.slice(0, LAB_PREVIEW_LIMIT - 1)),
-      selectedLab,
-    ];
+  if (selectedLab && !shownLabs.includes(selectedLab)) {
+    shownLabs = [...shownLabs.slice(0, LAB_PREVIEW_LIMIT - 1), selectedLab];
   }
   const capabilities = AI_API_CAPABILITY_LABELS.filter(
     ([key]) => offeredCapabilities.has(key) || filters.capabilities.includes(key),
