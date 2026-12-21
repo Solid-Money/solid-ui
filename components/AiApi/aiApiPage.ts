@@ -1,4 +1,5 @@
 import { aiApiModelIsFree, formatAiApiLimit, formatAiApiRate, formatAiApiUsd } from './aiApiFormat';
+import { getAntseedModelSlug } from './aiApiLinks';
 
 import type { AiApiCashbackTier, AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
 
@@ -51,6 +52,35 @@ export const routerPair = (m: AiApiModel) =>
       tokenPrice(m.openRouterOutputUsdPerMTok) +
       ' out'
     : '—';
+
+type AntseedRankedModel = { model: string; display: string };
+
+/** Rank the Solid offers by Antseed usage, keeping Solid's order for unranked models. */
+export function orderByAntseedPopularity(models: AiApiModel[], ranking: AntseedRankedModel[]) {
+  if (!ranking.length) return models;
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const ranksById = new Map(ranking.map(({ model }, index) => [normalize(model), index]));
+  const ranksByName = new Map<string, number>();
+  for (const [index, { display }] of ranking.entries()) {
+    const key = normalize(display);
+    if (key && !ranksByName.has(key)) ranksByName.set(key, index);
+  }
+  const rank = (model: AiApiModel) => {
+    const slug = getAntseedModelSlug(model);
+    const id = model.id.slice(model.id.lastIndexOf('/') + 1);
+    return (
+      (slug ? ranksById.get(normalize(slug)) : undefined) ??
+      ranksById.get(normalize(id)) ??
+      ranksByName.get(normalize(model.name)) ??
+      ranking.length
+    );
+  };
+  return models
+    .map(model => ({ model, rank: rank(model) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ model }) => model);
+}
+
 export function catalogForPage(models: AiApiModel[]) {
   const paid = models.filter(model => !aiApiModelIsFree(model));
   const free = models.filter(aiApiModelIsFree);

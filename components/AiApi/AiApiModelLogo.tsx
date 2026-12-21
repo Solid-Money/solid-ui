@@ -35,7 +35,9 @@ const AiApiModelLogo = ({
 }) => {
   const [failed, setFailed] = useState<string | null>(null);
   const remote = model.logoUrl && failed !== model.logoUrl ? model.logoUrl : null;
-  const source = remote ? { uri: remote } : modelBrand(model.id || model.name);
+  const source = remote
+    ? { uri: remote }
+    : (modelBrand(model.id ?? '') ?? modelBrand(model.name) ?? modelBrand(model.provider ?? ''));
   const imageSize =
     remote || source === require('@/assets/ai-brands/deepseek.png') ? size : size * 0.68;
   const letters = initials || (model.provider || model.name).trim().charAt(0).toUpperCase() || '?';

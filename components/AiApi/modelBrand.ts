@@ -41,5 +41,7 @@ export function modelBrand(id: string): number | undefined {
   // Brand icons from abliteration.ai/favicon-16x16.png and thinkingmachines.ai/images/apple-touch-icon.png.
   if (/^abliterat(ed|ion)-/.test(family)) return require('@/assets/ai-brands/abliteration.png');
   if (/^inkling-/.test(family)) return require('@/assets/ai-brands/thinkingmachines.png');
+  // Mark from the publisher's model card at huggingface.co/ATH-MaaS/OvisOCR3.
+  if (/^ovis(?:ocr)?(?=$|[- .0-9])/.test(family)) return require('@/assets/ai-brands/ovis.png');
   return undefined;
 }

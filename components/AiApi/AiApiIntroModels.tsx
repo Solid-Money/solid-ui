@@ -28,6 +28,7 @@ import AiApiModelLogo from './AiApiModelLogo';
 import AiApiModelSearch from './AiApiModelSearch';
 import { chargedPair, savingsPercent, searchModels } from './aiApiPage';
 import { AiApiCopyPill, AiApiIntroChevron } from './AiApiPrimitives';
+import { useAntseedPopularModels } from './useAntseedPopularModels';
 
 import type { AiApiModel, AiApiModelList, AiApiSavingsBasis } from '@/lib/types/ai-api';
 
@@ -482,7 +483,8 @@ function NetworkModels({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [query, setQuery] = useState('');
-  const results = searchModels(models, query);
+  const rankedModels = useAntseedPopularModels(models);
+  const results = searchModels(rankedModels, query);
   const paid = results.filter(m => !aiApiModelIsFree(m)),
     free = results.filter(aiApiModelIsFree);
   const tab = free.length && (!paid.length || chosen === 'free') ? 'free' : 'paid';

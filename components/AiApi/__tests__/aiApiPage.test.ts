@@ -6,6 +6,7 @@ import {
   formatAiApiAmount,
   fundingShortfall,
   heroCopy,
+  orderByAntseedPopularity,
   remainingDiscountedSpend,
   savingsPercent,
   searchModels,
@@ -50,6 +51,25 @@ describe('AI API page', () => {
     expect(free.map(m => m.name)).toEqual(['Free']);
     expect(paid.map(m => m.name)).toEqual(['GPT', 'Gemini', 'Claude Opus']);
     expect(offer.models[0].name).toBe('GPT');
+  });
+
+  it('orders paid and free Solid offers by Antseed rank and keeps unranked offers in order', () => {
+    const firstUnranked = model('First unranked', 1, 2);
+    const gpt = { ...model('GPT 6.1 Sol', 2, 8), id: 'gpt-6.1-sol' };
+    const deepSeek = { ...model('DeepSeek V4.1 Flash', 0, 0), id: 'deepseek/deepseek-v4.1-flash' };
+    const claude = { ...model('Claude 5.5', 4, 20), id: 'claude-opus-5-5' };
+    const lastUnranked = model('Last unranked', 0.01, 0.02);
+    const original = [firstUnranked, gpt, deepSeek, claude, lastUnranked];
+    const ranked = orderByAntseedPopularity(original, [
+      { model: 'deepseek-v4-1-flash', display: 'DeepSeek V4.1 Flash' },
+      { model: 'claude-opus-5-5', display: 'Claude Opus 5.5' },
+      { model: 'openai-gpt-61-sol', display: 'GPT 6.1 Sol' },
+    ]);
+
+    expect(ranked).toEqual([deepSeek, claude, gpt, firstUnranked, lastUnranked]);
+    expect(catalogForPage(ranked).paid).toEqual([claude, gpt, firstUnranked, lastUnranked]);
+    expect(original[0]).toBe(firstUnranked);
+    expect(orderByAntseedPopularity(original, [])).toBe(original);
   });
   it('derives the headline, spending thresholds and tier coverage from current terms', () => {
     const { headline } = heroCopy(offer);

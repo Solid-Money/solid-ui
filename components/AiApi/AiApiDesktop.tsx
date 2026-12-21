@@ -25,6 +25,7 @@ import {
   tokenPrice,
 } from './aiApiPage';
 import AiApiPriceTable, { ModelLabel, Saving } from './AiApiPriceTable';
+import { useAntseedPopularModels } from './useAntseedPopularModels';
 
 import type { AiApiModel } from '@/lib/types/ai-api';
 
@@ -145,12 +146,12 @@ export default function AiApiDesktop({
   onReturn,
 }: Props) {
   const {
-    models,
     cashbackRate: tierRate,
     cashbackSettlementDays: days,
     freeRequestsPerDay: limit,
     walletMinimumUsd: minimum = 1,
   } = offer;
+  const models = useAntseedPopularModels(offer.models);
   const rate = capReached ? 0 : tierRate;
   const { popular, example, free } = catalogForPage(models);
   const copy = heroCopy({ ...offer, cashbackRate: rate });
