@@ -152,8 +152,10 @@ export const VAULTS: Vault[] = [
       },
       // Base FUSE deposited on Base mints its shares on Base, and shares move
       // between the two chains. Kept last: screens that show one share address
-      // read vaults[0].
-      ...(isSoFuseBaseConfigured
+      // read vaults[0]. Balances read only the share address, so this needs
+      // only the Base vault; deposit, withdraw and move need the whole
+      // deployment (isSoFuseBaseConfigured).
+      ...(ADDRESSES.base.soFuseVault !== zeroAddress
         ? [{ address: ADDRESSES.base.soFuseVault, chainId: base.id }]
         : []),
     ],

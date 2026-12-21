@@ -294,6 +294,22 @@ const RegularWithdrawForm = () => {
 
   const watchedAmount = watch('amount');
 
+  // "You will receive", in fixed point: the typed shares x the rate x (1 - the 0.01% solver fee).
+  // The rate comes in as a display number and is fixed to 18 places once; the amount never passes
+  // through a float. Display only: the submitted amount is the typed one.
+  const payoutEstimate = useMemo(() => {
+    if (!watchedAmount) return 0;
+    let shares: bigint;
+    try {
+      shares = parseUnits(watchedAmount, balanceDecimals);
+    } catch {
+      return 0;
+    }
+    const rate = parseUnits((exchangeRate ?? 1).toFixed(18), 18);
+    const received = (shares * rate * 9_999n) / (10n ** 18n * 10_000n);
+    return Number(formatUnits(received, balanceDecimals));
+  }, [watchedAmount, balanceDecimals, exchangeRate]);
+
   // Where soUSD is withdrawn. A resumed withdraw goes where step 1 bridged its
   // shares, whatever token is selected now; a session from before the move has
   // no chain and went to Ethereum. Otherwise shares already on Base or Ethereum
@@ -672,10 +688,15 @@ const RegularWithdrawForm = () => {
       : isSoEurc || stockVault
         ? isLoading
         : isLoadingFuseBalance;
+  // A Base soFUSE balance read that finished without data (failed) is unknown, not zero: it shows
+  // as unavailable and blocks the withdrawal, rather than reading as an empty position.
+  const isSoFuseBaseBalanceUnavailable =
+    isSoFuseOnBase && !isLoadingSoFuseBaseBalance && soFuseBaseBalanceWei === undefined;
 
   const isWithdrawFormDisabled = () => {
     return (
       isVaultBalanceLoading ||
+      isSoFuseBaseBalanceUnavailable ||
       !isBridgeValid ||
       !watchedAmount ||
       (isSoEth ? isBridgeSoEthLoading : isBridgeLoading) ||
@@ -713,7 +734,9 @@ const RegularWithdrawForm = () => {
                 <Text className="text-base opacity-50">
                   {isLoading || isVaultBalanceLoading
                     ? '...'
-                    : `${formatNumber(balanceAmount, 2)} ${selectedToken.contractTickerSymbol}`}
+                    : isSoFuseBaseBalanceUnavailable
+                      ? 'Balance unavailable'
+                      : `${formatNumber(balanceAmount, 2)} ${selectedToken.contractTickerSymbol}`}
                 </Text>
                 {balanceAmount > 0 && !hasPendingSession && <Max onPress={handleMaxPress} />}
               </View>
@@ -797,9 +820,7 @@ const RegularWithdrawForm = () => {
             <Text className="text-base text-muted-foreground">You will receive</Text>
             <View className="ml-auto shrink-0 flex-row items-baseline gap-2">
               <Text className="text-base font-semibold">
-                {watchedAmount
-                  ? `${formatNumber(Number(watchedAmount) * (exchangeRate ?? 1) * 0.9999)} ${destinationSymbol}`
-                  : `0 ${destinationSymbol}`}
+                {`${formatNumber(payoutEstimate)} ${destinationSymbol}`}
               </Text>
             </View>
           </View>

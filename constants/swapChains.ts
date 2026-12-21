@@ -151,6 +151,12 @@ export const SWAP_LIST: readonly SwapListing[] = [
   listed(base.id, PRODUCTION_VAULT_ADDRESSES.base.vault, 'USD Yield', 'earn'),
   listed(base.id, ADDRESSES.base.soEurcVault, 'EUR Yield', 'earn'),
   listed(fuse.id, ADDRESSES.fuse.fuseVault, 'FUSE Yield', 'earn'),
+  // FUSE Yield on Base (soFUSE, production only): moves one for one with the Fuse share over the
+  // tellers (YIELD_BRIDGE_SHARES); against Base FUSE and other Base coins it needs a pool LI.FI
+  // routes, and the quote has the last word until there is one.
+  ...(ADDRESSES.base.soFuseVault !== zeroAddress
+    ? [listed(base.id, ADDRESSES.base.soFuseVault, 'FUSE Yield', 'earn')]
+    : []),
   // Coinbase's tokenized stocks on Base (AAPLc…): what the stock vaults take, bought here
   // before a deposit. One row each, named by its symbol.
   ...STOCK_VAULTS.map(stock =>
@@ -230,6 +236,14 @@ const YIELD_BRIDGE_SHARES: readonly {
     legs: {
       [fuse.id]: { share: ADDRESSES.fuse.vault, teller: ADDRESSES.fuse.teller },
       [base.id]: { share: ADDRESSES.base.vault, teller: ADDRESSES.base.teller },
+    },
+  },
+  {
+    // soFUSE: both tellers' bridge is public and they are peered (Fuse eid 30138, Base 30184).
+    name: 'FUSE Yield',
+    legs: {
+      [fuse.id]: { share: ADDRESSES.fuse.fuseVault, teller: ADDRESSES.fuse.fuseTeller },
+      [base.id]: { share: ADDRESSES.base.soFuseVault, teller: ADDRESSES.base.soFuseTeller },
     },
   },
 ];
