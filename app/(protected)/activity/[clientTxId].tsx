@@ -56,7 +56,7 @@ import { fetchActivityEvent, getCardTransaction } from '@/lib/api';
 import { getAsset } from '@/lib/assets';
 import { cashbackBaseUsd, usedCardCredit } from '@/lib/cardCredit';
 import getTokenIcon from '@/lib/getTokenIcon';
-import { isBridgePaymasterAddress } from '@/lib/protocolAddresses';
+import { isProtocolAddress } from '@/lib/protocolAddresses';
 import { formatDecimalAmount } from '@/lib/support/formatAmount';
 import {
   CardProvider,
@@ -1323,13 +1323,13 @@ export default function ActivityDetail() {
         : finalActivity.type === TransactionType.SEND
           ? toAddress
           : undefined;
-    // Not the zero address (a mint's sender, which names no one) nor Solid's bridge contract
-    // (sending to it is always refused): neither is a contact to save.
+    // Not the zero address (a mint's sender, which names no one) nor one of Solid's own contracts
+    // or accounts (sending to one is always refused): neither is a contact to save.
     const canSaveContact =
       !!counterparty &&
       isEvmAddress(counterparty) &&
       !isAddressEqual(counterparty, zeroAddress) &&
-      !isBridgePaymasterAddress(counterparty) &&
+      !isProtocolAddress(counterparty) &&
       !contacts.has(counterparty.toLowerCase());
 
     return [
