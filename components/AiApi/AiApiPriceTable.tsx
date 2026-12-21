@@ -78,6 +78,7 @@ export default function AiApiPriceTable({
   const isFree = (!paid.length && !!free.length) || (selected === 'free' && free.length > 0);
   const list = isFree ? free : paid;
   const rows = all ? list : list.slice(0, PREVIEW_ROWS);
+  const includesUnitPricing = list.some(model => model.unitPrices?.length);
   const percent = formatAiApiRate(rate);
   if (!models.length) return null;
   return (
@@ -98,8 +99,8 @@ export default function AiApiPriceTable({
               : capReached
                 ? 'You reached this month’s cashback cap. Prices per 1M tokens reflect what you pay now.'
                 : rate
-                  ? 'Input / output per 1M tokens. Savings compare input prices before cashback.'
-                  : 'Input / output per 1M tokens. Savings compare input prices.'}
+                  ? `Input / output per 1M tokens${includesUnitPricing ? ', with unit rates for media' : ''}. Savings compare input prices before cashback.`
+                  : `Input / output per 1M tokens${includesUnitPricing ? ', with unit rates for media' : ''}. Savings compare input prices.`}
           </Text>
         </View>
         {query.length ||

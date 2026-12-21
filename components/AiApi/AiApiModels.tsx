@@ -19,6 +19,7 @@ import {
 } from './aiApiFormat';
 import AiApiIntroModels from './AiApiIntroModels';
 import AiApiModelLogo from './AiApiModelLogo';
+import { chargedPair, unitPriceLabel } from './aiApiPage';
 import { AI_API_BRAND, AI_API_ICON_STROKE } from './AiApiPrimitives';
 
 import type { AiApiCashbackTier, AiApiModel } from '@/lib/types/ai-api';
@@ -58,6 +59,8 @@ const modelCardLabel = (model: AiApiModel): string => {
     .replace('tokens/s', 'tokens a second');
   // Every cell reads "Free" already; saying so once is the whole card.
   if (aiApiModelIsFree(model)) return [name, 'Free', speed].filter(Boolean).join('. ');
+  if (model.unitPrices?.length)
+    return [name, ...model.unitPrices.map(price => unitPriceLabel(price))].join('. ');
   const cached =
     model.cachedInputUsdPerMTok == null
       ? ''
@@ -97,14 +100,18 @@ const ModelPriceCard = ({ model }: { model: AiApiModel }) => {
         <ModelName model={model} />
         {tag ? <ModelTag label={tag} /> : null}
       </View>
-      <View className="flex-row gap-2">
-        <PriceCell label="Input" price={model.inputUsdPerMTok} />
-        {/* An older backend, or a model the dashboard priced no cache for, has no cell. */}
-        {model.cachedInputUsdPerMTok == null ? null : (
-          <PriceCell label="Cached input" price={model.cachedInputUsdPerMTok} />
-        )}
-        <PriceCell label="Output" price={model.outputUsdPerMTok} />
-      </View>
+      {model.unitPrices ? (
+        <Text className="text-[15px] font-medium text-white">{chargedPair(model)}</Text>
+      ) : (
+        <View className="flex-row gap-2">
+          <PriceCell label="Input" price={model.inputUsdPerMTok} />
+          {/* An older backend, or a model the dashboard priced no cache for, has no cell. */}
+          {model.cachedInputUsdPerMTok == null ? null : (
+            <PriceCell label="Cached input" price={model.cachedInputUsdPerMTok} />
+          )}
+          <PriceCell label="Output" price={model.outputUsdPerMTok} />
+        </View>
+      )}
       {/* Too few recent requests, or an older backend, measures nothing: no line. */}
       {speed ? <Text className="text-[13px] text-white/50">{speed}</Text> : null}
     </View>

@@ -7,7 +7,7 @@ import { getAsset } from '@/lib/assets';
 
 import { aiApiModelIsFree, formatAiApiRate } from './aiApiFormat';
 import { getAntseedModelUrl } from './aiApiLinks';
-import { chargedPair, tokenPrice } from './aiApiPage';
+import { chargedPair, tokenPrice, unitPriceLabel } from './aiApiPage';
 import { AiApiCopyPill } from './AiApiPrimitives';
 
 import type { AiApiModel } from '@/lib/types/ai-api';
@@ -24,7 +24,9 @@ export function PriceChevron({ open }: { open: boolean }) {
 }
 
 export const benchmarkPair = (model: AiApiModel) =>
-  model.openRouterInputUsdPerMTok != null && model.openRouterOutputUsdPerMTok != null
+  !model.unitPrices &&
+  model.openRouterInputUsdPerMTok != null &&
+  model.openRouterOutputUsdPerMTok != null
     ? tokenPrice(model.openRouterInputUsdPerMTok) +
       ' / ' +
       tokenPrice(model.openRouterOutputUsdPerMTok)
@@ -79,7 +81,23 @@ export default function AiApiModelDetails({
   const seller = model.sellerName ? (
     <Field label="Selected seller" value={model.sellerName} desktop={desktop} />
   ) : null;
-  const prices = (
+  const prices = model.unitPrices?.length ? (
+    <View className="flex-1 gap-2">
+      {model.unitPrices.map((price, index) => (
+        <Field
+          key={index}
+          desktop={desktop}
+          label={
+            Object.entries(price.match ?? {})
+              .filter(([key]) => key !== 'model')
+              .map(([key, value]) => `${key} ${value}`)
+              .join(' · ') || 'Unit rate'
+          }
+          value={unitPriceLabel(price)}
+        />
+      ))}
+    </View>
+  ) : (
     <>
       <Field desktop={desktop} label="Input" value={tokenPrice(model.inputUsdPerMTok)} />
       {model.cachedInputUsdPerMTok != null ? (
@@ -92,6 +110,22 @@ export default function AiApiModelDetails({
       <Field desktop={desktop} label="Output" value={tokenPrice(model.outputUsdPerMTok)} />
     </>
   );
+  const endpoint =
+    model.serviceKind === 'image'
+      ? '/v1/images/generations'
+      : model.serviceKind === 'speech'
+        ? '/v1/audio/speech'
+        : model.serviceKind === 'decision'
+          ? '/v1/systemone'
+          : undefined;
+  const apiDetails = endpoint ? (
+    <View className="gap-2">
+      <Field desktop={desktop} label="API endpoint" value={endpoint} />
+      {model.voices?.length ? (
+        <Field desktop={desktop} label="Voices" value={model.voices.join(', ')} />
+      ) : null}
+    </View>
+  ) : null;
   const link = (
     <ExternalLink href={getAntseedModelUrl(model)} asChild>
       <Pressable className="flex-row items-center gap-1 self-start">
@@ -113,12 +147,15 @@ export default function AiApiModelDetails({
           </View>
           {seller}
           {prices}
+          {apiDetails}
         </View>
         <View className="flex-row flex-wrap items-center justify-between gap-3 border-t border-white/10 py-5">
           <Text className="text-[14px] text-white/65">
             {aiApiModelIsFree(model)
               ? 'Free requests count toward your daily limit.'
-              : 'Your Wallet pays these rates per 1M tokens.'}
+              : model.unitPrices
+                ? 'Your Wallet pays these unit rates for delivered media.'
+                : 'Your Wallet pays these rates per 1M tokens.'}
             {rate > 0
               ? ` You get ${formatAiApiRate(rate)} back later, up to your monthly cap.`
               : ''}
@@ -131,7 +168,7 @@ export default function AiApiModelDetails({
     <View className="gap-5 pb-5">
       {!aiApiModelIsFree(model) ? (
         <View className="gap-2">
-          <Field label="OpenRouter" value={benchmarkPair(model)} />
+          {!model.unitPrices ? <Field label="OpenRouter" value={benchmarkPair(model)} /> : null}
           <Field
             label={rate ? `Solid after ${formatAiApiRate(rate)} back` : 'Solid'}
             value={chargedPair(model, rate)}
@@ -142,11 +179,12 @@ export default function AiApiModelDetails({
       <View className="gap-4 border-t border-white/10 pt-4">
         {copy}
         {seller}
+        {apiDetails}
       </View>
       {!aiApiModelIsFree(model) ? (
         <View className="gap-2">
           <Text className="mb-1 text-[15px] font-semibold text-white">
-            Wallet rates per 1M tokens
+            {model.unitPrices ? 'Wallet unit rates' : 'Wallet rates per 1M tokens'}
           </Text>
           {prices}
         </View>

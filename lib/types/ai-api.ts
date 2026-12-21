@@ -83,7 +83,16 @@ export type AiApiModelCapability =
   | 'tools'
   | 'web'
   | 'long-context'
-  | 'translation';
+  | 'translation'
+  | 'image-video'
+  | 'audio'
+  | 'decision';
+
+export interface AiApiUnitPrice {
+  unit: 'output_images' | 'input_characters';
+  priceUsd: number;
+  match?: Record<string, string>;
+}
 
 export interface AiApiModel {
   id: string;
@@ -102,6 +111,9 @@ export interface AiApiModel {
   openRouterOutputUsdPerMTok?: number;
   networkPricing?: boolean;
   sellerName?: string;
+  serviceKind?: 'image' | 'speech' | 'decision';
+  unitPrices?: AiApiUnitPrice[];
+  voices?: string[];
   capabilities?: AiApiModelCapability[];
   /** The model maker's own list price; null when we don't show a discount. */
   officialInputUsdPerMTok: number | null;
