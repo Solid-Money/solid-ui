@@ -117,10 +117,18 @@ export default function AiApiModelDetails({
         ? '/v1/audio/speech'
         : model.serviceKind === 'decision'
           ? '/v1/systemone'
-          : undefined;
+          : model.serviceKind === 'video'
+            ? '/v1/video/queue'
+            : undefined;
   const apiDetails = endpoint ? (
     <View className="gap-2">
       <Field desktop={desktop} label="API endpoint" value={endpoint} />
+      {model.serviceKind === 'video' ? (
+        <>
+          <Field desktop={desktop} label="Retrieve video" value="/v1/video/retrieve" />
+          <Field desktop={desktop} label="Queue header" value="Idempotency-Key" />
+        </>
+      ) : null}
       {model.voices?.length ? (
         <Field desktop={desktop} label="Voices" value={model.voices.join(', ')} />
       ) : null}

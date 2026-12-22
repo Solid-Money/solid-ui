@@ -95,6 +95,7 @@ export default function AiApiModelSearch({
   const capabilities = AI_API_CAPABILITY_LABELS.filter(
     ([key]) => offeredCapabilities.has(key) || filters.capabilities.includes(key),
   );
+  const hasVideoModels = models.some(model => model.serviceKind === 'video');
   const hasFilters = Boolean(filters.maker || filters.capabilities.length);
 
   return (
@@ -133,7 +134,7 @@ export default function AiApiModelSearch({
               return (
                 <FilterChip
                   key={key}
-                  label={label}
+                  label={key === 'image-video' && hasVideoModels ? 'Image / video' : label}
                   selected={selected}
                   onPress={() =>
                     onFiltersChange({

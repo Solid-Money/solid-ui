@@ -53,10 +53,17 @@ export function tokenPrice(amount: number | undefined) {
   const rounded = Math.round(amount * 1_000_000) / 1_000_000;
   return '$' + rounded.toFixed(6).replace(/(\.\d{2}\d*?)0+$/, '$1');
 }
+const priceUnits: Record<AiApiUnitPrice['unit'], string> = {
+  input_characters: '1K characters',
+  output_images: 'image',
+  video_generations: 'video',
+  video_seconds: 'second of video',
+};
+
 export function unitPriceLabel(price: AiApiUnitPrice, rate = 0) {
-  const characters = price.unit === 'input_characters';
-  const amount = price.priceUsd * (1 - rate) * (characters ? 1_000 : 1);
-  return tokenPrice(amount) + (characters ? ' / 1K characters' : ' / image');
+  const scale = price.unit === 'input_characters' ? 1_000 : 1;
+  const amount = price.priceUsd * (1 - rate) * scale;
+  return tokenPrice(amount) + ' / ' + priceUnits[price.unit];
 }
 
 export function chargedPair(model: AiApiModel, rate = 0) {

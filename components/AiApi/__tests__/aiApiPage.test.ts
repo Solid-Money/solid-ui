@@ -13,6 +13,7 @@ import {
   searchModels,
   tokenPair,
   tokenPrice,
+  unitPriceLabel,
 } from '@/components/AiApi/aiApiPage';
 
 import type { AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
@@ -46,6 +47,13 @@ const offer: AiApiOffer = {
 };
 
 describe('AI API page', () => {
+  it('displays generation and duration rates with their video units', () => {
+    expect(unitPriceLabel({ unit: 'video_generations', priceUsd: 0.5 }, 0.1)).toBe('$0.45 / video');
+    expect(unitPriceLabel({ unit: 'video_seconds', priceUsd: 0.02 })).toBe(
+      '$0.02 / second of video',
+    );
+  });
+
   it('keeps the service popularity order for both the preview and full table', () => {
     const { popular, example, free, paid } = catalogForPage(offer.models);
     expect(popular.map(m => m.name)).toEqual(['GPT', 'Gemini', 'Claude Opus']);

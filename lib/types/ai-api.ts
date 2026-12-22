@@ -89,7 +89,7 @@ export type AiApiModelCapability =
   | 'decision';
 
 export interface AiApiUnitPrice {
-  unit: 'output_images' | 'input_characters';
+  unit: 'output_images' | 'input_characters' | 'video_generations' | 'video_seconds';
   priceUsd: number;
   match?: Record<string, string>;
 }
@@ -111,7 +111,7 @@ export interface AiApiModel {
   openRouterOutputUsdPerMTok?: number;
   networkPricing?: boolean;
   sellerName?: string;
-  serviceKind?: 'image' | 'speech' | 'decision';
+  serviceKind?: 'image' | 'speech' | 'decision' | 'video';
   unitPrices?: AiApiUnitPrice[];
   voices?: string[];
   capabilities?: AiApiModelCapability[];
