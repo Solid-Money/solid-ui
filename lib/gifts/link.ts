@@ -113,6 +113,14 @@ const accountOf = (secret: string) => {
 export const giftKeyOf = (secret: string): Address =>
   accountOf(secret).address.toLowerCase() as Address;
 
+/**
+ * Proof to our backend that we hold gift `index`'s link, without showing it the
+ * secret. The words are the backend's `giftLookupMessage`; being plain text,
+ * the signature can't be used to claim the gift.
+ */
+export const giftLookupProof = (index: number, secret: string): Promise<Hex> =>
+  accountOf(secret).signMessage({ message: `Show me Solid gift ${index}` });
+
 export const GIFT_LINK_HOST = 'app.solid.xyz';
 
 export const buildGiftLink = (index: number, secret: string): string =>

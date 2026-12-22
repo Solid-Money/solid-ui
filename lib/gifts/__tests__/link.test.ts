@@ -18,6 +18,7 @@ import {
   giftClaimHash,
   giftKeyOf,
   giftLinkLabel,
+  giftLookupProof,
   readDepositIndex,
 } from '@/lib/gifts/link';
 
@@ -92,4 +93,12 @@ it('signs a claim that pays one recipient and no one else', async () => {
 
   expect(await signerFor(FRIEND)).toBe(giftKeyOf(secret));
   expect(await signerFor(SENDER)).not.toBe(giftKeyOf(secret));
+});
+
+it('proves it holds a link in the words the backend checks', async () => {
+  const secret = createGiftSecret();
+  const signature = await giftLookupProof(285, secret);
+  const signer = await recoverMessageAddress({ message: 'Show me Solid gift 285', signature });
+  expect(signer.toLowerCase()).toBe(giftKeyOf(secret));
+  expect(signature).not.toContain(secret);
 });

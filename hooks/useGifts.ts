@@ -11,7 +11,7 @@ import {
   getCapturedGift,
   subscribeCapturedGift,
 } from '@/lib/gifts/incomingLink';
-import { GIFT_CHAIN, GIFT_ESCROW, giftKeyOf } from '@/lib/gifts/link';
+import { GIFT_CHAIN, GIFT_ESCROW, giftKeyOf, giftLookupProof } from '@/lib/gifts/link';
 import { deleteGiftSecret, readGiftSecret, saveGiftSecret } from '@/lib/gifts/secretStorage';
 import { syncGifts } from '@/lib/gifts/sync';
 import { isAnyHTTPError, withRefreshToken } from '@/lib/utils';
@@ -85,24 +85,37 @@ export const useSentGifts = ({ enabled = true }: { enabled?: boolean } = {}) => 
   });
 };
 
-/** What gift `index` holds, asked with its link's key. */
-export const publicGiftQuery = (index: number | null, key: string | null) =>
+/**
+ * What gift `index` holds, asked as the holder of its link. The secret is the
+ * one just opened, or the one stored for a gift received earlier; it is kept
+ * out of the query key.
+ */
+export const publicGiftQuery = (index: number | null, key: string | null, secret?: string) =>
   queryOptions({
     queryKey: [GIFTS, 'public', index, key],
-    queryFn: () => fetchPublicGift(index!, key!),
+    queryFn: async () => {
+      const held = secret ?? (await readGiftSecret('received', key!));
+      if (!held) throw new Error('This gift’s link is no longer on this device.');
+      return fetchPublicGift(index!, await giftLookupProof(index!, held));
+    },
     enabled: index !== null && !!key,
     staleTime: secondsToMilliseconds(20),
     retry: (count, error) => !isAnyHTTPError(error, [400, 404]) && count < 2,
     meta: { errorToast: false },
   });
 
-export const usePublicGift = (index: number | null, key: string | null) =>
-  useQuery(publicGiftQuery(index, key));
-
 type ReceivedLink =
   | { status: 'loading' }
   | { status: 'missing' }
   | { status: 'ready'; index: number; key: string; secret: string };
+
+/** What the link opened here holds; idle until there is one. */
+export const usePublicGift = (link: ReceivedLink) =>
+  useQuery(
+    link.status === 'ready'
+      ? publicGiftQuery(link.index, link.key, link.secret)
+      : publicGiftQuery(null, null),
+  );
 
 /**
  * The link that opened gift `index` on this device: just now, or on an earlier

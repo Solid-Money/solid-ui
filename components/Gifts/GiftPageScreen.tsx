@@ -55,7 +55,7 @@ export default function GiftPageScreen({ rawIndex }: { rawIndex: string | undefi
   const isSignedIn = useUserStore(state => state.users.some(user => user.selected));
   const link = useReceivedLink(index);
   const key = link.status === 'ready' ? link.key : null;
-  const { data: gift, error, refetch } = usePublicGift(index, key);
+  const { data: gift, error, refetch } = usePublicGift(link);
 
   const state = gift?.state;
   useEffect(() => {

@@ -35,7 +35,7 @@ export default function OpenGiftScreen({
   const index = parseGiftIndex(rawIndex);
   const link = useReceivedLink(index);
   const key = link.status === 'ready' ? link.key : null;
-  const { data: gift, error, refetch } = usePublicGift(index, key);
+  const { data: gift, error, refetch } = usePublicGift(link);
   const sent = useSentGifts();
   const { claim, resume, isPending } = useClaimGift();
   const [added, setAdded] = useState<{

@@ -29,14 +29,11 @@ export const fetchGiftConfig = () =>
 export const fetchSentGifts = () => request<SentGifts>('', "Couldn't load your gifts.");
 
 /**
- * What a link holds, for whoever holds the link. `key` is the public half of
- * its secret; the backend answers 404 without the right one. Public.
+ * What a link holds, for whoever holds the link: `proof` is `giftLookupProof`,
+ * and the backend answers 404 without the right one. Public.
  */
-export const fetchPublicGift = (index: number, key: string) =>
-  request<PublicGift>(
-    `/public/${index}?key=${encodeURIComponent(key)}`,
-    "We couldn't open this gift.",
-  );
+export const fetchPublicGift = (index: number, proof: string) =>
+  request<PublicGift>(`/public/${index}?proof=${proof}`, "We couldn't open this gift.");
 
 /** Tell the backend about a gift once its deposit is on chain. 409 until it can see it. */
 export const registerGift = (body: {
