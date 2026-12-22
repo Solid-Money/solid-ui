@@ -12,6 +12,7 @@ import {
   formatResetDate,
   formatRewardUsd,
   formatTokenAmount,
+  fusePayoutToken,
   groupCashbackHistory,
   initialCashbackAssetIndex,
   isCashbackAssetClaimResult,
@@ -464,6 +465,23 @@ describe('cashback rewards', () => {
       code: null,
       message: null,
     });
+  });
+});
+
+describe('fusePayoutToken', () => {
+  it('names what FUSE pays, soFUSE once it pays its yield version', () => {
+    expect(
+      fusePayoutToken([
+        { key: 'USD', payoutToken: 'soUSD' },
+        { key: 'FUSE', payoutToken: 'soFUSE' },
+      ]),
+    ).toBe('soFUSE');
+    expect(fusePayoutToken([{ key: 'FUSE', payoutToken: 'FUSE' }])).toBe('FUSE');
+  });
+
+  it('is FUSE when FUSE is not offered', () => {
+    expect(fusePayoutToken([{ key: 'USD', payoutToken: 'soUSD' }])).toBe('FUSE');
+    expect(fusePayoutToken([])).toBe('FUSE');
   });
 });
 
