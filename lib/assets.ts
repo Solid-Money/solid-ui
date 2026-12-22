@@ -2129,7 +2129,7 @@ export const ASSETS = {
   'images/solid-logo.png': { module: require('@/assets/images/solid-logo.png'), hash: '99ad52f2' },
   'images/solid-open-graph-v2.jpg': {
     module: require('@/assets/images/solid-open-graph-v2.jpg'),
-    hash: '4de9ff52',
+    hash: 'c004df3f',
   },
   'images/solid-open-graph.png': {
     module: require('@/assets/images/solid-open-graph.png'),
