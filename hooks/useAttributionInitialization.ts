@@ -4,6 +4,7 @@ import * as Linking from 'expo-linking';
 import * as Sentry from '@sentry/react-native';
 
 import { formatAttributionForLogging, getCurrentURL, getReferrer } from '@/lib/attribution';
+import { stripGiftSecret } from '@/lib/gifts/incomingLink';
 import { useAttributionStore } from '@/store/useAttributionStore';
 import { useReferralStore } from '@/store/useReferralStore';
 
@@ -101,7 +102,9 @@ export const useAttributionInitialization = () => {
         } else {
           // MOBILE: Capture initial deep link URL
           // This handles app launches from Layer3 links, referral links, etc.
-          const initialUrl = await Linking.getInitialURL();
+          // Gift links carry their money after the `#`: never logged or stored.
+          const openedWith = await Linking.getInitialURL();
+          const initialUrl = openedWith && stripGiftSecret(openedWith);
 
           if (initialUrl) {
             console.warn('Initial deep link detected:', initialUrl);
@@ -122,8 +125,9 @@ export const useAttributionInitialization = () => {
           // Set up listener for subsequent deep links
           // This handles deep links received while app is already running
           subscriptionRef.current = Linking.addEventListener('url', event => {
-            console.warn('Deep link received while app running:', event.url);
-            const captured = attributionStore.captureFromDeepLink(event.url);
+            const url = stripGiftSecret(event.url);
+            console.warn('Deep link received while app running:', url);
+            const captured = attributionStore.captureFromDeepLink(url);
 
             if (captured) {
               console.warn(

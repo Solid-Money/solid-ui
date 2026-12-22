@@ -369,6 +369,19 @@ export default function ProtectedLayout() {
               animation: 'slide_from_right',
             }}
           />
+          {/* Gift links. Screens dissolve into one another, as drawn. */}
+          {(['gifts/index', 'gifts/send', 'gifts/open'] as const).map(name => (
+            <Stack.Screen
+              key={name}
+              name={name}
+              options={{
+                headerShown: false,
+                animation: 'fade',
+                animationDuration: 300,
+                contentStyle: { backgroundColor: '#111111' },
+              }}
+            />
+          ))}
           <Stack.Screen
             name="help/collections/[slug]"
             options={{

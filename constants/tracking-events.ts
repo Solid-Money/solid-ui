@@ -801,6 +801,20 @@ export const TRACKING_EVENTS = {
   WHATS_NEW_DISMISSED: 'whats_new_dismissed',
   WHATS_NEW_SOUND_ON: 'whats_new_sound_on',
 
+  // Christmas gift links. The link's secret is never a property.
+  GIFT_BANNER_TAPPED: 'gift_banner_tapped',
+  GIFT_BANNER_DISMISSED: 'gift_banner_dismissed',
+  GIFT_TILE_TAPPED: 'gift_tile_tapped',
+  GIFT_SCREEN_VIEWED: 'gift_screen_viewed',
+  GIFT_CREATED: 'gift_created',
+  GIFT_CREATE_FAILED: 'gift_create_failed',
+  GIFT_LINK_SHARED: 'gift_link_shared',
+  GIFT_PAGE_VIEWED: 'gift_page_viewed',
+  GIFT_OPENED: 'gift_opened',
+  GIFT_CLAIMED: 'gift_claimed',
+  GIFT_CLAIM_FAILED: 'gift_claim_failed',
+  GIFT_TAKEN_BACK: 'gift_taken_back',
+
   // "Follow us" in Settings (`network`: x / telegram)
   SOCIAL_LINK_OPENED: 'social_link_opened',
 } as const;

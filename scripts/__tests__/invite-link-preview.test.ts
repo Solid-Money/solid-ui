@@ -1,5 +1,5 @@
 import { applyAiPreview } from '@/scripts/ai-api-link-preview';
-import { applyInvitePreview, INVITE_PREVIEW } from '@/scripts/invite-link-preview';
+import { applyInvitePreview, GIFT_PREVIEW, INVITE_PREVIEW } from '@/scripts/invite-link-preview';
 
 // A trimmed copy of the tags the static export writes into every page from
 // app/+html.tsx, so the swap is tested against the real shape of the markup.
@@ -72,4 +72,12 @@ it('uses the AI page title, description and canonical URL on the exported HTML',
   expect(result).toContain('property="og:url" content="https://app.solid.xyz/ai"');
   expect(result).toContain('name="twitter:description" content="Compare AI model prices');
   expect(applyAiPreview(result)).toEqual(result);
+});
+
+it('gives the gift page its own preview', () => {
+  const out = applyInvitePreview(EXPORTED_HEAD, GIFT_PREVIEW);
+
+  expect(out).toContain('<title>You’ve got a gift</title>');
+  expect(out).toContain(`<meta property="og:description" content="${GIFT_PREVIEW.description}"/>`);
+  expect(out).not.toContain('Solid - The Savings Super-App');
 });

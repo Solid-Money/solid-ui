@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 
+import { stripGiftSecret } from '@/lib/gifts/incomingLink';
 import { referralCodeFromParams } from '@/lib/referral/inviteCode';
 
 import type { AttributionData } from '@/store/useAttributionStore';
@@ -105,7 +106,7 @@ export const getCurrentURL = (): string | null => {
 
   try {
     if (typeof window !== 'undefined' && window.location) {
-      return window.location.href;
+      return stripGiftSecret(window.location.href);
     }
   } catch (error) {
     console.warn('Failed to get current URL:', error);

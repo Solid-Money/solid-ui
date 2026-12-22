@@ -1,6 +1,7 @@
 import * as Linking from 'expo-linking';
 
 import { KNOWN_HOSTS } from '@/constants/deeplink';
+import { captureGiftUrl } from '@/lib/gifts/incomingLink';
 
 /**
  * Expo Router native deep-link hook.
@@ -13,9 +14,12 @@ import { KNOWN_HOSTS } from '@/constants/deeplink';
  *
  * Note: attribution capture reads the original URL via `Linking.getInitialURL`
  * independently, so rewriting here does not affect referral/UTM tracking.
+ *
+ * A gift link's secret is taken here, before the fragment it sits in is dropped.
  */
 export function redirectSystemPath({ path }: { path: string; initial: boolean }): string {
   try {
+    path = captureGiftUrl(path);
     if (!path.startsWith('http')) return path;
 
     const { hostname, path: urlPath, queryParams } = Linking.parse(path);

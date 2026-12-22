@@ -104,6 +104,22 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> = 
     sign: TransactionDirection.IN,
     category: TransactionCategory.REWARD,
   },
+  [TransactionType.GIFT_BONUS]: {
+    sign: TransactionDirection.IN,
+    category: TransactionCategory.REWARD,
+  },
+  [TransactionType.GIFT_SENT]: {
+    sign: TransactionDirection.OUT,
+    category: TransactionCategory.SEND,
+  },
+  [TransactionType.GIFT_RECEIVED]: {
+    sign: TransactionDirection.IN,
+    category: TransactionCategory.RECEIVE,
+  },
+  [TransactionType.GIFT_RETURNED]: {
+    sign: TransactionDirection.IN,
+    category: TransactionCategory.RECEIVE,
+  },
   [TransactionType.YIELD_BOOST_CLAIM]: {
     sign: TransactionDirection.IN,
     category: TransactionCategory.REWARD,
@@ -344,3 +360,11 @@ export const canFinalizeFromSourceReceipt = (activity: {
 }): boolean =>
   isSourceReceiptFinalizable(activity.type) &&
   activity.metadata?.[CROSS_CHAIN_DEPOSIT_METADATA_KEY] !== true;
+
+/**
+ * Activity rows a tap opens "Your gifts" for, where the gift can be shared
+ * again or taken back. That screen lists gifts sent, so one received opens its
+ * own transaction like any other.
+ */
+export const opensYourGifts = (type: TransactionType): boolean =>
+  type === TransactionType.GIFT_SENT || type === TransactionType.GIFT_RETURNED;
