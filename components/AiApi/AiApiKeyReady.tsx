@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
-import { ArrowUpRight, CircleCheck } from 'lucide-react-native';
+import { ArrowUpRight, CircleCheck, Terminal } from 'lucide-react-native';
 
 import ReplayMask from '@/components/Support/ReplayMask';
 import { Button } from '@/components/ui/button';
@@ -11,8 +12,96 @@ import { track } from '@/lib/analytics';
 import { useAiApiRevealStore } from '@/store/useAiApiRevealStore';
 
 import { formatAiApiTokenPrice } from './aiApiFormat';
-import { AI_API_BRAND, AI_API_ICON_STROKE, AiApiCopyField, AiApiIconTile } from './AiApiPrimitives';
+import {
+  AI_API_BRAND,
+  AI_API_ICON_STROKE,
+  AiApiCodeBlock,
+  AiApiCopyField,
+  AiApiIconTile,
+} from './AiApiPrimitives';
 import AiApiSetupGuide from './AiApiSetupGuide';
+import { buildAiApiRequest, firstCallModels } from './aiApiSnippets';
+
+import type { AiApiModel } from '@/lib/types/ai-api';
+
+function FirstCall({
+  secret,
+  baseUrl,
+  model,
+  models,
+  keyId,
+}: {
+  secret: string;
+  baseUrl: string;
+  model: string;
+  models: AiApiModel[];
+  keyId: string | null;
+}) {
+  const { free, paid } = firstCallModels(models, model);
+  const [paidId, setPaidId] = useState<string | null>(null);
+  // Only show a paid command for the specific model the user picked.
+  const isPaid = !!paid && paid.id === paidId;
+  const selected = isPaid ? paid : free;
+  const alternative = isPaid ? free : paid;
+  const switchLabel = isPaid ? 'Use free model' : 'Use paid model';
+  const request =
+    selected &&
+    buildAiApiRequest({
+      baseUrl,
+      apiKey: secret,
+      model: selected.id,
+      freeOnly: !isPaid,
+    });
+
+  if (!free && !paid) return null;
+  return (
+    <View className="gap-2.5">
+      <Text className="text-[16px] font-semibold text-white">Send your first request</Text>
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <Text className="shrink text-[14px] font-medium text-white">
+          {selected
+            ? (isPaid ? 'Paid · ' : 'Free · ') + selected.name
+            : 'No free model available right now'}
+        </Text>
+        {alternative ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={switchLabel}
+            hitSlop={8}
+            onPress={() => setPaidId(isPaid ? null : alternative.id)}
+          >
+            <Text className="text-[13px] font-medium text-brand">{switchLabel}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {selected && request ? (
+        <>
+          <Text className="text-[13px] leading-[18px] text-white/60">
+            {isPaid ? 'This request uses your Wallet balance. ' : ''}
+            Copy and run in your terminal. The command includes your key and may stay in your shell
+            history.
+          </Text>
+          <AiApiCodeBlock
+            key={selected.id}
+            label="cURL request"
+            icon={
+              <Terminal size={14} color="rgba(255,255,255,0.5)" strokeWidth={AI_API_ICON_STROKE} />
+            }
+            display={request.display}
+            copy={request.copy}
+            onCopied={() =>
+              track(TRACKING_EVENTS.AI_API_FIRST_CALL_COPIED, {
+                key_id: keyId,
+                model: selected.id,
+                free: !isPaid,
+              })
+            }
+          />
+        </>
+      ) : null}
+    </View>
+  );
+}
 
 /**
  * "Your key is ready": the one time the full key is shown, with the base URL
@@ -31,7 +120,7 @@ const AiApiKeyReady = ({
   baseUrl: string;
   model: string;
   /** Every model the key can call, for agents whose config lists them. */
-  models: { id: string; name: string }[];
+  models: AiApiModel[];
   onDone: () => void;
   onOpenGuide: () => void;
 }) => {
@@ -62,6 +151,17 @@ const AiApiKeyReady = ({
           <View className="h-px bg-white/[0.08]" />
           <AiApiCopyField label="Base URL" value={`${baseUrl}/v1`} />
         </View>
+
+        {!first && (
+          <FirstCall
+            key={keyId}
+            secret={secret}
+            baseUrl={baseUrl}
+            model={model}
+            models={models}
+            keyId={keyId}
+          />
+        )}
 
         <View className="gap-3">
           <Text className="text-[16px] font-semibold text-white">Set up your agent</Text>
@@ -114,7 +214,7 @@ const AiApiKeyReady = ({
               </Pressable>
             ) : (
               <Text className="text-[13px] text-white/60">
-                This turns green when your agent connects.
+                This turns green when your first request succeeds.
               </Text>
             )}
           </View>
