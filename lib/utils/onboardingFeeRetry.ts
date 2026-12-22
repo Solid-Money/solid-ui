@@ -31,24 +31,36 @@ export interface PendingPayment {
  * Module-level, not component state, and that is the point: the fee sheet
  * unmounts when dismissed, so a ref would forget the payment the moment the
  * user closed the sheet to go and check their balance — and the next press
- * would send another $10. Keyed by product because the card fee and the
- * virtual-account fee are paid separately and one must never settle the other.
+ * would send another $10. Keyed by the paying Safe and the product: the card
+ * fee and the virtual-account fee are paid separately and one must never settle
+ * the other, and a session can switch accounts, so one account must never see
+ * (or confirm, and on the server's refusal drop) another account's payment.
  *
  * Survives dismissal and navigation; lost on a cold start. The server covers
  * that gap by logging an underpaid-but-collected payment at ERROR with the
  * hash and the payer, so support can credit anyone who falls through it.
  */
-const pendingPayments = new Map<OnboardingFeeProduct, PendingPayment>();
+const pendingPayments = new Map<string, PendingPayment>();
 
-export const getPendingPayment = (product: OnboardingFeeProduct): PendingPayment | undefined =>
-  pendingPayments.get(product);
+/** Addresses compare case-insensitively; the product keeps the fees apart. */
+const pendingKey = (account: string, product: OnboardingFeeProduct): string =>
+  `${account.toLowerCase()}:${product}`;
 
-export const setPendingPayment = (product: OnboardingFeeProduct, payment: PendingPayment): void => {
-  pendingPayments.set(product, payment);
+export const getPendingPayment = (
+  account: string,
+  product: OnboardingFeeProduct,
+): PendingPayment | undefined => pendingPayments.get(pendingKey(account, product));
+
+export const setPendingPayment = (
+  account: string,
+  product: OnboardingFeeProduct,
+  payment: PendingPayment,
+): void => {
+  pendingPayments.set(pendingKey(account, product), payment);
 };
 
-export const clearPendingPayment = (product: OnboardingFeeProduct): void => {
-  pendingPayments.delete(product);
+export const clearPendingPayment = (account: string, product: OnboardingFeeProduct): void => {
+  pendingPayments.delete(pendingKey(account, product));
 };
 
 /** What a failed confirmation means, and whether confirming again could help. */
