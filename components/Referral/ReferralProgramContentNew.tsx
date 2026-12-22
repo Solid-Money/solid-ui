@@ -200,9 +200,12 @@ export default function ReferralProgramContentNew({
   // unlocking is "settling": the sweep is due but hasn't confirmed. Poll until
   // it does, then stop — this is what keeps the row flipping to Completed on
   // its own rather than stranding the user on a finished countdown.
+  // Not a delayed one (`payoutDelayed`): the backend retries it daily and
+  // pushes when it lands, so polling for it would run for hours.
   const hasSettlingReward = referrals.some(
     item =>
       item.stage === ReferralFriendStage.REWARD_UNLOCKING &&
+      !item.payoutDelayed &&
       !!item.payoutEtaAt &&
       Date.parse(item.payoutEtaAt) <= Date.now(),
   );
