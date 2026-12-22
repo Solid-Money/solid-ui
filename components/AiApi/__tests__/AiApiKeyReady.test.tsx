@@ -97,6 +97,29 @@ it('defaults to a free request and reports only metadata after the clipboard suc
   expect(tree.root.findAllByProps({ children: 'Send your first request' })).toHaveLength(0);
 });
 
+it('restores the free-only header and analytics when switching back from a paid model', async () => {
+  act(() => {
+    tree = create(screen([free, paid]));
+  });
+  act(() => press('Use paid model'));
+  await act(async () => press(copy.accessibilityLabel));
+  expect(track).toHaveBeenLastCalledWith('ai_api_first_call_copied', {
+    key_id: 'key-id',
+    free: false,
+    model: 'paid',
+  });
+  act(() => press('Use free model'));
+  await act(async () => press(copy.accessibilityLabel));
+  expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith(
+    expect.stringContaining('X-Solid-Free-Only: true'),
+  );
+  expect(track).toHaveBeenLastCalledWith('ai_api_first_call_copied', {
+    key_id: 'key-id',
+    free: true,
+    model: 'free',
+  });
+});
+
 it('requires explicit consent to a specific paid model if free options disappear', async () => {
   act(() => {
     tree = create(screen([free, paid]));
