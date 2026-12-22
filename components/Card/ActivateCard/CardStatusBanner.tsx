@@ -53,6 +53,8 @@ const FALLBACK_DETAIL_BY_CODE: Record<string, string> = {
     'This was a problem at our card issuer, not with your account or your verification. Please try again — if it keeps failing, contact support.',
   ACTIVATION_PENDING: 'This page updates itself — there is no need to keep retrying.',
   TEMPORARY_FAILURE: 'Please try again in a few minutes.',
+  OTHER_PROVIDER_CARD:
+    'An account can hold cards from one card issuer at a time, and yours still has one open. Retrying will not change this, and your savings are unaffected.',
 };
 
 export function CardStatusBanner({
