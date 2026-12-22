@@ -10,7 +10,7 @@ import SwapAssetLogo from '@/components/Swap/SwapAssetLogo';
 import { Text } from '@/components/ui/text';
 import { CHAIN_ICONS, CHAIN_NAMES } from '@/constants/chains';
 import { SWAP_MODAL } from '@/constants/modals';
-import { isSwapPairOpen, swapAssetKey } from '@/constants/swapChains';
+import { isSwapPairOpen, swapAssetKey, yieldBridgeRoute } from '@/constants/swapChains';
 import { useSwapAssets } from '@/hooks/swap/useSwapAssets';
 import { useMaxAPY } from '@/hooks/useAnalytics';
 import { useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
@@ -72,13 +72,21 @@ const PickerRow = ({
   const ticker = isPay
     ? `${formatSwapTokenAmount(row.balance, digits.min, digits.max)} ${row.symbol}`
     : row.symbol;
-  const subtitle = hasNetworks ? `${ticker} · ${row.members.length} networks` : ticker;
+  // An Earn share has no chain badge (its logo carries the earning dot), and the same share can
+  // sit on Fuse and on Base (soUSD, soFUSE), so a single-network Earn row names its network.
+  const earnNetwork =
+    !hasNetworks && row.category === 'earn' ? chainName(row.asset.chainId) : undefined;
+  const subtitle = hasNetworks
+    ? `${ticker} · ${row.members.length} networks`
+    : earnNetwork
+      ? `${ticker} · ${earnNetwork}`
+      : ticker;
   const value = isPay && row.balanceUsd > 0 ? formatSwapUsd(row.balanceUsd) : undefined;
   const Chevron = expanded ? ChevronUp : ChevronDown;
   const label = [
     row.name,
     subtitle,
-    !hasNetworks && chainName(row.asset.chainId),
+    !hasNetworks && !earnNetwork && chainName(row.asset.chainId),
     value,
     apy !== undefined && `${apy.toFixed(1)}% APY`,
   ]
@@ -185,7 +193,11 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
     if (isListLoading) return [];
     if (isPay) return payAssetRows(assets);
 
-    const destinations = assets.filter(asset => asset.chainId === base.id);
+    // "You get" offers Base, plus the paid yield share's own counterpart on the other chain
+    // (soUSD or soFUSE on Fuse for the Base share, and back), which its teller moves one for one.
+    const destinations = assets.filter(
+      asset => asset.chainId === base.id || (!!fromAsset && !!yieldBridgeRoute(fromAsset, asset)),
+    );
     return getAssetRows(destinations, { from: fromAsset, reachable: reachable ?? null }).filter(
       row => isStocksOffered || row.category !== 'stocks',
     );
