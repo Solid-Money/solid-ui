@@ -79,5 +79,8 @@ it('gives the gift page its own preview', () => {
 
   expect(out).toContain('<title>You’ve got a gift</title>');
   expect(out).toContain(`<meta property="og:description" content="${GIFT_PREVIEW.description}"/>`);
+  expect(out).toContain(`<meta property="og:image" content="${GIFT_PREVIEW.image}"/>`);
+  expect(out).toContain(`<meta name="twitter:image" content="${GIFT_PREVIEW.image}"/>`);
+  expect(out).not.toContain('solid-open-graph.png');
   expect(out).not.toContain('Solid - The Savings Super-App');
 });

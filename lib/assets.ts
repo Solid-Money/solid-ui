@@ -959,6 +959,10 @@ export const ASSETS = {
     module: require('@/assets/images/get-your-card-chevron.svg'),
     hash: '57eb8af0',
   },
+  'images/gift-open-graph.jpg': {
+    module: require('@/assets/images/gift-open-graph.jpg'),
+    hash: '1ecc962b',
+  },
   'images/gifts/added-glow.svg': {
     module: require('@/assets/images/gifts/added-glow.svg'),
     hash: 'b6dc4b31',
