@@ -13,6 +13,7 @@ import {
   searchModels,
   tokenPair,
   tokenPrice,
+  usageLimitsCopy,
 } from '@/components/AiApi/aiApiPage';
 
 import type { AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
@@ -184,4 +185,14 @@ it('searches across free and paid by name, model ID and provider', () => {
   expect(searchModels(models, 'MISTRAL/small')).toEqual([free]);
   expect(searchModels(models, 'unknown')).toEqual([]);
   expect(searchModels(models, '  ')).toEqual(models);
+});
+
+it('states the usage limits the backend sends, and nothing for an older backend', () => {
+  expect(usageLimitsCopy({ freeRequestsPerDay: 50, maxConcurrentRequestsPerKey: 12 })).toBe(
+    'Each key can run up to 12 requests at the same time. Free models allow 50 requests per account each day. You can also set a monthly spending limit on each key.',
+  );
+  expect(usageLimitsCopy({ freeRequestsPerDay: 0, maxConcurrentRequestsPerKey: 1 })).toBe(
+    'Each key can run up to 1 request at the same time. You can also set a monthly spending limit on each key.',
+  );
+  expect(usageLimitsCopy({})).toBeNull();
 });

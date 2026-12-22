@@ -125,6 +125,7 @@ const AiApiIntro = ({
   modelList,
   walletMinimumUsd = 1,
   freeRequestsPerDay,
+  maxConcurrentRequestsPerKey,
   billingTokens,
   onOpenSetup,
 }: {
@@ -142,6 +143,8 @@ const AiApiIntro = ({
   modelList?: AiApiModelList;
   walletMinimumUsd?: number;
   freeRequestsPerDay?: number;
+  /** Requests one key can have running at once; missing on an older backend. */
+  maxConcurrentRequestsPerKey?: number;
   billingTokens: string[];
   onOpenSetup: () => void;
 }) => {
@@ -194,6 +197,8 @@ const AiApiIntro = ({
         cashbackMonthlyCapUsd={cashbackMonthlyCapUsd}
         settlementDays={settlementDays}
         billingTokens={billingTokens}
+        freeRequestsPerDay={freeRequestsPerDay}
+        maxConcurrentRequestsPerKey={maxConcurrentRequestsPerKey}
         onOpenSetup={onOpenSetup}
       />
 

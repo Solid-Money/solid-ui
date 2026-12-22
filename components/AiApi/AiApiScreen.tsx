@@ -228,6 +228,7 @@ export default function AiApiScreen() {
         modelList={overview.modelList}
         walletMinimumUsd={overview.walletMinimumUsd}
         freeRequestsPerDay={overview.freeRequestsPerDay}
+        maxConcurrentRequestsPerKey={overview.maxConcurrentRequestsPerKey}
         billingTokens={overview.billing.billingTokens}
         onOpenSetup={openSetup}
       />

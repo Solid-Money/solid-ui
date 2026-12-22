@@ -193,8 +193,9 @@ const CreateKeyBody = ({
       ) : null}
       {networkPricing ? (
         <Text className="text-[13px] leading-[18px] text-white/70">
-          This key accepts current prices. If a model gets more expensive, requests to it stop. Free
-          requests never switch to paid.
+          This key accepts current prices. If a model gets more expensive, we use another seller at
+          or under that price, or stop requests to it if there isn’t one. Free requests never switch
+          to paid.
         </Text>
       ) : null}
       {cashbackRate > 0 ? (

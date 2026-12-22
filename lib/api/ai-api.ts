@@ -48,6 +48,7 @@ const publicPricing = z.object({
   cashbackSettlementDays: amount,
   walletMinimumUsd: amount.optional(),
   freeRequestsPerDay: amount.optional(),
+  maxConcurrentRequestsPerKey: amount.optional(),
   models: z.array(
     z.object({
       id: z.string().min(1),

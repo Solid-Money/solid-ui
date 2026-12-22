@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { formatAiApiBillingFunds, formatAiApiLimit, formatAiApiRate } from './aiApiFormat';
 import AiApiIntroDisclosure from './AiApiIntroDisclosure';
 import { ANTSEED_DOCS_URL } from './aiApiLinks';
-import { billingAsset } from './aiApiPage';
+import { billingAsset, usageLimitsCopy } from './aiApiPage';
 import { AI_API_BRAND, AI_API_ICON_STROKE, AiApiIntroChevron } from './AiApiPrimitives';
 
 const ANTSEED_POINTS = [
@@ -148,6 +148,8 @@ export const AiApiIntroFaq = ({
   cashbackMonthlyCapUsd,
   settlementDays,
   billingTokens,
+  freeRequestsPerDay,
+  maxConcurrentRequestsPerKey,
   onOpenSetup,
 }: {
   cashbackRate: number;
@@ -156,16 +158,21 @@ export const AiApiIntroFaq = ({
   cashbackMonthlyCapUsd: number;
   settlementDays: number;
   billingTokens: string[];
+  /** From the backend; 0 means no daily cap. */
+  freeRequestsPerDay?: number;
+  /** From the backend; missing on an older one. */
+  maxConcurrentRequestsPerKey?: number;
   onOpenSetup: () => void;
 }) => {
   const [expanded, setExpanded] = useState<number | null>(0);
   const funds = formatAiApiBillingFunds(billingTokens);
   const walletFunds = billingTokens.length === 1 ? funds : 'funds';
+  const limits = usageLimitsCopy({ freeRequestsPerDay, maxConcurrentRequestsPerKey });
   const questions = [
     {
       question: 'How does Solid choose the price?',
       answer: networkPricing
-        ? 'We check seller health, trust and recent success, then choose the lowest total for 1M input and 1M output tokens. Free offers come first. If a rate goes up, your key stops for that model. Review the new price before creating another key.'
+        ? 'We check seller health, trust and recent success, then choose the lowest total for 1M input and 1M output tokens. Free offers come first. If a rate goes up, we switch to another trusted seller at or under the price your key accepted. If there isn’t one, your key stops for that model. Review the new price before creating another key.'
         : 'Solid sources models through AntSeed, a marketplace where providers compete on price. Savings compare input rates with OpenRouter before cashback.',
     },
     {
@@ -196,6 +203,7 @@ export const AiApiIntroFaq = ({
           ? `Your tier gets up to ${formatAiApiLimit(cashbackMonthlyCapUsd)} in AI cashback per month.`
           : 'There’s no monthly AI cashback cap on your tier.',
     },
+    ...(limits ? [{ question: 'Are there usage limits?', answer: limits }] : []),
     {
       question: 'Do you see my prompts?',
       answer: 'Solid doesn’t store your prompts or answers. We keep usage data for billing.',

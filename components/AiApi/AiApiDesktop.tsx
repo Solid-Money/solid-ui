@@ -461,6 +461,8 @@ export default function AiApiDesktop({
                     cashbackMonthlyCapUsd={offer.cashbackMonthlyCapUsd}
                     settlementDays={days}
                     billingTokens={billingTokens}
+                    freeRequestsPerDay={limit}
+                    maxConcurrentRequestsPerKey={offer.maxConcurrentRequestsPerKey}
                     onOpenSetup={onSetup}
                   />
                 </View>
