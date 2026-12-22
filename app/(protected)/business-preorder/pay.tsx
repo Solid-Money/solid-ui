@@ -131,10 +131,16 @@ export default function BusinessPreorderPayScreen() {
     });
     const paid = await pay();
     if (!paid) return;
-    track(TRACKING_EVENTS.BUSINESS_PREORDER_PAID, {
-      price_usd: feeUsd,
-      pay_with: payment?.asset.symbol,
-    });
+    // Amplitude gets this from the server, which sends it as the payment is
+    // credited; Firebase and GTM still get it from here.
+    track(
+      TRACKING_EVENTS.BUSINESS_PREORDER_PAID,
+      {
+        price_usd: feeUsd,
+        pay_with: payment?.asset.symbol,
+      },
+      { amplitude: false },
+    );
     // The pre-order is created as the payment is credited.
     await queryClient.invalidateQueries({ queryKey: myBusinessPreorderQueryKey(userId) });
     router.replace(path.BUSINESS_PREORDER_COMPANY);

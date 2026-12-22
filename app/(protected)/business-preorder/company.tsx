@@ -169,12 +169,18 @@ function CompanyForm({ data }: { data: MyBusinessPreorder }) {
         submit: true,
       });
       sent.current = true;
-      track(TRACKING_EVENTS.BUSINESS_PREORDER_DETAILS_SUBMITTED, {
-        country: normalized.countryCode,
-        monthly_volume: normalized.monthlyVolume,
-        has_website: Boolean(normalized.website),
-        edit: alreadySent,
-      });
+      // The server sends the first submission to Amplitude itself, so only an
+      // edit goes there from here; Firebase and GTM get every one.
+      track(
+        TRACKING_EVENTS.BUSINESS_PREORDER_DETAILS_SUBMITTED,
+        {
+          country: normalized.countryCode,
+          monthly_volume: normalized.monthlyVolume,
+          has_website: Boolean(normalized.website),
+          edit: alreadySent,
+        },
+        { amplitude: alreadySent },
+      );
       back();
     } catch (error) {
       const { serverMessage } = await normalizeErrorAsync(error);
