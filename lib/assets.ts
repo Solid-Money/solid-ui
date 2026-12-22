@@ -8,6 +8,47 @@ import { EXPO_PUBLIC_BASE_URL } from './config';
  */
 export const ASSETS = {
   // @assets-registry-start
+  'ai-brands/abliteration.png': {
+    module: require('@/assets/ai-brands/abliteration.png'),
+    hash: '819b7130',
+  },
+  'ai-brands/aionlabs.png': {
+    module: require('@/assets/ai-brands/aionlabs.png'),
+    hash: '3fff75ae',
+  },
+  'ai-brands/aws.png': { module: require('@/assets/ai-brands/aws.png'), hash: 'b52bbeec' },
+  'ai-brands/baidu.png': { module: require('@/assets/ai-brands/baidu.png'), hash: '614bfb32' },
+  'ai-brands/bytedance.png': {
+    module: require('@/assets/ai-brands/bytedance.png'),
+    hash: 'ab75ae35',
+  },
+  'ai-brands/claude.png': { module: require('@/assets/ai-brands/claude.png'), hash: '97b53fb8' },
+  'ai-brands/deepseek.png': {
+    module: require('@/assets/ai-brands/deepseek.png'),
+    hash: 'f358eae7',
+  },
+  'ai-brands/gemini.png': { module: require('@/assets/ai-brands/gemini.png'), hash: '10c628f5' },
+  'ai-brands/google.png': { module: require('@/assets/ai-brands/google.png'), hash: 'e7139f81' },
+  'ai-brands/grok.png': { module: require('@/assets/ai-brands/grok.png'), hash: 'dbd7bf84' },
+  'ai-brands/hunyuan.png': { module: require('@/assets/ai-brands/hunyuan.png'), hash: '0f2f9af0' },
+  'ai-brands/kimi.png': { module: require('@/assets/ai-brands/kimi.png'), hash: 'fb460178' },
+  'ai-brands/meta.png': { module: require('@/assets/ai-brands/meta.png'), hash: '144fab9b' },
+  'ai-brands/minimax.png': { module: require('@/assets/ai-brands/minimax.png'), hash: '9e596627' },
+  'ai-brands/mistral.png': { module: require('@/assets/ai-brands/mistral.png'), hash: 'f3b97d58' },
+  'ai-brands/nvidia.png': { module: require('@/assets/ai-brands/nvidia.png'), hash: '5a059cec' },
+  'ai-brands/openai.png': { module: require('@/assets/ai-brands/openai.png'), hash: '37501654' },
+  'ai-brands/ovis.png': { module: require('@/assets/ai-brands/ovis.png'), hash: '7bda9a52' },
+  'ai-brands/qwen.png': { module: require('@/assets/ai-brands/qwen.png'), hash: '50f7672c' },
+  'ai-brands/thinkingmachines.png': {
+    module: require('@/assets/ai-brands/thinkingmachines.png'),
+    hash: 'ef907e01',
+  },
+  'ai-brands/venice.png': { module: require('@/assets/ai-brands/venice.png'), hash: '6af3e5ec' },
+  'ai-brands/xiaomimimo.png': {
+    module: require('@/assets/ai-brands/xiaomimimo.png'),
+    hash: '060e7cb5',
+  },
+  'ai-brands/zai.png': { module: require('@/assets/ai-brands/zai.png'), hash: '3c66d198' },
   'animations/card.json': {
     get module() {
       return require('@/assets/animations/card.json');
@@ -539,6 +580,38 @@ export const ASSETS = {
     hash: '25299184',
   },
   'images/cards.png': { module: require('@/assets/images/cards.png'), hash: '6c671c63' },
+  'images/cashback-picker/back.svg': {
+    module: require('@/assets/images/cashback-picker/back.svg'),
+    hash: '4103418b',
+  },
+  'images/cashback-picker/bitcoin.svg': {
+    module: require('@/assets/images/cashback-picker/bitcoin.svg'),
+    hash: '6ff380cd',
+  },
+  'images/cashback-picker/check.svg': {
+    module: require('@/assets/images/cashback-picker/check.svg'),
+    hash: '6685d689',
+  },
+  'images/cashback-picker/dollar.svg': {
+    module: require('@/assets/images/cashback-picker/dollar.svg'),
+    hash: 'b4de8f1b',
+  },
+  'images/cashback-picker/euro.svg': {
+    module: require('@/assets/images/cashback-picker/euro.svg'),
+    hash: 'bc49acc6',
+  },
+  'images/cashback-picker/fuse-disc.svg': {
+    module: require('@/assets/images/cashback-picker/fuse-disc.svg'),
+    hash: '64dad55c',
+  },
+  'images/cashback-picker/glow.png': {
+    module: require('@/assets/images/cashback-picker/glow.png'),
+    hash: 'a2ea9f34',
+  },
+  'images/cashback-picker/sheen.png': {
+    module: require('@/assets/images/cashback-picker/sheen.png'),
+    hash: 'cc04d5d1',
+  },
   'images/cashback-sheet/spend-marker.svg': {
     module: require('@/assets/images/cashback-sheet/spend-marker.svg'),
     hash: 'a8a08af3',
@@ -885,6 +958,206 @@ export const ASSETS = {
   'images/get-your-card-chevron.svg': {
     module: require('@/assets/images/get-your-card-chevron.svg'),
     hash: '57eb8af0',
+  },
+  'images/gifts/added-glow.svg': {
+    module: require('@/assets/images/gifts/added-glow.svg'),
+    hash: 'b6dc4b31',
+  },
+  'images/gifts/banner-glow.svg': {
+    module: require('@/assets/images/gifts/banner-glow.svg'),
+    hash: 'e3097d7e',
+  },
+  'images/gifts/card-glow-christmas.svg': {
+    module: require('@/assets/images/gifts/card-glow-christmas.svg'),
+    hash: '271bf242',
+  },
+  'images/gifts/card-glow-plain.svg': {
+    module: require('@/assets/images/gifts/card-glow-plain.svg'),
+    hash: '480cfb64',
+  },
+  'images/gifts/card-glow-snow.svg': {
+    module: require('@/assets/images/gifts/card-glow-snow.svg'),
+    hash: '9686f90e',
+  },
+  'images/gifts/card-glow-solid.svg': {
+    module: require('@/assets/images/gifts/card-glow-solid.svg'),
+    hash: 'edb02361',
+  },
+  'images/gifts/gift-christmas-ajar.png': {
+    module: require('@/assets/images/gifts/gift-christmas-ajar.png'),
+    hash: '9e9b3392',
+  },
+  'images/gifts/gift-christmas-lid.png': {
+    module: require('@/assets/images/gifts/gift-christmas-lid.png'),
+    hash: '1751a6c8',
+  },
+  'images/gifts/gift-christmas-open.png': {
+    module: require('@/assets/images/gifts/gift-christmas-open.png'),
+    hash: '586cf4a1',
+  },
+  'images/gifts/gift-christmas.png': {
+    module: require('@/assets/images/gifts/gift-christmas.png'),
+    hash: '07ab9577',
+  },
+  'images/gifts/gift-empty.png': {
+    module: require('@/assets/images/gifts/gift-empty.png'),
+    hash: '85cf5298',
+  },
+  'images/gifts/gift-plain.png': {
+    module: require('@/assets/images/gifts/gift-plain.png'),
+    hash: '74fac801',
+  },
+  'images/gifts/gift-snow.png': {
+    module: require('@/assets/images/gifts/gift-snow.png'),
+    hash: '2f4e91ae',
+  },
+  'images/gifts/gift-solid.png': {
+    module: require('@/assets/images/gifts/gift-solid.png'),
+    hash: 'd4b3a9f5',
+  },
+  'images/gifts/icon-check-black.svg': {
+    module: require('@/assets/images/gifts/icon-check-black.svg'),
+    hash: '9fc6077c',
+  },
+  'images/gifts/icon-check-green.svg': {
+    module: require('@/assets/images/gifts/icon-check-green.svg'),
+    hash: 'ac4bd5ef',
+  },
+  'images/gifts/icon-copy.svg': {
+    module: require('@/assets/images/gifts/icon-copy.svg'),
+    hash: '8bae7ebd',
+  },
+  'images/gifts/icon-key.svg': {
+    module: require('@/assets/images/gifts/icon-key.svg'),
+    hash: 'e21e9f1c',
+  },
+  'images/gifts/icon-link-warning.svg': {
+    module: require('@/assets/images/gifts/icon-link-warning.svg'),
+    hash: '0d583ad3',
+  },
+  'images/gifts/icon-link.svg': {
+    module: require('@/assets/images/gifts/icon-link.svg'),
+    hash: '0aab15c7',
+  },
+  'images/gifts/icon-msg.svg': {
+    module: require('@/assets/images/gifts/icon-msg.svg'),
+    hash: 'a11b0c56',
+  },
+  'images/gifts/icon-plus.svg': {
+    module: require('@/assets/images/gifts/icon-plus.svg'),
+    hash: '7a717ca8',
+  },
+  'images/gifts/icon-share.svg': {
+    module: require('@/assets/images/gifts/icon-share.svg'),
+    hash: '4bac295d',
+  },
+  'images/gifts/icon-x-small.svg': {
+    module: require('@/assets/images/gifts/icon-x-small.svg'),
+    hash: 'a4a0244c',
+  },
+  'images/gifts/icon-x.svg': {
+    module: require('@/assets/images/gifts/icon-x.svg'),
+    hash: 'd5adb2dc',
+  },
+  'images/gifts/opened-card-glow.svg': {
+    module: require('@/assets/images/gifts/opened-card-glow.svg'),
+    hash: '816fc9d3',
+  },
+  'images/gifts/opened-glow-inner.svg': {
+    module: require('@/assets/images/gifts/opened-glow-inner.svg'),
+    hash: '868bbc97',
+  },
+  'images/gifts/opened-glow-outer.svg': {
+    module: require('@/assets/images/gifts/opened-glow-outer.svg'),
+    hash: 'a7bf4d6e',
+  },
+  'images/gifts/opened-snow.svg': {
+    module: require('@/assets/images/gifts/opened-snow.svg'),
+    hash: 'bd0439d0',
+  },
+  'images/gifts/opening-glow-burst.svg': {
+    module: require('@/assets/images/gifts/opening-glow-burst.svg'),
+    hash: '547bee5d',
+  },
+  'images/gifts/opening-glow-inner.svg': {
+    module: require('@/assets/images/gifts/opening-glow-inner.svg'),
+    hash: '13772894',
+  },
+  'images/gifts/opening-glow-outer.svg': {
+    module: require('@/assets/images/gifts/opening-glow-outer.svg'),
+    hash: '92b1b48e',
+  },
+  'images/gifts/opening-snow.svg': {
+    module: require('@/assets/images/gifts/opening-snow.svg'),
+    hash: '75d98d52',
+  },
+  'images/gifts/page-glow.svg': {
+    module: require('@/assets/images/gifts/page-glow.svg'),
+    hash: 'd17bdb5c',
+  },
+  'images/gifts/page-snow.svg': {
+    module: require('@/assets/images/gifts/page-snow.svg'),
+    hash: 'b3476a14',
+  },
+  'images/gifts/ready-glow.svg': {
+    module: require('@/assets/images/gifts/ready-glow.svg'),
+    hash: '9293689b',
+  },
+  'images/gifts/ready-snow.svg': {
+    module: require('@/assets/images/gifts/ready-snow.svg'),
+    hash: '5f91005e',
+  },
+  'images/gifts/send-glow-christmas.svg': {
+    module: require('@/assets/images/gifts/send-glow-christmas.svg'),
+    hash: 'dd2428cd',
+  },
+  'images/gifts/send-glow-plain.svg': {
+    module: require('@/assets/images/gifts/send-glow-plain.svg'),
+    hash: '8e1a2c1a',
+  },
+  'images/gifts/send-glow-snow.svg': {
+    module: require('@/assets/images/gifts/send-glow-snow.svg'),
+    hash: '8d09874b',
+  },
+  'images/gifts/send-glow-solid.svg': {
+    module: require('@/assets/images/gifts/send-glow-solid.svg'),
+    hash: '99232e9c',
+  },
+  'images/gifts/solid-logo.png': {
+    module: require('@/assets/images/gifts/solid-logo.png'),
+    hash: '853a5341',
+  },
+  'images/gifts/sousd-badge.svg': {
+    module: require('@/assets/images/gifts/sousd-badge.svg'),
+    hash: '2669cfa4',
+  },
+  'images/gifts/sousd-glyph.svg': {
+    module: require('@/assets/images/gifts/sousd-glyph.svg'),
+    hash: '9e03c430',
+  },
+  'images/gifts/takeback-glow.svg': {
+    module: require('@/assets/images/gifts/takeback-glow.svg'),
+    hash: 'a41c72c5',
+  },
+  'images/gifts/tap-glow.svg': {
+    module: require('@/assets/images/gifts/tap-glow.svg'),
+    hash: 'e9eefd7b',
+  },
+  'images/gifts/tap-snow.svg': {
+    module: require('@/assets/images/gifts/tap-snow.svg'),
+    hash: '88914476',
+  },
+  'images/gifts/tile-glow.svg': {
+    module: require('@/assets/images/gifts/tile-glow.svg'),
+    hash: '885dafc0',
+  },
+  'images/gifts/token-usdc.svg': {
+    module: require('@/assets/images/gifts/token-usdc.svg'),
+    hash: '907dba9e',
+  },
+  'images/gifts/unavailable-glow.svg': {
+    module: require('@/assets/images/gifts/unavailable-glow.svg'),
+    hash: '7d082a59',
   },
   'images/globe-green.png': {
     module: require('@/assets/images/globe-green.png'),

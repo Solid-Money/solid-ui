@@ -9,6 +9,8 @@ import Transaction from '@/components/Transaction';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { DEPOSIT_MODAL } from '@/constants/modals';
+import { path } from '@/constants/path';
+import { opensYourGifts } from '@/constants/transaction';
 import { useActivity } from '@/hooks/useActivity';
 import { useBridgeDepositStatuses } from '@/hooks/useBridgeDepositStatuses';
 import { useCardDepositPoller } from '@/hooks/useCardDepositPoller';
@@ -230,6 +232,8 @@ export default function ActivityTransactions({
           fromActivity: true,
         });
         setModal(DEPOSIT_MODAL.OPEN_BANK_TRANSFER_PREVIEW);
+      } else if (opensYourGifts(transaction.type)) {
+        router.push(path.GIFTS);
       } else {
         router.push(`/activity/${transaction.clientTxId}?tab=${tab}`);
       }

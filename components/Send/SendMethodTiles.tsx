@@ -2,6 +2,7 @@ import { ReactNode } from 'react';
 import { ActivityIndicator, Platform, Pressable, useWindowDimensions, View } from 'react-native';
 import { Image } from 'expo-image';
 
+import { GiftSendTile } from '@/components/Gifts/GiftPromo';
 import { QR_PAY_RAILS, RailFlag } from '@/components/Send/QrPay/QrPayRail';
 import { Text } from '@/components/ui/text';
 import { SEND_MODAL } from '@/constants/modals';
@@ -191,6 +192,7 @@ export function SendMethodTiles() {
           />
         </View>
       )}
+      <GiftSendTile onOpen={() => setModal(SEND_MODAL.CLOSE)} />
       {SHOW_ADDITIONAL_METHODS && (
         <View className="flex-row items-stretch gap-3">
           <MethodTile

@@ -138,6 +138,9 @@ type Path = {
   CARD_COUNTRY_VERIFICATION_REQUIRED: Href;
   RECOVERY: Route;
   ADD_REFERRER: Href;
+  /** Your gifts: the gift links the user sent, and what they earned. */
+  GIFTS: Href;
+  GIFT_SEND: Href;
   QUEST_WALLET: Route;
   QR_SCANNER: Route;
   RESCUE_TOKEN: Href;
@@ -149,6 +152,8 @@ type Path = {
 };
 
 export const path: Path = {
+  GIFTS: '/gifts' as Href,
+  GIFT_SEND: '/gifts/send' as Href,
   ONBOARDING: '/onboarding',
   WELCOME: '/welcome',
   HOME: '/',
@@ -326,3 +331,11 @@ export const cardThreeDsRequestPath = (
 
 /** A stock's page (`/earn/stocks/AAPL`): its token and its yield, together. */
 export const stockPagePath = (ticker: string): Href => `/earn/stocks/${ticker}` as Href;
+
+/**
+ * Where a signed-in user opens the gift their link holds. The number is a query
+ * param, not a path segment, so the page survives a reload on the static web
+ * export. `isNew` follows someone through signup: it only changes the greeting.
+ */
+export const openGiftPath = (index: number, { isNew = false } = {}): string =>
+  `/gifts/open?index=${index}${isNew ? '&new=1' : ''}`;

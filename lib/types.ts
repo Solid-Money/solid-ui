@@ -2114,6 +2114,15 @@ export enum TransactionType {
    * the row is written server-side once the transfer is confirmed.
    */
   REWARD_CLAIM = 'reward_claim',
+  /** soFUSE for a new friend's first card purchase, paid to either side of a gift link. */
+  GIFT_BONUS = 'gift_bonus',
+  /**
+   * A gift link's money leaving the sender, reaching whoever opened it, or
+   * coming back. Written server-side once the chain confirms each step.
+   */
+  GIFT_SENT = 'gift_sent',
+  GIFT_RECEIVED = 'gift_received',
+  GIFT_RETURNED = 'gift_returned',
   CARD_WELCOME_BONUS = 'card_welcome_bonus',
   DEPOSIT_BONUS = 'deposit_bonus',
   FUND = 'fund',

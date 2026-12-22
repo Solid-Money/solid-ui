@@ -1,5 +1,5 @@
 /**
- * Gives the invite page (/invite/CODE) its own link preview.
+ * Gives the invite page (/invite/CODE) and the gift page (/gift/NUMBER) their own link preview.
  *
  * The static web export writes the same site-wide tags from app/+html.tsx into
  * every page, and link-preview crawlers (Telegram, WhatsApp) do not run
@@ -49,15 +49,29 @@ function applyInvitePreview(html, preview = INVITE_PREVIEW) {
   return out;
 }
 
-module.exports = { applyInvitePreview, INVITE_PREVIEW };
+/** The gift page (/gift/NUMBER). Says nothing about the gift: a link's preview is public. */
+const GIFT_PREVIEW = {
+  title: 'You’ve got a gift',
+  description: 'Someone sent you money on Solid. Open the link to see what’s inside.',
+  image: 'https://app.solid.xyz/assets/images/solid-open-graph.png',
+};
+
+module.exports = { applyInvitePreview, GIFT_PREVIEW, INVITE_PREVIEW };
 
 if (require.main === module) {
-  const file = process.argv[2] ?? 'dist/invite/[code].html';
-  if (!existsSync(file)) {
-    // Non-production builds export a single page and have no invite HTML.
-    console.warn(`[invite-preview] ${file} not found, skipped`);
-    process.exit(0);
+  const pages = process.argv[2]
+    ? [[process.argv[2], INVITE_PREVIEW]]
+    : [
+        ['dist/invite/[code].html', INVITE_PREVIEW],
+        ['dist/gift/[index].html', GIFT_PREVIEW],
+      ];
+  for (const [file, preview] of pages) {
+    if (!existsSync(file)) {
+      // Non-production builds export a single page and have no HTML of their own.
+      console.warn(`[invite-preview] ${file} not found, skipped`);
+      continue;
+    }
+    writeFileSync(file, applyInvitePreview(readFileSync(file, 'utf8'), preview));
+    console.log(`[invite-preview] updated ${file}`);
   }
-  writeFileSync(file, applyInvitePreview(readFileSync(file, 'utf8')));
-  console.log(`[invite-preview] updated ${file}`);
 }

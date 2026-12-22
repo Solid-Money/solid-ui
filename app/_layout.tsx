@@ -558,6 +558,14 @@ function RootLayout() {
                             animation: 'none',
                           }}
                         />
+                        {/* The public page a gift link opens. */}
+                        <Stack.Screen
+                          name="gift/[index]"
+                          options={{
+                            headerShown: false,
+                            animation: 'fade',
+                          }}
+                        />
                       </Stack>
                       <PortalHost />
                       <DeferredModalProviders />
