@@ -2,11 +2,13 @@ import { z } from 'zod';
 
 import { getJWTToken, getPlatformHeaders } from '@/lib/api';
 import { EXPO_PUBLIC_FLASH_API_BASE_URL } from '@/lib/config';
+import { AI_API_MODEL_CAPABILITIES } from '@/lib/types/ai-api';
 
 import type {
   AiApiBilling,
   AiApiFirstRequest,
   AiApiKey,
+  AiApiModelCapability,
   AiApiOverview,
   AiApiPublicPricing,
   CreateAiApiKeyResponse,
@@ -36,6 +38,7 @@ const request = async <T>(method: string, path: string, body?: unknown): Promise
 };
 
 const amount = z.number().nonnegative();
+const modelCapability = z.enum(AI_API_MODEL_CAPABILITIES);
 const publicPricing = z.object({
   available: z.boolean(),
   baseUrl: z.string().nullable(),
@@ -61,6 +64,13 @@ const publicPricing = z.object({
       officialOutputUsdPerMTok: amount.nullable(),
       networkPricing: z.boolean().optional(),
       sellerName: z.string().optional(),
+      capabilities: z
+        .array(z.unknown())
+        .transform(tags =>
+          tags.filter((tag): tag is AiApiModelCapability => modelCapability.safeParse(tag).success),
+        )
+        .optional()
+        .catch(undefined),
       free: z.boolean().optional(),
       tokensPerSecond: amount.nullish(),
       timeToFirstTokenMs: amount.nullish(),

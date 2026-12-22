@@ -40,7 +40,16 @@ interface WalletTopUpState {
   /** What the user gets, for the status step until its first read lands. */
   receipt: WalletTopUpMoney | null;
   statusEntry: WalletTopUpStatusEntry;
-  start: (method: WalletTopUpMethod, source: WalletTopUpSource) => void;
+  /**
+   * Set when the row opened the region step instead of the amount: the country
+   * Wirex does not serve, as the backend named it, for that screen to show.
+   */
+  regionCountry: string | null;
+  start: (
+    method: WalletTopUpMethod,
+    source: WalletTopUpSource,
+    regionCountry?: string | null,
+  ) => void;
   setCurrency: (currency: WalletTopUpCurrency) => void;
   setAmount: (amount: string) => void;
   setQuote: (quote: WalletTopUpQuoteResponse) => void;
@@ -62,12 +71,14 @@ const INITIAL = {
   estimationId: null,
   receipt: null,
   statusEntry: 'executed' as WalletTopUpStatusEntry,
+  regionCountry: null,
 };
 
 export const useWalletTopUpStore = create<WalletTopUpState>(set => ({
   ...INITIAL,
   // A new top-up starts from nothing but the wallet it pays with.
-  start: (method, source) => set({ ...INITIAL, method, source }),
+  start: (method, source, regionCountry = null) =>
+    set({ ...INITIAL, method, source, regionCountry }),
   setCurrency: currency => set({ currency }),
   setAmount: amount => set({ amount }),
   setQuote: quote =>
