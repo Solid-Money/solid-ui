@@ -3349,6 +3349,8 @@ export interface ProductFeeRates {
 export enum OnboardingFeeProduct {
   RAIN_CARD = 'rain_card',
   RAIN_VIRTUAL_ACCOUNT = 'rain_virtual_account',
+  /** The Solid Business pre-order: a purchase, not a gate, priced on its own. */
+  BUSINESS_PREORDER = 'business_preorder',
 }
 
 /** What this user owes to open a Rain product, and whether they have paid. */

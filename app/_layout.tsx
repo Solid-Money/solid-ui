@@ -550,6 +550,11 @@ function RootLayout() {
                           name="ai"
                           options={{ headerShown: false, animation: 'none' }}
                         />
+                        {/* The public Solid Business pre-order page. */}
+                        <Stack.Screen
+                          name="business"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
                         {/* The public invite page an invite link opens. */}
                         <Stack.Screen
                           name="invite/[code]"

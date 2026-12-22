@@ -94,6 +94,8 @@ export interface OnboardingFeePayment {
   satisfied: boolean;
   /** Which asset would be spent, and how much of it. */
   payment: FeePayment | undefined;
+  /** Every asset the user could pay with, in preference order. */
+  assets: FeePaymentAsset[];
   /** Everything the user could pay with, for the "available" line. */
   availableUsd: number;
   /** True when the quote is known and nothing covers it. */
@@ -118,6 +120,11 @@ export interface OnboardingFeePayment {
 export const useOnboardingFeePayment = (
   product: OnboardingFeeProduct,
   enabled = true,
+  /**
+   * Pay with this asset rather than the first that covers the fee, when the
+   * screen lets the user choose. Ignored when it does not cover the fee.
+   */
+  preferredToken?: Address,
 ): OnboardingFeePayment => {
   const { user, safeAA } = useUser();
   const safeAddress = user?.safeAddress as Address | undefined;
@@ -206,10 +213,13 @@ export const useOnboardingFeePayment = (
     [assets],
   );
 
-  const payment = useMemo(
-    () => (quote ? selectFeePayment(quote.feeUsd, assets) : undefined),
-    [assets, quote],
-  );
+  const payment = useMemo(() => {
+    if (!quote) return undefined;
+    const preferred = preferredToken
+      ? assets.filter(asset => asset.tokenAddress === preferredToken)
+      : [];
+    return selectFeePayment(quote.feeUsd, preferred) ?? selectFeePayment(quote.feeUsd, assets);
+  }, [assets, preferredToken, quote]);
 
   const isLoading =
     isLoadingQuote || (canRead && owes && (isLoadingSoUsd || isLoadingUsdc || isLoadingRate));
@@ -352,6 +362,7 @@ export const useOnboardingFeePayment = (
     feeUsd: quote?.feeUsd,
     satisfied: Boolean(quote?.satisfied),
     payment,
+    assets,
     availableUsd,
     insufficientFunds: Boolean(quote) && owes && !payment && !isLoading,
     isLoading,
