@@ -98,8 +98,16 @@ export interface OnboardingFeePayment {
   assets: FeePaymentAsset[];
   /** Everything the user could pay with, for the "available" line. */
   availableUsd: number;
-  /** True when the quote is known and nothing covers it. */
+  /**
+   * True when the quote is known and nothing covers it. False while a payment
+   * is waiting to be confirmed: that payment is usually what spent the balance.
+   */
   insufficientFunds: boolean;
+  /**
+   * A payment was sent but not yet credited. `pay` confirms it instead of
+   * paying again, so it must stay available even with no balance left.
+   */
+  pendingConfirmation: boolean;
   isLoading: boolean;
   phase: FeePaymentPhase;
   error: string | null;
@@ -358,13 +366,17 @@ export const useOnboardingFeePayment = (
     }
   }, [payment, product, quote, safeAA, safeAddress, settle, user]);
 
+  // Read on every render: it changes only inside `pay`, which also sets state.
+  const pendingConfirmation = Boolean(getPendingPayment(product));
+
   return {
     feeUsd: quote?.feeUsd,
     satisfied: Boolean(quote?.satisfied),
     payment,
     assets,
     availableUsd,
-    insufficientFunds: Boolean(quote) && owes && !payment && !isLoading,
+    insufficientFunds: Boolean(quote) && owes && !payment && !isLoading && !pendingConfirmation,
+    pendingConfirmation,
     isLoading,
     phase,
     error,

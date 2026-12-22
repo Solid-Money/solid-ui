@@ -50,7 +50,8 @@ const businessPreorderRow = (
   data: MyBusinessPreorder | undefined,
 ): { value: string; warning?: boolean } | null => {
   const preorder = data?.preorder;
-  if (preorder?.status === 'refunded') return null;
+  // Still shown once refunded: the pre-order screen is where its refund status is.
+  if (preorder?.status === 'refunded') return { value: 'Refunded' };
   if (preorder) {
     return preorder.detailsSubmittedAt
       ? { value: 'Reserved' }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
 
@@ -25,7 +25,7 @@ import {
   USE_CASE_MAX_LENGTH,
 } from '@/lib/utils/businessPreorder';
 
-import type { MyBusinessPreorder } from '@/lib/types/business-preorder';
+import type { BusinessPreorderCompany, MyBusinessPreorder } from '@/lib/types/business-preorder';
 
 /** How long typing pauses before a draft is saved. */
 const DRAFT_DELAY_MS = 1200;
@@ -109,33 +109,52 @@ function CompanyForm({ data }: { data: MyBusinessPreorder }) {
   const leave = (field: CompanyField) => () =>
     setTouched(current => ({ ...current, [field]: true }));
 
-  // Drafts: what is well formed so far, a moment after typing stops. The
-  // one in flight is kept so sending waits for it, and is never overtaken
-  // by it (the server refuses a draft once the details are sent, too).
-  const lastDraft = useRef(JSON.stringify(draftCompany(values, options)));
-  const draftInFlight = useRef<Promise<unknown> | null>(null);
+  // Drafts: what is well formed so far, a moment after typing stops. One
+  // request at a time: when it lands, anything changed meanwhile is saved
+  // next, so the saved draft always catches up with the screen. Leaving the
+  // form saves what is still pending. Sending waits for the request in flight
+  // and ends drafts (the server refuses a draft once the details are sent, too).
+  const savedDraft = useRef(JSON.stringify(draftCompany(values, options)));
+  const wantedDraft = useRef<{ serialized: string; draft: BusinessPreorderCompany } | null>(null);
+  const draftInFlight = useRef<Promise<void> | null>(null);
   const sending = useRef(false);
+  const sent = useRef(false);
   const { mutateAsync } = save;
+
+  const saveDraft = useCallback(() => {
+    const wanted = wantedDraft.current;
+    if (alreadySent || sending.current || sent.current || draftInFlight.current) return;
+    if (!wanted || wanted.serialized === savedDraft.current) return;
+    const request = mutateAsync({ ...wanted.draft, submit: false })
+      .then(
+        () => {
+          savedDraft.current = wanted.serialized;
+          setDraftFailed(false);
+          return true;
+        },
+        () => {
+          setDraftFailed(true);
+          return false;
+        },
+      )
+      .then(saved => {
+        draftInFlight.current = null;
+        if (saved) saveDraft();
+      });
+    draftInFlight.current = request;
+  }, [alreadySent, mutateAsync]);
+
   useEffect(() => {
     if (alreadySent) return;
     const draft = draftCompany(values, options);
-    const serialized = JSON.stringify(draft);
-    if (serialized === lastDraft.current) return;
-    const timer = setTimeout(() => {
-      if (sending.current) return;
-      const request = mutateAsync({ ...draft, submit: false })
-        .then(() => {
-          lastDraft.current = serialized;
-          setDraftFailed(false);
-        })
-        .catch(() => setDraftFailed(true))
-        .finally(() => {
-          if (draftInFlight.current === request) draftInFlight.current = null;
-        });
-      draftInFlight.current = request;
-    }, DRAFT_DELAY_MS);
+    wantedDraft.current = { serialized: JSON.stringify(draft), draft };
+    if (wantedDraft.current.serialized === savedDraft.current) return;
+    const timer = setTimeout(saveDraft, DRAFT_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [alreadySent, mutateAsync, options, values]);
+  }, [alreadySent, options, saveDraft, values]);
+
+  // Back, or the screen closing for any other reason, saves the pending draft.
+  useEffect(() => () => saveDraft(), [saveDraft]);
 
   const handleContinue = async () => {
     setShowAll(true);
@@ -149,6 +168,7 @@ function CompanyForm({ data }: { data: MyBusinessPreorder }) {
         ...Object.fromEntries(Object.entries(normalized).filter(([, value]) => value !== '')),
         submit: true,
       });
+      sent.current = true;
       track(TRACKING_EVENTS.BUSINESS_PREORDER_DETAILS_SUBMITTED, {
         country: normalized.countryCode,
         monthly_volume: normalized.monthlyVolume,

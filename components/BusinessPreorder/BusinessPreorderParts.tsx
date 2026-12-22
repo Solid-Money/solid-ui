@@ -85,7 +85,11 @@ export const HowItWorks = ({ launchLabel }: { launchLabel: string }) => (
         subtitle="One-time fee, from your Solid account"
       />
       <Divider />
-      <StepRow number={2} title="Pass company verification (KYB)" subtitle="Right after you pay" />
+      <StepRow
+        number={2}
+        title="Add your company details"
+        subtitle="Right after you pay. Company verification opens later"
+      />
       <Divider />
       <StepRow
         number={3}

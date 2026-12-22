@@ -71,8 +71,18 @@ export default function BusinessPreorderPayScreen() {
   const { data, isLoading: isLoadingOffer } = useMyBusinessPreorder();
   const [chosen, setChosen] = useState<Address | undefined>();
   const available = Boolean(data?.offer.available);
-  const { feeUsd, satisfied, payment, assets, insufficientFunds, isLoading, phase, error, pay } =
-    useOnboardingFeePayment(PRODUCT, available, chosen);
+  const {
+    feeUsd,
+    satisfied,
+    payment,
+    assets,
+    insufficientFunds,
+    pendingConfirmation,
+    isLoading,
+    phase,
+    error,
+    pay,
+  } = useOnboardingFeePayment(PRODUCT, available, chosen);
 
   const busy = phase === 'paying' || phase === 'confirming';
 
@@ -136,11 +146,13 @@ export default function BusinessPreorderPayScreen() {
       onBack={busy ? () => undefined : undefined}
       footer={
         <>
+          {/* A payment sent but not credited is confirmed, never sent again, so
+              confirming stays possible once that payment has spent the balance. */}
           <PrimaryButton
-            label={`Pay ${usd(feeUsd)}`}
+            label={pendingConfirmation ? 'Confirm payment' : `Pay ${usd(feeUsd)}`}
             onPress={handlePay}
             loading={busy}
-            disabled={insufficientFunds || !payment}
+            disabled={!pendingConfirmation && (insufficientFunds || !payment)}
           />
           {insufficientFunds ? (
             <SecondaryButton label="Add funds" onPress={() => router.push(path.DEPOSIT)} />
@@ -151,6 +163,8 @@ export default function BusinessPreorderPayScreen() {
             <Footnote>Add at least {usd(feeUsd)} to your Solid balance to pay.</Footnote>
           ) : phase === 'confirming' ? (
             <Footnote>Confirming your payment…</Footnote>
+          ) : pendingConfirmation ? (
+            <Footnote>Your payment was sent. Confirm it to finish.</Footnote>
           ) : null}
         </>
       }
