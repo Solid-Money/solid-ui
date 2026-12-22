@@ -57,9 +57,16 @@ describe('pending payments', () => {
   });
 
   it('matches the same Safe whatever the address case', () => {
-    setPendingPayment(ALICE.toUpperCase().replace('0X', '0x'), CARD, PAYMENT);
+    // Hex letters, so the checksummed and lowercase forms really differ.
+    const lower = `0x${'abcdef'.repeat(6)}abcd`;
+    const checksummed = `0x${lower.slice(2).toUpperCase()}`;
+    expect(checksummed).not.toBe(lower);
 
-    expect(getPendingPayment(ALICE, CARD)).toEqual(PAYMENT);
+    setPendingPayment(checksummed, CARD, PAYMENT);
+    expect(getPendingPayment(lower, CARD)).toEqual(PAYMENT);
+
+    clearPendingPayment(lower, CARD);
+    expect(getPendingPayment(checksummed, CARD)).toBeUndefined();
   });
 
   it('forgets a payment once it is credited', () => {
