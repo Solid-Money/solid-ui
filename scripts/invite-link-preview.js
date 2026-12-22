@@ -53,7 +53,7 @@ function applyInvitePreview(html, preview = INVITE_PREVIEW) {
 const GIFT_PREVIEW = {
   title: 'You’ve got a gift',
   description: 'Someone sent you money on Solid. Open the link to see what’s inside.',
-  image: 'https://app.solid.xyz/assets/images/solid-open-graph.png',
+  image: 'https://app.solid.xyz/assets/images/solid-open-graph-v2.jpg',
 };
 
 module.exports = { applyInvitePreview, GIFT_PREVIEW, INVITE_PREVIEW };

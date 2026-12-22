@@ -11,12 +11,12 @@ const EXPORTED_HEAD =
   `<meta property="og:type" content="website"/>` +
   `<meta property="og:title" content="Solid - The Savings Super-App"/>` +
   `<meta property="og:description" content="Solid is a yield-bearing account that works in the background."/>` +
-  `<meta property="og:image" content="https://app.solid.xyz/assets/images/solid-open-graph.png"/>` +
+  `<meta property="og:image" content="https://app.solid.xyz/assets/images/solid-open-graph-v2.jpg"/>` +
   `<meta property="og:url" content="https://app.solid.xyz"/>` +
   `<meta name="twitter:card" content="summary_large_image"/>` +
   `<meta name="twitter:title" content="Solid - The Savings Super-App"/>` +
   `<meta name="twitter:description" content="Solid is a yield-bearing account that works in the background."/>` +
-  `<meta name="twitter:image" content="https://app.solid.xyz/assets/images/solid-open-graph.png"/>` +
+  `<meta name="twitter:image" content="https://app.solid.xyz/assets/images/solid-open-graph-v2.jpg"/>` +
   `</head><body></body></html>`;
 
 describe('applyInvitePreview', () => {
@@ -45,7 +45,7 @@ describe('applyInvitePreview', () => {
     const out = applyInvitePreview(EXPORTED_HEAD);
 
     expect(out).not.toContain('Solid - The Savings Super-App');
-    expect(out).not.toContain('solid-open-graph.png');
+    expect(out).not.toContain('solid-open-graph-v2.jpg');
   });
 
   it('escapes characters that would break an attribute', () => {
