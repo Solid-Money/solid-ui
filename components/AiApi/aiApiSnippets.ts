@@ -1,3 +1,7 @@
+import { aiApiModelIsFree } from './aiApiFormat';
+
+import type { AiApiModel } from '@/lib/types/ai-api';
+
 /** The agents the setup tabs cover, in tab order. */
 export type AiApiAgent = 'claude-code' | 'codex' | 'openclaw' | 'opencode' | 'other';
 
@@ -40,6 +44,50 @@ const block = (label: string, lines: (key: string) => string, key: string): AiAp
   display: lines(shortenKey(key)),
   copy: lines(key),
 });
+
+/** Pick from the current catalog. Older catalogs have no capability tags. */
+export function firstCallModels(models: AiApiModel[], defaultModel: string) {
+  const chat = models.filter(m => !m.capabilities?.length || m.capabilities.includes('chat'));
+  const free = chat.find(aiApiModelIsFree);
+  const paid = chat.filter(m => !aiApiModelIsFree(m));
+  return {
+    free,
+    paid: paid.find(m => m.id === defaultModel) ?? paid[0],
+  };
+}
+
+// Model IDs come from the live catalog. Quote each shell argument separately.
+const shellQuote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
+
+export function buildAiApiRequest({
+  baseUrl,
+  apiKey,
+  model,
+  freeOnly = false,
+}: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  freeOnly?: boolean;
+}): AiApiSnippetBlock {
+  const body = JSON.stringify({
+    model,
+    messages: [{ role: 'user', content: 'Reply with Hello' }],
+    max_tokens: 64,
+  });
+  return block(
+    'Terminal',
+    key =>
+      [
+        `curl ${shellQuote(`${baseUrl}/v1/chat/completions`)}`,
+        `  -H ${shellQuote(`Authorization: Bearer ${key}`)}`,
+        "  -H 'Content-Type: application/json'",
+        ...(freeOnly ? ["  -H 'X-Solid-Free-Only: true'"] : []),
+        `  -d ${shellQuote(body)}`,
+      ].join(' \\\n'),
+    apiKey,
+  );
+}
 
 /**
  * OpenCode's config for the Solid provider: every model the key can call,
@@ -182,19 +230,7 @@ export function buildAiApiSetupGuide(params: {
 
     default:
       return {
-        blocks: [
-          block(
-            'Terminal',
-            key =>
-              [
-                `curl ${v1}/chat/completions \\`,
-                `  -H "Authorization: Bearer ${key}" \\`,
-                '  -H "Content-Type: application/json" \\',
-                `  -d '{"model":"${model}","messages":[{"role":"user","content":"Hello"}]}'`,
-              ].join('\n'),
-            apiKey,
-          ),
-        ],
+        blocks: [buildAiApiRequest({ baseUrl, apiKey, model })],
         hint: `Any agent that speaks the OpenAI or Anthropic API works: use ${v1} as the base URL and your key as the API key.`,
       };
   }

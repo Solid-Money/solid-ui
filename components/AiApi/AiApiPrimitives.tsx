@@ -173,7 +173,9 @@ export const AiApiCopyPill = ({
   modelId?: boolean;
   onCopied?: () => void;
 }) => {
-  const [copied, setCopied] = useState(false);
+  const [feedback, setFeedback] = useState<'copied' | 'failed' | null>(null);
+  const copied = feedback === 'copied';
+  const copyLabel = copied ? 'Copied' : feedback === 'failed' ? 'Retry copy' : 'Copy';
   const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -184,18 +186,18 @@ export const AiApiCopyPill = ({
   );
 
   const handlePress = useCallback(async () => {
-    await Clipboard.setStringAsync(text);
-    setCopied(true);
-    onCopied?.();
+    const success = await Clipboard.setStringAsync(text).catch(() => false);
+    setFeedback(success ? 'copied' : 'failed');
+    if (success) onCopied?.();
     if (reset.current) clearTimeout(reset.current);
-    reset.current = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
+    reset.current = setTimeout(() => setFeedback(null), COPIED_FEEDBACK_MS);
   }, [onCopied, text]);
 
   if (modelId)
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={copied ? 'Copied' : accessibilityLabel}
+        accessibilityLabel={feedback ? copyLabel : accessibilityLabel}
         onPress={handlePress}
         className="max-w-full flex-row items-center gap-3 self-start rounded-[10px] bg-[#343434] px-3 py-2 active:opacity-70"
       >
@@ -213,7 +215,7 @@ export const AiApiCopyPill = ({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={copied ? 'Copied' : accessibilityLabel}
+      accessibilityLabel={feedback ? copyLabel : accessibilityLabel}
       onPress={handlePress}
       hitSlop={8}
       className={cn(
@@ -223,7 +225,7 @@ export const AiApiCopyPill = ({
     >
       {copied ? <CheckIcon size={compact ? 13 : 14} /> : <CopyIcon size={compact ? 13 : 14} />}
       <Text className={cn('font-medium text-white', compact ? 'text-[12px]' : 'text-[13px]')}>
-        {copied ? 'Copied' : 'Copy'}
+        {copyLabel}
       </Text>
     </Pressable>
   );

@@ -754,6 +754,7 @@ export const TRACKING_EVENTS = {
   AI_API_MANDATE_SIGNED: 'ai_api_mandate_signed',
   AI_API_KEY_CREATE_FAILED: 'ai_api_key_create_failed',
   AI_API_KEY_COPIED: 'ai_api_key_copied',
+  AI_API_FIRST_CALL_COPIED: 'ai_api_first_call_copied',
   AI_API_SETUP_SNIPPET_COPIED: 'ai_api_setup_snippet_copied',
   AI_API_KEY_LIMIT_CHANGED: 'ai_api_key_limit_changed',
   AI_API_KEY_RENAMED: 'ai_api_key_renamed',
