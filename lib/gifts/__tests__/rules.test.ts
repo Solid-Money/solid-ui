@@ -1,5 +1,11 @@
 import { cleanAmountInput, daysLeft, formatGiftUsd, formatGiftUsdShort } from '@/lib/gifts/format';
-import { giftAmountProblem, giftEarnsBonus, giftUnits } from '@/lib/gifts/rules';
+import {
+  giftAmountProblem,
+  giftEarnsBonus,
+  giftTokenAmount,
+  giftUnits,
+  giftWorthUsd,
+} from '@/lib/gifts/rules';
 
 import type { GiftConfig } from '@/lib/gifts/types';
 
@@ -29,6 +35,16 @@ it('sizes a gift in token units, rounding down', () => {
   expect(giftUnits(25, { decimals: 6, usdPrice: 1.1 })).toBe(22_727_272n);
   expect(giftUnits(25, { decimals: 6, usdPrice: 0 })).toBe(0n);
   expect(giftUnits(0, { decimals: 6, usdPrice: 1 })).toBe(0n);
+});
+
+it('shows amounts without rounding them up', () => {
+  const soUsd = { decimals: 6, usdPrice: 1.0657, symbol: 'soUSD' as const };
+  // $25 at $1.0657 is 23.458759 soUSD.
+  expect(giftTokenAmount(giftUnits(25, soUsd), soUsd)).toBe('23.45 soUSD');
+  expect(giftTokenAmount(5_000_000n, soUsd)).toBe('5.00 soUSD');
+  expect(giftTokenAmount(500_000n, soUsd)).toBe('0.50 soUSD');
+  expect(giftWorthUsd(4_999_999n, { decimals: 6, usdPrice: 1 })).toBe(4.99);
+  expect(giftWorthUsd(25_000_000n, { decimals: 6, usdPrice: 1 })).toBe(25);
 });
 
 it('earns the bonus only from its minimum, while bonuses are on', () => {

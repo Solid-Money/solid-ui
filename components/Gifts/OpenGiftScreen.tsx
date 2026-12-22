@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
 import { Redirect, router } from 'expo-router';
+import * as Sentry from '@sentry/react-native';
 
 import { GiftAdded } from '@/components/Gifts/GiftAdded';
 import { GiftOpening } from '@/components/Gifts/GiftOpening';
@@ -43,15 +44,18 @@ export default function OpenGiftScreen({
   } | null>(null);
   const [isResuming, setIsResuming] = useState(true);
   const hasResumed = useRef(false);
-  const isUnresolved = useGiftStore(
-    store => store.waiting?.index === index && isClaimUnresolved(store.waiting),
+  const isUnresolved = useGiftStore(store =>
+    isClaimUnresolved(store.waiting.find(item => item.index === index)),
   );
 
   /** An earlier visit may have collected it just as the app closed. */
   const pickUp = useCallback(async () => {
     if (index === null || !key || !gift) return;
     setIsResuming(true);
-    const result = await resume(index, key).catch(() => undefined);
+    const result = await resume(index, key).catch(reason => {
+      Sentry.captureException(reason, { tags: { type: 'gift_claim_resume_error' } });
+      return undefined;
+    });
     if (result !== undefined) setAdded({ gift, result });
     setIsResuming(false);
   }, [gift, index, key, resume]);

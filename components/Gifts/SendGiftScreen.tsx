@@ -1,11 +1,11 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
 import * as Haptics from 'expo-haptics';
 import { Redirect, router } from 'expo-router';
 import { Gift as GiftGlyph } from 'lucide-react-native';
-import { formatUnits, isAddressEqual } from 'viem';
+import { isAddressEqual } from 'viem';
 
 import { GiftCard, GiftThumbnail } from '@/components/Gifts/GiftCard';
 import { senderBonusLine } from '@/components/Gifts/giftCopy';
@@ -43,7 +43,13 @@ import { useWalletTokens } from '@/hooks/useWalletTokens';
 import { track } from '@/lib/analytics';
 import { cleanAmountInput, formatGiftUsd, formatGiftUsdShort } from '@/lib/gifts/format';
 import { giftLinkLabel } from '@/lib/gifts/link';
-import { giftAmountProblem, giftEarnsBonus, giftUnits } from '@/lib/gifts/rules';
+import {
+  giftAmountProblem,
+  giftEarnsBonus,
+  giftTokenAmount,
+  giftUnits,
+  giftWorthUsd,
+} from '@/lib/gifts/rules';
 import { cn } from '@/lib/utils';
 import { userFacingErrorMessage } from '@/lib/utils/userFacingError';
 
@@ -54,10 +60,6 @@ const MESSAGE_MAX = 140;
 const AMOUNTS = [10, 25, 50, 100];
 
 type Draft = { themeIndex: number; amount: string; message: string; symbol: string };
-
-/** `25.00 USDC` · `23.56 soUSD`: what leaves the wallet, in its own units. */
-const tokenAmount = (usd: number, token: GiftToken) =>
-  `${Number(formatUnits(giftUnits(usd, token), token.decimals)).toFixed(2)} ${token.symbol}`;
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace(path.HOME));
 
@@ -76,7 +78,7 @@ function Step({ children }: { children: ReactNode }) {
 
 /** Send a gift: choose it, check it, then share its link. */
 export default function SendGiftScreen() {
-  const { data: config, isPending, isError } = useGiftConfig();
+  const { data: config, isPending } = useGiftConfig();
   const { baseTokens } = useWalletTokens();
   const { create, isPending: isCreating, totpModal } = useCreateGift();
   const [step, setStep] = useState<'compose' | 'review' | 'ready'>('compose');
@@ -86,7 +88,9 @@ export default function SendGiftScreen() {
     message: '',
     symbol: 'USDC',
   });
-  const [gift, setGift] = useState<CreatedGift | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  /** The gift once it is made, as it was made: later settings don't touch it. */
+  const [sent, setSent] = useState<ComponentProps<typeof Ready> | null>(null);
 
   const balances = useMemo(
     () =>
@@ -113,23 +117,30 @@ export default function SendGiftScreen() {
     track(TRACKING_EVENTS.GIFT_SCREEN_VIEWED, { step });
   }, [step]);
 
-  if (isPending) return <Loading />;
-  if (isError || !config?.enabled || !config.tokens.length) {
-    return gift ? null : <Redirect href={path.HOME} />;
+  // Settings decide whether a gift can be started, not one being made or made
+  // already. A refresh that failed leaves the last ones read in place.
+  const token = config?.tokens.find(item => item.symbol === draft.symbol) ?? config?.tokens[0];
+  if (!sent) {
+    if (isPending) return <Loading />;
+    if (!token || (!config?.enabled && !isSubmitting)) return <Redirect href={path.HOME} />;
   }
 
   const theme = SENDABLE_THEMES[draft.themeIndex];
   const usd = Number(draft.amount) || 0;
-  const token = config.tokens.find(item => item.symbol === draft.symbol) ?? config.tokens[0];
   const message = draft.message.trim();
 
   const submit = async () => {
+    if (!config || !token) return;
+    const bonusLine = giftEarnsBonus(usd, config.bonus)
+      ? senderBonusLine(config.bonus, false)
+      : null;
+    setIsSubmitting(true);
     try {
       const created = await create({ token, usd, theme: theme.id, message });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
         () => undefined,
       );
-      setGift(created);
+      setSent({ gift: created, theme: theme.id, usd, symbol: token.symbol, message, bonusLine });
       setStep('ready');
     } catch (error) {
       if (error instanceof GiftCancelledError) return;
@@ -147,12 +158,14 @@ export default function SendGiftScreen() {
         text1: 'We couldn’t create your gift',
         text2: userFacingErrorMessage(error, 'Nothing was sent. Please try again.'),
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   return (
     <View className="flex-1 bg-[#111111]">
-      {step === 'compose' && (
+      {step === 'compose' && config && token && (
         <Step key="compose">
           <Compose
             config={config}
@@ -163,7 +176,7 @@ export default function SendGiftScreen() {
           />
         </Step>
       )}
-      {step === 'review' && (
+      {step === 'review' && token && (
         <Step key="review">
           <Review
             theme={theme.id}
@@ -176,18 +189,9 @@ export default function SendGiftScreen() {
           />
         </Step>
       )}
-      {step === 'ready' && gift && (
+      {step === 'ready' && sent && (
         <Step key="ready">
-          <Ready
-            gift={gift}
-            theme={theme.id}
-            usd={usd}
-            symbol={token.symbol}
-            message={message}
-            bonusLine={
-              giftEarnsBonus(usd, config.bonus) ? senderBonusLine(config.bonus, false) : null
-            }
-          />
+          <Ready {...sent} />
         </Step>
       )}
       {totpModal}
@@ -345,7 +349,7 @@ function Compose({
         <View accessibilityRole="radiogroup" className="mx-4 mt-4 flex-row gap-[10px]">
           {balances.map(({ token, units }) => {
             const isSelected = token.symbol === selected.token.symbol;
-            const worth = Number(formatUnits(units, token.decimals)) * token.usdPrice;
+            const worth = giftWorthUsd(units, token);
             return (
               <Pressable
                 key={token.symbol}
@@ -463,7 +467,7 @@ function Review({
           />
           <View className="mt-4 overflow-hidden rounded-[20px] bg-[#1C1C1C]">
             <Row label="Pay with">
-              <Text className={value}>{tokenAmount(usd, token)}</Text>
+              <Text className={value}>{giftTokenAmount(giftUnits(usd, token), token)}</Text>
             </Row>
             {!!message && (
               <Row label="Message">

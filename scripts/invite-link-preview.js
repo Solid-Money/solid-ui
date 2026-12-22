@@ -58,6 +58,9 @@ const GIFT_PREVIEW = {
 
 module.exports = { applyInvitePreview, GIFT_PREVIEW, INVITE_PREVIEW };
 
+/** Builds that export every route as its own page: `web.output` in app.config.ts. */
+const isStaticBuild = () => ['production', 'qa'].includes(process.env.EXPO_PUBLIC_ENVIRONMENT);
+
 if (require.main === module) {
   const pages = process.argv[2]
     ? [[process.argv[2], INVITE_PREVIEW]]
@@ -67,7 +70,8 @@ if (require.main === module) {
       ];
   for (const [file, preview] of pages) {
     if (!existsSync(file)) {
-      // Non-production builds export a single page and have no HTML of their own.
+      if (isStaticBuild()) throw new Error(`[invite-preview] ${file} not found`);
+      // Other builds export a single page and have no HTML of their own.
       console.warn(`[invite-preview] ${file} not found, skipped`);
       continue;
     }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { minutesToMilliseconds, secondsToMilliseconds } from 'date-fns';
 import { isAddressEqual } from 'viem';
 
@@ -15,7 +15,7 @@ import { GIFT_CHAIN, GIFT_ESCROW, giftKeyOf } from '@/lib/gifts/link';
 import { deleteGiftSecret, readGiftSecret, saveGiftSecret } from '@/lib/gifts/secretStorage';
 import { syncGifts } from '@/lib/gifts/sync';
 import { isAnyHTTPError, withRefreshToken } from '@/lib/utils';
-import { isClaimUnresolved, useGiftStore } from '@/store/useGiftStore';
+import { isClaimUnresolved, useGiftStore, waitingGift } from '@/store/useGiftStore';
 
 import type { GiftConfig } from '@/lib/gifts/types';
 
@@ -86,8 +86,8 @@ export const useSentGifts = ({ enabled = true }: { enabled?: boolean } = {}) => 
 };
 
 /** What gift `index` holds, asked with its link's key. */
-export const usePublicGift = (index: number | null, key: string | null) =>
-  useQuery({
+export const publicGiftQuery = (index: number | null, key: string | null) =>
+  queryOptions({
     queryKey: [GIFTS, 'public', index, key],
     queryFn: () => fetchPublicGift(index!, key!),
     enabled: index !== null && !!key,
@@ -95,6 +95,9 @@ export const usePublicGift = (index: number | null, key: string | null) =>
     retry: (count, error) => !isAnyHTTPError(error, [400, 404]) && count < 2,
     meta: { errorToast: false },
   });
+
+export const usePublicGift = (index: number | null, key: string | null) =>
+  useQuery(publicGiftQuery(index, key));
 
 type ReceivedLink =
   | { status: 'loading' }
@@ -122,15 +125,13 @@ export const useReceivedLink = (index: number | null): ReceivedLink => {
         const { secret } = captured;
         const key = giftKeyOf(secret);
         if (live) setLink({ status: 'ready', index, key, secret });
-        const { waiting, setWaiting } = useGiftStore.getState();
         await saveGiftSecret('received', key, secret);
-        if (waiting?.index !== index || waiting.key !== key) setWaiting({ index, key });
+        useGiftStore.getState().addWaiting({ index, key });
         forgetCapturedGift(index);
         return;
       }
-      const { waiting } = useGiftStore.getState();
-      const secret =
-        waiting?.index === index ? await readGiftSecret('received', waiting.key) : null;
+      const waiting = waitingGift(index);
+      const secret = waiting ? await readGiftSecret('received', waiting.key) : null;
       if (!live) return;
       setLink(
         secret && waiting
@@ -165,8 +166,7 @@ export const forgetReceivedGift = async (index: number, key: string) => {
 
 /** The same for one the chain says is gone, unless it may be us who collected it. */
 export const forgetSpentGift = async (index: number, key: string) => {
-  const { waiting } = useGiftStore.getState();
-  if (waiting?.index === index && isClaimUnresolved(waiting)) return;
+  if (isClaimUnresolved(waitingGift(index))) return;
   await forgetReceivedGift(index, key);
 };
 

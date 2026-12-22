@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
+import { useQueries } from '@tanstack/react-query';
 
 import { bonusTeaser } from '@/components/Gifts/giftCopy';
 import { giftArt } from '@/components/Gifts/giftThemes';
@@ -11,7 +12,7 @@ import { HOME_BANNER_RADIUS } from '@/components/Home/NewHome/homeBannerStyle';
 import { Text } from '@/components/ui/text';
 import { openGiftPath, path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
-import { forgetSpentGift, useGiftConfig, usePublicGift } from '@/hooks/useGifts';
+import { forgetSpentGift, publicGiftQuery, useGiftConfig } from '@/hooks/useGifts';
 import { track } from '@/lib/analytics';
 import mmkvStorage from '@/lib/mmvkStorage';
 import { isClaimUnresolved, useGiftStore } from '@/store/useGiftStore';
@@ -95,18 +96,24 @@ function GiftBanner({
   );
 }
 
-/** A gift opened on this device and not collected: until it is, or it's gone. */
+/** The latest gift opened on this device and not collected: until it is, or it's gone. */
 const useWaitingGift = () => {
   const waiting = useGiftStore(state => state.waiting);
-  const { data } = usePublicGift(waiting?.index ?? null, waiting?.key ?? null);
+  const answers = useQueries({
+    queries: waiting.map(gift => publicGiftQuery(gift.index, gift.key)),
+  });
   // One we already asked the chain for is picked up on its own screen.
-  const isGone = !!data && data.state !== 'waiting' && !isClaimUnresolved(waiting);
+  const isGone = (at: number) => {
+    const state = answers[at]?.data?.state;
+    return !!state && state !== 'waiting' && !isClaimUnresolved(waiting[at]);
+  };
+  const gone = waiting.filter((_, at) => isGone(at));
 
   useEffect(() => {
-    if (waiting && isGone) void forgetSpentGift(waiting.index, waiting.key);
-  }, [isGone, waiting]);
+    gone.forEach(gift => void forgetSpentGift(gift.index, gift.key));
+  }, [gone]);
 
-  return waiting && data && !isGone ? waiting : null;
+  return waiting.filter((_, at) => !!answers[at]?.data && !isGone(at)).at(-1) ?? null;
 };
 
 /** Which of Home's gift banners to show, so an empty slot takes no room. */

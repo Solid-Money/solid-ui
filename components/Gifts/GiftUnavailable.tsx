@@ -7,6 +7,8 @@ import { giftArt } from '@/components/Gifts/giftThemes';
 import { GiftButton, SolidLogo } from '@/components/Gifts/GiftUi';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
+import { useGiftConfig } from '@/hooks/useGifts';
+import { useUserStore } from '@/store/useUserStore';
 
 export type GiftUnavailableReason = 'opened' | 'taken_back' | 'not_found' | 'offline';
 
@@ -45,6 +47,10 @@ export function GiftUnavailable({
 }) {
   const { headerTop, bottom, scale } = useGiftFrame();
   const { title, body, art } = SCREENS[reason];
+  const { data: config } = useGiftConfig();
+  // The settings are only served to a signed-in user; anyone else is taken to log in first.
+  const isSignedIn = useUserStore(state => state.users.some(user => user.selected));
+  const canSend = !isSignedIn || !!config?.enabled;
   return (
     <GiftScreen
       background={<GiftGlow source={giftArt('unavailable-glow.svg')} size={419} x={0} y={160} />}
@@ -77,10 +83,12 @@ export function GiftUnavailable({
         {onRetry ? (
           <GiftButton label="Try again" onPress={onRetry} />
         ) : (
-          <GiftButton
-            label="Send a gift of your own"
-            onPress={() => router.replace(path.GIFT_SEND)}
-          />
+          canSend && (
+            <GiftButton
+              label="Send a gift of your own"
+              onPress={() => router.replace(path.GIFT_SEND)}
+            />
+          )
         )}
         <GiftButton
           label="Go to Solid"

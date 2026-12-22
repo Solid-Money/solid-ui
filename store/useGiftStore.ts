@@ -30,15 +30,19 @@ export type WaitingGift = {
   claimSentAt?: number;
 };
 
-/** How long we keep asking what became of a claim before believing it never happened. */
+/** How long a claim nobody can find is still looked for before believing it never happened. */
 const CLAIM_LOOKUP_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Collecting it was sent from here and we haven't heard the outcome. The gift
  * then reads as opened because we opened it, so it mustn't be forgotten yet.
  */
-export const isClaimUnresolved = (gift: WaitingGift | null, now = Date.now()): boolean =>
-  !!gift?.claimUserOpHash && now - (gift.claimSentAt ?? 0) < CLAIM_LOOKUP_MS;
+export const isClaimUnresolved = (gift: WaitingGift | undefined): boolean =>
+  !!gift?.claimUserOpHash;
+
+/** Sent so long ago that not finding it means it never landed. */
+export const isClaimLookupOver = (gift: WaitingGift, now = Date.now()): boolean =>
+  now - (gift.claimSentAt ?? 0) >= CLAIM_LOOKUP_MS;
 
 /** A gift collected or taken back on chain, until the backend has been told. */
 export type GiftReport = {
@@ -52,7 +56,8 @@ interface GiftState {
   outgoing: OutgoingGift[];
   /** Links made here that can be shared again: gift number → its key. */
   sentKeys: Record<string, string>;
-  waiting: WaitingGift | null;
+  /** Received and not collected yet, the latest last. */
+  waiting: WaitingGift[];
   reports: GiftReport[];
 
   putOutgoing: (gift: OutgoingGift) => void;
@@ -60,8 +65,10 @@ interface GiftState {
   dropOutgoing: (key: string) => void;
   rememberSentKey: (index: number, key: string) => void;
   forgetSentKey: (index: number) => void;
-  setWaiting: (gift: WaitingGift) => void;
+  addWaiting: (gift: WaitingGift) => void;
   patchWaiting: (index: number, patch: Partial<WaitingGift>) => void;
+  /** Collecting it failed for certain, so there is no outcome left to look for. */
+  dropClaim: (index: number) => void;
   /** Collected, taken back or opened by someone else. */
   clearWaiting: (index: number) => void;
   addReport: (report: GiftReport) => void;
@@ -77,7 +84,7 @@ export const useGiftStore = create<GiftState>()(
     set => ({
       outgoing: [],
       sentKeys: {},
-      waiting: null,
+      waiting: [],
       reports: [],
 
       putOutgoing: gift =>
@@ -94,13 +101,23 @@ export const useGiftStore = create<GiftState>()(
           const { [index]: _gone, ...sentKeys } = state.sentKeys;
           return { sentKeys };
         }),
-      setWaiting: waiting => set({ waiting }),
+      addWaiting: gift =>
+        set(state => {
+          const known = state.waiting.find(g => g.index === gift.index);
+          // The same link again, or a wrong one for a gift we are collecting.
+          if (known && (known.key === gift.key || isClaimUnresolved(known))) return state;
+          return { waiting: [...state.waiting.filter(g => g !== known), gift] };
+        }),
       patchWaiting: (index, patch) =>
-        set(state =>
-          state.waiting?.index === index ? { waiting: { ...state.waiting, ...patch } } : state,
-        ),
+        set(state => ({
+          waiting: state.waiting.map(g => (g.index === index ? { ...g, ...patch } : g)),
+        })),
+      dropClaim: index =>
+        set(state => ({
+          waiting: state.waiting.map(g => (g.index === index ? { index: g.index, key: g.key } : g)),
+        })),
       clearWaiting: index =>
-        set(state => (state.waiting?.index === index ? { waiting: null } : state)),
+        set(state => ({ waiting: state.waiting.filter(g => g.index !== index) })),
       addReport: report =>
         set(state => ({
           reports: [...state.reports.filter(r => r.index !== report.index), report],
@@ -111,3 +128,7 @@ export const useGiftStore = create<GiftState>()(
     { name: STORAGE_KEY, storage: createJSONStorage(() => mmkvStorage(STORAGE_KEY)) },
   ),
 );
+
+/** The gift `index` received on this device, while it isn't collected. */
+export const waitingGift = (index: number | null): WaitingGift | undefined =>
+  useGiftStore.getState().waiting.find(gift => gift.index === index);

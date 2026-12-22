@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import * as Sentry from '@sentry/react-native';
+import { BaseError } from 'viem';
 
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { forgetReceivedGift, useRefreshGifts } from '@/hooks/useGifts';
@@ -31,7 +32,7 @@ import {
   reportTakenBack,
 } from '@/lib/gifts/sync';
 import { publicClient } from '@/lib/wagmi';
-import { useGiftStore } from '@/store/useGiftStore';
+import { isClaimLookupOver, useGiftStore, waitingGift } from '@/store/useGiftStore';
 
 import type { GiftClaimResult, GiftToken } from '@/lib/gifts/types';
 
@@ -42,6 +43,20 @@ export class GiftCancelledError extends Error {}
 export class GiftUnconfirmedError extends Error {}
 
 export type CreatedGift = { index: number; link: string };
+
+/**
+ * Nothing reached the chain. Any other failure to send leaves it open: the
+ * bundler may have taken the operation and only its answer got lost.
+ */
+const isKnownUnsent = (error: unknown) =>
+  error instanceof GiftCancelledError ||
+  error instanceof UserCopyError ||
+  error instanceof UserOperationRevertedError;
+
+/** The request went out and no answer came back, so we can't say what happened. */
+const isAnswerLost = (error: unknown) =>
+  error instanceof BaseError &&
+  !!error.walk(cause => ['HttpRequestError', 'TimeoutError'].includes((cause as Error)?.name));
 
 const errorKind = (error: unknown) => (error instanceof Error ? error.name : 'unknown');
 
@@ -127,21 +142,21 @@ export const useCreateGift = () => {
           );
         }
         const fromBlock = await publicClient(GIFT_CHAIN.id).getBlockNumber();
-        const message = input.message?.trim() || undefined;
+        const outgoing = {
+          key,
+          userId: user.userId,
+          theme,
+          message: input.message?.trim() || undefined,
+          createdAt: Date.now(),
+          fromBlock: fromBlock.toString(),
+        };
 
         const result = await operate({
           calls: depositCalls({ token: token.address, amount: giftUnits(usd, token), key }),
           failure: 'We couldn’t create your gift.',
           beforeSend: async () => {
             await confirmTotp();
-            store.putOutgoing({
-              key,
-              userId: user.userId,
-              theme,
-              message,
-              createdAt: Date.now(),
-              fromBlock: fromBlock.toString(),
-            });
+            store.putOutgoing(outgoing);
             isOut = true;
           },
           onSent: userOpHash => store.patchOutgoing(key, { userOpHash }),
@@ -151,23 +166,27 @@ export const useCreateGift = () => {
         if (index === null) throw new GiftUnconfirmedError('No gift number in the receipt');
         const mined = { txHash: result.transactionHash, depositIndex: index };
         store.patchOutgoing(key, mined);
-        const gift = useGiftStore.getState().outgoing.find(g => g.key === key);
         // The link works from here on. Saving its details is retried on the
         // next visit, so a failure doesn't take the gift away from the sender.
-        await registerOutgoing({ ...gift!, ...mined }).catch(error => {
+        await registerOutgoing({ ...outgoing, ...mined }).catch(error => {
           Sentry.captureException(error, { tags: { type: 'gift_register_error' } });
         });
         track(TRACKING_EVENTS.GIFT_CREATED, { ...properties, deposit_index: index });
         return { index, link: buildGiftLink(index, secret) };
       } catch (error) {
-        // Definitely not sent: nothing to look for later.
-        const maySurvive = error instanceof GiftUnconfirmedError;
-        if (isOut && !maySurvive) store.dropOutgoing(key);
+        // Kept unless it is certain nothing was sent: the next visit looks for
+        // the deposit on chain, and gives up after an hour.
+        if (isOut && isKnownUnsent(error)) store.dropOutgoing(key);
         track(TRACKING_EVENTS.GIFT_CREATE_FAILED, {
           ...properties,
           cancelled: error instanceof GiftCancelledError,
           error_name: errorKind(error),
         });
+        if (isOut && isAnswerLost(error)) {
+          throw new UserCopyError(
+            'We lost the connection, so we can’t tell yet whether your gift was created. Check Your gifts before trying again.',
+          );
+        }
         throw error;
       } finally {
         setIsPending(false);
@@ -221,6 +240,7 @@ export const useClaimGift = () => {
         track(TRACKING_EVENTS.GIFT_CLAIMED, { deposit_index: index });
         return await finish(index, key, transactionHash);
       } catch (error) {
+        if (error instanceof UserOperationRevertedError) useGiftStore.getState().dropClaim(index);
         track(TRACKING_EVENTS.GIFT_CLAIM_FAILED, {
           deposit_index: index,
           cancelled: error instanceof GiftCancelledError,
@@ -240,23 +260,13 @@ export const useClaimGift = () => {
    */
   const resume = useCallback(
     async (index: number, key: string): Promise<GiftClaimResult | null | undefined> => {
-      const { waiting } = useGiftStore.getState();
-      if (
-        waiting?.index !== index ||
-        !waiting.claimUserOpHash ||
-        waiting.claimUserId !== user?.userId
-      ) {
-        return undefined;
-      }
+      const waiting = waitingGift(index);
+      if (!waiting?.claimUserOpHash || waiting.claimUserId !== user?.userId) return undefined;
       const operation = await findUserOperation(waiting.claimUserOpHash);
       if (operation?.success) return finish(index, key, operation.txHash);
-      // Reverted, so it didn't collect anything; not knowing yet keeps it for next time.
-      if (operation) {
-        useGiftStore.getState().patchWaiting(index, {
-          claimUserOpHash: undefined,
-          claimUserId: undefined,
-          claimSentAt: undefined,
-        });
+      // Reverted, or never landed. Otherwise it is kept, and looked for next time.
+      if (operation || (operation === null && isClaimLookupOver(waiting))) {
+        useGiftStore.getState().dropClaim(index);
       }
       return undefined;
     },

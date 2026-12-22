@@ -1,4 +1,5 @@
 import { type Address, isAddressEqual } from 'viem';
+import { UserOperationReceiptNotFoundError } from 'viem/account-abstraction';
 
 import { pimlicoClient } from '@/lib/pimlico';
 import { withRefreshToken } from '@/lib/utils';
@@ -70,12 +71,15 @@ export const reportTakenBack = (
 ): Promise<SentGift> =>
   deliver({ kind: 'take_back', index, txHash, userId }, () => reportGiftTakenBack(index, txHash));
 
-/** The outcome of an operation sent earlier, or null while it isn't known. */
+/**
+ * The outcome of an operation sent earlier; null when the bundler has none, and
+ * undefined when it couldn't be asked.
+ */
 export const findUserOperation = async (hash: `0x${string}`) => {
   const receipt = await pimlicoClient(GIFT_CHAIN.id)
     .getUserOperationReceipt({ hash })
-    .catch(() => null);
-  if (!receipt) return null;
+    .catch(error => (error instanceof UserOperationReceiptNotFoundError ? null : undefined));
+  if (!receipt) return receipt;
   return {
     success: receipt.success,
     txHash: receipt.receipt.transactionHash,

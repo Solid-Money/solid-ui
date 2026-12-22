@@ -1,3 +1,5 @@
+import { formatUnits } from 'viem';
+
 import { formatGiftUsdShort } from './format';
 
 import type { GiftConfig, GiftToken } from './types';
@@ -28,6 +30,24 @@ export const giftUnits = (usd: number, token: Pick<GiftToken, 'decimals' | 'usdP
   const cents = BigInt(Math.round(usd * 100));
   const price = BigInt(Math.round(token.usdPrice * 1e6));
   return (cents * 10n ** BigInt(token.decimals + 4)) / price;
+};
+
+/** What `units` of the token are worth in USD, rounded down to the cent. */
+export const giftWorthUsd = (
+  units: bigint,
+  token: Pick<GiftToken, 'decimals' | 'usdPrice'>,
+): number => {
+  const price = BigInt(Math.round(token.usdPrice * 1e6));
+  return Number((units * price) / 10n ** BigInt(token.decimals + 4)) / 100;
+};
+
+/** `25.00 USDC` · `23.56 soUSD`: units as sent, cut (not rounded) to two decimals. */
+export const giftTokenAmount = (
+  units: bigint,
+  token: Pick<GiftToken, 'decimals' | 'symbol'>,
+): string => {
+  const [whole, fraction = ''] = formatUnits(units, token.decimals).split('.');
+  return `${whole}.${fraction.slice(0, 2).padEnd(2, '0')} ${token.symbol}`;
 };
 
 /** Whether a gift of `usd` can earn the sender's friend the bonus. */

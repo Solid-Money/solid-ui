@@ -19,11 +19,18 @@ export const useShareGift = () => {
     return () => clearTimeout(timeout);
   }, [isCopied]);
 
-  const copy = useCallback(async (link: string) => {
-    await Clipboard.setStringAsync(link);
+  /** Answers whether the link is on the clipboard; says so itself when it isn't. */
+  const copy = useCallback(async (link: string): Promise<boolean> => {
+    // A browser may refuse by rejecting, or by answering false.
+    const isWritten = await Clipboard.setStringAsync(link).catch(() => false);
+    if (!isWritten) {
+      Toast.show({ type: 'error', text1: 'We couldn’t copy the link. Please try again.' });
+      return false;
+    }
     setIsCopied(true);
     void Haptics.selectionAsync().catch(() => undefined);
     track(TRACKING_EVENTS.GIFT_LINK_SHARED, { channel: 'copy' });
+    return true;
   }, []);
 
   const share = useCallback(
@@ -42,8 +49,9 @@ export const useShareGift = () => {
           track(TRACKING_EVENTS.GIFT_LINK_SHARED, { channel: 'native' });
           return;
         }
-        await copy(link);
-        Toast.show({ type: 'success', text1: 'Gift link copied', props: { badgeText: '' } });
+        if (await copy(link)) {
+          Toast.show({ type: 'success', text1: 'Gift link copied', props: { badgeText: '' } });
+        }
       } catch (error) {
         // Closing the browser's share sheet rejects: a decision, not a failure.
         if ((error as Error)?.name === 'AbortError') return;

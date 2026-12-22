@@ -77,16 +77,22 @@ export default function YourGiftsScreen() {
       const latest = (await refetch()).data?.gifts.find(
         gift => gift.depositIndex === asked.depositIndex,
       );
-      const isGone = !!latest && !isWaiting(latest);
-      Toast.show(
-        isGone
-          ? { type: 'info', text1: 'Your friend opened it first', text2: 'The gift is theirs.' }
-          : {
-              type: 'error',
-              text1: 'We couldn’t take it back',
-              text2: userFacingErrorMessage(error, 'Your gift is still open. Please try again.'),
-            },
-      );
+      if (latest && isOpened(latest)) {
+        Toast.show({
+          type: 'info',
+          text1: 'Your friend opened it first',
+          text2: 'The gift is theirs.',
+        });
+      } else if (latest?.status === 'reclaimed') {
+        // By an earlier try, or on another device.
+        Toast.show({ type: 'info', text1: 'This gift is already back in your wallet' });
+      } else {
+        Toast.show({
+          type: 'error',
+          text1: 'We couldn’t take it back',
+          text2: userFacingErrorMessage(error, 'Your gift is still open. Please try again.'),
+        });
+      }
     }
   };
 

@@ -1,4 +1,9 @@
-import { isClaimUnresolved, useGiftStore } from '@/store/useGiftStore';
+import {
+  isClaimLookupOver,
+  isClaimUnresolved,
+  useGiftStore,
+  waitingGift,
+} from '@/store/useGiftStore';
 
 jest.mock('@/lib/mmvkStorage', () => ({
   __esModule: true,
@@ -6,24 +11,48 @@ jest.mock('@/lib/mmvkStorage', () => ({
 }));
 
 const HOUR = 60 * 60 * 1000;
+const FIRST = { index: 285, key: '0xfirst' };
+const SECOND = { index: 286, key: '0xsecond' };
 
-it('holds on to a gift while our own claim of it is unanswered, for a day', () => {
+beforeEach(() => useGiftStore.setState({ waiting: [] }));
+
+it('holds on to a claim until its outcome is known, however old', () => {
   const now = Date.now();
-  const gift = { index: 285, key: '0xkey' };
-  const claimed = { ...gift, claimUserOpHash: '0xhash' as const, claimSentAt: now };
+  const claimed = { ...FIRST, claimUserOpHash: '0xhash' as const, claimSentAt: now };
 
-  expect(isClaimUnresolved(null)).toBe(false);
-  expect(isClaimUnresolved(gift, now)).toBe(false);
-  expect(isClaimUnresolved(claimed, now + HOUR)).toBe(true);
-  expect(isClaimUnresolved(claimed, now + 25 * HOUR)).toBe(false);
+  expect(isClaimUnresolved(undefined)).toBe(false);
+  expect(isClaimUnresolved(FIRST)).toBe(false);
+  expect(isClaimUnresolved(claimed)).toBe(true);
+  // After a day, not finding it is an answer.
+  expect(isClaimLookupOver(claimed, now + HOUR)).toBe(false);
+  expect(isClaimLookupOver(claimed, now + 25 * HOUR)).toBe(true);
 });
 
-it('only touches the waiting gift it was asked about', () => {
+it('keeps a gift being collected when another one is opened', () => {
   const store = useGiftStore.getState();
-  store.setWaiting({ index: 285, key: '0xkey' });
-  store.patchWaiting(286, { claimSentAt: 1 });
-  store.clearWaiting(286);
-  expect(useGiftStore.getState().waiting).toEqual({ index: 285, key: '0xkey' });
-  store.clearWaiting(285);
-  expect(useGiftStore.getState().waiting).toBeNull();
+  store.addWaiting(FIRST);
+  store.patchWaiting(FIRST.index, { claimUserOpHash: '0xhash', claimSentAt: 1 });
+  store.addWaiting(SECOND);
+  // Its own link opened again, and a wrong one with its number.
+  store.addWaiting(FIRST);
+  store.addWaiting({ ...FIRST, key: '0xwrong' });
+
+  expect(waitingGift(FIRST.index)).toEqual({
+    ...FIRST,
+    claimUserOpHash: '0xhash',
+    claimSentAt: 1,
+  });
+  expect(waitingGift(SECOND.index)).toEqual(SECOND);
+});
+
+it('drops a failed claim but keeps the gift, and forgets only the gift asked about', () => {
+  const store = useGiftStore.getState();
+  store.addWaiting(FIRST);
+  store.addWaiting(SECOND);
+  store.patchWaiting(FIRST.index, { claimUserOpHash: '0xhash', claimUserId: 'me', claimSentAt: 1 });
+  store.dropClaim(FIRST.index);
+  expect(waitingGift(FIRST.index)).toEqual(FIRST);
+
+  store.clearWaiting(FIRST.index);
+  expect(useGiftStore.getState().waiting).toEqual([SECOND]);
 });
