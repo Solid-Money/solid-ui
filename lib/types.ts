@@ -3800,6 +3800,13 @@ export interface PointsProgramBalanceRates {
   creditBorrowed: number;
   /** Balance left on the card. */
   idleCardBalance: number;
+  /**
+   * Stock savings vaults (soAAPL…). Absent from a backend that does not read
+   * stocks held yet.
+   */
+  stocksVault?: number;
+  /** Stock tokens (AAPLc…) in the wallet. Absent like {@link stocksVault}. */
+  stocksWallet?: number;
 }
 
 export type PointsProgramBonusKey =

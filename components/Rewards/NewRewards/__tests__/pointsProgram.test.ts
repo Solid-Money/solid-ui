@@ -107,6 +107,30 @@ describe('seasonRateSections', () => {
     expect(sectionByKey(view, 'referral')).toBeUndefined();
   });
 
+  it('lists stocks in vaults and in the wallet apart, each only while it earns', () => {
+    const view = program();
+    view.rates.balances = { ...view.rates.balances, stocksVault: 1, stocksWallet: 0.5 };
+    const lines = () =>
+      sectionByKey(view, 'balances')?.lines.map(line => [line.key, line.label, line.value]);
+
+    expect(lines()).toEqual(
+      expect.arrayContaining([
+        ['stocksVault', 'Stocks in vaults', '1'],
+        ['stocksWallet', 'Stocks in your wallet', '0.5'],
+      ]),
+    );
+
+    // Wallet stocks switched off.
+    view.rates.balances.stocksWallet = 0;
+    expect(lines()?.map(([key]) => key)).not.toContain('stocksWallet');
+    expect(lines()?.map(([key]) => key)).toContain('stocksVault');
+
+    // A backend that sends no stock rates: neither is listed.
+    expect(sectionByKey(program(), 'balances')?.lines.map(line => line.key)).not.toEqual(
+      expect.arrayContaining(['stocksVault']),
+    );
+  });
+
   it("highlights the user's own multiplier only when it does something", () => {
     expect(sectionByKey(program(), 'multipliers')?.lines.some(line => line.highlight)).toBe(false);
 

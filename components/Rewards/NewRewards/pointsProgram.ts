@@ -136,6 +136,8 @@ const BALANCE_LABELS: Record<keyof PointsProgramBalanceRates, string> = {
   eth: 'ETH vault',
   fuse: 'FUSE in Earn',
   lockedFuse: 'Locked FUSE',
+  stocksVault: 'Stocks in vaults',
+  stocksWallet: 'Stocks in your wallet',
   creditBorrowed: 'Credit borrowed',
   idleCardBalance: 'Card balance',
 };
@@ -186,13 +188,11 @@ const balancesSection = ({ rates }: PointsProgramView): PointsRateSection => ({
   key: 'balances',
   title: 'Balances',
   caption: 'Points per $1 a day, on your lowest balance of the day',
-  lines: (Object.keys(BALANCE_LABELS) as (keyof PointsProgramBalanceRates)[])
-    .filter(key => isPositive(rates.balances[key]))
-    .map(key => ({
-      key,
-      label: BALANCE_LABELS[key],
-      value: formatPoints(rates.balances[key]),
-    })),
+  // A rate of 0, or one an older backend does not send, earns nothing: left out.
+  lines: (Object.keys(BALANCE_LABELS) as (keyof PointsProgramBalanceRates)[]).flatMap(key => {
+    const rate = rates.balances[key];
+    return isPositive(rate) ? [{ key, label: BALANCE_LABELS[key], value: formatPoints(rate) }] : [];
+  }),
 });
 
 const multipliersSection = ({
