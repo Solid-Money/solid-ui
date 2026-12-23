@@ -349,6 +349,13 @@ export const TRACKING_EVENTS = {
   WALLET_TOPUP_ATTEMPT_FAILED: 'wallet_topup_attempt_failed',
   /** Desktop web: the QR handed the payment to a phone. */
   WALLET_TOPUP_HANDOFF_STARTED: 'wallet_topup_handoff_started',
+  /** Android: the checkout opened in a Chrome Custom Tab, where Google Pay can run. */
+  WALLET_TOPUP_LAUNCH_OPENED: 'wallet_topup_launch_opened',
+  /**
+   * Android: the Custom Tab is gone. `via`: `return_link` (Wirex's page sent the
+   * user back; `outcome` is what it said) or `closed` (closed without it).
+   */
+  WALLET_TOPUP_LAUNCH_RETURNED: 'wallet_topup_launch_returned',
   WALLET_TOPUP_EXECUTED: 'wallet_topup_executed',
   /** `reason` is Wirex's slug; `action` is what the app did about it. */
   WALLET_TOPUP_EXECUTE_FAILED: 'wallet_topup_execute_failed',

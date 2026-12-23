@@ -27,9 +27,21 @@ import type { WalletCheckoutHandlers } from '@/components/WalletTopUp/WalletChec
 
 /**
  * The web checkout is compact — just Wirex's total, button and countdown — so the
- * fee is ours to show. The native checkout lists the fee and rate itself.
+ * fee is ours to show. The iPhone checkout lists the fee and rate itself.
  */
-const SHOWS_PRICE_DETAILS = Platform.OS === 'web';
+const SHOWS_PRICE_DETAILS = Platform.OS !== 'ios';
+
+/**
+ * Android shows no part of Wirex's checkout until its Custom Tab opens, so the
+ * total the card is charged is ours to show too.
+ */
+const SHOWS_TOTAL = Platform.OS === 'android';
+
+/** What the review says while it watches a payment it cannot see. */
+const HANDOFF_PENDING_TEXT =
+  Platform.OS === 'android'
+    ? 'If you finished paying, this moves on by itself in a moment.'
+    : 'Finish paying on your phone. This page moves on by itself once you have.';
 
 const ReviewRow = ({ label, value, last }: { label: string; value: string; last?: boolean }) => (
   <View
@@ -176,14 +188,31 @@ export const WalletTopUpReview = () => {
         track(TRACKING_EVENTS.WALLET_TOPUP_HANDOFF_STARTED, analytics);
         setIsHandoffPending(true);
       },
+      onLaunch: () => track(TRACKING_EVENTS.WALLET_TOPUP_LAUNCH_OPENED, analytics),
+      onLaunchReturned: ({ via, outcome }) => {
+        track(TRACKING_EVENTS.WALLET_TOPUP_LAUNCH_RETURNED, { ...analytics, via, outcome });
+        if (outcome === 'completed' || outcome === 'pending' || outcome === 'already_executed') {
+          goToStatus('executed');
+          return;
+        }
+        if (outcome === 'failed') {
+          // The page could not finish it, but the card may have been charged:
+          // only the status can say.
+          goToStatus('reconcile');
+          return;
+        }
+        // Closed without the page saying how it went. Watch the status — the
+        // payment may have gone through — and keep the button for another go.
+        setIsHandoffPending(true);
+      },
     }),
     [analytics, goToStatus, label, refreshQuote],
   );
 
   // Desktop web: the phone that scanned the QR pays and executes, and this page
-  // never hears about it. Watch the status while the QR stays up, and move on
-  // once Wirex has the top-up. An expired quote is not news here: the checkout
-  // re-prices it, and the QR with it.
+  // never hears about it. Android: the Custom Tab closed without saying how it
+  // went. Watch the status, and move on once Wirex has the top-up. An expired
+  // quote is not news here: the checkout re-prices it.
   const { data: handoffStatus } = useWalletTopUpStatus(isHandoffPending ? estimationId : null);
   useEffect(() => {
     if (!handoffStatus) return;
@@ -202,7 +231,7 @@ export const WalletTopUpReview = () => {
     refreshQuote('retry', true);
   };
 
-  const { destinationAmount, fee } = checkout.quote;
+  const { destinationAmount, fee, sourceAmount } = checkout.quote;
 
   // No rate row: Wirex documents `rate` only as "card-to-reference-currency", so
   // which way round it reads is not pinned down, and the total Wirex shows under
@@ -215,6 +244,14 @@ export const WalletTopUpReview = () => {
     { label: 'To', value: 'Solid wallet' },
     ...(SHOWS_PRICE_DETAILS && fee
       ? [{ label: 'Fee', value: formatWalletTopUpMoney(fee.amount, fee.currency) }]
+      : []),
+    ...(SHOWS_TOTAL
+      ? [
+          {
+            label: 'You pay',
+            value: formatWalletTopUpMoney(sourceAmount.amount, sourceAmount.currency),
+          },
+        ]
       : []),
   ];
 
@@ -255,9 +292,7 @@ export const WalletTopUpReview = () => {
       )}
 
       {isHandoffPending ? (
-        <Text className="text-sm font-medium leading-5 text-white/70">
-          Finish paying on your phone. This page moves on by itself once you have.
-        </Text>
+        <Text className="text-sm font-medium leading-5 text-white/70">{HANDOFF_PENDING_TEXT}</Text>
       ) : null}
 
       <NeedHelp />

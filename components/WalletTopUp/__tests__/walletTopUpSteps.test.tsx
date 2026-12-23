@@ -3,6 +3,9 @@ import { TextInput } from 'react-native';
 
 import { WalletTopUpAmount } from '@/components/WalletTopUp/WalletTopUpAmount';
 import { WalletTopUpReview } from '@/components/WalletTopUp/WalletTopUpReview';
+import { DEPOSIT_MODAL } from '@/constants/modals';
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { track } from '@/lib/analytics';
 import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
 
 import type {
@@ -191,5 +194,43 @@ describe('WalletTopUpReview', () => {
     act(() => onSuccess(QUOTE));
     expect(texts()).not.toContain("We couldn't load Apple Pay right now.");
     expect(root.root.findAllByType('WalletCheckout')).toHaveLength(1);
+  });
+
+  describe('when the Custom Tab checkout (Android) comes back', () => {
+    const launchReturned = (result: { via: 'return_link' | 'closed'; outcome?: string }) =>
+      act(() => root.root.findByType('WalletCheckout').props.handlers.onLaunchReturned(result));
+
+    it.each(['completed', 'pending', 'already_executed'])(
+      'moves on to the status as executed when the page says %s',
+      outcome => {
+        useWalletTopUpStore.setState({ statusEntry: 'reconcile' });
+        render(<WalletTopUpReview />);
+        launchReturned({ via: 'return_link', outcome });
+
+        expect(mockNavigate).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS);
+        expect(useWalletTopUpStore.getState().statusEntry).toBe('executed');
+      },
+    );
+
+    it('lets the status decide when the page says it failed, as the card may have been charged', () => {
+      render(<WalletTopUpReview />);
+      launchReturned({ via: 'return_link', outcome: 'failed' });
+
+      expect(mockNavigate).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS);
+      expect(useWalletTopUpStore.getState().statusEntry).toBe('reconcile');
+    });
+
+    it('stays, watching the status with the button still there, when the tab was just closed', () => {
+      render(<WalletTopUpReview />);
+      launchReturned({ via: 'closed' });
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(root.root.findAllByType('WalletCheckout')).toHaveLength(1);
+      expect(texts().some((text: string) => text.includes('moves on by itself'))).toBe(true);
+      expect(track).toHaveBeenCalledWith(
+        TRACKING_EVENTS.WALLET_TOPUP_LAUNCH_RETURNED,
+        expect.objectContaining({ via: 'closed', estimation_id: 'est-1' }),
+      );
+    });
   });
 });
