@@ -1,6 +1,10 @@
 import React from 'react';
 
 import { WalletTopUpStatus } from '@/components/WalletTopUp/WalletTopUpStatus';
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { track } from '@/lib/analytics';
+import { refreshAccountQueries } from '@/lib/refreshAccountQueries';
+import { refreshWalletActivity } from '@/lib/refreshWalletActivity';
 import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
 
 import type { WalletTopUpRecord } from '@/lib/types/wallet-topup';
@@ -22,18 +26,37 @@ jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/components/WalletTopUp/WalletTopUpNavigation', () => ({
   useWalletTopUpNavigation: () => jest.fn(),
 }));
-jest.mock('@/hooks/useUser', () => ({ __esModule: true, default: () => ({ user: undefined }) }));
+jest.mock('@/hooks/useUser', () => ({
+  __esModule: true,
+  default: () => ({ user: mockUser.current }),
+}));
 jest.mock('@/hooks/useWalletTopUp', () => ({
-  useWalletTopUpStatus: () => ({ data: mockRecord.current }),
+  useWalletTopUpStatus: (estimationId: string | null) => ({
+    data: (estimationId && mockRecord.byId[estimationId]) || mockRecord.current,
+  }),
 }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
-jest.mock('@/lib/refreshAccountQueries', () => ({ refreshAccountQueries: jest.fn() }));
-jest.mock('@/lib/refreshWalletActivity', () => ({ refreshWalletActivity: jest.fn() }));
+jest.mock('@/lib/refreshAccountQueries', () => ({
+  refreshAccountQueries: jest.fn(() => Promise.resolve()),
+}));
+jest.mock('@/lib/refreshWalletActivity', () => ({
+  refreshWalletActivity: jest.fn(() => Promise.resolve()),
+}));
 
-const mockRecord: { current: WalletTopUpRecord | undefined } = { current: undefined };
+/** The record the status hook answers: by estimation when given, else `current`. */
+const mockRecord: {
+  current: WalletTopUpRecord | undefined;
+  byId: Record<string, WalletTopUpRecord>;
+} = { current: undefined, byId: {} };
+const mockUser: { current: { userId: string; safeAddress: string } | undefined } = {
+  current: undefined,
+};
 
-const record = (status: WalletTopUpRecord['status']): WalletTopUpRecord => ({
-  estimationId: 'est-1',
+const record = (
+  status: WalletTopUpRecord['status'],
+  estimationId = 'est-1',
+): WalletTopUpRecord => ({
+  estimationId,
   status,
   wirexStatus: null,
   payoutStatus: 'none',
@@ -62,6 +85,10 @@ const texts = (): string[] =>
 
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  jest.clearAllMocks();
+  mockRecord.current = undefined;
+  mockRecord.byId = {};
+  mockUser.current = undefined;
   useWalletTopUpStore.getState().reset();
   useWalletTopUpStore.getState().start('apple_pay', 'deposit');
 });
@@ -91,4 +118,49 @@ it('keeps an expired price to a new price, with no card tips', () => {
   expect(texts()).toContain('Price expired');
   expect(texts()).not.toContain('What you can try');
   expect(root.root.findAllByType('NeedHelp')).toHaveLength(0);
+});
+
+describe('reporting the outcome', () => {
+  const RECEIPT = { amount: '10.00', currency: 'USDC' };
+  const show = (estimationId: string) =>
+    act(() => {
+      useWalletTopUpStore.getState().endCheckout('executed', { estimationId, receipt: RECEIPT });
+    });
+
+  beforeEach(() => {
+    mockUser.current = { userId: 'user-1', safeAddress: '0xsafe' };
+  });
+
+  it('reports each top-up once, also when a late checkout moves the screen on to another', () => {
+    mockRecord.byId = { 'est-1': record('failed', 'est-1'), 'est-2': record('pending', 'est-2') };
+    show('est-1');
+    render();
+
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith(
+      TRACKING_EVENTS.WALLET_TOPUP_FAILED,
+      expect.objectContaining({ estimation_id: 'est-1' }),
+    );
+
+    // The next payment's tab comes back: the same screen now reads est-2.
+    show('est-2');
+    expect(track).toHaveBeenCalledTimes(1);
+
+    mockRecord.byId['est-2'] = record('completed', 'est-2');
+    act(() => root.update(<WalletTopUpStatus />));
+
+    expect(track).toHaveBeenCalledTimes(2);
+    expect(track).toHaveBeenLastCalledWith(
+      TRACKING_EVENTS.WALLET_TOPUP_COMPLETED,
+      expect.objectContaining({ estimation_id: 'est-2' }),
+    );
+    expect(refreshAccountQueries).toHaveBeenCalledTimes(1);
+    expect(refreshWalletActivity).toHaveBeenCalledTimes(1);
+
+    // Polls that say the same again, or a look back at est-1, report nothing more.
+    act(() => root.update(<WalletTopUpStatus />));
+    show('est-1');
+    expect(track).toHaveBeenCalledTimes(2);
+    expect(refreshAccountQueries).toHaveBeenCalledTimes(1);
+  });
 });

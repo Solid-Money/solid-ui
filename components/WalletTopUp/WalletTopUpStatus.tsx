@@ -70,11 +70,14 @@ export const WalletTopUpStatus = () => {
       ? formatWalletTopUpTokenAmount(receipt.amount, receipt.currency)
       : null;
 
-  // Polled, so the outcome is reported (and balances refreshed) once per screen.
-  const reportedRef = useRef(false);
+  // Polled, so each top-up's outcome is reported (and balances refreshed) once.
+  // Per top-up, not per screen: a checkout that returns late can move this
+  // screen on from an earlier payment that already finished here.
+  const reportedRef = useRef(new Set<string>());
   useEffect(() => {
-    if (reportedRef.current || !status || !(isCompleted || isFailed || isInReview)) return;
-    reportedRef.current = true;
+    if (!estimationId || !status || !(isCompleted || isFailed || isInReview)) return;
+    if (reportedRef.current.has(estimationId)) return;
+    reportedRef.current.add(estimationId);
     const analytics = {
       estimation_id: estimationId,
       status,
