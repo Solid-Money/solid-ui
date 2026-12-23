@@ -1,4 +1,9 @@
-import { daysLeft, formatGiftDate, formatGiftUsd, formatGiftUsdShort } from '@/lib/gifts/format';
+import {
+  daysLeft,
+  formatGiftDate,
+  formatGiftMoney,
+  formatGiftMoneyShort,
+} from '@/lib/gifts/format';
 
 import type { GiftConfig, SentGift } from '@/lib/gifts/types';
 
@@ -9,10 +14,10 @@ export const senderBonusLine = (bonus: GiftConfig['bonus'], withWindow: boolean)
     ? `after their first card purchase within ${bonus.purchaseWindowDays} days.`
     : 'after their first card purchase.';
   return bonus.paidTo === 'both' && bonus.senderBonusUsd === bonus.bonusUsd
-    ? `you both get ${formatGiftUsdShort(bonus.bonusUsd)} in FUSE ${when}`
+    ? `you both get ${formatGiftMoneyShort(bonus.bonusUsd)} in FUSE ${when}`
     : bonus.paidTo === 'both' && bonus.senderBonusUsd > 0
-      ? `they get ${formatGiftUsdShort(bonus.bonusUsd)} and you get ${formatGiftUsdShort(bonus.senderBonusUsd)} in FUSE ${when}`
-      : `they get ${formatGiftUsdShort(bonus.bonusUsd)} in FUSE ${when}`;
+      ? `they get ${formatGiftMoneyShort(bonus.bonusUsd)} and you get ${formatGiftMoneyShort(bonus.senderBonusUsd)} in FUSE ${when}`
+      : `they get ${formatGiftMoneyShort(bonus.bonusUsd)} in FUSE ${when}`;
 };
 
 /** The Send tile's chip and the banner's second line: "$5 each", or what the friend gets. */
@@ -21,7 +26,7 @@ export const bonusTeaser = (
 ): { amount: string; isBoth: boolean } | null => {
   if (!bonus.enabled || bonus.bonusUsd <= 0) return null;
   return {
-    amount: formatGiftUsdShort(bonus.bonusUsd),
+    amount: formatGiftMoneyShort(bonus.bonusUsd),
     isBoth: bonus.paidTo === 'both' && bonus.senderBonusUsd === bonus.bonusUsd,
   };
 };
@@ -57,10 +62,10 @@ export const giftRowCopy = (gift: SentGift, now = new Date()): GiftRowCopy => {
   };
   const bonus = gift.senderBonus;
   if (bonus?.status === 'paid') {
-    row.note = { text: `+${formatGiftUsd(bonus.bonusUsd)} in FUSE paid`, isGood: true };
+    row.note = { text: `+${formatGiftMoney(bonus.bonusUsd)} in FUSE paid`, isGood: true };
   } else if (bonus?.status === 'credited') {
     row.note = {
-      text: `Your ${formatGiftUsdShort(bonus.bonusUsd)} comes after their first card purchase. ${plural(daysLeft(bonus.expiresAt, now))} left.`,
+      text: `Your ${formatGiftMoneyShort(bonus.bonusUsd)} comes after their first card purchase. ${plural(daysLeft(bonus.expiresAt, now))} left.`,
       isGood: false,
     };
   } else if (bonus?.status === 'expired') {
@@ -68,7 +73,7 @@ export const giftRowCopy = (gift: SentGift, now = new Date()): GiftRowCopy => {
   } else if (bonus) {
     // Earned, and being paid (or with us to sort out if a payment failed).
     row.note = {
-      text: `Your ${formatGiftUsdShort(bonus.bonusUsd)} in FUSE is on its way.`,
+      text: `Your ${formatGiftMoneyShort(bonus.bonusUsd)} in FUSE is on its way.`,
       isGood: true,
     };
   } else if (gift.bonusRefusal === 'existing_user') {

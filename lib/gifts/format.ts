@@ -1,12 +1,27 @@
 import { differenceInCalendarDays, format, isToday, isYesterday } from 'date-fns';
 
-/** `$25.00`: a gift's amount wherever it is money that moves. */
-export const formatGiftUsd = (usd: number): string =>
-  `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+import type { GiftCurrency, GiftValue } from './types';
+
+export const GIFT_CURRENCY_SYMBOL: Record<GiftCurrency, string> = { USD: '$', EUR: '€' };
+
+/** `$25.00` · `€25.00`: an amount wherever it is money that moves. Bonuses are in dollars. */
+export const formatGiftMoney = (amount: number, currency: GiftCurrency = 'USD'): string =>
+  `${GIFT_CURRENCY_SYMBOL[currency]}${amount.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 
 /** `$25`, or `$25.50`: limits, chips and bonuses. */
-export const formatGiftUsdShort = (usd: number): string =>
-  Number.isInteger(usd) ? `$${usd.toLocaleString('en-US')}` : formatGiftUsd(usd);
+export const formatGiftMoneyShort = (amount: number, currency: GiftCurrency = 'USD'): string =>
+  Number.isInteger(amount)
+    ? `${GIFT_CURRENCY_SYMBOL[currency]}${amount.toLocaleString('en-US')}`
+    : formatGiftMoney(amount, currency);
+
+/** What a gift says it holds, in the currency it was sent in. */
+export const formatGiftValue = ({ amountUsd, currency, faceAmount }: GiftValue): string =>
+  currency && faceAmount !== undefined
+    ? formatGiftMoney(faceAmount, currency)
+    : formatGiftMoney(amountUsd);
 
 /** `Today, 14:32` · `Yesterday, 09:05` · `18 Dec`. */
 export const formatGiftDate = (iso: string): string => {

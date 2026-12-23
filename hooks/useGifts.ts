@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { minutesToMilliseconds, secondsToMilliseconds } from 'date-fns';
-import { isAddressEqual } from 'viem';
+import { type Address, isAddressEqual } from 'viem';
 
+import { EURC_TOKENS } from '@/constants/bridge';
 import useUser from '@/hooks/useUser';
 import { ADDRESSES } from '@/lib/config';
 import { fetchGiftConfig, fetchPublicGift, fetchSentGifts } from '@/lib/gifts/api';
@@ -17,11 +18,19 @@ import { syncGifts } from '@/lib/gifts/sync';
 import { isAnyHTTPError, withRefreshToken } from '@/lib/utils';
 import { isClaimUnresolved, useGiftStore, waitingGift } from '@/store/useGiftStore';
 
-import type { GiftConfig } from '@/lib/gifts/types';
+import type { GiftConfig, GiftCurrency, GiftSymbol, GiftToken } from '@/lib/gifts/types';
 
 const GIFTS = 'gifts';
 
-/** The tokens a gift can hold, by the addresses this build knows them at. */
+/** The tokens a gift can hold, where this build knows them to be, and what each is counted in. */
+const GIFT_TOKENS: Record<GiftSymbol, { address: string; currency: GiftCurrency }> = {
+  USDC: { address: ADDRESSES.base.usdc, currency: 'USD' },
+  soUSD: { address: ADDRESSES.base.vault, currency: 'USD' },
+  EURC: { address: EURC_TOKENS[GIFT_CHAIN.id].address, currency: 'EUR' },
+  soEUR: { address: ADDRESSES.base.soEurcVault, currency: 'EUR' },
+};
+
+/** The settings, with only what this build can send. */
 const knownTokens = (config: GiftConfig): GiftConfig => ({
   ...config,
   // Never deposit anywhere but the escrow this build was written against.
@@ -29,11 +38,13 @@ const knownTokens = (config: GiftConfig): GiftConfig => ({
     config.enabled &&
     config.chainId === GIFT_CHAIN.id &&
     isAddressEqual(config.contract, GIFT_ESCROW),
-  tokens: config.tokens.filter(
-    token =>
-      (token.symbol === 'USDC' && isAddressEqual(token.address, ADDRESSES.base.usdc)) ||
-      (token.symbol === 'soUSD' && isAddressEqual(token.address, ADDRESSES.base.vault)),
-  ),
+  tokens: config.tokens.flatMap(token => {
+    const known = GIFT_TOKENS[token.symbol];
+    if (!known || !isAddressEqual(token.address, known.address as Address)) return [];
+    // A backend older than euro gifts sends dollar tokens only, priced in dollars.
+    const { currency = 'USD', price = token.usdPrice } = token as Partial<GiftToken>;
+    return currency === known.currency && price > 0 ? [{ ...token, currency, price }] : [];
+  }),
 });
 
 /** Whether gifts are on, with today's limits. Off while loading, and when it can't be read. */

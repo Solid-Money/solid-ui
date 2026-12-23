@@ -19,12 +19,14 @@ import {
   useGiftFrame,
 } from '@/components/Gifts/GiftScreen';
 import { giftArt, SENDABLE_THEMES } from '@/components/Gifts/giftThemes';
+import { type GiftBalance, GiftTokenPicker } from '@/components/Gifts/GiftTokenPicker';
 import {
+  BonusText,
+  chipTextColor,
   GiftButton,
   GiftChip,
   GiftIcon,
   GiftIconButton,
-  GiftTokenIcon,
 } from '@/components/Gifts/GiftUi';
 import Loading from '@/components/Loading';
 import { BackButton } from '@/components/ui/back-button';
@@ -41,14 +43,20 @@ import { useGiftConfig } from '@/hooks/useGifts';
 import { useShareGift } from '@/hooks/useShareGift';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
 import { track } from '@/lib/analytics';
-import { cleanAmountInput, formatGiftUsd, formatGiftUsdShort } from '@/lib/gifts/format';
+import {
+  cleanAmountInput,
+  formatGiftMoney,
+  formatGiftMoneyShort,
+  GIFT_CURRENCY_SYMBOL,
+} from '@/lib/gifts/format';
 import { giftLinkLabel } from '@/lib/gifts/link';
 import {
   giftAmountProblem,
+  giftAmountUsd,
   giftEarnsBonus,
+  giftLimits,
   giftTokenAmount,
   giftUnits,
-  giftWorthUsd,
 } from '@/lib/gifts/rules';
 import { cn } from '@/lib/utils';
 import { userFacingErrorMessage } from '@/lib/utils/userFacingError';
@@ -88,6 +96,11 @@ export default function SendGiftScreen() {
     message: '',
     symbol: 'USDC',
   });
+  /**
+   * The token being reviewed. Settings refresh as the screen is open, and a
+   * token can drop out of them: what was agreed to must not turn into another.
+   */
+  const [reviewed, setReviewed] = useState<GiftToken | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   /** The gift once it is made, as it was made: later settings don't touch it. */
   const [sent, setSent] = useState<ComponentProps<typeof Ready> | null>(null);
@@ -119,28 +132,36 @@ export default function SendGiftScreen() {
 
   // Settings decide whether a gift can be started, not one being made or made
   // already. A refresh that failed leaves the last ones read in place.
-  const token = config?.tokens.find(item => item.symbol === draft.symbol) ?? config?.tokens[0];
+  const offered = config?.tokens.find(item => item.symbol === draft.symbol) ?? config?.tokens[0];
+  const token = step === 'review' ? reviewed : offered;
   if (!sent) {
     if (isPending) return <Loading />;
     if (!token || (!config?.enabled && !isSubmitting)) return <Redirect href={path.HOME} />;
   }
 
   const theme = SENDABLE_THEMES[draft.themeIndex];
-  const usd = Number(draft.amount) || 0;
+  const amount = Number(draft.amount) || 0;
   const message = draft.message.trim();
 
   const submit = async () => {
     if (!config || !token) return;
-    const bonusLine = giftEarnsBonus(usd, config.bonus)
+    const bonusLine = giftEarnsBonus(giftAmountUsd(amount, token), config.bonus)
       ? senderBonusLine(config.bonus, false)
       : null;
     setIsSubmitting(true);
     try {
-      const created = await create({ token, usd, theme: theme.id, message });
+      const created = await create({ token, amount, theme: theme.id, message });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
         () => undefined,
       );
-      setSent({ gift: created, theme: theme.id, usd, symbol: token.symbol, message, bonusLine });
+      setSent({
+        gift: created,
+        theme: theme.id,
+        value: formatGiftMoney(amount, token.currency),
+        symbol: token.symbol,
+        message,
+        bonusLine,
+      });
       setStep('ready');
     } catch (error) {
       if (error instanceof GiftCancelledError) return;
@@ -172,7 +193,10 @@ export default function SendGiftScreen() {
             balances={balances}
             draft={{ ...draft, symbol: token.symbol }}
             onChange={patch => setDraft(now => ({ ...now, ...patch }))}
-            onContinue={() => setStep('review')}
+            onContinue={() => {
+              setReviewed(token);
+              setStep('review');
+            }}
           />
         </Step>
       )}
@@ -180,7 +204,7 @@ export default function SendGiftScreen() {
         <Step key="review">
           <Review
             theme={theme.id}
-            usd={usd}
+            amount={amount}
             token={token}
             message={message}
             isCreating={isCreating}
@@ -207,7 +231,7 @@ function Compose({
   onContinue,
 }: {
   config: GiftConfig;
-  balances: { token: GiftToken; units: bigint }[];
+  balances: GiftBalance[];
   draft: Draft;
   onChange: (patch: Partial<Draft>) => void;
   onContinue: () => void;
@@ -215,10 +239,12 @@ function Compose({
   const { headerTop, bottom } = useGiftFrame();
   const amountInput = useRef<TextInput>(null);
   const theme = SENDABLE_THEMES[draft.themeIndex];
-  const usd = Number(draft.amount) || 0;
-  const problem = giftAmountProblem(usd, config);
+  const amount = Number(draft.amount) || 0;
   const selected = balances.find(item => item.token.symbol === draft.symbol) ?? balances[0];
-  const isShort = !problem && selected.units < giftUnits(usd, selected.token);
+  const { currency } = selected.token;
+  const limits = giftLimits(config, selected.token);
+  const problem = giftAmountProblem(amount, limits);
+  const isShort = !problem && selected.units < giftUnits(amount, selected.token);
   const bonusLine = senderBonusLine(config.bonus, true);
 
   return (
@@ -262,10 +288,12 @@ function Compose({
           onPress={() => amountInput.current?.focus()}
           className="mt-[14px] flex-row items-center justify-center self-stretch"
         >
-          <Text className="text-[60px] font-semibold leading-[72px] text-white">$</Text>
+          <Text className="text-[60px] font-semibold leading-[72px] text-white">
+            {GIFT_CURRENCY_SYMBOL[currency]}
+          </Text>
           <TextInput
             ref={amountInput}
-            accessibilityLabel="Gift amount in dollars"
+            accessibilityLabel={`Gift amount in ${currency === 'EUR' ? 'euros' : 'dollars'}`}
             value={draft.amount}
             onChangeText={text => onChange({ amount: cleanAmountInput(text) })}
             keyboardType="decimal-pad"
@@ -290,34 +318,28 @@ function Compose({
           )}
         >
           {(draft.amount && problem) ||
-            `Up to ${formatGiftUsdShort(config.maxPacketUsd)} per gift · ${formatGiftUsdShort(
-              config.remainingTodayUsd,
+            `Up to ${formatGiftMoneyShort(limits.max, currency)} per gift · ${formatGiftMoneyShort(
+              limits.left,
+              currency,
             )} left today`}
         </Text>
 
         <View className="mt-[17px] flex-row justify-center gap-2">
-          {AMOUNTS.filter(
-            amount => amount >= config.minPacketUsd && amount <= config.maxPacketUsd,
-          ).map(amount => {
-            const isSelected = usd === amount;
+          {AMOUNTS.filter(preset => preset >= limits.min && preset <= limits.max).map(preset => {
+            const isSelected = amount === preset;
             return (
               <Pressable
-                key={amount}
+                key={preset}
                 accessibilityRole="button"
                 accessibilityState={{ selected: isSelected }}
-                onPress={() => onChange({ amount: String(amount) })}
+                onPress={() => onChange({ amount: String(preset) })}
                 className={cn(
                   'h-10 items-center justify-center rounded-full px-5 active:opacity-80',
                   isSelected ? 'bg-white' : 'bg-white/10',
                 )}
               >
-                <Text
-                  className={cn(
-                    'text-[15px] font-semibold',
-                    isSelected ? 'text-black' : 'text-white',
-                  )}
-                >
-                  {formatGiftUsdShort(amount)}
+                <Text className="text-[15px] font-semibold" style={chipTextColor(isSelected)}>
+                  {formatGiftMoneyShort(preset, currency)}
                 </Text>
               </Pressable>
             );
@@ -346,38 +368,17 @@ function Compose({
           Sign it, so they know who it’s from.
         </Text>
 
-        <View accessibilityRole="radiogroup" className="mx-4 mt-4 flex-row gap-[10px]">
-          {balances.map(({ token, units }) => {
-            const isSelected = token.symbol === selected.token.symbol;
-            const worth = giftWorthUsd(units, token);
-            return (
-              <Pressable
-                key={token.symbol}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isSelected }}
-                accessibilityLabel={`Pay with ${token.symbol}, ${formatGiftUsd(worth)} available`}
-                onPress={() => onChange({ symbol: token.symbol })}
-                className="min-w-0 flex-1 flex-row items-center gap-3 rounded-[20px] bg-[#1C1C1C] p-[14px] active:opacity-80"
-                style={[styles.payWith, isSelected && styles.payWithSelected]}
-              >
-                <GiftTokenIcon symbol={token.symbol} />
-                <View className="min-w-0 flex-1">
-                  <Text numberOfLines={1} className="text-[16px] font-semibold text-white">
-                    {token.symbol}
-                  </Text>
-                  <Text numberOfLines={1} className="text-[13px] text-white/60">
-                    {formatGiftUsd(worth)}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
+        <GiftTokenPicker
+          balances={balances}
+          selected={selected}
+          onSelect={token => onChange({ symbol: token.symbol })}
+        />
 
         {bonusLine && (
-          <Text className="mx-[34px] mt-[26px] text-center text-[13px] leading-[18px] text-white/60">
-            {`New friend? ${bonusLine.charAt(0).toUpperCase()}${bonusLine.slice(1)}`}
-          </Text>
+          <BonusText
+            className="mx-[34px] mt-[26px] text-center text-[13px] leading-[18px] text-white/60"
+            text={`New friend? ${bonusLine.charAt(0).toUpperCase()}${bonusLine.slice(1)}`}
+          />
         )}
       </ScrollView>
       <View className="px-4 pt-2" style={{ paddingBottom: bottom }}>
@@ -419,7 +420,7 @@ function Row({
 
 function Review({
   theme,
-  usd,
+  amount,
   token,
   message,
   isCreating,
@@ -427,7 +428,7 @@ function Review({
   onCreate,
 }: {
   theme: string;
-  usd: number;
+  amount: number;
   token: GiftToken;
   message: string;
   isCreating: boolean;
@@ -436,6 +437,7 @@ function Review({
 }) {
   const { headerTop, bottom, columnWidth } = useGiftFrame();
   const value = 'min-w-0 shrink text-right text-[15px] font-semibold text-white';
+  const worth = formatGiftMoney(amount, token.currency);
   return (
     <GiftScreen backgroundColor="#000000">
       <View
@@ -459,15 +461,10 @@ function Review({
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 }}
         >
-          <GiftCard
-            theme={theme}
-            amount={formatGiftUsd(usd)}
-            message={message}
-            width={columnWidth - 32}
-          />
+          <GiftCard theme={theme} amount={worth} message={message} width={columnWidth - 32} />
           <View className="mt-4 overflow-hidden rounded-[20px] bg-[#1C1C1C]">
             <Row label="Pay with">
-              <Text className={value}>{giftTokenAmount(giftUnits(usd, token), token)}</Text>
+              <Text className={value}>{giftTokenAmount(giftUnits(amount, token), token)}</Text>
             </Row>
             {!!message && (
               <Row label="Message">
@@ -486,13 +483,15 @@ function Review({
               <Text className={value}>Take it back any time</Text>
             </Row>
           </View>
-          <View className="mt-4 flex-row gap-3 rounded-[20px] bg-[#FFD15114] p-4">
-            <View className="pt-[1px]">
+          <View className="mt-4 flex-row items-center gap-3 rounded-[20px] bg-[#FFD15114] px-4 py-[14px]">
+            <View className="h-9 w-9 items-center justify-center rounded-full bg-[#FFD15126]">
               <GiftIcon name="link-warning" />
             </View>
-            <Text className="min-w-0 flex-1 text-[14px] leading-5 text-[#FFD151]">
-              The link is the gift. Whoever opens it first gets the money, so send it to one person,
-              not a group.
+            <Text className="min-w-0 flex-1 text-[14px] leading-[19px] text-white/75">
+              <Text className="text-[14px] font-semibold leading-[19px] text-white">
+                The link is the gift.
+              </Text>
+              {' Whoever opens it first gets the money, so send it to one person, not a group.'}
             </Text>
           </View>
         </ScrollView>
@@ -504,7 +503,7 @@ function Review({
             onPress={onCreate}
           />
           <Text className="text-center text-[13px] text-white/50">
-            {`Confirm with your passkey. ${formatGiftUsd(usd)} leaves your wallet now.`}
+            {`Confirm with your passkey. ${worth} leaves your wallet now.`}
           </Text>
         </View>
       </View>
@@ -515,14 +514,15 @@ function Review({
 function Ready({
   gift,
   theme: themeId,
-  usd,
+  value,
   symbol,
   message,
   bonusLine,
 }: {
   gift: CreatedGift;
   theme: string;
-  usd: number;
+  /** What it holds, as shown: `€25.00`. */
+  value: string;
   symbol: string;
   message: string;
   bonusLine: string | null;
@@ -588,7 +588,7 @@ function Ready({
           <GiftThumbnail theme={theme.id} />
           <View className="min-w-0 flex-1 gap-[2px]">
             <Text numberOfLines={1} className="text-[16px] font-semibold text-white">
-              {`${formatGiftUsd(usd)} ${symbol}`}
+              {`${value} ${symbol}`}
             </Text>
             {!!message && (
               <Text numberOfLines={1} className="text-[14px] text-white/60">
@@ -601,9 +601,10 @@ function Ready({
           </View>
         </View>
         {bonusLine && (
-          <Text className="mt-5 px-4 text-center text-[14px] leading-5 text-white/60">
-            {`If your friend is new, ${bonusLine}`}
-          </Text>
+          <BonusText
+            className="mt-5 px-4 text-center text-[14px] leading-5 text-white/65"
+            text={`If your friend is new, ${bonusLine}`}
+          />
         )}
       </ScrollView>
       <View className="gap-3 px-4 pt-2" style={{ paddingBottom: bottom }}>
@@ -626,6 +627,4 @@ const styles = StyleSheet.create({
     letterSpacing: -1.2,
   },
   message: { fontFamily: 'MonaSans_500Medium' },
-  payWith: { borderColor: 'transparent', borderWidth: 1.5 },
-  payWithSelected: { borderColor: '#FFFFFFE6' },
 });

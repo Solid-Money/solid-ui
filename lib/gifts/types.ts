@@ -1,13 +1,19 @@
 import type { Address } from 'viem';
 
 /** Mirrors the backend's gift-packets DTOs (accounts service). */
-export type GiftSymbol = 'USDC' | 'soUSD';
+export type GiftSymbol = 'USDC' | 'soUSD' | 'EURC' | 'soEUR';
+
+/** What a gift is typed and shown in: euros for EURC and soEUR, else dollars. */
+export type GiftCurrency = 'USD' | 'EUR';
 
 export type GiftToken = {
   symbol: GiftSymbol;
   address: Address;
   decimals: number;
-  /** What one token is worth, to size a gift typed in dollars. */
+  currency: GiftCurrency;
+  /** What one token is worth in `currency`, to size a gift. */
+  price: number;
+  /** The same in dollars, which the limits are in. */
   usdPrice: number;
 };
 
@@ -39,11 +45,17 @@ export type GiftBonusStatus =
   | 'expired'
   | 'failed';
 
-export type SentGift = {
+/** What a gift holds. The last two are missing from a backend older than euro gifts. */
+export type GiftValue = {
+  amountUsd: number;
+  currency?: GiftCurrency;
+  faceAmount?: number;
+};
+
+export type SentGift = GiftValue & {
   id: string;
   depositIndex: number;
   symbol: string;
-  amountUsd: number;
   theme: string;
   message?: string;
   /** `opened`: collected, by someone who isn't on Solid or whose app never said. */
@@ -60,10 +72,9 @@ export type SentGifts = {
   summary: { earnedUsd: number; pendingUsd: number; friendsCounted: number; friendsMax: number };
 };
 
-export type PublicGift = {
+export type PublicGift = GiftValue & {
   depositIndex: number;
   symbol: string;
-  amountUsd: number;
   state: 'waiting' | 'opened' | 'taken_back';
   theme: string;
   message?: string;

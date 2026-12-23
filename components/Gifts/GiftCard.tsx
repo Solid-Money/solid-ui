@@ -8,11 +8,8 @@ import { Text } from '@/components/ui/text';
 /** The card's size as drawn. Everything on it is laid out at this size and scaled. */
 export const GIFT_CARD = { width: 387, height: 212 };
 
-/** The design's 151° gradient, as the two points expo-linear-gradient wants. */
-const CARD_GRADIENT = { start: { x: 0.266, y: -0.27 }, end: { x: 0.734, y: 1.27 } };
-
 /**
- * The gift card: the amount and note on the gift's colours. `isOpened` is how it
+ * The gift card: the amount and note, lit by the gift. `isOpened` is how it
  * comes out of the box, with the Solid logo where the unopened gift was.
  */
 export function GiftCard({
@@ -44,10 +41,10 @@ export function GiftCard({
         },
       ]}
     >
-      <LinearGradient
-        colors={theme.colors}
-        locations={[0.14286, 0.85714]}
-        {...CARD_GRADIENT}
+      <Image
+        source={giftArt('card-background.webp')}
+        alt=""
+        contentFit="cover"
         style={StyleSheet.absoluteFill}
       />
       <Image
@@ -138,7 +135,7 @@ export function GiftThumbnail({ theme: themeId }: { theme: string }) {
   return (
     <View style={styles.thumbnail}>
       <LinearGradient
-        colors={theme.colors}
+        colors={['#4A4C50', '#2A2B2D']}
         locations={[0.14286, 0.85714]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
@@ -150,7 +147,7 @@ export function GiftThumbnail({ theme: themeId }: { theme: string }) {
 }
 
 const styles = StyleSheet.create({
-  card: { borderColor: '#FFFFFF52', overflow: 'hidden' },
+  card: { backgroundColor: '#3B3C3E', borderColor: '#FFFFFF24', overflow: 'hidden' },
   thumbnail: { borderRadius: 16, height: 52, overflow: 'hidden', width: 52 },
   thumbnailGift: { height: 44, left: 6, position: 'absolute', top: 4, width: 40 },
 });
