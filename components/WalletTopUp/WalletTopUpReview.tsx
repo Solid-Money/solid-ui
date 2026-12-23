@@ -9,7 +9,7 @@ import WalletCheckout from '@/components/WalletTopUp/WalletCheckout';
 import { useWalletTopUpNavigation } from '@/components/WalletTopUp/WalletTopUpNavigation';
 import { DEPOSIT_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
-import { useCreateWalletTopUpQuote, useWalletTopUpStatus } from '@/hooks/useWalletTopUp';
+import { useCreateWalletTopUpQuote, useWalletTopUpStatuses } from '@/hooks/useWalletTopUp';
 import { useWalletTopUpAvailability } from '@/hooks/useWalletTopUpAvailability';
 import { track } from '@/lib/analytics';
 import {
@@ -28,6 +28,7 @@ import {
 } from '@/store/useWalletTopUpStore';
 
 import type { WalletCheckoutHandlers } from '@/components/WalletTopUp/WalletCheckout.types';
+import type { WalletTopUpStatus } from '@/lib/types/wallet-topup';
 
 /**
  * The web checkout is compact — just Wirex's total, button and countdown — so the
@@ -46,6 +47,10 @@ const HANDOFF_PENDING_TEXT =
   Platform.OS === 'android'
     ? 'If you finished paying, this moves on by itself in a moment.'
     : 'Finish paying on your phone. This page moves on by itself once you have.';
+
+/** Wirex has the top-up: it is neither waiting to be paid nor closed unpaid. */
+const isMovedOn = (status: WalletTopUpStatus | null | undefined) =>
+  !!status && status !== 'quoted' && status !== 'expired';
 
 const ReviewRow = ({ label, value, last }: { label: string; value: string; last?: boolean }) => (
   <View
@@ -69,7 +74,8 @@ const ReviewRow = ({ label, value, last }: { label: string; value: string; last?
  *
  * A payment this step cannot see — a desktop QR handed to a phone, a Custom Tab
  * closed without saying how it went — is watched by its own estimation, not the
- * quote on screen, so a re-price cannot stop us hearing that it went through.
+ * quote on screen, and every such payment is watched until its status says, so
+ * neither a re-price nor a later launch can stop us hearing that one went through.
  */
 export const WalletTopUpReview = () => {
   const navigate = useWalletTopUpNavigation();
@@ -89,9 +95,9 @@ export const WalletTopUpReview = () => {
   const [error, setError] = useState<string | null>(null);
   // Remounts the checkout after it failed to load: that mount has nothing more to say.
   const [checkoutKey, setCheckoutKey] = useState(0);
-  /** A payment that may be under way, watched until its status says. */
-  const [watched, setWatched] = useState<WalletTopUpWatched | null>(null);
-  /** When a re-price started waiting to hear from the watched payment first. */
+  /** Payments that may be under way, each watched until its status says. */
+  const [watched, setWatched] = useState<WalletTopUpWatched[]>([]);
+  /** When a re-price started waiting to hear from the watched payments first. */
   const [repriceHeldAt, setRepriceHeldAt] = useState<number | null>(null);
 
   const label = WALLET_TOPUP_METHOD_LABEL[method];
@@ -113,19 +119,17 @@ export const WalletTopUpReview = () => {
 
   // Desktop web: the phone that scanned the QR pays and executes, and this page
   // never hears about it. Android: the Custom Tab closed without saying how it
-  // went. Watch that top-up's status, and move on once Wirex has it.
-  const {
-    data: watchedStatus,
-    dataUpdatedAt: watchedReadAt,
-    errorUpdatedAt: watchedFailedAt,
-    refetch: refetchWatched,
-  } = useWalletTopUpStatus(watched?.estimationId);
+  // went. Watch those top-ups' statuses, and move on once Wirex has one.
+  const watchedIds = useMemo(() => watched.map(topUp => topUp.estimationId), [watched]);
+  const { reads: watchedReads, refetch: refetchWatched } = useWalletTopUpStatuses(watchedIds);
   const watchCurrent = useCallback(() => {
     if (!checkout) return;
-    setWatched({
-      estimationId: checkout.estimationId,
-      receipt: checkout.quote.destinationAmount,
-    });
+    const { estimationId } = checkout;
+    setWatched(list =>
+      list.some(topUp => topUp.estimationId === estimationId)
+        ? list
+        : [...list, { estimationId, receipt: checkout.quote.destinationAmount }],
+    );
   }, [checkout]);
 
   /**
@@ -180,8 +184,8 @@ export const WalletTopUpReview = () => {
         });
       },
       onEstimationExpired: () => {
-        if (watched) {
-          // The quote ran out with a payment perhaps under way: hear from it
+        if (watched.length) {
+          // The quote ran out with payments perhaps under way: hear from each
           // once before a new checkout can be paid.
           setRepriceHeldAt(Date.now());
           void refetchWatched();
@@ -246,33 +250,34 @@ export const WalletTopUpReview = () => {
     [analytics, goToStatus, label, refetchWatched, refreshQuote, watchCurrent, watched],
   );
 
-  // Not paid yet (`quoted`), or never will be (`expired`, which also ends the
-  // watch); anything else means Wirex has it.
+  // Not paid yet (`quoted`), or never will be (`expired`, which ends that one's
+  // watch); anything else means Wirex has it, and the status step reads it.
   useEffect(() => {
-    if (!watched || watchedStatus?.estimationId !== watched.estimationId) return;
-    if (watchedStatus.status === 'quoted') return;
-    if (watchedStatus.status === 'expired') {
-      setWatched(null);
+    const movedOn = watched.find(topUp => isMovedOn(watchedReads[topUp.estimationId]?.status));
+    if (movedOn) {
+      goToStatus('handoff', movedOn);
       return;
     }
-    goToStatus('handoff', watched);
-  }, [goToStatus, watched, watchedStatus]);
+    if (watched.some(topUp => watchedReads[topUp.estimationId]?.status === 'expired')) {
+      setWatched(list =>
+        list.filter(topUp => watchedReads[topUp.estimationId]?.status !== 'expired'),
+      );
+    }
+  }, [goToStatus, watched, watchedReads]);
 
-  // The held re-price goes ahead once a read since has landed (or failed) and
-  // has not moved the top-up on.
+  // The held re-price goes ahead once each watched payment has had a read land
+  // (or fail) since, and none of them has moved on.
   useEffect(() => {
     if (repriceHeldAt === null) return;
-    if (watched) {
-      if (Math.max(watchedReadAt, watchedFailedAt) < repriceHeldAt) return;
-      const status =
-        watchedReadAt >= watchedFailedAt && watchedStatus?.estimationId === watched.estimationId
-          ? watchedStatus.status
-          : null;
-      if (status && status !== 'quoted' && status !== 'expired') return;
-    }
+    const heard = watched.every(topUp => {
+      const read = watchedReads[topUp.estimationId];
+      return !!read && Math.max(read.readAt, read.failedAt) >= repriceHeldAt;
+    });
+    if (!heard) return;
+    if (watched.some(topUp => isMovedOn(watchedReads[topUp.estimationId]?.status))) return;
     setRepriceHeldAt(null);
     refreshQuote('expired');
-  }, [refreshQuote, repriceHeldAt, watched, watchedFailedAt, watchedReadAt, watchedStatus]);
+  }, [refreshQuote, repriceHeldAt, watched, watchedReads]);
 
   if (!checkout) return null;
 
@@ -347,7 +352,7 @@ export const WalletTopUpReview = () => {
         <WalletCheckout key={checkoutKey} sdk={sdk} checkout={checkout} handlers={handlers} />
       )}
 
-      {watched ? (
+      {watched.length ? (
         <Text className="text-sm font-medium leading-5 text-white/70">{HANDOFF_PENDING_TEXT}</Text>
       ) : null}
 

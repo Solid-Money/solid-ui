@@ -35,9 +35,17 @@ jest.mock('@/components/WalletTopUp/WalletTopUpNavigation', () => ({
 }));
 jest.mock('@/hooks/useWalletTopUp', () => ({
   useCreateWalletTopUpQuote: () => mockQuote,
-  useWalletTopUpStatus: (estimationId: string | null | undefined) => {
-    mockStatus.watching = estimationId ?? null;
-    return { ...mockStatus.result, refetch: mockStatusRefetch };
+  useWalletTopUpStatuses: (estimationIds: string[]) => {
+    mockStatus.watching = estimationIds;
+    return {
+      reads: Object.fromEntries(
+        estimationIds.map(id => [
+          id,
+          mockStatus.reads[id] ?? { status: null, readAt: 0, failedAt: 0 },
+        ]),
+      ),
+      refetch: mockStatusRefetch,
+    };
   },
 }));
 jest.mock('@/hooks/useWalletTopUpAvailability', () => ({
@@ -82,11 +90,11 @@ const QUOTE: WalletTopUpQuoteResponse = {
   payout: { token: 'USDC', chainId: 8453, amount: '100.00' },
 };
 
-/** What the status hook was last asked for, and what it answers. */
+/** What the status hook was last asked to watch, and what it answers for each. */
 const mockStatus: {
-  watching: string | null;
-  result: { data: unknown; dataUpdatedAt: number; errorUpdatedAt: number };
-} = { watching: null, result: { data: undefined, dataUpdatedAt: 0, errorUpdatedAt: 0 } };
+  watching: string[];
+  reads: Record<string, { status: string | null; readAt: number; failedAt: number }>;
+} = { watching: [], reads: {} };
 const mockStatusRefetch = jest.fn(async () => undefined);
 
 const mockNavigate = jest.fn();
@@ -120,8 +128,8 @@ beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   jest.clearAllMocks();
   mockQuote.isPending = false;
-  mockStatus.watching = null;
-  mockStatus.result = { data: undefined, dataUpdatedAt: 0, errorUpdatedAt: 0 };
+  mockStatus.watching = [];
+  mockStatus.reads = {};
   mockAvailability.current = availabilityResult(SDK);
   useWalletTopUpStore.getState().reset();
   useWalletTopUpStore.getState().start('apple_pay', 'deposit');
@@ -243,7 +251,7 @@ describe('WalletTopUpReview', () => {
         TRACKING_EVENTS.WALLET_TOPUP_LAUNCH_RETURNED,
         expect.objectContaining({ via: 'closed', estimation_id: 'est-1' }),
       );
-      expect(mockStatus.watching).toBe('est-1');
+      expect(mockStatus.watching).toEqual(['est-1']);
     });
 
     describe('and the quote has run out by then', () => {
@@ -258,15 +266,28 @@ describe('WalletTopUpReview', () => {
         },
       };
 
-      const expire = () =>
+      /** A clock that moves a second on each event, so "since the hold" is exact. */
+      let clock = 1_000_000;
+      let now: jest.SpyInstance;
+      beforeEach(() => {
+        clock = 1_000_000;
+        now = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+      });
+      afterEach(() => now.mockRestore());
+
+      const expire = () => {
+        clock += 1_000;
         act(() => root.root.findByType('WalletCheckout').props.handlers.onEstimationExpired());
+      };
 
       /** A status read of `estimationId` lands (or fails), after the hold. */
       const read = (estimationId: string, status: string | null) => {
-        const at = Date.now() + 1_000;
-        mockStatus.result = status
-          ? { data: { estimationId, status }, dataUpdatedAt: at, errorUpdatedAt: 0 }
-          : { data: undefined, dataUpdatedAt: 0, errorUpdatedAt: at };
+        clock += 1_000;
+        const at = clock;
+        const last = mockStatus.reads[estimationId] ?? { status: null, readAt: 0, failedAt: 0 };
+        mockStatus.reads[estimationId] = status
+          ? { status, readAt: at, failedAt: last.failedAt }
+          : { ...last, failedAt: at };
         act(() => root.update(<WalletTopUpReview />));
       };
 
@@ -308,7 +329,7 @@ describe('WalletTopUpReview', () => {
 
         // The checkout is the new quote's; the watch is still the launched one's.
         expect(root.root.findByType('WalletCheckout').props.checkout.estimationId).toBe('est-2');
-        expect(mockStatus.watching).toBe('est-1');
+        expect(mockStatus.watching).toEqual(['est-1']);
 
         read('est-1', 'confirmed');
         expect(mockNavigate).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS);
@@ -317,6 +338,34 @@ describe('WalletTopUpReview', () => {
           receipt: { amount: '100.00', currency: 'USDC' },
           statusEntry: 'handoff',
           quote: null,
+        });
+      });
+
+      it('keeps watching the first payment when the next tab is closed too', () => {
+        render(<WalletTopUpReview />);
+        launchReturned({ via: 'closed' });
+        expire();
+        read('est-1', 'quoted');
+        const [, { onSuccess }] = mockQuote.mutate.mock.calls[0];
+        act(() => onSuccess(QUOTE_2));
+        launchReturned({ via: 'closed' });
+
+        expect(mockStatus.watching).toEqual(['est-1', 'est-2']);
+
+        // The second quote runs out: both are heard from before a third checkout.
+        expire();
+        read('est-2', 'quoted');
+        expect(mockQuote.mutate).toHaveBeenCalledTimes(1);
+        read('est-1', 'quoted');
+        expect(mockQuote.mutate).toHaveBeenCalledTimes(2);
+
+        // The first payment goes through after all: its status opens.
+        read('est-1', 'pending');
+        expect(mockNavigate).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS);
+        expect(useWalletTopUpStore.getState()).toMatchObject({
+          estimationId: 'est-1',
+          receipt: { amount: '100.00', currency: 'USDC' },
+          statusEntry: 'handoff',
         });
       });
 
@@ -334,7 +383,7 @@ describe('WalletTopUpReview', () => {
         launchReturned({ via: 'closed' });
         read('est-1', 'expired');
 
-        expect(mockStatus.watching).toBeNull();
+        expect(mockStatus.watching).toEqual([]);
         expect(texts().some((text: string) => text.includes('moves on by itself'))).toBe(false);
         expect(mockNavigate).not.toHaveBeenCalled();
       });
