@@ -64,6 +64,17 @@ const publicPricing = z.object({
       officialOutputUsdPerMTok: amount.nullable(),
       networkPricing: z.boolean().optional(),
       sellerName: z.string().optional(),
+      serviceKind: z.literal('video').optional().catch(undefined),
+      unitPrices: z
+        .array(
+          z.object({
+            unit: z.enum(['video_generations', 'video_seconds']),
+            priceUsd: amount,
+            match: z.record(z.string(), z.string()).optional(),
+          }),
+        )
+        .optional()
+        .catch(undefined),
       capabilities: z
         .array(z.unknown())
         .transform(tags =>

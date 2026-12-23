@@ -93,15 +93,17 @@ export default function AiApiPriceTable({
             {isFree ? `${free.length} models, free` : 'Compare model prices'}
           </Text>
           <Text className="text-[16px] leading-[23px] text-white/60">
-            {isFree
-              ? freeRequestsPerDay
-                ? `No charge. Each account gets ${freeRequestsPerDay} free requests per day.`
-                : 'No charge for input or output on the same API key.'
-              : capReached
-                ? 'You reached this month’s cashback cap. Prices per 1M tokens reflect what you pay now.'
-                : rate
-                  ? 'Input / output per 1M tokens. Savings compare input prices before cashback.'
-                  : 'Input / output per 1M tokens. Savings compare input prices.'}
+            {!isFree && models.some(model => model.serviceKind === 'video')
+              ? 'Text prices are per 1M tokens. Video uses the listed unit rates.'
+              : isFree
+                ? freeRequestsPerDay
+                  ? `No charge. Each account gets ${freeRequestsPerDay} free requests per day.`
+                  : 'No charge for input or output on the same API key.'
+                : capReached
+                  ? 'You reached this month’s cashback cap. Prices per 1M tokens reflect what you pay now.'
+                  : rate
+                    ? 'Input / output per 1M tokens. Savings compare input prices before cashback.'
+                    : 'Input / output per 1M tokens. Savings compare input prices.'}
           </Text>
         </View>
         {query.length ||

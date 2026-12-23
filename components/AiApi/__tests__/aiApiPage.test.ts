@@ -13,10 +13,25 @@ import {
   searchModels,
   tokenPair,
   tokenPrice,
+  unitPriceLabel,
   usageLimitsCopy,
 } from '@/components/AiApi/aiApiPage';
 
 import type { AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
+
+it('labels paid video by unit and leaves it out of text comparisons', () => {
+  const rate = { unit: 'video_seconds', priceUsd: 0.068 } as const;
+  const offer: AiApiModel = {
+    ...model('Kling 3.0', 0, 0),
+    serviceKind: 'video',
+    unitPrices: [rate],
+    free: false,
+  };
+  expect(unitPriceLabel(rate)).toBe('$0.068 / second of video');
+  expect(chargedPair(offer, 0.1)).toBe('$0.0612 / second of video');
+  expect(catalogForPage([offer]).paid).toEqual([offer]);
+  expect(catalogForPage([offer]).popular).toEqual([]);
+});
 
 const model = (name: string, input: number, output: number): AiApiModel => ({
   name,

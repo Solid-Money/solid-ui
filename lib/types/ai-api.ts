@@ -83,11 +83,18 @@ export const AI_API_MODEL_CAPABILITIES = [
   'web',
   'long-context',
   'translation',
+  'image-video',
 ] as const;
 
 export type AiApiModelCapability = (typeof AI_API_MODEL_CAPABILITIES)[number];
 
-/** One model on the price list. Prices are USD per million tokens. */
+export interface AiApiUnitPrice {
+  unit: 'video_generations' | 'video_seconds';
+  priceUsd: number;
+  match?: Record<string, string>;
+}
+
+/** One model on the price list. Text prices are USD per million tokens. */
 export interface AiApiModel {
   id: string;
   name: string;
@@ -105,6 +112,8 @@ export interface AiApiModel {
   openRouterOutputUsdPerMTok?: number;
   networkPricing?: boolean;
   sellerName?: string;
+  serviceKind?: 'video';
+  unitPrices?: AiApiUnitPrice[];
   capabilities?: AiApiModelCapability[];
   /** The model maker's own list price; null when we don't show a discount. */
   officialInputUsdPerMTok: number | null;
