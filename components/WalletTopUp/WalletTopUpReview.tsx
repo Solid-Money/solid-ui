@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import Toast from 'react-native-toast-message';
 
@@ -28,6 +28,7 @@ import {
 } from '@/store/useWalletTopUpStore';
 
 import type { WalletCheckoutHandlers } from '@/components/WalletTopUp/WalletCheckout.types';
+import type { WalletTopUpStatuses } from '@/hooks/useWalletTopUp';
 import type { WalletTopUpStatus } from '@/lib/types/wallet-topup';
 
 /**
@@ -97,11 +98,30 @@ export const WalletTopUpReview = () => {
   const [checkoutKey, setCheckoutKey] = useState(0);
   /** Payments that may be under way, each watched until its status says. */
   const [watched, setWatched] = useState<WalletTopUpWatched[]>([]);
-  /** When a re-price started waiting to hear from the watched payments first. */
-  const [repriceHeldAt, setRepriceHeldAt] = useState<number | null>(null);
+  /** A re-price waiting to hear from the watched payments first: the hold it started. */
+  const repriceHold = useRef<object | null>(null);
+  const [isRepriceHeld, setIsRepriceHeld] = useState(false);
+  // Leaving the step drops a hold still waiting: its re-price is not wanted.
+  useEffect(
+    () => () => {
+      repriceHold.current = null;
+    },
+    [],
+  );
 
   const label = WALLET_TOPUP_METHOD_LABEL[method];
   const estimationId = checkout?.estimationId;
+  /**
+   * The payment on screen. Its checkout's callbacks open the status for it, even
+   * when one comes back after the review has moved on to an earlier payment.
+   */
+  const current = useMemo<WalletTopUpWatched | undefined>(
+    () =>
+      checkout
+        ? { estimationId: checkout.estimationId, receipt: checkout.quote.destinationAmount }
+        : undefined,
+    [checkout],
+  );
 
   const analytics = useMemo(
     () => ({ payment_method: method, source, currency, estimation_id: estimationId }),
@@ -121,16 +141,14 @@ export const WalletTopUpReview = () => {
   // never hears about it. Android: the Custom Tab closed without saying how it
   // went. Watch those top-ups' statuses, and move on once Wirex has one.
   const watchedIds = useMemo(() => watched.map(topUp => topUp.estimationId), [watched]);
-  const { reads: watchedReads, refetch: refetchWatched } = useWalletTopUpStatuses(watchedIds);
+  const { statuses: watchedStatuses, readAfresh: readWatchedAfresh } =
+    useWalletTopUpStatuses(watchedIds);
   const watchCurrent = useCallback(() => {
-    if (!checkout) return;
-    const { estimationId } = checkout;
+    if (!current) return;
     setWatched(list =>
-      list.some(topUp => topUp.estimationId === estimationId)
-        ? list
-        : [...list, { estimationId, receipt: checkout.quote.destinationAmount }],
+      list.some(topUp => topUp.estimationId === current.estimationId) ? list : [...list, current],
     );
-  }, [checkout]);
+  }, [current]);
 
   /**
    * A fresh quote with its own checkout token. The checkout is hidden while it
@@ -184,18 +202,29 @@ export const WalletTopUpReview = () => {
         });
       },
       onEstimationExpired: () => {
-        if (watched.length) {
-          // The quote ran out with payments perhaps under way: hear from each
-          // once before a new checkout can be paid.
-          setRepriceHeldAt(Date.now());
-          void refetchWatched();
+        if (!watched.length) {
+          refreshQuote('expired');
           return;
         }
-        refreshQuote('expired');
+        // The quote ran out with payments perhaps under way: hear from each, in
+        // a read begun from now on, before a new checkout can be paid.
+        const hold = {};
+        repriceHold.current = hold;
+        setIsRepriceHeld(true);
+        void readWatchedAfresh()
+          .catch((): WalletTopUpStatuses => ({}))
+          .then(statuses => {
+            if (repriceHold.current !== hold) return;
+            // One has moved on: the status step takes it once that read is on screen.
+            if (Object.values(statuses).some(isMovedOn)) return;
+            repriceHold.current = null;
+            setIsRepriceHeld(false);
+            refreshQuote('expired');
+          });
       },
       onExecuted: result => {
         track(TRACKING_EVENTS.WALLET_TOPUP_EXECUTED, { ...analytics, status: result.status });
-        goToStatus('executed');
+        goToStatus('executed', current);
       },
       onExecuteFailed: ({ reason, status }) => {
         const action = getWalletExecuteFailureAction(reason);
@@ -208,7 +237,7 @@ export const WalletTopUpReview = () => {
         if (action === 'reconcile') {
           // The card may have been charged. Only the status can say, so it decides.
           Toast.show({ type: 'info', text1: 'Checking your top-up…' });
-          goToStatus('reconcile');
+          goToStatus('reconcile', current);
           return;
         }
         if (action === 'retry') {
@@ -233,13 +262,13 @@ export const WalletTopUpReview = () => {
       onLaunchReturned: ({ via, outcome }) => {
         track(TRACKING_EVENTS.WALLET_TOPUP_LAUNCH_RETURNED, { ...analytics, via, outcome });
         if (outcome === 'completed' || outcome === 'pending' || outcome === 'already_executed') {
-          goToStatus('executed');
+          goToStatus('executed', current);
           return;
         }
         if (outcome === 'failed') {
           // The page could not finish it, but the card may have been charged:
           // only the status can say.
-          goToStatus('reconcile');
+          goToStatus('reconcile', current);
           return;
         }
         // Closed without the page saying how it went. Watch the status — the
@@ -247,37 +276,21 @@ export const WalletTopUpReview = () => {
         watchCurrent();
       },
     }),
-    [analytics, goToStatus, label, refetchWatched, refreshQuote, watchCurrent, watched],
+    [analytics, current, goToStatus, label, readWatchedAfresh, refreshQuote, watchCurrent, watched],
   );
 
   // Not paid yet (`quoted`), or never will be (`expired`, which ends that one's
   // watch); anything else means Wirex has it, and the status step reads it.
   useEffect(() => {
-    const movedOn = watched.find(topUp => isMovedOn(watchedReads[topUp.estimationId]?.status));
+    const movedOn = watched.find(topUp => isMovedOn(watchedStatuses[topUp.estimationId]));
     if (movedOn) {
       goToStatus('handoff', movedOn);
       return;
     }
-    if (watched.some(topUp => watchedReads[topUp.estimationId]?.status === 'expired')) {
-      setWatched(list =>
-        list.filter(topUp => watchedReads[topUp.estimationId]?.status !== 'expired'),
-      );
+    if (watched.some(topUp => watchedStatuses[topUp.estimationId] === 'expired')) {
+      setWatched(list => list.filter(topUp => watchedStatuses[topUp.estimationId] !== 'expired'));
     }
-  }, [goToStatus, watched, watchedReads]);
-
-  // The held re-price goes ahead once each watched payment has had a read land
-  // (or fail) since, and none of them has moved on.
-  useEffect(() => {
-    if (repriceHeldAt === null) return;
-    const heard = watched.every(topUp => {
-      const read = watchedReads[topUp.estimationId];
-      return !!read && Math.max(read.readAt, read.failedAt) >= repriceHeldAt;
-    });
-    if (!heard) return;
-    if (watched.some(topUp => isMovedOn(watchedReads[topUp.estimationId]?.status))) return;
-    setRepriceHeldAt(null);
-    refreshQuote('expired');
-  }, [refreshQuote, repriceHeldAt, watched, watchedReads]);
+  }, [goToStatus, watched, watchedStatuses]);
 
   if (!checkout) return null;
 
@@ -292,7 +305,7 @@ export const WalletTopUpReview = () => {
 
   const { destinationAmount, fee, sourceAmount } = checkout.quote;
   // A held re-price shows as one: the expired quote cannot be paid either way.
-  const isRepricing = isRequoting || repriceHeldAt !== null;
+  const isRepricing = isRequoting || isRepriceHeld;
 
   // No rate row: Wirex documents `rate` only as "card-to-reference-currency", so
   // which way round it reads is not pinned down, and the total Wirex shows under

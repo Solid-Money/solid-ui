@@ -38,13 +38,8 @@ jest.mock('@/hooks/useWalletTopUp', () => ({
   useWalletTopUpStatuses: (estimationIds: string[]) => {
     mockStatus.watching = estimationIds;
     return {
-      reads: Object.fromEntries(
-        estimationIds.map(id => [
-          id,
-          mockStatus.reads[id] ?? { status: null, readAt: 0, failedAt: 0 },
-        ]),
-      ),
-      refetch: mockStatusRefetch,
+      statuses: Object.fromEntries(estimationIds.map(id => [id, mockStatus.statuses[id] ?? null])),
+      readAfresh: () => mockReadAfresh(estimationIds),
     };
   },
 }));
@@ -90,12 +85,21 @@ const QUOTE: WalletTopUpQuoteResponse = {
   payout: { token: 'USDC', chainId: 8453, amount: '100.00' },
 };
 
-/** What the status hook was last asked to watch, and what it answers for each. */
+/**
+ * What the status hook was last asked to watch, the status it last read for
+ * each, and the fresh reads asked of it, each settled by the test.
+ */
 const mockStatus: {
   watching: string[];
-  reads: Record<string, { status: string | null; readAt: number; failedAt: number }>;
-} = { watching: [], reads: {} };
-const mockStatusRefetch = jest.fn(async () => undefined);
+  statuses: Record<string, string | null>;
+  fresh: { ids: string[]; settle: (statuses: Record<string, string | null>) => void }[];
+} = { watching: [], statuses: {}, fresh: [] };
+const mockReadAfresh = jest.fn(
+  (ids: string[]) =>
+    new Promise<Record<string, string | null>>(resolve => {
+      mockStatus.fresh.push({ ids, settle: resolve });
+    }),
+);
 
 const mockNavigate = jest.fn();
 const mockQuote = { mutate: jest.fn(), isPending: false };
@@ -129,7 +133,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockQuote.isPending = false;
   mockStatus.watching = [];
-  mockStatus.reads = {};
+  mockStatus.statuses = {};
+  mockStatus.fresh = [];
   mockAvailability.current = availabilityResult(SDK);
   useWalletTopUpStore.getState().reset();
   useWalletTopUpStore.getState().start('apple_pay', 'deposit');
@@ -266,50 +271,58 @@ describe('WalletTopUpReview', () => {
         },
       };
 
-      /** A clock that moves a second on each event, so "since the hold" is exact. */
-      let clock = 1_000_000;
-      let now: jest.SpyInstance;
-      beforeEach(() => {
-        clock = 1_000_000;
-        now = jest.spyOn(Date, 'now').mockImplementation(() => clock);
-      });
-      afterEach(() => now.mockRestore());
-
-      const expire = () => {
-        clock += 1_000;
+      const expire = () =>
         act(() => root.root.findByType('WalletCheckout').props.handlers.onEstimationExpired());
-      };
 
-      /** A status read of `estimationId` lands (or fails), after the hold. */
-      const read = (estimationId: string, status: string | null) => {
-        clock += 1_000;
-        const at = clock;
-        const last = mockStatus.reads[estimationId] ?? { status: null, readAt: 0, failedAt: 0 };
-        mockStatus.reads[estimationId] = status
-          ? { status, readAt: at, failedAt: last.failedAt }
-          : { ...last, failedAt: at };
+      /** A polled read of `estimationId` lands. */
+      const land = (estimationId: string, status: string) => {
+        mockStatus.statuses[estimationId] = status;
         act(() => root.update(<WalletTopUpReview />));
       };
 
-      it('hears from the payment once before showing a new checkout', () => {
+      /** The latest fresh read settles with these statuses, as the cache now holds them. */
+      const hear = async (statuses: Record<string, string>) => {
+        const fresh = mockStatus.fresh[mockStatus.fresh.length - 1];
+        Object.assign(mockStatus.statuses, statuses);
+        await act(async () => fresh.settle(statuses));
+        if (root) act(() => root.update(<WalletTopUpReview />));
+      };
+
+      /** The first quote's tab was closed, the quote ran out, and est-1 was still unpaid. */
+      const repricedPastFirst = async () => {
+        render(<WalletTopUpReview />);
+        launchReturned({ via: 'closed' });
+        expire();
+        await hear({ 'est-1': 'quoted' });
+        const [, { onSuccess }] = mockQuote.mutate.mock.calls[0];
+        act(() => onSuccess(QUOTE_2));
+      };
+
+      it('hears from the payment, in a read made after the quote ran out, before a new checkout', async () => {
         render(<WalletTopUpReview />);
         launchReturned({ via: 'closed' });
         expire();
 
         expect(mockQuote.mutate).not.toHaveBeenCalled();
-        expect(mockStatusRefetch).toHaveBeenCalledTimes(1);
+        expect(mockReadAfresh).toHaveBeenCalledTimes(1);
+        expect(mockReadAfresh).toHaveBeenCalledWith(['est-1']);
         expect(root.root.findAllByType('WalletCheckout')).toHaveLength(0);
         expect(texts()).toContain('Getting a new price…');
 
-        read('est-1', 'quoted');
+        // A poll begun before the quote ran out does not count, however it lands.
+        land('est-1', 'quoted');
+        expect(mockQuote.mutate).not.toHaveBeenCalled();
+        expect(texts()).toContain('Getting a new price…');
+
+        await hear({ 'est-1': 'quoted' });
         expect(mockQuote.mutate).toHaveBeenCalledTimes(1);
       });
 
-      it('opens the payment’s status instead when the read says it went through', () => {
+      it('opens the payment’s status instead when the read says it went through', async () => {
         render(<WalletTopUpReview />);
         launchReturned({ via: 'closed' });
         expire();
-        read('est-1', 'pending');
+        await hear({ 'est-1': 'pending' });
 
         expect(mockQuote.mutate).not.toHaveBeenCalled();
         expect(mockNavigate).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS);
@@ -319,19 +332,25 @@ describe('WalletTopUpReview', () => {
         });
       });
 
-      it('keeps watching the launched payment after the re-price, and opens its status', () => {
+      it('drops the held re-price when the review is left before the read comes back', async () => {
         render(<WalletTopUpReview />);
         launchReturned({ via: 'closed' });
         expire();
-        read('est-1', 'quoted');
-        const [, { onSuccess }] = mockQuote.mutate.mock.calls[0];
-        act(() => onSuccess(QUOTE_2));
+        act(() => root.unmount());
+        root = undefined;
+        await hear({ 'est-1': 'quoted' });
+
+        expect(mockQuote.mutate).not.toHaveBeenCalled();
+      });
+
+      it('keeps watching the launched payment after the re-price, and opens its status', async () => {
+        await repricedPastFirst();
 
         // The checkout is the new quote's; the watch is still the launched one's.
         expect(root.root.findByType('WalletCheckout').props.checkout.estimationId).toBe('est-2');
         expect(mockStatus.watching).toEqual(['est-1']);
 
-        read('est-1', 'confirmed');
+        land('est-1', 'confirmed');
         expect(mockNavigate).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS);
         expect(useWalletTopUpStore.getState()).toMatchObject({
           estimationId: 'est-1',
@@ -341,26 +360,43 @@ describe('WalletTopUpReview', () => {
         });
       });
 
-      it('keeps watching the first payment when the next tab is closed too', () => {
-        render(<WalletTopUpReview />);
-        launchReturned({ via: 'closed' });
-        expire();
-        read('est-1', 'quoted');
-        const [, { onSuccess }] = mockQuote.mutate.mock.calls[0];
-        act(() => onSuccess(QUOTE_2));
+      it.each([
+        ['completed', 'executed'],
+        ['failed', 'reconcile'],
+      ])(
+        'opens the status for the next payment when its tab comes back %s after the first moved on',
+        async (outcome, statusEntry) => {
+          await repricedPastFirst();
+          const nextHandlers = root.root.findByType('WalletCheckout').props.handlers;
+
+          // The first payment goes through while the next one's tab is open.
+          land('est-1', 'pending');
+          expect(useWalletTopUpStore.getState().estimationId).toBe('est-1');
+
+          act(() => nextHandlers.onLaunchReturned({ via: 'return_link', outcome }));
+          expect(useWalletTopUpStore.getState()).toMatchObject({
+            estimationId: 'est-2',
+            receipt: { amount: '99.80', currency: 'USDC' },
+            statusEntry,
+          });
+        },
+      );
+
+      it('keeps watching the first payment when the next tab is closed too', async () => {
+        await repricedPastFirst();
         launchReturned({ via: 'closed' });
 
         expect(mockStatus.watching).toEqual(['est-1', 'est-2']);
 
         // The second quote runs out: both are heard from before a third checkout.
         expire();
-        read('est-2', 'quoted');
+        expect(mockReadAfresh).toHaveBeenLastCalledWith(['est-1', 'est-2']);
         expect(mockQuote.mutate).toHaveBeenCalledTimes(1);
-        read('est-1', 'quoted');
+        await hear({ 'est-1': 'quoted', 'est-2': 'quoted' });
         expect(mockQuote.mutate).toHaveBeenCalledTimes(2);
 
         // The first payment goes through after all: its status opens.
-        read('est-1', 'pending');
+        land('est-1', 'pending');
         expect(mockNavigate).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS);
         expect(useWalletTopUpStore.getState()).toMatchObject({
           estimationId: 'est-1',
@@ -369,19 +405,10 @@ describe('WalletTopUpReview', () => {
         });
       });
 
-      it('goes ahead with the re-price when the read fails', () => {
-        render(<WalletTopUpReview />);
-        launchReturned({ via: 'closed' });
-        expire();
-        read('est-1', null);
-
-        expect(mockQuote.mutate).toHaveBeenCalledTimes(1);
-      });
-
       it('stops watching a payment the status says expired unpaid', () => {
         render(<WalletTopUpReview />);
         launchReturned({ via: 'closed' });
-        read('est-1', 'expired');
+        land('est-1', 'expired');
 
         expect(mockStatus.watching).toEqual([]);
         expect(texts().some((text: string) => text.includes('moves on by itself'))).toBe(false);
@@ -394,7 +421,7 @@ describe('WalletTopUpReview', () => {
       act(() => root.root.findByType('WalletCheckout').props.handlers.onEstimationExpired());
 
       expect(mockQuote.mutate).toHaveBeenCalledTimes(1);
-      expect(mockStatusRefetch).not.toHaveBeenCalled();
+      expect(mockReadAfresh).not.toHaveBeenCalled();
     });
   });
 });

@@ -33,10 +33,13 @@ const statusQueryKey = (estimationId: string | null | undefined) => [
   estimationId,
 ];
 
+/** Reads one top-up's status from the backend, which refreshes it from Wirex. */
+const readStatus = (estimationId: string) => withRefreshToken(() => getWalletTopUp(estimationId));
+
 /** One top-up's status, polled until it settles. */
 const statusQuery = (estimationId: string | null | undefined) => ({
   queryKey: statusQueryKey(estimationId),
-  queryFn: () => withRefreshToken(() => getWalletTopUp(estimationId!)),
+  queryFn: () => readStatus(estimationId!),
   enabled: !!estimationId,
   refetchInterval: (query: { state: { data?: WalletTopUpRecord } }) =>
     isWalletTopUpSettled(query.state.data?.status) ? false : WALLET_TOPUP_POLL_INTERVAL_MS,
@@ -53,49 +56,62 @@ const statusQuery = (estimationId: string | null | undefined) => ({
 export const useWalletTopUpStatus = (estimationId: string | null | undefined) =>
   useQuery(statusQuery(estimationId));
 
-/** The last read of a watched top-up: its status, and when a read last landed or failed. */
-export interface WalletTopUpRead {
-  status: WalletTopUpStatus | null;
-  readAt: number;
-  failedAt: number;
-}
-
-const NO_READ: WalletTopUpRead = { status: null, readAt: 0, failedAt: 0 };
+/** Each watched top-up's last known status, keyed by estimation. */
+export type WalletTopUpStatuses = Record<string, WalletTopUpStatus | null>;
 
 /**
  * Several top-ups polled at once, keyed by estimation: payments the review
- * cannot see, any of which may still go through. `combine` keeps the reads'
- * identity until one of them moves, so effects on it run only on news.
+ * cannot see, any of which may still go through. `combine` keeps the statuses'
+ * identity until one of them changes, so effects on it run only on news.
  */
 export const useWalletTopUpStatuses = (estimationIds: string[]) => {
   const queryClient = useQueryClient();
-  const reads = useQueries({
+  const statuses = useQueries({
     queries: estimationIds.map(statusQuery),
-    combine: results => {
-      const byId: Record<string, WalletTopUpRead> = {};
-      estimationIds.forEach((estimationId, index) => {
-        const result = results[index];
-        byId[estimationId] = result
-          ? {
-              status: result.data?.status ?? null,
-              readAt: result.dataUpdatedAt,
-              failedAt: result.errorUpdatedAt,
-            }
-          : NO_READ;
-      });
-      return byId;
-    },
+    combine: (results): WalletTopUpStatuses =>
+      Object.fromEntries(
+        estimationIds.map((estimationId, index) => [
+          estimationId,
+          results[index]?.data?.status ?? null,
+        ]),
+      ),
   });
   const ids = estimationIds.join(',');
-  /** Reads every one of them again now. */
-  const refetch = useCallback(
-    () =>
-      Promise.all(
-        (ids ? ids.split(',') : []).map(estimationId =>
-          queryClient.refetchQueries({ queryKey: statusQueryKey(estimationId), exact: true }),
-        ),
+  /**
+   * Reads every one of them again, each from a request made after this call:
+   * a read already under way is dropped, as it may have begun before. Resolves
+   * once all have landed or failed, with what each found — the last status
+   * known for one that failed.
+   */
+  const readAfresh = useCallback(async (): Promise<WalletTopUpStatuses> => {
+    const list = ids ? ids.split(',') : [];
+    await Promise.all(
+      list.map(estimationId =>
+        queryClient.cancelQueries({ queryKey: statusQueryKey(estimationId), exact: true }),
       ),
-    [ids, queryClient],
-  );
-  return { reads, refetch };
+    );
+    const reads = await Promise.allSettled(
+      list.map(estimationId =>
+        queryClient.fetchQuery({
+          queryKey: statusQueryKey(estimationId),
+          queryFn: () => readStatus(estimationId),
+          retry: false,
+          staleTime: 0,
+        }),
+      ),
+    );
+    return Object.fromEntries(
+      list.map((estimationId, index) => {
+        const read = reads[index];
+        return [
+          estimationId,
+          read.status === 'fulfilled'
+            ? read.value.status
+            : (queryClient.getQueryData<WalletTopUpRecord>(statusQueryKey(estimationId))?.status ??
+              null),
+        ];
+      }),
+    );
+  }, [ids, queryClient]);
+  return { statuses, readAfresh };
 };
