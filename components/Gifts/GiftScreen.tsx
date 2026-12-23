@@ -23,24 +23,38 @@ export const GIFT_FRAME_HEIGHT = 932;
 /** Where the frame's top buttons sit, under a 59pt status bar. */
 const FRAME_HEADER_TOP = 68;
 const HEADER_HEIGHT = 44;
+/** Past any phone held upright: a tablet, or a browser window. */
+const WIDE = 600;
 
-/** Screen position of the frame's top edge, so the header clears this device's status bar. */
-export const useGiftFrame = () => {
+/**
+ * Screen position of the frame's top edge, so the header clears this device's status bar.
+ *
+ * `isCentred` is for the screens drawn as one scene: in a wide window taller
+ * than the frame, they stand in the middle of it. Anything laid out by the
+ * frame, a `GiftGlow` included, has to be asked for the same way.
+ */
+export const useGiftFrame = ({ isCentred = false }: { isCentred?: boolean } = {}) => {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const headerTop = Math.max(insets.top + 9, 24);
-  const frameTop = headerTop - FRAME_HEADER_TOP;
+  const phoneHeaderTop = Math.max(insets.top + 9, 24);
+  const phoneFrameTop = phoneHeaderTop - FRAME_HEADER_TOP;
+  const isWide = width >= WIDE;
+  const spare = isCentred && isWide ? height - phoneFrameTop - GIFT_FRAME_HEIGHT : 0;
+  const offset = Math.max(0, spare) / 2;
+  const headerTop = phoneHeaderTop + offset;
+  const frameTop = phoneFrameTop + offset;
   return {
+    isWide,
     headerTop,
     /** Where content under the header starts. */
     contentTop: headerTop + HEADER_HEIGHT,
     frameTop,
     columnWidth: Math.min(width, GIFT_FRAME_WIDTH),
     /** Shrinks artwork, never text, to what this screen has room for. */
-    scale: Math.min(1, width / GIFT_FRAME_WIDTH, (height - frameTop) / GIFT_FRAME_HEIGHT),
+    scale: Math.min(1, width / GIFT_FRAME_WIDTH, (height - phoneFrameTop) / GIFT_FRAME_HEIGHT),
     windowWidth: width,
     windowHeight: height,
-    bottom: Math.max(insets.bottom, 24),
+    bottom: Math.max(insets.bottom, 24) + offset,
   };
 };
 
@@ -52,17 +66,23 @@ export function GiftGlow({
   source,
   size,
   x,
-  y,
+  y = 0,
+  top,
+  isCentred,
   breathe = false,
 }: {
   source: ImageSource;
   size: number;
   x: number;
-  y: number;
+  y?: number;
+  /** Where it goes instead of `y`, for a light that belongs to what it's laid out beside. */
+  top?: number;
+  /** As the screen it lights asked of `useGiftFrame`. */
+  isCentred?: boolean;
   /** Swells and settles, slowly. */
   breathe?: boolean;
 }) {
-  const { frameTop, scale } = useGiftFrame();
+  const { frameTop, scale } = useGiftFrame({ isCentred });
   const reduceMotion = useReducedMotion();
   const breath = useSharedValue(0);
 
@@ -90,7 +110,7 @@ export function GiftGlow({
           width: size,
           height: size,
           marginLeft: x - GIFT_FRAME_WIDTH / 2,
-          top: frameTop + (y + size / 2) * scale - size / 2,
+          top: top ?? frameTop + (y + size / 2) * scale - size / 2,
         },
         style,
       ]}

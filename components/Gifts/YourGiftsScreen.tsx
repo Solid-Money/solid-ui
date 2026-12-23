@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
@@ -205,14 +212,15 @@ export default function YourGiftsScreen() {
             {shown.length > 0 ? (
               <Animated.View
                 layout={LinearTransition.duration(250)}
-                className="mt-4 overflow-hidden rounded-[20px] bg-[#1C1C1C]"
+                // Not classes: an animated view drops them on web.
+                style={styles.list}
               >
                 {shown.map((gift, index) => (
                   <Animated.View
                     key={gift.id}
                     entering={FadeIn.duration(250)}
                     exiting={FadeOut.duration(150)}
-                    className={cn(index < shown.length - 1 && 'border-b border-[#2A2A2A]')}
+                    style={index < shown.length - 1 && styles.divided}
                   >
                     <GiftRow
                       gift={gift}
@@ -314,3 +322,8 @@ function RowButton({ label, onPress }: { label: string; onPress: () => void }) {
     </Pressable>
   );
 }
+
+const styles = StyleSheet.create({
+  list: { backgroundColor: '#1C1C1C', borderRadius: 20, marginTop: 16, overflow: 'hidden' },
+  divided: { borderBottomColor: '#2A2A2A', borderBottomWidth: 1 },
+});

@@ -45,7 +45,7 @@ export function GiftUnavailable({
   reason: GiftUnavailableReason;
   onRetry?: () => void;
 }) {
-  const { headerTop, bottom, scale } = useGiftFrame();
+  const { headerTop, bottom, scale } = useGiftFrame({ isCentred: true });
   const { title, body, art } = SCREENS[reason];
   const { data: config } = useGiftConfig();
   // The settings are only served to a signed-in user; anyone else is taken to log in first.
@@ -53,7 +53,9 @@ export function GiftUnavailable({
   const canSend = !isSignedIn || !!config?.enabled;
   return (
     <GiftScreen
-      background={<GiftGlow source={giftArt('unavailable-glow.svg')} size={419} x={0} y={160} />}
+      background={
+        <GiftGlow isCentred source={giftArt('unavailable-glow.svg')} size={419} x={0} y={160} />
+      }
     >
       <View className="px-4" style={{ paddingTop: headerTop + 4 }}>
         <SolidLogo />
