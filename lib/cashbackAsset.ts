@@ -93,6 +93,13 @@ export const formatPercent = (value: number, fromFraction = true): string =>
   `${(Math.round((fromFraction ? value * 100 : value) * 100) / 100).toLocaleString('en-US')}%`;
 
 /** "FUSE, USD, EUR and Bitcoin". */
+/**
+ * What rewards paid in FUSE arrive as: the FUSE asset's payout token, as the
+ * server sends it ("soFUSE" once FUSE pays its yield version), or "FUSE".
+ */
+export const fusePayoutToken = (assets: readonly { key: string; payoutToken: string }[]): string =>
+  assets.find(entry => entry.key === 'FUSE')?.payoutToken || 'FUSE';
+
 export const joinNames = (names: string[]): string =>
   names.length <= 1
     ? names.join('')

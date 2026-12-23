@@ -38,6 +38,7 @@ import {
   cashbackAssetCardText,
   type CashbackAssetPickerVariant,
   fillCashbackAssetCopy,
+  fusePayoutToken,
   initialCashbackAssetIndex,
   onboardingNeedsSave,
   readCashbackAssetError,
@@ -560,6 +561,7 @@ function CashbackAssetPicker({
               {inView?.available ? (
                 <CashbackAssetExplainer
                   rules={state.rules}
+                  fuseToken={fusePayoutToken(state.assets)}
                   hasChangeLimit={hasChangeLimit}
                   doneLabel={state.copy.gotItLabel}
                 />
@@ -642,15 +644,18 @@ function pickerFootnote(
 
 /**
  * The default footnotes' line on rewards always paid in FUSE, as the server
- * lists them (`rules.fuseOnlySources`); none when it lists none.
+ * lists them (`rules.fuseOnlySources`), named as they arrive (soFUSE once FUSE
+ * pays its yield version); none when it lists none.
  */
 function fuseOnlyLine(state: AvailableCashbackAssetState): string {
   const sources = state.rules.fuseOnlySources ?? [];
   const referral = sources.includes('referral');
   const aiApi = sources.includes('ai_api_cashback');
-  if (referral && aiApi) return ' Referral rewards and AI API cashback are always paid in FUSE.';
-  if (referral) return ' Referral rewards are always paid in FUSE.';
-  if (aiApi) return ' AI API cashback is always paid in FUSE.';
+  const token = fusePayoutToken(state.assets);
+  if (referral && aiApi)
+    return ` Referral rewards and AI API cashback are always paid in ${token}.`;
+  if (referral) return ` Referral rewards are always paid in ${token}.`;
+  if (aiApi) return ` AI API cashback is always paid in ${token}.`;
   return '';
 }
 
