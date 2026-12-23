@@ -95,7 +95,8 @@ export default function RewardsScreenNew() {
   const { data: membership } = useTierMembership({ enabled: !isLocalRewardsPreview });
   const { promotion: blackFridayPromotion } = useBlackFridayPromotion();
   const { data: aiApi } = useAiApiOverview({ enabled: !isLocalRewardsPreview });
-  const { data: pointsProgram } = usePointsProgram({ enabled: !isLocalRewardsPreview });
+  // Loaded ahead so the "How to earn" sheet opens with its rates ready.
+  usePointsProgram({ enabled: !isLocalRewardsPreview });
   const { points } = usePoints();
   const openSpinWinModal = useSpinWinModalStore(state => state.setModal);
   const { mutate: joinRewards, isPending: isJoining } = useOptInToRewards();
@@ -399,7 +400,6 @@ export default function RewardsScreenNew() {
 
         <View className="mt-8">
           <PointsSeasonCards
-            program={pointsProgram}
             leaderboardPosition={isLocalRewardsPreview ? undefined : points.leaderboardPosition}
             onHowToEarn={() => setIsPointsSheetOpen(true)}
             onLeaderboard={() => router.push(path.POINTS_LEADERBOARD)}

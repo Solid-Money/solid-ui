@@ -5,8 +5,8 @@ import {
   legacyHoldDescription,
   legacyMoveDescription,
   legacyRatesFromConfig,
+  ratesStatusLabel,
   seasonRateSections,
-  seasonStatusLabel,
 } from '@/components/Rewards/NewRewards/pointsProgram';
 import { type FullRewardsConfig, type PointsProgramView } from '@/lib/types';
 
@@ -171,16 +171,30 @@ describe('seasonRateSections', () => {
 // formatted the same way: the suite passes in any zone.
 const localDay = (iso: string, pattern = 'MMM d') => format(new Date(iso), pattern);
 
-describe('seasonStatusLabel', () => {
-  it('says when a live season started', () => {
-    expect(seasonStatusLabel(program(), NOW)).toBe(
-      `Season 2 started on ${localDay('2027-01-05T12:00:00Z')}`,
-    );
+describe('ratesStatusLabel', () => {
+  it('says nothing about live rates without an end date', () => {
+    expect(ratesStatusLabel(program(), NOW)).toBeUndefined();
   });
 
-  it('says when an announced season starts', () => {
+  it('says when live rates end, without naming a season', () => {
     expect(
-      seasonStatusLabel(
+      ratesStatusLabel(
+        program({
+          season: {
+            id: 's',
+            name: 'Season 2',
+            startAt: '2027-01-05T12:00:00Z',
+            endAt: '2027-03-01T12:00:00Z',
+          },
+        }),
+        NOW,
+      ),
+    ).toBe(`These rates apply until ${localDay('2027-03-01T12:00:00Z')}`);
+  });
+
+  it('says when announced rates start, without naming a season', () => {
+    expect(
+      ratesStatusLabel(
         program({
           live: false,
           scheduled: true,
@@ -188,12 +202,12 @@ describe('seasonStatusLabel', () => {
         }),
         NOW,
       ),
-    ).toBe(`Season 2 starts on ${localDay('2027-02-01T12:00:00Z')}`);
+    ).toBe(`New rates start on ${localDay('2027-02-01T12:00:00Z')}`);
   });
 
-  it('says nothing without a season', () => {
-    expect(seasonStatusLabel(program({ live: false, season: null }), NOW)).toBeUndefined();
-    expect(seasonStatusLabel(undefined, NOW)).toBeUndefined();
+  it('says nothing without a program', () => {
+    expect(ratesStatusLabel(program({ live: false, season: null }), NOW)).toBeUndefined();
+    expect(ratesStatusLabel(undefined, NOW)).toBeUndefined();
   });
 });
 
