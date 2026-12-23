@@ -29,7 +29,7 @@ export const parseGiftIndex = (raw: string | undefined): number | null =>
 /** The lights and snow behind an unopened gift. */
 const PageLights = () => (
   <>
-    <GiftGlow source={giftArt('page-glow.svg')} size={560} x={-70} y={130} breathe />
+    <GiftGlow isCentred source={giftArt('page-glow.svg')} size={560} x={-70} y={130} breathe />
     <Snowfall scene="page" />
   </>
 );
@@ -50,7 +50,7 @@ export function GiftLoading() {
  */
 export default function GiftPageScreen({ rawIndex }: { rawIndex: string | undefined }) {
   const index = parseGiftIndex(rawIndex);
-  const { headerTop, bottom, scale } = useGiftFrame();
+  const { headerTop, bottom, scale } = useGiftFrame({ isCentred: true });
   const usersHydrated = useUserStore(state => state._hasHydrated);
   const isSignedIn = useUserStore(state => state.users.some(user => user.selected));
   const link = useReceivedLink(index);
@@ -102,7 +102,8 @@ export default function GiftPageScreen({ rawIndex }: { rawIndex: string | undefi
           <Text className="text-[15px] font-semibold text-white">Log in</Text>
         </Pressable>
       </View>
-      <Animated.View entering={FadeIn.duration(300)} className="flex-1">
+      {/* Not a class: an animated view drops them on web. */}
+      <Animated.View entering={FadeIn.duration(300)} style={{ flex: 1 }}>
         <ScrollView
           className="flex-1"
           showsVerticalScrollIndicator={false}

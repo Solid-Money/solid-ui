@@ -79,7 +79,7 @@ export function GiftOpening({
 }: GiftOpeningProps) {
   // Kept: a gift whose sender's app reports its design late must not change boxes as it opens.
   const [theme] = useState(() => giftTheme(gift.theme));
-  const { headerTop, frameTop, bottom, scale } = useGiftFrame();
+  const { headerTop, frameTop, bottom, scale } = useGiftFrame({ isCentred: true });
   const reduceMotion = useReducedMotion();
   const [phase, setPhase] = useState<'tap' | 'opening' | 'opened'>('tap');
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -268,15 +268,41 @@ export function GiftOpening({
       background={
         <>
           <Animated.View style={[StyleSheet.absoluteFill, tapLights]}>
-            <GiftGlow source={giftArt('tap-glow.svg')} size={600} x={-90} y={170} breathe />
+            <GiftGlow
+              isCentred
+              source={giftArt('tap-glow.svg')}
+              size={600}
+              x={-90}
+              y={170}
+              breathe
+            />
           </Animated.View>
           <Animated.View style={[StyleSheet.absoluteFill, openingLights]}>
-            <GiftGlow source={giftArt('opening-glow-outer.svg')} size={700} x={-140} y={130} />
-            <GiftGlow source={giftArt('opening-glow-inner.svg')} size={440} x={-10} y={250} />
+            <GiftGlow
+              isCentred
+              source={giftArt('opening-glow-outer.svg')}
+              size={700}
+              x={-140}
+              y={130}
+            />
+            <GiftGlow
+              isCentred
+              source={giftArt('opening-glow-inner.svg')}
+              size={440}
+              x={-10}
+              y={250}
+            />
           </Animated.View>
           <Animated.View style={[StyleSheet.absoluteFill, openedLights]}>
-            <GiftGlow source={giftArt('opened-glow-outer.svg')} size={700} x={-140} y={200} />
             <GiftGlow
+              isCentred
+              source={giftArt('opened-glow-outer.svg')}
+              size={700}
+              x={-140}
+              y={200}
+            />
+            <GiftGlow
+              isCentred
               source={giftArt('opened-glow-inner.svg')}
               size={480}
               x={-30}
@@ -401,8 +427,8 @@ export function GiftOpening({
           </Animated.View>
           <Animated.View
             entering={(reduceMotion ? FadeIn : FadeInDown).delay(350).duration(DISSOLVE)}
-            className="absolute inset-x-0 bottom-0 gap-[14px] px-4"
-            style={{ paddingBottom: bottom }}
+            // Not classes: an animated view drops them on web.
+            style={[styles.footer, { paddingBottom: bottom }]}
           >
             <GiftButton
               label={`Add ${amount} to my wallet`}
@@ -439,5 +465,13 @@ const styles = StyleSheet.create({
     width: 200,
   } as ViewStyle,
   tapArea: { height: 440, left: 30, position: 'absolute', top: 250, width: 360 },
+  footer: {
+    bottom: 0,
+    gap: 14,
+    left: 0,
+    paddingHorizontal: 16,
+    position: 'absolute',
+    right: 0,
+  },
   over: { alignItems: 'center', left: 16, position: 'absolute', right: 16 },
 });

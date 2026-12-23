@@ -527,14 +527,21 @@ function Ready({
   message: string;
   bonusLine: string | null;
 }) {
-  const { headerTop, bottom, scale } = useGiftFrame();
+  const { headerTop, bottom, scale } = useGiftFrame({ isCentred: true });
   const { share, copy, isCopied } = useShareGift();
   const theme = giftTheme(themeId);
   return (
     <GiftScreen
       background={
         <>
-          <GiftGlow source={giftArt('ready-glow.svg')} size={460} x={-20} y={60} breathe />
+          <GiftGlow
+            isCentred
+            source={giftArt('ready-glow.svg')}
+            size={460}
+            x={-20}
+            y={60}
+            breathe
+          />
           <Snowfall scene="ready" />
         </>
       }
