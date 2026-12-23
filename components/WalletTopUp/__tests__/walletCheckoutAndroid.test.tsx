@@ -209,6 +209,39 @@ it('says it cannot load on a binary without the SDK, and shows no button', () =>
   expect(root.root.findAllByType('Button')).toHaveLength(0);
 });
 
+it('holds the re-price while the tab is open, and re-prices once it is back', async () => {
+  jest.useFakeTimers();
+  try {
+    let close: (result: unknown) => void = () => undefined;
+    mockOpenAuthSession.mockReturnValue(
+      new Promise(resolve => {
+        close = resolve;
+      }),
+    );
+    render({ ...CHECKOUT, quote: { ...CHECKOUT.quote, expiresAtMs: Date.now() + 1_000 } });
+    await act(async () => {
+      root.root.findByType('Button').props.onPress();
+    });
+
+    // The quote runs out with the tab still open: the page is counting it down.
+    act(() => {
+      jest.advanceTimersByTime(5_000);
+    });
+    expect(handlers.onEstimationExpired).not.toHaveBeenCalled();
+
+    await act(async () => {
+      close({ type: 'dismiss' });
+    });
+    act(() => {
+      jest.advanceTimersByTime(0);
+    });
+    expect(handlers.onLaunchReturned).toHaveBeenCalledWith({ via: 'closed' });
+    expect(handlers.onEstimationExpired).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('re-prices a quote that runs out while the tab is closed', () => {
   jest.useFakeTimers();
   try {

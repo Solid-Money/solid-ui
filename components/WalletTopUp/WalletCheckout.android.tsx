@@ -92,8 +92,9 @@ export const WalletCheckout = ({ sdk, checkout, handlers }: WalletCheckoutProps)
   }, [isLoadable]);
 
   // The quote runs out while it is on screen: re-price, as the checkout view did.
-  // Not while the tab is open — the page counts down its own copy, and a new
-  // quote here would stop us watching the one being paid.
+  // Not while the tab is open — the page counts down its own copy, and the quote
+  // being paid stays the one on screen until the tab is back. Then the review
+  // hears from that payment before it shows a new checkout.
   const { expiresAtMs } = checkout.quote;
   useEffect(() => {
     if (isOpen || !expiresAtMs) return;
