@@ -118,6 +118,12 @@ type Path = {
   AI_API: Href;
   AI_API_KEY: Href;
   AI_API_SETUP: Href;
+  /** The public Solid Business pre-order page, for links from the website. */
+  BUSINESS: Href;
+  /** The signed-in pre-order: the offer, or the user's pre-order once paid. */
+  BUSINESS_PREORDER: Href;
+  BUSINESS_PREORDER_PAY: Href;
+  BUSINESS_PREORDER_COMPANY: Href;
   /** The cashback asset picker (T-505), for users the server gives it to. */
   CASHBACK_ASSET: Href;
   /** Your rewards (T-506): what is ready to claim, per asset, and what is pending. */
@@ -216,6 +222,11 @@ export const path: Path = {
   // The new key, shown once. Never carries the key itself — see useAiApiRevealStore.
   AI_API_KEY: '/rewards/ai-api-key' as Href,
   AI_API_SETUP: '/rewards/ai-api-setup' as Href,
+  // Note: Type assertion needed because Expo Router types are regenerated at dev server start
+  BUSINESS: '/business' as Href,
+  BUSINESS_PREORDER: '/business-preorder' as Href,
+  BUSINESS_PREORDER_PAY: '/business-preorder/pay' as Href,
+  BUSINESS_PREORDER_COMPANY: '/business-preorder/company' as Href,
   // The cashback asset picker (T-505), for users the server gives it to.
   CASHBACK_ASSET: '/rewards/cashback-asset' as Href,
   CASHBACK_REWARDS: '/rewards/cashback-rewards' as Href,

@@ -196,6 +196,15 @@ export const TRACKING_EVENTS = {
   ONBOARDING_FEE_PAID: 'onboarding_fee_paid',
   ONBOARDING_FEE_DISMISSED: 'onboarding_fee_dismissed',
 
+  // Solid Business pre-order
+  BUSINESS_PREORDER_VIEWED: 'business_preorder_viewed',
+  BUSINESS_PREORDER_STARTED: 'business_preorder_started',
+  BUSINESS_PREORDER_PAY_PRESSED: 'business_preorder_pay_pressed',
+  BUSINESS_PREORDER_PAID: 'business_preorder_paid',
+  BUSINESS_PREORDER_PAY_FAILED: 'business_preorder_pay_failed',
+  BUSINESS_PREORDER_DETAILS_SUBMITTED: 'business_preorder_details_submitted',
+  BUSINESS_PREORDER_ENTRY_PRESSED: 'business_preorder_entry_pressed',
+
   // Deposit Method: Buy Crypto (Onramper widget) — upstream KYC. _VIEWED when
   // the consent step is shown, _ACCEPTED/_DECLINED on the user's answer, and
   // _RESULT with `shared` once the session says whether the share went through.

@@ -94,10 +94,20 @@ export interface OnboardingFeePayment {
   satisfied: boolean;
   /** Which asset would be spent, and how much of it. */
   payment: FeePayment | undefined;
+  /** Every asset the user could pay with, in preference order. */
+  assets: FeePaymentAsset[];
   /** Everything the user could pay with, for the "available" line. */
   availableUsd: number;
-  /** True when the quote is known and nothing covers it. */
+  /**
+   * True when the quote is known and nothing covers it. False while a payment
+   * is waiting to be confirmed: that payment is usually what spent the balance.
+   */
   insufficientFunds: boolean;
+  /**
+   * A payment was sent but not yet credited. `pay` confirms it instead of
+   * paying again, so it must stay available even with no balance left.
+   */
+  pendingConfirmation: boolean;
   isLoading: boolean;
   phase: FeePaymentPhase;
   error: string | null;
@@ -118,6 +128,11 @@ export interface OnboardingFeePayment {
 export const useOnboardingFeePayment = (
   product: OnboardingFeeProduct,
   enabled = true,
+  /**
+   * Pay with this asset rather than the first that covers the fee, when the
+   * screen lets the user choose. Ignored when it does not cover the fee.
+   */
+  preferredToken?: Address,
 ): OnboardingFeePayment => {
   const { user, safeAA } = useUser();
   const safeAddress = user?.safeAddress as Address | undefined;
@@ -206,10 +221,13 @@ export const useOnboardingFeePayment = (
     [assets],
   );
 
-  const payment = useMemo(
-    () => (quote ? selectFeePayment(quote.feeUsd, assets) : undefined),
-    [assets, quote],
-  );
+  const payment = useMemo(() => {
+    if (!quote) return undefined;
+    const preferred = preferredToken
+      ? assets.filter(asset => asset.tokenAddress === preferredToken)
+      : [];
+    return selectFeePayment(quote.feeUsd, preferred) ?? selectFeePayment(quote.feeUsd, assets);
+  }, [assets, preferredToken, quote]);
 
   const isLoading =
     isLoadingQuote || (canRead && owes && (isLoadingSoUsd || isLoadingUsdc || isLoadingRate));
@@ -222,7 +240,7 @@ export const useOnboardingFeePayment = (
    * re-confirms this payment instead of making another one.
    */
   const settle = useCallback(
-    async (attempt: PendingPayment): Promise<boolean> => {
+    async (account: string, attempt: PendingPayment): Promise<boolean> => {
       setPhase('confirming');
       try {
         const confirmed = await confirm({
@@ -237,7 +255,7 @@ export const useOnboardingFeePayment = (
           return false;
         }
 
-        clearPendingPayment(product);
+        clearPendingPayment(account, product);
         setPhase('paid');
         return true;
       } catch (caught) {
@@ -248,7 +266,7 @@ export const useOnboardingFeePayment = (
         // record is dropped and the user can choose to pay again. Deliberately
         // their choice: we do not spend their money a second time on their
         // behalf after telling them the first one failed.
-        if (!retryable) clearPendingPayment(product);
+        if (!retryable) clearPendingPayment(account, product);
 
         setPhase('idle');
         setError(message);
@@ -281,9 +299,9 @@ export const useOnboardingFeePayment = (
     // of a user with a pending payment is usually no longer enough to cover it.
     // Asking "can you afford this?" first would answer "add funds" to someone
     // who has already paid.
-    const pending = getPendingPayment(product);
+    const pending = getPendingPayment(safeAddress, product);
     if (pending) {
-      return await settle(pending);
+      return await settle(safeAddress, pending);
     }
 
     const transfer =
@@ -338,9 +356,9 @@ export const useOnboardingFeePayment = (
       // Recorded BEFORE the confirmation is attempted, so a failure anywhere
       // below leaves a record of money that has already moved.
       const attempt: PendingPayment = { transactionHash, chainId: FEE_CHAIN.id };
-      setPendingPayment(product, attempt);
+      setPendingPayment(safeAddress, product, attempt);
 
-      return await settle(attempt);
+      return await settle(safeAddress, attempt);
     } catch (caught) {
       setPhase('idle');
       setError(await describePaymentError(caught));
@@ -348,12 +366,19 @@ export const useOnboardingFeePayment = (
     }
   }, [payment, product, quote, safeAA, safeAddress, settle, user]);
 
+  // Read on every render: it changes only inside `pay`, which also sets state.
+  // Scoped to this account's Safe, so after an account switch the next account
+  // is never offered — or sent to confirm — a payment it did not make.
+  const pendingConfirmation = Boolean(safeAddress && getPendingPayment(safeAddress, product));
+
   return {
     feeUsd: quote?.feeUsd,
     satisfied: Boolean(quote?.satisfied),
     payment,
+    assets,
     availableUsd,
-    insufficientFunds: Boolean(quote) && owes && !payment && !isLoading,
+    insufficientFunds: Boolean(quote) && owes && !payment && !isLoading && !pendingConfirmation,
+    pendingConfirmation,
     isLoading,
     phase,
     error,

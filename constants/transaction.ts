@@ -196,6 +196,15 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> = 
     sign: TransactionDirection.OUT,
     category: TransactionCategory.AI_API,
   },
+  // A setup fee or a Solid Business pre-order, and its refund.
+  [TransactionType.FEE_PAYMENT]: {
+    sign: TransactionDirection.OUT,
+    category: TransactionCategory.FEE,
+  },
+  [TransactionType.FEE_REFUND]: {
+    sign: TransactionDirection.IN,
+    category: TransactionCategory.FEE,
+  },
 };
 
 /**

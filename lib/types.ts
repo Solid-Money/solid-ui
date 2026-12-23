@@ -2155,6 +2155,15 @@ export enum TransactionType {
    */
   AI_API_CHARGE = 'ai_api_charge',
   /**
+   * A one-time fee paid from the Wallet: the card setup fee, the bank account
+   * setup fee, or a Solid Business pre-order. Written by the server once the
+   * payment is credited. Not SEND: Solid's treasury is not a recipient to
+   * offer among recent contacts.
+   */
+  FEE_PAYMENT = 'fee_payment',
+  /** A fee paid back, e.g. a refunded Solid Business pre-order. Incoming money. */
+  FEE_REFUND = 'fee_refund',
+  /**
    * Cash-out to a bank account or mobile wallet: the USDC sent from the Safe to
    * a TransFi deposit address. Not SEND — a deposit address is not a contact,
    * and under SEND it would be offered as a recent recipient.
@@ -2199,6 +2208,7 @@ export enum TransactionCategory {
   RECEIVE = 'Receive',
   AI_API = 'AI API',
   SCAN_TO_PAY = 'Scan to pay',
+  FEE = 'One-time fee',
 }
 
 export enum TransactionStatus {
@@ -3364,6 +3374,8 @@ export interface ProductFeeRates {
 export enum OnboardingFeeProduct {
   RAIN_CARD = 'rain_card',
   RAIN_VIRTUAL_ACCOUNT = 'rain_virtual_account',
+  /** The Solid Business pre-order: a purchase, not a gate, priced on its own. */
+  BUSINESS_PREORDER = 'business_preorder',
 }
 
 /** What this user owes to open a Rain product, and whether they have paid. */

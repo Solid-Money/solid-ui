@@ -315,6 +315,13 @@ export default function ProtectedLayout() {
           />
           <Stack.Screen name="all-assets" options={{ headerShown: false }} />
           <Stack.Screen
+            name="business-preorder"
+            options={{
+              headerShown: false,
+              animation: 'slide_from_right',
+            }}
+          />
+          <Stack.Screen
             name="deposit"
             options={{
               headerShown: false,
