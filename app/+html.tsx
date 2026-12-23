@@ -7,7 +7,7 @@ import { ScrollViewStyleReset } from 'expo-router/html';
  * and cannot import from files with React Native dependencies.
  */
 const SEO = {
-  OG_IMAGE_URL: 'https://app.solid.xyz/assets/images/solid-open-graph.png',
+  OG_IMAGE_URL: 'https://app.solid.xyz/assets/images/solid-open-graph-v2.jpg',
   SITE_URL: 'https://app.solid.xyz',
   SITE_NAME: 'Solid',
   TITLE: 'Solid - The Savings Super-App',

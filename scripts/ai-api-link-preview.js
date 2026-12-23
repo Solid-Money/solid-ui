@@ -9,7 +9,7 @@ function applyAiPreview(html) {
     title: 'Solid AI API | One key for Claude, GPT and Gemini',
     description:
       'Compare AI model prices, get your API key and connect Claude Code, Codex or your own agent. Pay as you go from your Solid Wallet.',
-    image: 'https://app.solid.xyz/assets/images/solid-open-graph.png',
+    image: 'https://app.solid.xyz/assets/images/solid-open-graph-v2.jpg',
   })
     .replace(/<link rel="canonical" href="[^"]*"\s*\/?>/, `<link rel="canonical" href="${url}"/>`)
     .replace(
