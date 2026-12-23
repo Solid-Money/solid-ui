@@ -52,7 +52,9 @@ export function GiftAdded({ gift, result }: { gift: PublicGift; result: GiftClai
             source={giftArt('added-glow.svg')}
             size={LIGHT_SIZE}
             x={-20}
-            top={contentTop + LIGHT_CENTRE - LIGHT_SIZE / 2}
+            y={-60}
+            // In the middle of a wide window it follows the tick, not the frame.
+            top={isWide ? contentTop + LIGHT_CENTRE - LIGHT_SIZE / 2 : undefined}
             breathe
           />
           <ScrollView

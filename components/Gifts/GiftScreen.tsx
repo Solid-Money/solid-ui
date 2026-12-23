@@ -66,7 +66,7 @@ export function GiftGlow({
   source,
   size,
   x,
-  y = 0,
+  y,
   top,
   isCentred,
   breathe = false,
@@ -74,7 +74,7 @@ export function GiftGlow({
   source: ImageSource;
   size: number;
   x: number;
-  y?: number;
+  y: number;
   /** Where it goes instead of `y`, for a light that belongs to what it's laid out beside. */
   top?: number;
   /** As the screen it lights asked of `useGiftFrame`. */
