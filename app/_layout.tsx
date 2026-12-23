@@ -45,6 +45,7 @@ import LazyWhatsNewModal from '@/components/LazyWhatsNewModal';
 import OtaUpdateGate from '@/components/OtaUpdateGate';
 import AppOpenStoreReviewTrigger from '@/components/StoreReview/AppOpenStoreReviewTrigger';
 import CashbackStoreReviewTrigger from '@/components/StoreReview/CashbackStoreReviewTrigger';
+import StoreUpdateGate from '@/components/StoreUpdateGate';
 import ThirdwebConnectionBridge from '@/components/ThirdwebConnectionBridge';
 import { AppToast } from '@/components/Toast';
 import { TurnkeyProvider } from '@/components/TurnkeyProvider';
@@ -583,6 +584,8 @@ function RootLayout() {
                       )}
                     </BottomSheetModalProvider>
                     {Platform.OS !== 'web' && <OtaUpdateGate />}
+                    {/* Above the OTA gate: a build below the minimum version can only be fixed from the store. */}
+                    {Platform.OS !== 'web' && <StoreUpdateGate />}
                     {Platform.OS !== 'web' && <DeviceCheckHost />}
                   </GestureHandlerRootView>
                 </Intercom>
