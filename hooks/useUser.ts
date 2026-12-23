@@ -7,7 +7,7 @@ import { StamperType, useTurnkey } from '@turnkey/react-native-wallet-kit';
 import { createAccount } from '@turnkey/viem';
 import { createSmartAccountClient, SmartAccountClient } from 'permissionless';
 import { toSafeSmartAccount } from 'permissionless/accounts';
-import { Chain, hashTypedData, Hex, http } from 'viem';
+import { Chain, hashTypedData, Hex } from 'viem';
 import { entryPoint07Address } from 'viem/account-abstraction';
 import { mainnet } from 'viem/chains';
 import { useShallow } from 'zustand/react/shallow';
@@ -24,11 +24,7 @@ import {
   updateUserCredentialId,
 } from '@/lib/api';
 import { getAttributionChannel } from '@/lib/attribution';
-import {
-  EXPO_PUBLIC_PIMLICO_SPONSORSHIP_POLICY_ID,
-  EXPO_PUBLIC_TURNKEY_ORGANIZATION_ID,
-  USER,
-} from '@/lib/config';
+import { EXPO_PUBLIC_TURNKEY_ORGANIZATION_ID } from '@/lib/config';
 import { showAccountSuspendedToast } from '@/lib/errors/accountSuspendedToast';
 import { useIntercom } from '@/lib/intercom';
 import {
@@ -37,7 +33,7 @@ import {
   PasskeySignatureBatch,
   serializeTurnkeySignature,
 } from '@/lib/passkeySignatureBatch';
-import { pimlicoClient } from '@/lib/pimlico';
+import { pimlicoClient, pimlicoTransport } from '@/lib/pimlico';
 import { Status, User } from '@/lib/types';
 import {
   getNonce,
@@ -220,10 +216,8 @@ const useUser = (): UseUserReturn => {
       return createSmartAccountClient({
         account: safeAccount,
         chain: chain,
+        // No paymaster context: the backend's proxy sets the sponsorship policy.
         paymaster: bundlerClient,
-        paymasterContext: EXPO_PUBLIC_PIMLICO_SPONSORSHIP_POLICY_ID
-          ? { sponsorshipPolicyId: EXPO_PUBLIC_PIMLICO_SPONSORSHIP_POLICY_ID }
-          : undefined,
         userOperation: {
           estimateFeesPerGas: async () => {
             try {
@@ -245,7 +239,7 @@ const useUser = (): UseUserReturn => {
             }
           },
         },
-        bundlerTransport: http(USER.pimlicoUrl(chain.id)),
+        bundlerTransport: pimlicoTransport(chain.id),
       });
     },
     [createHttpClient, user?.userId, user?.safeAddress],

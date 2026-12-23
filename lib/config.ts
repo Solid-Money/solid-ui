@@ -1,5 +1,4 @@
 import { Address } from 'viem';
-import { mainnet } from 'viem/chains';
 
 import { supportApiUrlFor } from '@/lib/support/supportApiUrl';
 import { parseRetiredCashModulesV2 } from '@/lib/utils/safeModules';
@@ -18,10 +17,6 @@ export const EXPO_PUBLIC_CARD_ISSUER = process.env.EXPO_PUBLIC_CARD_ISSUER as
  * Alchemy key ships in the app.
  */
 export const EXPO_PUBLIC_ALCHEMY_API_KEY = process.env.EXPO_PUBLIC_ALCHEMY_API_KEY ?? '';
-export const EXPO_PUBLIC_PIMLICO_API_KEY = process.env.EXPO_PUBLIC_PIMLICO_API_KEY ?? '';
-// Pimlico sponsorship policy attached to every userop. Empty means no policy is sent.
-export const EXPO_PUBLIC_PIMLICO_SPONSORSHIP_POLICY_ID =
-  process.env.EXPO_PUBLIC_PIMLICO_SPONSORSHIP_POLICY_ID ?? '';
 export const EXPO_PUBLIC_FLASH_API_BASE_URL = process.env.EXPO_PUBLIC_FLASH_API_BASE_URL ?? '';
 /**
  * flash-support-service (the in-house support chat), e.g.
@@ -522,8 +517,6 @@ export const isSoFuseBaseConfigured =
 export const USER = {
   storageKey: 'flash_user',
   passkeyStorageKey: 'flash_passkey_list',
-  pimlicoUrl: (chainId: number = mainnet.id) =>
-    `https://api.pimlico.io/v2/${chainId}/rpc?apikey=${EXPO_PUBLIC_PIMLICO_API_KEY}`,
   depositStorageKey: 'flash_deposit',
   sendStorageKey: 'flash_send',
   withdrawStorageKey: 'flash_withdraw',

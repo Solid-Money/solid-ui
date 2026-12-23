@@ -1,13 +1,12 @@
 import * as Sentry from '@sentry/react-native';
 import { createSmartAccountClient, SmartAccountClient } from 'permissionless';
 import { getAccountNonce } from 'permissionless/actions';
-import { Chain, http } from 'viem';
+import { Chain } from 'viem';
 import { entryPoint07Address } from 'viem/account-abstraction';
 
-import { USER } from '@/lib/config';
 import { isSponsorshipLimitError } from '@/lib/errors/classify';
 import { UserCopyError } from '@/lib/errors/UserCopyError';
-import { pimlicoClient } from '@/lib/pimlico';
+import { pimlicoClient, pimlicoTransport } from '@/lib/pimlico';
 import { formatNativeAmount, userOperationPrefund } from '@/lib/utils/userOperation';
 import { publicClient } from '@/lib/wagmi';
 import { askToPayNetworkFee } from '@/store/useNetworkFeeStore';
@@ -64,7 +63,7 @@ export const sendUserOperationPayingGasIfRefused = async (
   const unsponsored = createSmartAccountClient({
     account,
     chain,
-    bundlerTransport: http(USER.pimlicoUrl(chain.id)),
+    bundlerTransport: pimlicoTransport(chain.id),
     userOperation: {
       estimateFeesPerGas: async () => (await bundler.getUserOperationGasPrice()).fast,
     },
