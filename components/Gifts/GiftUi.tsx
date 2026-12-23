@@ -4,6 +4,7 @@ import { Image, type ImageSource } from 'expo-image';
 
 import { giftArt } from '@/components/Gifts/giftThemes';
 import { Text } from '@/components/ui/text';
+import { getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
 
 /** The gift screens' own icons, drawn at the size they were exported in. */
@@ -97,6 +98,11 @@ export function GiftButton({
   );
 }
 
+/** A picked chip is white: its text says so in the style itself, where no class can win over it. */
+export const chipTextColor = (isSelected: boolean) => ({
+  color: isSelected ? '#000000' : '#FFFFFF',
+});
+
 const CHIP = {
   green: { box: 'bg-[#94F27F26]', text: 'text-[#94F27F]' },
   yellow: { box: 'bg-[#FFD15126]', text: 'text-[#FFD151]' },
@@ -113,45 +119,39 @@ export function GiftChip({ label, tone }: { label: string; tone: keyof typeof CH
   );
 }
 
-/** The token logos the design draws: USDC, and soUSD with its yield badge. */
+const TOKEN_ICONS: Record<string, ImageSource> = {
+  USDC: giftArt('token-usdc.svg'),
+  soUSD: getAsset('images/sousd-4x.png'),
+  EURC: getAsset('images/eurc.png'),
+  soEUR: getAsset('images/soeur-4x.png'),
+};
+
 export function GiftTokenIcon({ symbol, size = 36 }: { symbol: string; size?: number }) {
-  const scale = size / 36;
-  if (symbol === 'USDC') {
-    return (
-      <Image
-        source={giftArt('token-usdc.svg')}
-        alt=""
-        contentFit="fill"
-        style={{ width: size, height: size }}
-      />
-    );
-  }
   return (
-    <View style={{ width: size, height: size }}>
-      <View
-        className="items-center justify-center rounded-full bg-[#2F2F2F]"
-        style={{ width: size, height: size }}
-      >
-        <Image
-          source={giftArt('sousd-glyph.svg')}
-          alt=""
-          contentFit="fill"
-          style={{ width: 10.6927 * scale, height: 21.1105 * scale }}
-        />
-      </View>
-      <Image
-        source={giftArt('sousd-badge.svg')}
-        alt=""
-        contentFit="fill"
-        style={{
-          position: 'absolute',
-          right: 0,
-          bottom: 0,
-          width: 15.75 * scale,
-          height: 15.75 * scale,
-        }}
-      />
-    </View>
+    <Image
+      source={TOKEN_ICONS[symbol]}
+      alt=""
+      contentFit="contain"
+      style={{ width: size, height: size }}
+    />
+  );
+}
+
+/** A line about the bonus, with what it pays picked out in green. */
+export function BonusText({ text, className }: { text: string; className?: string }) {
+  return (
+    <Text className={className}>
+      {text.split(/(\$\d+(?:[.,]\d+)*(?: in FUSE)?)/).map((part, index) =>
+        // Every other part is a captured amount.
+        index % 2 ? (
+          <Text key={index} className="text-[#94F27F]">
+            {part}
+          </Text>
+        ) : (
+          part
+        ),
+      )}
+    </Text>
   );
 }
 

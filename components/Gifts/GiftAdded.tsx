@@ -3,12 +3,12 @@ import Animated, { FadeIn, FadeInDown, useReducedMotion, ZoomIn } from 'react-na
 import { router } from 'expo-router';
 
 import { GiftGlow, GiftScreen, useGiftFrame } from '@/components/Gifts/GiftScreen';
-import { giftArt, openableTheme } from '@/components/Gifts/giftThemes';
+import { giftArt } from '@/components/Gifts/giftThemes';
 import { GiftButton, GiftChip, GiftIcon } from '@/components/Gifts/GiftUi';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { useGiftConfig } from '@/hooks/useGifts';
-import { daysLeft, formatGiftUsd, formatGiftUsdShort } from '@/lib/gifts/format';
+import { daysLeft, formatGiftMoneyShort, formatGiftValue } from '@/lib/gifts/format';
 import { cn } from '@/lib/utils';
 
 import type { GiftClaimResult, PublicGift } from '@/lib/gifts/types';
@@ -18,10 +18,10 @@ export function GiftAdded({ gift, result }: { gift: PublicGift; result: GiftClai
   const { headerTop, bottom } = useGiftFrame();
   const reduceMotion = useReducedMotion();
   const { data: config } = useGiftConfig();
-  const amount = formatGiftUsd(gift.amountUsd);
+  const amount = formatGiftValue(gift);
   // Only a bonus this very gift earned: an older one isn't what's being shown.
   const bonus = result?.bonus && !result.bonusRefusal ? result.bonus : null;
-  const bonusLabel = bonus && formatGiftUsdShort(bonus.bonusUsd);
+  const bonusLabel = bonus && formatGiftMoneyShort(bonus.bonusUsd);
   const left = bonus ? daysLeft(bonus.expiresAt) : 0;
   const isShared =
     config?.bonus.paidTo === 'both' && config.bonus.senderBonusUsd === bonus?.bonusUsd;
@@ -68,10 +68,7 @@ export function GiftAdded({ gift, result }: { gift: PublicGift; result: GiftClai
         </Text>
         <Text className="mt-1 text-[45px] font-semibold leading-[54px] text-white">{amount}</Text>
         <View className="mt-3 self-center">
-          <GiftChip
-            label={`${gift.symbol} · ${openableTheme(gift.theme).name} gift`}
-            tone="neutral"
-          />
+          <GiftChip label={`${gift.symbol} · Christmas gift`} tone="neutral" />
         </View>
 
         {bonus && (

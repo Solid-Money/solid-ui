@@ -12,7 +12,7 @@ import { useUserStore } from '@/store/useUserStore';
 
 export type GiftUnavailableReason = 'opened' | 'taken_back' | 'not_found' | 'offline';
 
-const EMPTY_BOX = { source: giftArt('gift-empty.png'), width: 219, height: 191 };
+const EMPTY_BOX = { source: giftArt('gift-empty.webp'), width: 219, height: 191 };
 
 const SCREENS = {
   opened: {
@@ -23,7 +23,7 @@ const SCREENS = {
   taken_back: {
     title: 'This gift was taken back',
     body: 'The person who sent it changed their mind before it was opened, so the money went back to them.',
-    art: { source: giftArt('gift-plain.png'), width: 190, height: 210, opacity: 0.75 },
+    art: { source: giftArt('gift-plain.webp'), width: 190, height: 210, opacity: 0.75 },
   },
   not_found: {
     title: 'We can’t find this gift',

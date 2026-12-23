@@ -29,10 +29,10 @@ import {
   Snowfall,
   useGiftFrame,
 } from '@/components/Gifts/GiftScreen';
-import { giftArt, openableTheme } from '@/components/Gifts/giftThemes';
+import { giftArt, giftTheme } from '@/components/Gifts/giftThemes';
 import { GiftButton, GiftChip, GiftIcon, GiftIconButton } from '@/components/Gifts/GiftUi';
 import { Text } from '@/components/ui/text';
-import { formatGiftUsd } from '@/lib/gifts/format';
+import { formatGiftValue } from '@/lib/gifts/format';
 
 import type { PublicGift } from '@/lib/gifts/types';
 
@@ -54,7 +54,7 @@ const LID = { left: 72.5 - 89, top: 457.4 - 83.5, width: 178, height: 167 };
 const CARD_WIDTH = 356.04;
 const CARD = { left: 212.8 - CARD_WIDTH / 2, top: 309.7 - 195.04 / 2 };
 /** Where the lid sits on the ajar box, relative to where it lands: measured off the two drawings. */
-const LID_START = { x: 133.5, y: -62, scale: 1.32, rotate: 10 };
+const LID_START = { x: 152.7, y: -53, scale: 1.52, rotate: 4 };
 
 const DEG = 'deg';
 
@@ -77,7 +77,8 @@ export function GiftOpening({
   onCollect,
   onClose,
 }: GiftOpeningProps) {
-  const theme = openableTheme(gift.theme);
+  // Kept: a gift whose sender's app reports its design late must not change boxes as it opens.
+  const [theme] = useState(() => giftTheme(gift.theme));
   const { headerTop, frameTop, bottom, scale } = useGiftFrame();
   const reduceMotion = useReducedMotion();
   const [phase, setPhase] = useState<'tap' | 'opening' | 'opened'>('tap');
@@ -260,7 +261,7 @@ export function GiftOpening({
     transform: [{ scale: interpolate(burst.value, [0, 1], [0.3, 1]) }],
   }));
 
-  const amount = formatGiftUsd(gift.amountUsd);
+  const amount = formatGiftValue(gift);
 
   return (
     <GiftScreen
