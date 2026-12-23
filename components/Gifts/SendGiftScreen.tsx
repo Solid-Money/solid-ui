@@ -18,7 +18,7 @@ import {
   Snowfall,
   useGiftFrame,
 } from '@/components/Gifts/GiftScreen';
-import { giftArt, SENDABLE_THEMES } from '@/components/Gifts/giftThemes';
+import { GIFT_THEMES, giftArt, giftTheme } from '@/components/Gifts/giftThemes';
 import { type GiftBalance, GiftTokenPicker } from '@/components/Gifts/GiftTokenPicker';
 import {
   BonusText,
@@ -139,7 +139,7 @@ export default function SendGiftScreen() {
     if (!token || (!config?.enabled && !isSubmitting)) return <Redirect href={path.HOME} />;
   }
 
-  const theme = SENDABLE_THEMES[draft.themeIndex];
+  const theme = GIFT_THEMES[draft.themeIndex];
   const amount = Number(draft.amount) || 0;
   const message = draft.message.trim();
 
@@ -238,7 +238,7 @@ function Compose({
 }) {
   const { headerTop, bottom } = useGiftFrame();
   const amountInput = useRef<TextInput>(null);
-  const theme = SENDABLE_THEMES[draft.themeIndex];
+  const theme = GIFT_THEMES[draft.themeIndex];
   const amount = Number(draft.amount) || 0;
   const selected = balances.find(item => item.token.symbol === draft.symbol) ?? balances[0];
   const { currency } = selected.token;
@@ -278,7 +278,7 @@ function Compose({
         contentContainerStyle={{ paddingBottom: 24, paddingTop: 6 }}
       >
         <GiftPicker
-          themes={SENDABLE_THEMES}
+          themes={GIFT_THEMES}
           selected={draft.themeIndex}
           onSelect={themeIndex => onChange({ themeIndex })}
         />
@@ -529,7 +529,7 @@ function Ready({
 }) {
   const { headerTop, bottom, scale } = useGiftFrame();
   const { share, copy, isCopied } = useShareGift();
-  const theme = SENDABLE_THEMES.find(item => item.id === themeId) ?? SENDABLE_THEMES[0];
+  const theme = giftTheme(themeId);
   return (
     <GiftScreen
       background={

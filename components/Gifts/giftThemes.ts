@@ -4,83 +4,55 @@ import type { ImageSource } from 'expo-image';
 
 export type GiftThemeId = 'christmas' | 'snow' | 'solid' | 'plain';
 
-type GiftOpeningArt = {
-  /** The lid just lifted, light coming out. */
-  ajar: ImageSource;
-  /** The box with its lid off. */
-  open: ImageSource;
-  lid: ImageSource;
-};
-
 export type GiftTheme = {
   id: GiftThemeId;
   name: string;
   /** What it says once it's open. */
   greeting: string;
   box: ImageSource;
+  /**
+   * The box as it opens. Each drawing is the same size and outline in every
+   * design, which is what lets one set of positions animate them all.
+   */
+  opening: {
+    /** The lid just lifted, light coming out. */
+    ajar: ImageSource;
+    /** The box with its lid off. */
+    open: ImageSource;
+    lid: ImageSource;
+  };
   cardGlow: ImageSource;
   sendGlow: ImageSource;
-  /** Missing until the designer exports it: such a design isn't offered. */
-  opening?: GiftOpeningArt;
 };
 
 const art = (name: string) => getAsset(`images/gifts/${name}` as Parameters<typeof getAsset>[0]);
 
-/** In the order the picker shows them. One box throughout; the ribbon is the design. */
+const design = (id: GiftThemeId, name: string, greeting: string): GiftTheme => ({
+  id,
+  name,
+  greeting,
+  box: art(`gift-${id}.webp`),
+  opening: {
+    ajar: art(`gift-${id}-ajar.webp`),
+    open: art(`gift-${id}-open.webp`),
+    lid: art(`gift-${id}-lid.webp`),
+  },
+  cardGlow: art(`card-glow-${id}.svg`),
+  sendGlow: art(`send-glow-${id}.svg`),
+});
+
+/** One box throughout; the ribbon is the design. */
 const THEMES: Record<GiftThemeId, GiftTheme> = {
-  solid: {
-    id: 'solid',
-    name: 'Solid',
-    greeting: 'Merry Christmas!',
-    box: art('gift-solid.webp'),
-    cardGlow: art('card-glow-solid.svg'),
-    sendGlow: art('send-glow-solid.svg'),
-    opening: {
-      ajar: art('gift-solid-ajar.webp'),
-      open: art('gift-solid-open.webp'),
-      lid: art('gift-solid-lid.webp'),
-    },
-  },
-  snow: {
-    id: 'snow',
-    name: 'Snow',
-    greeting: 'Happy holidays!',
-    box: art('gift-snow.webp'),
-    cardGlow: art('card-glow-snow.svg'),
-    sendGlow: art('send-glow-snow.svg'),
-  },
-  christmas: {
-    id: 'christmas',
-    name: 'Christmas',
-    greeting: 'Merry Christmas!',
-    box: art('gift-christmas.webp'),
-    cardGlow: art('card-glow-christmas.svg'),
-    sendGlow: art('send-glow-christmas.svg'),
-  },
-  plain: {
-    id: 'plain',
-    name: 'Plain',
-    greeting: 'It’s all yours!',
-    box: art('gift-plain.webp'),
-    cardGlow: art('card-glow-plain.svg'),
-    sendGlow: art('send-glow-plain.svg'),
-  },
+  solid: design('solid', 'Solid', 'Merry Christmas!'),
+  snow: design('snow', 'Snow', 'Happy holidays!'),
+  christmas: design('christmas', 'Christmas', 'Merry Christmas!'),
+  plain: design('plain', 'Plain', 'It’s all yours!'),
 };
 
-/** The designs a sender can pick: those with art for every step of opening. */
-export const SENDABLE_THEMES: GiftTheme[] = Object.values(THEMES).filter(theme => theme.opening);
+/** The designs, in the order the picker shows them. */
+export const GIFT_THEMES: GiftTheme[] = Object.values(THEMES);
 
 export const giftTheme = (id: string): GiftTheme =>
   Object.prototype.hasOwnProperty.call(THEMES, id) ? THEMES[id as GiftThemeId] : THEMES.solid;
-
-/**
- * The design a gift is opened in. One without opening art (or a gift whose
- * sender's app hadn't said yet, which reads as plain) opens as Solid, so
- * the box doesn't change into another as it opens.
- */
-export const openableTheme = (id: string): GiftTheme & { opening: GiftOpeningArt } => {
-  const theme = giftTheme(id);
-  return (theme.opening ? theme : THEMES.solid) as GiftTheme & { opening: GiftOpeningArt };
-};
 
 export const giftArt = art;

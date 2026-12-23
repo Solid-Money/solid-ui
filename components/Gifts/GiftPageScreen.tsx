@@ -10,7 +10,7 @@ import {
   Snowfall,
   useGiftFrame,
 } from '@/components/Gifts/GiftScreen';
-import { giftArt, openableTheme } from '@/components/Gifts/giftThemes';
+import { giftArt, giftTheme } from '@/components/Gifts/giftThemes';
 import { BonusText, GiftButton, SolidLogo } from '@/components/Gifts/GiftUi';
 import { GiftUnavailable } from '@/components/Gifts/GiftUnavailable';
 import { Text } from '@/components/ui/text';
@@ -120,7 +120,7 @@ export default function GiftPageScreen({ rawIndex }: { rawIndex: string | undefi
           </Text>
           <View className="flex-1 items-center justify-center py-5">
             <FloatingGift
-              source={openableTheme(gift.theme).box}
+              source={giftTheme(gift.theme).box}
               width={261 * scale}
               height={290 * scale}
             />

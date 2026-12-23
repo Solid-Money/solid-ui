@@ -29,7 +29,7 @@ import {
   Snowfall,
   useGiftFrame,
 } from '@/components/Gifts/GiftScreen';
-import { giftArt, openableTheme } from '@/components/Gifts/giftThemes';
+import { giftArt, giftTheme } from '@/components/Gifts/giftThemes';
 import { GiftButton, GiftChip, GiftIcon, GiftIconButton } from '@/components/Gifts/GiftUi';
 import { Text } from '@/components/ui/text';
 import { formatGiftValue } from '@/lib/gifts/format';
@@ -77,7 +77,8 @@ export function GiftOpening({
   onCollect,
   onClose,
 }: GiftOpeningProps) {
-  const theme = openableTheme(gift.theme);
+  // Kept: a gift whose sender's app reports its design late must not change boxes as it opens.
+  const [theme] = useState(() => giftTheme(gift.theme));
   const { headerTop, frameTop, bottom, scale } = useGiftFrame();
   const reduceMotion = useReducedMotion();
   const [phase, setPhase] = useState<'tap' | 'opening' | 'opened'>('tap');

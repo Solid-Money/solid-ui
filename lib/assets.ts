@@ -991,6 +991,18 @@ export const ASSETS = {
     module: require('@/assets/images/gifts/dot-halo.webp'),
     hash: '4293f72b',
   },
+  'images/gifts/gift-christmas-ajar.webp': {
+    module: require('@/assets/images/gifts/gift-christmas-ajar.webp'),
+    hash: 'b285efec',
+  },
+  'images/gifts/gift-christmas-lid.webp': {
+    module: require('@/assets/images/gifts/gift-christmas-lid.webp'),
+    hash: '5eda6914',
+  },
+  'images/gifts/gift-christmas-open.webp': {
+    module: require('@/assets/images/gifts/gift-christmas-open.webp'),
+    hash: '11453371',
+  },
   'images/gifts/gift-christmas.webp': {
     module: require('@/assets/images/gifts/gift-christmas.webp'),
     hash: 'cd3aa0f6',
@@ -999,9 +1011,33 @@ export const ASSETS = {
     module: require('@/assets/images/gifts/gift-empty.webp'),
     hash: '7ab95fa3',
   },
+  'images/gifts/gift-plain-ajar.webp': {
+    module: require('@/assets/images/gifts/gift-plain-ajar.webp'),
+    hash: '8af35902',
+  },
+  'images/gifts/gift-plain-lid.webp': {
+    module: require('@/assets/images/gifts/gift-plain-lid.webp'),
+    hash: 'f925732c',
+  },
+  'images/gifts/gift-plain-open.webp': {
+    module: require('@/assets/images/gifts/gift-plain-open.webp'),
+    hash: '39dccb58',
+  },
   'images/gifts/gift-plain.webp': {
     module: require('@/assets/images/gifts/gift-plain.webp'),
     hash: 'cd30bfe0',
+  },
+  'images/gifts/gift-snow-ajar.webp': {
+    module: require('@/assets/images/gifts/gift-snow-ajar.webp'),
+    hash: 'f2538874',
+  },
+  'images/gifts/gift-snow-lid.webp': {
+    module: require('@/assets/images/gifts/gift-snow-lid.webp'),
+    hash: 'eb6e56e5',
+  },
+  'images/gifts/gift-snow-open.webp': {
+    module: require('@/assets/images/gifts/gift-snow-open.webp'),
+    hash: 'd8a4913a',
   },
   'images/gifts/gift-snow.webp': {
     module: require('@/assets/images/gifts/gift-snow.webp'),
