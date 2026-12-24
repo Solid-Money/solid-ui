@@ -14,7 +14,13 @@ const labelClassName = 'font-normal text-[16px] leading-5 text-white/70';
 const amountClassName = 'max-w-full text-center font-semibold text-[26px] leading-8 text-white';
 
 interface RewardsSummaryCardProps {
+  /** Everything earned from referrals so far. */
   referrals: number;
+  /**
+   * What the cashback sheet shows. The card's own figure is its lifetime
+   * cashback, the same label as the sheet's "Lifetime cashback" row, so the
+   * card and the sheet it opens can't disagree.
+   */
   cashbackDetails: CashbackDetailsData;
   onGetMoreCashback: () => void;
   onReferralsPress: () => void;
@@ -26,7 +32,8 @@ const RewardsSummaryCard = ({
   onGetMoreCashback,
   onReferralsPress,
 }: RewardsSummaryCardProps) => {
-  const cashbackAmount = cashbackDetails.monthlyCashbackLabel ?? '—';
+  // A lifetime figure, like the referrals total beside it.
+  const cashbackAmount = cashbackDetails.allTimeCashbackLabel;
   const referralAmount = referrals > 0 ? formatBalance(referrals) : undefined;
 
   return (
@@ -37,11 +44,17 @@ const RewardsSummaryCard = ({
           trigger={
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Cashback. ${cashbackAmount}`}
+              accessibilityLabel={`Lifetime cashback. ${cashbackAmount}`}
               className={columnClassName}
             >
-              <Text className={labelClassName} style={styles.regular}>
-                Cashback
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                className={labelClassName}
+                style={styles.regular}
+              >
+                Lifetime cashback
               </Text>
               <Text className={amountClassName} style={styles.semibold}>
                 {cashbackAmount}

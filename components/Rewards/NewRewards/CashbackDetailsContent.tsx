@@ -27,6 +27,8 @@ interface CashbackDetailsContentProps extends CashbackDetailsData {
 const CashbackBandsContent = ({
   bands,
   monthlyCashbackLabel,
+  allTimeCashbackLabel,
+  lifetimeCashbackIsPartial,
   purchaseLimit,
   onGetMoreCashback,
   onClose,
@@ -35,6 +37,8 @@ const CashbackBandsContent = ({
 }: {
   bands: CashbackBandsSummary;
   monthlyCashbackLabel?: string;
+  allTimeCashbackLabel: string;
+  lifetimeCashbackIsPartial?: boolean;
   purchaseLimit?: PurchaseLimitNotice;
   onGetMoreCashback: () => void;
   onClose?: () => void;
@@ -84,6 +88,31 @@ const CashbackBandsContent = ({
         </Text>
       </View>
       <CashbackBandsProgress bands={bands} />
+      {/* The rewards card's headline, so the sheet it opens shows it too. */}
+      <View className="gap-0.5 rounded-twice bg-[#2B2B2B] px-5 py-[18px]">
+        <View className="flex-row items-center justify-between gap-2">
+          <Text
+            className="flex-shrink text-white/70"
+            style={{ fontFamily: 'MonaSans_400Regular', fontSize: 16, lineHeight: 20 }}
+          >
+            Lifetime cashback
+          </Text>
+          <Text
+            className="max-w-[55%] text-right font-semibold text-white"
+            style={{
+              fontFamily: 'MonaSans_600SemiBold',
+              fontSize: 18,
+              lineHeight: 24,
+              fontWeight: 'normal',
+            }}
+          >
+            {allTimeCashbackLabel}
+          </Text>
+        </View>
+        {lifetimeCashbackIsPartial ? (
+          <Text className="text-xs text-white/50">Some recent cashback may not show here yet.</Text>
+        ) : null}
+      </View>
     </View>
 
     {purchaseLimit ? (
@@ -168,6 +197,7 @@ const CashbackDetailsContent = ({
   monthlyCapLabel,
   tierMonthlyCapLabel,
   allTimeCashbackLabel,
+  lifetimeCashbackIsPartial,
   bands,
   purchaseLimit,
   onGetMoreCashback,
@@ -179,6 +209,8 @@ const CashbackDetailsContent = ({
     <CashbackBandsContent
       bands={bands}
       monthlyCashbackLabel={monthlyCashbackLabel}
+      allTimeCashbackLabel={allTimeCashbackLabel}
+      lifetimeCashbackIsPartial={lifetimeCashbackIsPartial}
       purchaseLimit={purchaseLimit}
       onGetMoreCashback={onGetMoreCashback}
       onClose={onClose}
@@ -256,11 +288,28 @@ const CashbackDetailsContent = ({
           </StatRow>
         )}
         <Divider />
-        <StatRow label="All time cashback">
-          <Text className="max-w-[55%] text-right text-lg font-medium text-white">
-            {allTimeCashbackLabel}
-          </Text>
-        </StatRow>
+        {lifetimeCashbackIsPartial ? (
+          // The app's own lower bound, not the backend's complete total (an
+          // older backend, or one that couldn't read it): said so, rather than
+          // passed off as the whole lifetime.
+          <View className="gap-0.5 px-[19px] py-3">
+            <View className="flex-row items-center gap-x-2">
+              <Text className="flex-1 text-base font-medium text-white/70">Lifetime cashback</Text>
+              <Text className="max-w-[55%] text-right text-lg font-medium text-white">
+                {allTimeCashbackLabel}
+              </Text>
+            </View>
+            <Text className="text-xs text-white/50">
+              Some recent cashback may not show here yet.
+            </Text>
+          </View>
+        ) : (
+          <StatRow label="Lifetime cashback">
+            <Text className="max-w-[55%] text-right text-lg font-medium text-white">
+              {allTimeCashbackLabel}
+            </Text>
+          </StatRow>
+        )}
       </View>
 
       <Text

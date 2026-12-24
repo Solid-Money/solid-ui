@@ -16,13 +16,14 @@ const USD_REWARDS = {
   cashbackPendingThisMonth: 5.1,
   maxCashbackMonthly: 100,
 };
-let mockRewards: Record<string, unknown> = USD_REWARDS;
+let mockRewards: Record<string, unknown> | undefined = USD_REWARDS;
+let mockRewardsError = false;
 let mockCardCashback: Record<string, unknown> = { totalUsdValue: 25 };
 let mockMainCurrency: 'USD' | 'EUR' | undefined;
 let mockUsdPerEur: number | undefined;
 
 jest.mock('@/hooks/useRewards', () => ({
-  useRewardsUserData: () => ({ data: mockRewards }),
+  useRewardsUserData: () => ({ data: mockRewards, isError: mockRewardsError }),
 }));
 jest.mock('@/hooks/useCardDetails', () => ({
   useCardDetails: () => ({
@@ -43,7 +44,9 @@ jest.mock('@/hooks/useToken', () => ({
 jest.mock('@/components/ui/skeleton', () => 'Skeleton');
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/lib/utils', () => ({
-  formatBalance: (value: number, symbol: string) => `${symbol}${value.toFixed(2)}`,
+  // Like the real one, a sub-dollar amount loses its trailing zero ("$0.5").
+  formatBalance: (value: number, symbol: string) =>
+    `${symbol}${value > 0 && value < 1 ? String(value) : value.toFixed(2)}`,
 }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('@/components/Rewards/NewRewards/CashbackDetailsSheet', () => {
@@ -78,6 +81,7 @@ const texts = (tree: any) =>
 afterEach(() => {
   useCardPaneStore.getState().close();
   mockRewards = USD_REWARDS;
+  mockRewardsError = false;
   mockCardCashback = { totalUsdValue: 25 };
   mockMainCurrency = undefined;
   mockUsdPerEur = undefined;
@@ -245,14 +249,50 @@ test('omits only figures that need an unavailable exchange rate', () => {
 
   const tree = render();
   expect(texts(tree)).toContain('—');
+  // The lifetime counts the €3 in escrow too, so it needs the rate as well.
   expect(mockSheetProps).toHaveBeenLastCalledWith(
     expect.objectContaining({
       monthlyCashbackLabel: undefined,
       monthlyCapLabel: '$100',
-      allTimeCashbackLabel: '$25.00',
+      allTimeCashbackLabel: '—',
     }),
   );
+  expect(mockSheetProps.mock.lastCall[0]).not.toHaveProperty('lifetimeCashbackIsPartial');
   expect(mockTokenPriceUsd).toHaveBeenLastCalledWith('EURC');
+  act(() => tree.unmount());
+});
+
+test('prints sub-dollar cashback in cents', () => {
+  mockRewards = { ...USD_REWARDS, cashbackThisMonth: 0.2, cashbackPendingThisMonth: 0.3 };
+  mockCardCashback = { totalUsdValue: 0.5 };
+
+  const tree = render();
+  expect(texts(tree)).toContain('+$0.50');
+  expect(mockSheetProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({ monthlyCashbackLabel: '$0.50', allTimeCashbackLabel: '$0.50' }),
+  );
+  act(() => tree.unmount());
+});
+
+test('says the lifetime may be incomplete once the rewards read has failed', () => {
+  mockRewards = undefined;
+  mockRewardsError = true;
+
+  const tree = render();
+  expect(mockSheetProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({ allTimeCashbackLabel: '$25.00', lifetimeCashbackIsPartial: true }),
+  );
+  act(() => tree.unmount());
+});
+
+test('leaves the lifetime unqualified while the rewards data is still loading', () => {
+  mockRewards = undefined;
+
+  const tree = render();
+  expect(mockSheetProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({ allTimeCashbackLabel: '$25.00' }),
+  );
+  expect(mockSheetProps.mock.lastCall[0]).not.toHaveProperty('lifetimeCashbackIsPartial');
   act(() => tree.unmount());
 });
 

@@ -78,7 +78,11 @@ export default function RewardsScreenNew() {
   const isFocused = useIsFocused();
   const uiRefresh = useUiRefresh();
   const selectedUserId = useUserStore(state => state.users.find(user => user.selected)?.userId);
-  const { data: userRewards, isLoading } = useRewardsUserData({ enabled: !isLocalRewardsPreview });
+  const {
+    data: userRewards,
+    isLoading,
+    isError: isRewardsError,
+  } = useRewardsUserData({ enabled: !isLocalRewardsPreview });
   const rewardsData = isLocalRewardsPreview ? localRewardsData : userRewards;
   const { data: referralSummary } = useReferralSummary();
   // Referral v4's switch: while it is off — or its summary can't be read — the
@@ -90,7 +94,9 @@ export default function RewardsScreenNew() {
   const { data: cardDetails } = useQuery(
     cardDetailsQueryOptions(isLocalRewardsPreview ? undefined : selectedUserId),
   );
-  const cashbackDetails = useCashbackDetails(rewardsData, cardDetails ?? undefined);
+  const cashbackDetails = useCashbackDetails(rewardsData, cardDetails ?? undefined, {
+    rewardsFailed: isRewardsError,
+  });
   const { data: spinStatus } = useSpinStatus();
   const { data: membership } = useTierMembership({ enabled: !isLocalRewardsPreview });
   const { promotion: blackFridayPromotion } = useBlackFridayPromotion();
