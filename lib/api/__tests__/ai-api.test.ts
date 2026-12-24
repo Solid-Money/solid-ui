@@ -29,6 +29,7 @@ it('preserves supported capabilities and video unit prices in the public catalog
       models: [
         { ...model, capabilities: ['chat', 'new-tag', 'vision'] },
         { ...model, id: 'legacy' },
+        { ...model, id: 'venice', veniceInputUsdPerMTok: 0.165, veniceOutputUsdPerMTok: 0.66 },
         {
           ...model,
           id: 'example/text-to-video',
@@ -45,6 +46,10 @@ it('preserves supported capabilities and video unit prices in the public catalog
     expect(pricing.models[0].capabilities).toEqual(['chat', 'vision']);
     expect(pricing.models[1].capabilities).toBeUndefined();
     expect(pricing.models[2]).toMatchObject({
+      veniceInputUsdPerMTok: 0.165,
+      veniceOutputUsdPerMTok: 0.66,
+    });
+    expect(pricing.models[3]).toMatchObject({
       serviceKind: 'video',
       unitPrices: [{ unit: 'video_seconds', priceUsd: 0.068 }],
       capabilities: ['image-video'],

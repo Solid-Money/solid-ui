@@ -36,7 +36,14 @@ async function prices() {
   ]);
   for (const model of catalog.models) {
     const ref = refs.get(aliases[model.id]);
-    if (!ref || model.openRouterInputUsdPerMTok != null || !ref.prompt || !ref.completion) continue;
+    if (
+      !ref ||
+      model.openRouterInputUsdPerMTok != null ||
+      model.veniceInputUsdPerMTok != null ||
+      !ref.prompt ||
+      !ref.completion
+    )
+      continue;
     const input = Number(ref.prompt) * 1e6,
       output = Number(ref.completion) * 1e6;
     if (Number.isFinite(input) && input > 0 && Number.isFinite(output) && output >= 0) {

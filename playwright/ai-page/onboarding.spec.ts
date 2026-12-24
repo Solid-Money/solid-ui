@@ -17,8 +17,9 @@ const prices = {
     networkPricing: true,
     sellerName: 'QA seller',
     cachedInputUsdPerMTok: i === 3 ? 0 : 0.25,
-    openRouterInputUsdPerMTok: 4,
-    openRouterOutputUsdPerMTok: 20,
+    ...(i === 1
+      ? { veniceInputUsdPerMTok: 4, veniceOutputUsdPerMTok: 20 }
+      : { openRouterInputUsdPerMTok: 4, openRouterOutputUsdPerMTok: 20 }),
     logoUrl: null,
     free: i === 3 ? true : undefined,
     inputUsdPerMTok: 3 - i,
@@ -142,6 +143,9 @@ test('public prices, free tab, and mobile CTA use the existing signup', async ({
   await expect(page.getByText('Charged $3.00 / $15.00').first()).toBeVisible();
   await expect(page.getByText('−25%').first()).toBeVisible();
   await page.getByText('See all prices', { exact: true }).first().click();
+  const table = page.locator('#ai-models');
+  await expect(table.getByRole('button', { name: /Claude Opus.*OpenRouter/ })).toBeVisible();
+  await expect(table.getByRole('button', { name: /GPT.*Venice.*50%/ })).toBeVisible();
   const opus = page.locator('#ai-models').getByText('Claude Opus', { exact: true });
   await opus.click();
   await expect(page.getByText('QA seller', { exact: true })).toBeVisible();
@@ -168,7 +172,11 @@ test('mobile shows the effective price, Wallet charge and expandable OpenRouter 
   await simulate(page, 'visitor');
   await page.goto('/ai');
   await expect(page.getByText('$2.70 / $13.50', { exact: true })).toBeVisible();
+  await expect(page.getByText('Venice', { exact: true })).toBeVisible();
+  await page.getByText('GPT', { exact: true }).click();
+  await expect(page.getByText('$4.00 / $20.00', { exact: true })).toBeVisible();
   await page.getByText('Claude Opus', { exact: true }).click();
+  await expect(page.getByText('OpenRouter', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('$4.00 / $20.00', { exact: true })).toBeVisible();
   await expect(page.getByText('QA seller', { exact: true })).toBeVisible();
   await expect(page.getByText('$3.00', { exact: true })).toBeVisible();

@@ -13,6 +13,7 @@ import AiApiHeroOrbit from './AiApiHeroOrbit';
 import { AiApiIntroFaq } from './AiApiIntroDetails';
 import {
   type AiApiOffer,
+  benchmarkPair,
   billingAsset,
   catalogForPage,
   chargedPair,
@@ -20,7 +21,7 @@ import {
   heroCopy,
   minimumNotice,
   pricePair,
-  routerPair,
+  priceReference,
   tokenPair,
   tokenPrice,
 } from './aiApiPage';
@@ -90,10 +91,8 @@ function Action({
 
 function Receipt({ model, rate }: { model: AiApiModel; rate: number }) {
   const billed = pricePair(model);
-  const list =
-    model.openRouterInputUsdPerMTok != null && model.openRouterOutputUsdPerMTok != null
-      ? model.openRouterInputUsdPerMTok + model.openRouterOutputUsdPerMTok
-      : null;
+  const reference = priceReference(model);
+  const list = reference?.output != null ? reference.input + reference.output : null;
   const row = (label: string, value: string) => (
     <View className="flex-row items-center justify-between border-t border-white/[0.07] py-4">
       <Text className="text-[16px] text-white/65">{label}</Text>
@@ -105,7 +104,7 @@ function Receipt({ model, rate }: { model: AiApiModel; rate: number }) {
       <View className="flex-row pb-5">
         <ModelLabel model={model} caption="1M tokens in + 1M tokens out" large />
       </View>
-      {list != null ? row('OpenRouter', tokenPrice(list)) : null}
+      {reference && list != null ? row(reference.source, tokenPrice(list)) : null}
       {row('Solid charge', tokenPrice(billed))}
       {list != null && list > billed ? row('Saved on tokens', tokenPrice(list - billed)) : null}
       {rate > 0 ? (
@@ -299,7 +298,7 @@ export default function AiApiDesktop({
                 <View className="gap-2.5">
                   <View className="flex-row items-center justify-between">
                     <Text accessibilityRole="header" className={title}>
-                      Solid vs OpenRouter
+                      Solid vs OpenRouter and Venice
                     </Text>
                     <Pressable
                       accessibilityRole="link"
@@ -331,9 +330,11 @@ export default function AiApiDesktop({
                         <ModelLabel model={model} large />
                       </View>
                       <View className="flex-row flex-wrap justify-between gap-1">
-                        <Text className="text-[13px] text-white/60">OpenRouter</Text>
+                        <Text className="text-[13px] text-white/60">
+                          {priceReference(model)?.source ?? 'Reference price'}
+                        </Text>
                         <Text className="text-[13px] font-medium text-white">
-                          {routerPair(model)}
+                          {benchmarkPair(model, true)}
                         </Text>
                       </View>
                       <View className="flex-row flex-wrap items-center justify-between gap-1 rounded-xl bg-brand/10 p-3">
