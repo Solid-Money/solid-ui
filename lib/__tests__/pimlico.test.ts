@@ -33,20 +33,35 @@ jest.mock('@/lib/utils/safeAddressSync', () => ({
   linkSafeAddress: (address: string, options: unknown) => mockLink(address, options),
 }));
 
-// Behaves like lib/utils withRefreshToken: on a 401 the session is renewed
-// (here: the access token replaced) and the call made once more.
+// Behaves like lib/utils withRefreshToken: a thrown suspension refusal ends the
+// session as suspended (here: mockSuspended), on the first send or the one
+// after a renewal; on a 401 the session is renewed (here: the access token
+// replaced) and the call made once more.
 const mockRefresh = jest.fn();
-jest.mock('@/lib/utils/utils', () => ({
-  withRefreshToken: async <T>(apiCall: () => Promise<T>): Promise<T> => {
-    try {
-      return await apiCall();
-    } catch (error: any) {
-      if (error?.status !== 401) throw error;
-      await mockRefresh();
-      return apiCall();
-    }
-  },
-}));
+const mockSuspended = jest.fn();
+jest.mock('@/lib/utils/utils', () => {
+  const { readAccountSuspended } = jest.requireActual('@/lib/errors/accountSuspended');
+  const endSessionIfSuspended = async (error: any) => {
+    if (error?.status === 403 && (await readAccountSuspended(error))) mockSuspended();
+  };
+  return {
+    withRefreshToken: async <T>(apiCall: () => Promise<T>): Promise<T> => {
+      try {
+        return await apiCall();
+      } catch (error: any) {
+        await endSessionIfSuspended(error);
+        if (error?.status !== 401) throw error;
+        await mockRefresh();
+        try {
+          return await apiCall();
+        } catch (retryError) {
+          await endSessionIfSuspended(retryError);
+          throw retryError;
+        }
+      }
+    },
+  };
+});
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const pimlico = require('@/lib/pimlico') as typeof import('@/lib/pimlico');
@@ -74,6 +89,13 @@ const notLinked = () =>
       data: { reason: 'SAFE_NOT_LINKED' },
     },
   });
+
+/** The accounts API's refusal for a suspended account, as its auth guard sends it. */
+const SUSPENDED = {
+  statusCode: 403,
+  code: 'ACCOUNT_SUSPENDED',
+  message: 'Your Solid account has been suspended. Please contact support for help.',
+};
 
 const signIn = (accessToken = 'access-1') => {
   mockUsers.splice(0, mockUsers.length, {
@@ -107,6 +129,7 @@ beforeEach(() => {
   mockLink.mockReset().mockResolvedValue(undefined);
   mockMarkSynced.mockReset();
   mockRefresh.mockReset().mockImplementation(async () => signIn('access-2'));
+  mockSuspended.mockReset();
 });
 
 afterEach(() => {
@@ -168,6 +191,42 @@ describe('pimlicoFetch', () => {
 
     expect(response.status).toBe(401);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends the session as suspended when the proxy refuses a suspended account', async () => {
+    fetchMock.mockResolvedValueOnce(json(SUSPENDED, 403));
+
+    const response = await post('eth_sendUserOperation');
+
+    expect(mockSuspended).toHaveBeenCalledTimes(1);
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(mockLink).not.toHaveBeenCalled();
+    // Still the proxy's answer, unread, for viem to report.
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual(SUSPENDED);
+  });
+
+  it('ends the session as suspended when the send after a renewal is refused as suspended', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ message: 'Unauthorized' }, 401))
+      .mockResolvedValueOnce(json(SUSPENDED, 403));
+
+    const response = await post('eth_chainId');
+
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(mockSuspended).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual(SUSPENDED);
+  });
+
+  it('returns any other 403 as it came, without ending the session', async () => {
+    fetchMock.mockResolvedValueOnce(json({ message: 'Forbidden' }, 403));
+
+    const response = await post('eth_chainId');
+
+    expect(mockSuspended).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await expect(response.json()).resolves.toEqual({ message: 'Forbidden' });
   });
 
   it.each(['eth_sendUserOperation', 'pm_getPaymasterStubData'])(

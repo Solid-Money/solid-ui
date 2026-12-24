@@ -39,15 +39,15 @@ const isNative = () => Platform.OS === 'ios' || Platform.OS === 'android';
 
 const selectedUser = () => useUserStore.getState().users.find(user => user.selected);
 
-/** A 401 from the proxy, thrown so `withRefreshToken` renews the session and sends again. */
-class ProxySessionRefused extends Error {
-  readonly status = 401;
+/**
+ * Proxy answers `withRefreshToken` acts on, so they are thrown into it: a 401
+ * renews the session and sends again; a 403 that says the account is
+ * suspended (the auth guard's refusal) ends the session as suspended.
+ */
+const SESSION_REFUSALS = new Set([401, 403]);
 
-  constructor(readonly response: Response) {
-    super('The Pimlico proxy refused the session (401)');
-    this.name = 'ProxySessionRefused';
-  }
-}
+const isResponse = (value: unknown): value is Response =>
+  typeof Response !== 'undefined' && value instanceof Response;
 
 /** The request as the signed-in user, as the Solid API calls send it. */
 const sendAsUser = (input: string | URL | Request, init?: RequestInit) => {
@@ -63,19 +63,22 @@ const sendAsUser = (input: string | URL | Request, init?: RequestInit) => {
 };
 
 /**
- * The request, sent once more on a new session after a 401, as `withRefreshToken`
- * does for the Solid API. A 401 that survives that comes back as the response,
- * so viem reports it like any other HTTP error.
+ * The request, with the session handling the Solid API calls get from
+ * `withRefreshToken`: sent once more on a new session after a 401, and a
+ * suspended account signed out with the suspension notice. A 401 or 403 that
+ * gets past that comes back as the response, still unread, so viem reports it
+ * like any other HTTP error.
  */
 const sendWithSession = async (input: string | URL | Request, init?: RequestInit) => {
   try {
     return await withRefreshToken(async () => {
       const response = await sendAsUser(input, init);
-      if (response.status === 401) throw new ProxySessionRefused(response);
+      // Thrown unread: `withRefreshToken` reads a suspension from a clone.
+      if (SESSION_REFUSALS.has(response.status)) throw response;
       return response;
     });
   } catch (error) {
-    if (error instanceof ProxySessionRefused) return error.response;
+    if (isResponse(error) && SESSION_REFUSALS.has(error.status)) return error;
     throw error;
   }
 };
