@@ -19,7 +19,6 @@ import {
   AI_API_FUND_CHAIN_IDS,
   AI_API_FUND_TOKENS,
   AI_API_RHINO_DESTINATION,
-  formatAiApiShortfall,
   getAiApiFundChips,
   isAiApiOwnRow,
 } from '@/lib/aiApiFunding';
@@ -30,6 +29,7 @@ import { useSwapState } from '@/store/swapStore';
 import { useDepositStore } from '@/store/useDepositStore';
 
 import type { CardFundNetwork } from '@/components/Card/CardFund/constants';
+import type { SwapEntryPoint } from '@/store/swapStore';
 
 type Step = 'options' | 'networks' | 'address';
 
@@ -69,34 +69,48 @@ const AI_API_FUND_NETWORKS: CardFundNetwork[] = AI_API_FUND_CHAIN_IDS.flatMap(ch
 
 const appChainName = (chainId: number): string | undefined => getBridgeChain(chainId)?.name;
 
-export interface AiApiFundModalProps {
+/**
+ * What opened the sheet. It prefixes the sheet's analytics values (so the AI
+ * API's read as they always have: `ai_api_send_crypto`, `ai_api_swap`, ...) and
+ * is the swap's entry point.
+ */
+export type UsdcOnBaseFundContext = Extract<SwapEntryPoint, 'ai_api' | 'business_preorder'>;
+
+export interface UsdcOnBaseFundModalProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  /** What the Wallet is missing for agents to run again, when the backend says. */
-  shortfallUsd?: number | null;
+  context: UsdcOnBaseFundContext;
+  /** What the money pays for, above the options. */
+  description: string;
+  /** How much is missing, in bold under the description, when the caller knows. */
+  shortfall?: string;
 }
 
 /**
- * "Add funds" for the AI API, whose charges are paid from USDC in the Wallet on
- * Base. Two ways in, both ending there as USDC:
+ * "Add funds" for whatever is paid from USDC in the Wallet on Base: the AI
+ * API's charges and the business pre-order. Two ways in, both ending there as
+ * USDC:
  *
  * - "Send crypto": USDC, USDT, ETH or BTC from an exchange or another wallet,
- *   through rhino.fi's AI API route, which converts it to USDC on the way. The
- *   same steps as funding the card: pick the token, then the network, then send
- *   to the address shown (`CardFundNetworks`, `RhinoDepositAddress`). USDC on
- *   Base needs no rhino.fi: it hands over to the Wallet's own address on Base,
- *   which is the screen this button opened before.
+ *   through rhino.fi's `AI_API` route, which converts it to USDC on the way and
+ *   pays the Safe on Base. Despite the name it is nothing but that, and it is
+ *   filed as an ordinary wallet deposit. The same steps as funding the card:
+ *   pick the token, then the network, then send to the address shown
+ *   (`CardFundNetworks`, `RhinoDepositAddress`). USDC on Base needs no
+ *   rhino.fi: it hands over to the Wallet's own address on Base.
  * - "Swap to USDC on Base": anything already in the user's Solid wallet, on any
  *   network, Fuse included, through the swap form, preset to USDC on Base.
  *
  * Fuse is never a network here: rhino.fi does not take it, and money on Fuse
- * cannot pay for the AI API until the swap moves it.
+ * cannot pay for anything on Base until the swap moves it.
  */
-export default function AiApiFundModal({
+export default function UsdcOnBaseFundModal({
   isOpen,
   onOpenChange,
-  shortfallUsd,
-}: AiApiFundModalProps) {
+  context,
+  description,
+  shortfall,
+}: UsdcOnBaseFundModalProps) {
   const [stepState, setStepState] = useState<{ current: Step; previous: ModalState }>({
     current: 'options',
     previous: CLOSE_STATE,
@@ -139,14 +153,14 @@ export default function AiApiFundModal({
   const handleTokenPress = useCallback(
     (symbol: string) => {
       track(TRACKING_EVENTS.DEPOSIT_METHOD_SELECTED, {
-        deposit_method: 'ai_api_send_crypto',
+        deposit_method: `${context}_send_crypto`,
         selected_token: symbol,
       });
       setSelectedToken(symbol);
       setRhinoSelection(undefined);
       goToStep('networks');
     },
-    [goToStep],
+    [context, goToStep],
   );
 
   // USDC on Base is already what pays: the Wallet's own address on Base takes
@@ -179,7 +193,7 @@ export default function AiApiFundModal({
       track(TRACKING_EVENTS.NETWORK_SELECTED, {
         chain_id: chainId,
         token_symbol: selectedToken,
-        deposit_type: 'ai_api_deposit',
+        deposit_type: `${context}_deposit`,
         via_rhino: row.kind === 'rhino',
       });
 
@@ -190,7 +204,7 @@ export default function AiApiFundModal({
       }
       openWalletAddressOnBase();
     },
-    [goToStep, openWalletAddressOnBase, rhinoAssets, selectedToken],
+    [context, goToStep, openWalletAddressOnBase, rhinoAssets, selectedToken],
   );
 
   // A "More networks" chain (Tron, Solana, Bitcoin, …): its rhino.fi address.
@@ -205,15 +219,15 @@ export default function AiApiFundModal({
   // The swap form, preset to USDC on Base. This sheet closes first and the swap
   // opens once it has gone.
   const handleSwapPress = useCallback(() => {
-    track(TRACKING_EVENTS.DEPOSIT_METHOD_SELECTED, { deposit_method: 'ai_api_swap' });
+    track(TRACKING_EVENTS.DEPOSIT_METHOD_SELECTED, { deposit_method: `${context}_swap` });
     handleOpenChange(false);
     setTimeout(() => {
       useSwapState.getState().actions.openSwap({
-        entryPoint: 'ai_api',
+        entryPoint: context,
         output: { address: ADDRESSES.base.usdc, chainId: base.id },
       });
     }, HANDOFF_DELAY_MS);
-  }, [handleOpenChange]);
+  }, [context, handleOpenChange]);
 
   const handleBack = useCallback(() => {
     setStepState(prev => ({
@@ -239,7 +253,6 @@ export default function AiApiFundModal({
   );
 
   const { current: step, previous: previousModal } = stepState;
-  const shortfall = formatAiApiShortfall(shortfallUsd);
 
   const title =
     step === 'networks'
@@ -278,9 +291,7 @@ export default function AiApiFundModal({
     return (
       <View className="gap-y-8">
         <View className="gap-y-1.5">
-          <Text className="text-center text-[14px] leading-5 text-white/70">
-            Your AI agents are paid from USDC in your wallet on Base.
-          </Text>
+          <Text className="text-center text-[14px] leading-5 text-white/70">{description}</Text>
           {shortfall ? (
             <Text className="text-center text-[14px] font-semibold leading-5 text-white">
               {shortfall}
@@ -291,7 +302,7 @@ export default function AiApiFundModal({
         <CardFundGroup
           label="Send crypto"
           labelTooltip="From an exchange or another wallet. Whatever you send arrives as USDC in your wallet on Base."
-          labelTooltipContext="ai_api_fund_send_crypto"
+          labelTooltipContext={`${context}_fund_send_crypto`}
         >
           {AI_API_FUND_TOKENS.map(symbol => (
             <CardFundRow

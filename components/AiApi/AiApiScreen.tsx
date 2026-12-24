@@ -3,6 +3,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 
 import LazyDepositOptionModal from '@/components/DepositOption/LazyDepositOptionModal';
+import UsdcOnBaseFundModal from '@/components/DepositOption/UsdcOnBaseFundModal';
 import PageLayout from '@/components/PageLayout';
 import { Button } from '@/components/ui/button';
 import Skeleton from '@/components/ui/skeleton';
@@ -12,6 +13,7 @@ import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useAiApiOverview } from '@/hooks/useAiApi';
 import { useDimension } from '@/hooks/useDimension';
+import { formatAiApiShortfall } from '@/lib/aiApiFunding';
 import { track } from '@/lib/analytics';
 import { RewardsTier } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -24,7 +26,6 @@ import { useUserStore } from '@/store/useUserStore';
 import AiApiCreateKeySheet from './AiApiCreateKeySheet';
 import AiApiDashboard from './AiApiDashboard';
 import AiApiDesktop from './AiApiDesktop';
-import AiApiFundModal from './AiApiFundModal';
 import AiApiHeader, { AiApiInfoButton } from './AiApiHeader';
 import AiApiIntro, { AiApiIntroFooter } from './AiApiIntro';
 import AiApiKeySheet, { type AiApiKeySheetView } from './AiApiKeySheet';
@@ -245,7 +246,7 @@ export default function AiApiScreen() {
         onOpenModels={() => setIsModelsOpen(true)}
         // Its own funding sheet rather than the deposit chooser, whose default
         // lands money in savings, which a charge cannot draw on: every way in
-        // it offers ends as USDC in the Wallet on Base (see `AiApiFundModal`).
+        // it offers ends as USDC in the Wallet on Base (see `UsdcOnBaseFundModal`).
         onAddFunds={() => setIsFundOpen(true)}
       />
     );
@@ -302,7 +303,13 @@ export default function AiApiScreen() {
         cashbackTiers={overview.cashbackTiers}
         cashbackMonthlyCapUsd={overview.cashbackMonthlyCapUsd}
       />
-      <AiApiFundModal isOpen={isFundOpen} onOpenChange={setIsFundOpen} shortfallUsd={shortfall} />
+      <UsdcOnBaseFundModal
+        isOpen={isFundOpen}
+        onOpenChange={setIsFundOpen}
+        context="ai_api"
+        description="Your AI agents are paid from USDC in your wallet on Base."
+        shortfall={formatAiApiShortfall(shortfall)}
+      />
       {/* USDC on Base hands over to the Wallet's own address, in here. */}
       <LazyDepositOptionModal trigger={null} />
     </>
