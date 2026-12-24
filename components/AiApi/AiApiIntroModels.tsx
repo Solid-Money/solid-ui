@@ -28,6 +28,7 @@ import {
 import AiApiModelLogo from './AiApiModelLogo';
 import AiApiModelSearch from './AiApiModelSearch';
 import {
+  benchmarkPair,
   chargedPair,
   priceReference,
   referenceLabel,
@@ -547,8 +548,8 @@ function NetworkModels({
         <Text className="text-[12px] text-white/60">
           {tab === 'paid'
             ? rate
-              ? 'Savings compare prices after cashback with OpenRouter or Venice. Text comparisons use input prices.'
-              : 'Savings compare prices with OpenRouter or Venice. Text comparisons use input prices.'
+              ? 'Savings compare prices after cashback with OpenRouter, Venice or fal. Video prices use the lowest seller quote.'
+              : 'Savings compare prices with OpenRouter, Venice or fal. Video prices use the lowest seller quote.'
             : freeRequestsPerDay
               ? 'Up to ' + freeRequestsPerDay + ' free requests per account each day.'
               : 'No charge for input or output.'}
@@ -590,7 +591,9 @@ function NetworkModels({
                     <Text className="text-[13px] text-white/65">{saving}</Text>
                   )}
                   {!open && source ? (
-                    <Text className="text-right text-[12px] text-white/60">{source}</Text>
+                    <Text className="text-right text-[12px] text-white/60">
+                      {model.serviceKind === 'video' ? 'fal · ' + benchmarkPair(model) : source}
+                    </Text>
                   ) : null}
                 </View>
               )}

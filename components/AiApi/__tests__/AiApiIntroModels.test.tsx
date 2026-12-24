@@ -130,6 +130,23 @@ describe('AiApiIntroModels', () => {
     expect(capped).toContain('No comparison');
   });
 
+  it('shows the full 1080p wallet price and compares the base video quote with fal', () => {
+    const video = model({
+      id: 'kling/v4/text-to-video',
+      serviceKind: 'video',
+      networkPricing: true,
+      unitPrices: [
+        { unit: 'video_seconds', priceUsd: 0.000018 },
+        { unit: 'video_seconds', priceUsd: 0.0000089, match: { resolution: '1080p' } },
+      ],
+    });
+    const tree = render({ models: [video], cashbackRate: 0.1 });
+    expect(texts(tree)).toContain('−99.990%');
+    expect(texts(tree)).toContain('fal · $0.157 / second');
+    act(() => closedModelRow(tree).props.onPress());
+    expect(texts(tree)).toContain('$0.0000269 / second of video');
+  });
+
   it('opens on the paid tab, with companies in the dashboard order and their best saving', () => {
     const tree = render();
     const shown = texts(tree);

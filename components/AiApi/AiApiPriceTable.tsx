@@ -132,11 +132,13 @@ export default function AiApiPriceTable({
   const [expanded, setExpanded] = useState<string | null>(null);
   const isFree = (!paid.length && !!free.length) || (selected === 'free' && free.length > 0);
   const list = isFree ? free : paid;
+  const hasVideos = list.some(model => model.serviceKind === 'video');
+  const videosOnly = hasVideos && list.every(model => model.serviceKind === 'video');
   const rows = all ? list : list.slice(0, PREVIEW_ROWS);
   const percent = formatAiApiRate(rate);
   const comparison =
     (rate ? 'Your Solid price after cashback' : 'Your Solid price') +
-    ' is compared with the OpenRouter or Venice price in the same row. For text, only input tokens count. For images and audio, we compare the same unit. “No comparison” means there’s no matching reference price.';
+    ' is compared with the reference price in the same row. For text, only input tokens count. For video, we compare the lowest seller quote with fal for the settings shown. For images and audio, we compare the same unit. “No comparison” means there’s no matching reference price.';
   if (!models.length) return null;
   return (
     <View nativeID="ai-models" className="gap-8">
@@ -156,8 +158,15 @@ export default function AiApiPriceTable({
               : (capReached ? 'You reached this month’s cashback cap. ' : '') +
                 'Savings compare ' +
                 (rate ? 'your price after cashback' : 'your price') +
-                ' with OpenRouter or Venice. For text, we compare input prices per 1M tokens.'}
+                (videosOnly
+                  ? ' with fal’s list price. Video prices use the lowest seller quote.'
+                  : ' with OpenRouter, Venice or fal. For text, we compare input prices per 1M tokens.')}
           </Text>
+          {hasVideos && rate > 0 && (
+            <Text className="text-[16px] leading-[23px] text-white/60">
+              Your wallet pays the quoted price first. Expand a video to see all rates.
+            </Text>
+          )}
         </View>
         {query.length ||
         filters.maker ||
@@ -235,9 +244,16 @@ export default function AiApiPriceTable({
                       <Text className="text-right text-[13px] text-white/60">{source}</Text>
                     ) : null}
                   </View>
-                  <Text className="flex-[2.4] text-right text-[15px] font-semibold text-brand xl:text-[16px]">
-                    {isFree ? '$0' : chargedPair(model, rate)}
-                  </Text>
+                  <View className="flex-[2.4] items-end gap-0.5 pl-3">
+                    <Text className="text-right text-[15px] font-semibold text-brand xl:text-[16px]">
+                      {isFree ? '$0' : chargedPair(model, rate)}
+                    </Text>
+                    {model.serviceKind === 'video' && rate > 0 && (
+                      <Text className="text-right text-[13px] text-white/60">
+                        Wallet · {chargedPair(model)}
+                      </Text>
+                    )}
+                  </View>
                   <View className="flex-[1.5] items-end">
                     {isFree ? (
                       <Text className="rounded-full bg-brand/[0.12] px-3 py-1 text-[13px] font-semibold text-brand">

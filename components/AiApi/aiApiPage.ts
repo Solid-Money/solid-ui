@@ -6,6 +6,7 @@ import {
   formatAiApiUsd,
 } from './aiApiFormat';
 import { getAntseedModelSlug } from './aiApiLinks';
+import { videoComparison } from './aiApiVideoComparison';
 import { modelMaker } from './modelBrand';
 
 import type {
@@ -68,6 +69,11 @@ export function usageLimitsCopy({
 export const pricePair = (model: AiApiModel) => model.inputUsdPerMTok + model.outputUsdPerMTok;
 
 export function priceReference(model: AiApiModel) {
+  if (model.serviceKind === 'video') {
+    const video = videoComparison(model);
+    if (video) return { source: 'fal', input: video.input, output: undefined, video };
+    return;
+  }
   if (model.serviceKind) {
     const unit = model.veniceUnitPrice;
     const solid = model.unitPrices?.[0];
@@ -105,6 +111,7 @@ export function priceReference(model: AiApiModel) {
 export function referenceLabel(model: AiApiModel) {
   const reference = priceReference(model);
   if (!reference) return;
+  if (reference.video) return 'fal · ' + reference.video.settings;
   const threshold = model.openRouterMinPromptTokens;
   if (reference.source === 'OpenRouter' && threshold) {
     const tokens = threshold % 1000 === 0 ? threshold / 1000 + 'K' : threshold;
@@ -117,10 +124,15 @@ export function referenceLabel(model: AiApiModel) {
 export function savingsLabel(model: AiApiModel, rate: number) {
   const reference = priceReference(model);
   if (!reference || reference.input <= 0 || aiApiModelIsFree(model)) return 'No comparison';
-  const solid = reference.unit ? model.unitPrices![0].priceUsd : model.inputUsdPerMTok;
+  const solid =
+    reference.video?.walletPrice ??
+    (reference.unit ? model.unitPrices![0].priceUsd : model.inputUsdPerMTok);
   const difference = 1 - (solid * (1 - rate)) / reference.input;
   if (Math.abs(difference) < 1e-10) return 'Same price';
   if (difference < 0) return 'Higher';
+  if (reference.video && difference >= 0.01) {
+    return '−' + Math.min(99.999, 100 * difference).toFixed(3) + '%';
+  }
   const percent = Math.round(100 * difference + 1e-9);
   return percent ? formatAiApiDiscount(percent) : '<1% less';
 }
@@ -188,6 +200,7 @@ export const tokenPair = (m: AiApiModel, rate = 0) =>
   ' out';
 export function benchmarkPair(model: AiApiModel, withUnits = false) {
   const reference = priceReference(model);
+  if (reference?.video) return reference.video.price;
   if (reference?.unit) return unitPriceLabel(reference.unit);
   if (reference?.output == null) return '—';
   const input = tokenPrice(reference.input);
