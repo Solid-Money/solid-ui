@@ -89,8 +89,9 @@ export function unitPriceLabel(price: AiApiUnitPrice, rate = 0) {
 
 export function chargedPair(model: AiApiModel, rate = 0) {
   if (model.serviceKind === 'video') {
-    const [price] = model.unitPrices ?? [];
-    return price && model.unitPrices?.length === 1 && !Object.keys(price.match ?? {}).length
+    if (!model.unitPrices?.length) return 'Pricing unavailable';
+    const [price] = model.unitPrices;
+    return model.unitPrices.length === 1 && !Object.keys(price.match ?? {}).length
       ? unitPriceLabel(price, rate)
       : 'See unit rates';
   }

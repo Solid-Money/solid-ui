@@ -28,6 +28,11 @@ it('labels paid video by unit and leaves it out of text comparisons', () => {
   };
   expect(unitPriceLabel(rate)).toBe('$0.068 / second of video');
   expect(chargedPair(offer, 0.1)).toBe('$0.0612 / second of video');
+  expect(chargedPair({ ...offer, unitPrices: undefined })).toBe('Pricing unavailable');
+  expect(chargedPair({ ...offer, unitPrices: [] })).toBe('Pricing unavailable');
+  expect(chargedPair({ ...offer, unitPrices: [{ ...rate, match: { resolution: '720p' } }] })).toBe(
+    'See unit rates',
+  );
   expect(catalogForPage([offer]).paid).toEqual([offer]);
   expect(catalogForPage([offer]).popular).toEqual([]);
 });

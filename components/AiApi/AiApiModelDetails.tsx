@@ -95,6 +95,9 @@ export default function AiApiModelDetails({
   ) : null;
   const prices = isVideo ? (
     <View className="flex-1 gap-2">
+      {!model.unitPrices?.length && (
+        <Field desktop={desktop} label="Unit rate" value={chargedPair(model)} />
+      )}
       {model.unitPrices?.map((price, index) => (
         <Field
           key={index}
