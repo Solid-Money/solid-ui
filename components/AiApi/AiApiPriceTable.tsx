@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useId, useState } from 'react';
+import { Platform, Pressable, View } from 'react-native';
 
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
@@ -63,6 +63,52 @@ export function Saving({ model, rate = 0 }: { model: AiApiModel; rate?: number }
 
 const PREVIEW_ROWS = 8;
 
+function SavingsHelp({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const tooltipId = useId();
+  const description =
+    Platform.OS === 'web'
+      ? { 'aria-describedby': open ? tooltipId : undefined }
+      : { accessibilityHint: text };
+  const show = () => setOpen(true);
+  const hide = () => setOpen(false);
+  useEffect(() => {
+    if (!open || Platform.OS !== 'web') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+  return (
+    <Pressable
+      {...description}
+      accessibilityRole="button"
+      accessibilityLabel="How savings are calculated"
+      aria-expanded={open}
+      onFocus={show}
+      onBlur={hide}
+      onHoverIn={show}
+      onHoverOut={hide}
+      onPress={show}
+      className="z-10 h-6 w-6 items-center justify-center"
+    >
+      <Text className="h-4 w-4 rounded-full border border-white/40 text-center text-[11px] font-semibold leading-[14px] text-white/80">
+        ?
+      </Text>
+      {open && (
+        <View
+          nativeID={tooltipId}
+          role="tooltip"
+          className="absolute right-0 top-6 w-[280px] rounded-xl border border-white/15 bg-[#303030] p-3 shadow-lg"
+        >
+          <Text className="text-[14px] leading-5 text-white">{text}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
 /** Keep popularity order and compare the displayed Solid price with the reference. */
 export default function AiApiPriceTable({
   models,
@@ -88,6 +134,9 @@ export default function AiApiPriceTable({
   const list = isFree ? free : paid;
   const rows = all ? list : list.slice(0, PREVIEW_ROWS);
   const percent = formatAiApiRate(rate);
+  const comparison =
+    (rate ? 'Your Solid price after cashback' : 'Your Solid price') +
+    ' is compared with the OpenRouter or Venice price in the same row. For text, only input tokens count. For images and audio, we compare the same unit. “No comparison” means there’s no matching reference price.';
   if (!models.length) return null;
   return (
     <View nativeID="ai-models" className="gap-8">
@@ -147,7 +196,7 @@ export default function AiApiPriceTable({
       />
       {rows.length ? (
         <View className="overflow-hidden rounded-3xl bg-card">
-          <View className="h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
+          <View className="z-10 h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
             <Text className="flex-[3] text-[14px] text-white/65">Model</Text>
             <Text className="flex-[2] text-right text-[14px] text-white/65">
               {isFree ? 'Input' : 'Reference price'}
@@ -155,9 +204,10 @@ export default function AiApiPriceTable({
             <Text className="flex-[2.4] text-right text-[14px] text-white/65">
               {isFree ? 'Output' : rate ? `Solid after ${percent} back` : 'You pay'}
             </Text>
-            <Text className="flex-[1.5] text-right text-[14px] text-white/65">
-              {isFree ? 'Cost' : 'Savings'}
-            </Text>
+            <View className="flex-[1.5] flex-row items-center justify-end gap-1.5">
+              <Text className="text-[14px] text-white/65">{isFree ? 'Cost' : 'Savings'}</Text>
+              {!isFree && <SavingsHelp text={comparison} />}
+            </View>
             <View className="w-12" />
           </View>
           {rows.map(model => {
