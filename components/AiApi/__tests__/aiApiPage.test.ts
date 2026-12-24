@@ -84,6 +84,22 @@ it('compares only matching billing units and image settings', () => {
   };
   expect(benchmarkPair(speech)).toBe('$3.50 / 1M characters');
   expect(savingsLabel(speech, 0.1)).toBe('−55%');
+  expect(
+    savingsLabel(
+      {
+        ...speech,
+        unitPrices: [
+          { unit: 'input_characters', priceUsd: 0.00000175, match: { voice: 'premium' } },
+        ],
+        veniceUnitPrice: {
+          unit: 'input_characters',
+          priceUsd: 0.0000035,
+          match: { voice: 'standard' },
+        },
+      },
+      0.1,
+    ),
+  ).toBe('No comparison');
 });
 
 it('uses the same image settings for the displayed price and the savings badge', () => {

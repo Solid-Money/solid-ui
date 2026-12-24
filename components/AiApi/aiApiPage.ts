@@ -79,6 +79,12 @@ export function priceReference(model: AiApiModel) {
     const prices = model.unitPrices;
     if (!unit || !prices?.length || prices.some(price => price.unit !== unit.unit)) return;
     if (model.serviceKind === 'audio' && unit.unit === 'input_characters' && prices.length === 1) {
+      if (
+        Object.entries(prices[0].match ?? {}).some(
+          ([key, value]) => key !== 'model' && unit.match?.[key] !== value,
+        )
+      )
+        return;
       return {
         source: 'Venice',
         input: unit.priceUsd,
