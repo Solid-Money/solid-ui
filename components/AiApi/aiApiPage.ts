@@ -1,4 +1,10 @@
-import { aiApiModelIsFree, formatAiApiLimit, formatAiApiRate, formatAiApiUsd } from './aiApiFormat';
+import {
+  aiApiModelIsFree,
+  formatAiApiDiscount,
+  formatAiApiLimit,
+  formatAiApiRate,
+  formatAiApiUsd,
+} from './aiApiFormat';
 import { getAntseedModelSlug } from './aiApiLinks';
 import { modelMaker } from './modelBrand';
 
@@ -62,7 +68,24 @@ export function usageLimitsCopy({
 export const pricePair = (model: AiApiModel) => model.inputUsdPerMTok + model.outputUsdPerMTok;
 
 export function priceReference(model: AiApiModel) {
-  if (model.serviceKind) return;
+  if (model.serviceKind) {
+    const unit = model.veniceUnitPrice;
+    const solid = model.unitPrices?.[0];
+    if (
+      !unit ||
+      !solid ||
+      model.unitPrices?.length !== 1 ||
+      solid.unit !== unit.unit ||
+      (model.serviceKind === 'image'
+        ? unit.unit !== 'output_images'
+        : model.serviceKind !== 'audio' || unit.unit !== 'input_characters') ||
+      Object.entries(solid.match ?? {}).some(
+        ([key, value]) => key !== 'model' && unit.match?.[key] !== value,
+      )
+    )
+      return;
+    return { source: 'Venice', input: unit.priceUsd, output: undefined, unit };
+  }
   if (model.openRouterInputUsdPerMTok != null) {
     return {
       source: 'OpenRouter',
@@ -79,11 +102,27 @@ export function priceReference(model: AiApiModel) {
   }
 }
 
-// Compare input prices before cashback.
-export function savingsPercent(model: AiApiModel) {
-  const list = priceReference(model)?.input;
-  if (!list || list <= 0 || aiApiModelIsFree(model) || model.inputUsdPerMTok >= list) return null;
-  return Math.round(100 * (1 - model.inputUsdPerMTok / list) + 1e-9) || null;
+export function referenceLabel(model: AiApiModel) {
+  const reference = priceReference(model);
+  if (!reference) return;
+  const threshold = model.openRouterMinPromptTokens;
+  if (reference.source === 'OpenRouter' && threshold) {
+    const tokens = threshold % 1000 === 0 ? threshold / 1000 + 'K' : threshold;
+    return reference.source + ' · >' + tokens + ' input tokens';
+  }
+  const { size, quality } = reference.unit?.match ?? {};
+  return [reference.source, size, quality].filter(Boolean).join(' · ');
+}
+
+export function savingsLabel(model: AiApiModel, rate: number) {
+  const reference = priceReference(model);
+  if (!reference || reference.input <= 0 || aiApiModelIsFree(model)) return 'No comparison';
+  const solid = reference.unit ? model.unitPrices![0].priceUsd : model.inputUsdPerMTok;
+  const difference = 1 - (solid * (1 - rate)) / reference.input;
+  if (Math.abs(difference) < 1e-10) return 'Same price';
+  if (difference < 0) return 'Higher';
+  const percent = Math.round(100 * difference + 1e-9);
+  return percent ? formatAiApiDiscount(percent) : '<1% less';
 }
 export function tokenPrice(amount: number | undefined) {
   if (amount == null || !Number.isFinite(amount) || amount < 0) return '—';
@@ -149,6 +188,7 @@ export const tokenPair = (m: AiApiModel, rate = 0) =>
   ' out';
 export function benchmarkPair(model: AiApiModel, withUnits = false) {
   const reference = priceReference(model);
+  if (reference?.unit) return unitPriceLabel(reference.unit);
   if (reference?.output == null) return '—';
   const input = tokenPrice(reference.input);
   const output = tokenPrice(reference.output);
