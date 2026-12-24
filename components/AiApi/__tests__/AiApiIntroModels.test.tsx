@@ -24,6 +24,9 @@ jest.mock('@/components/Card/NewCardDetails/icons', () => ({
   CopyIcon: 'CopyIcon',
 }));
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
+jest.mock('@/components/AiApi/useAntseedPopularModels', () => ({
+  useAntseedPopularModels: (offers: AiApiModel[]) => offers,
+}));
 jest.mock('@/lib/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
 }));
@@ -107,6 +110,26 @@ const pressable = (tree: any, label: string) =>
   );
 
 describe('AiApiIntroModels', () => {
+  it('shows the lowest video price and only shows cashback while it applies', () => {
+    const video = model({
+      id: 'wan',
+      name: 'Wan',
+      serviceKind: 'video',
+      networkPricing: true,
+      unitPrices: [
+        { unit: 'video_seconds', priceUsd: 0.000023, match: { resolution: '1080p' } },
+        { unit: 'video_seconds', priceUsd: 0.0000058, match: { resolution: '480p' } },
+      ],
+    });
+    const eligible = texts(render({ models: [video], cashbackRate: 0.1 }));
+    expect(eligible).toContain('From $0.00000522 / second of video');
+    expect(eligible).toContain('10% back');
+
+    const capped = texts(render({ models: [video], cashbackRate: 0 }));
+    expect(capped).toContain('From $0.0000058 / second of video');
+    expect(capped).not.toContain('10% back');
+  });
+
   it('opens on the paid tab, with companies in the dashboard order and their best saving', () => {
     const tree = render();
     const shown = texts(tree);
