@@ -64,11 +64,16 @@ const publicPricing = z.object({
       officialOutputUsdPerMTok: amount.nullable(),
       networkPricing: z.boolean().optional(),
       sellerName: z.string().optional(),
-      serviceKind: z.literal('video').optional().catch(undefined),
+      serviceKind: z.enum(['video', 'image', 'audio', 'decision']).optional().catch(undefined),
       unitPrices: z
         .array(
           z.object({
-            unit: z.enum(['video_generations', 'video_seconds']),
+            unit: z.enum([
+              'video_generations',
+              'video_seconds',
+              'output_images',
+              'input_characters',
+            ]),
             priceUsd: amount,
             match: z.record(z.string(), z.string()).optional(),
           }),
@@ -91,7 +96,9 @@ const publicPricing = z.object({
 
 /** Cacheable catalog, deliberately sent without an account, cookies or JWT. */
 export const fetchAiApiPricing = async (): Promise<AiApiPublicPricing> => {
-  const response = await fetch(endpoint('/public/pricing?video=1'), { credentials: 'omit' });
+  const response = await fetch(endpoint('/public/pricing?video=1&media=1'), {
+    credentials: 'omit',
+  });
   if (!response.ok) throw response;
   return publicPricing.parse(await response.json());
 };
@@ -102,7 +109,7 @@ export const fetchAiApiFirstRequest = (id: string) =>
     `/keys/${encodeURIComponent(id)}/first-request`,
   );
 
-export const fetchAiApiOverview = (): Promise<AiApiOverview> => request('GET', '?video=1');
+export const fetchAiApiOverview = (): Promise<AiApiOverview> => request('GET', '?video=1&media=1');
 
 export const createAiApiKey = (input: {
   name: string;

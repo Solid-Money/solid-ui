@@ -84,12 +84,15 @@ export const AI_API_MODEL_CAPABILITIES = [
   'long-context',
   'translation',
   'image-video',
+  'image',
+  'audio',
+  'decision',
 ] as const;
 
 export type AiApiModelCapability = (typeof AI_API_MODEL_CAPABILITIES)[number];
 
 export interface AiApiUnitPrice {
-  unit: 'video_generations' | 'video_seconds';
+  unit: 'video_generations' | 'video_seconds' | 'output_images' | 'input_characters';
   priceUsd: number;
   match?: Record<string, string>;
 }
@@ -112,7 +115,7 @@ export interface AiApiModel {
   openRouterOutputUsdPerMTok?: number;
   networkPricing?: boolean;
   sellerName?: string;
-  serviceKind?: 'video';
+  serviceKind?: 'video' | 'image' | 'audio' | 'decision';
   unitPrices?: AiApiUnitPrice[];
   capabilities?: AiApiModelCapability[];
   /** The model maker's own list price; null when we don't show a discount. */

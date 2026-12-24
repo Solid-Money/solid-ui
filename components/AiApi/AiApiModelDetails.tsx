@@ -86,14 +86,23 @@ export default function AiApiModelDetails({
     <Field label="Selected seller" value={model.sellerName} desktop={desktop} />
   ) : null;
   const isVideo = model.serviceKind === 'video';
-  const videoDetails = isVideo ? (
+  const unitPriced = isVideo || model.serviceKind === 'image' || model.serviceKind === 'audio';
+  const endpoint =
+    model.serviceKind === 'image'
+      ? '/v1/images/generations'
+      : model.serviceKind === 'audio'
+        ? '/v1/audio/speech'
+        : '/v1/systemone';
+  const serviceDetails = isVideo ? (
     <View className="gap-2">
       <Field desktop={desktop} label="Queue video" value="/v1/video/queue" />
       <Field desktop={desktop} label="Retrieve video" value="/v1/video/retrieve" />
       <Field desktop={desktop} label="Queue header" value="Idempotency-Key" />
     </View>
+  ) : model.serviceKind ? (
+    <Field desktop={desktop} label="Endpoint" value={endpoint} />
   ) : null;
-  const prices = isVideo ? (
+  const prices = unitPriced ? (
     <View className="flex-1 gap-2">
       {!model.unitPrices?.length && (
         <Field desktop={desktop} label="Unit rate" value={chargedPair(model)} />
@@ -146,7 +155,7 @@ export default function AiApiModelDetails({
           </View>
           {seller}
           {prices}
-          {videoDetails}
+          {serviceDetails}
         </View>
         <View className="flex-row flex-wrap items-center justify-between gap-3 border-t border-white/10 py-5">
           <Text className="text-[14px] text-white/65">
@@ -154,8 +163,8 @@ export default function AiApiModelDetails({
               ? dailyLimit
                 ? 'Free requests count toward your daily limit.'
                 : 'No charge for input or output.'
-              : isVideo
-                ? 'Your Wallet pays these rates for delivered video.'
+              : unitPriced
+                ? 'Your Wallet pays the unit rates shown above.'
                 : 'Your Wallet pays these rates per 1M tokens.'}
             {rate > 0
               ? ` You get ${formatAiApiRate(rate)} back later${capped ? ', up to your monthly cap' : ''}.`
@@ -169,7 +178,7 @@ export default function AiApiModelDetails({
     <View className="gap-5 pb-5">
       {!aiApiModelIsFree(model) ? (
         <View className="gap-2">
-          {!isVideo ? <Field label="OpenRouter" value={benchmarkPair(model)} /> : null}
+          {!model.serviceKind ? <Field label="OpenRouter" value={benchmarkPair(model)} /> : null}
           <Field
             label={rate ? `Solid after ${formatAiApiRate(rate)} back` : 'Solid'}
             value={chargedPair(model, rate)}
@@ -180,12 +189,12 @@ export default function AiApiModelDetails({
       <View className="gap-4 border-t border-white/10 pt-4">
         {copy}
         {seller}
-        {videoDetails}
+        {serviceDetails}
       </View>
       {!aiApiModelIsFree(model) ? (
         <View className="gap-2">
           <Text className="mb-1 text-[15px] font-semibold text-white">
-            {isVideo ? 'Wallet unit rates' : 'Wallet rates per 1M tokens'}
+            {unitPriced ? 'Wallet unit rates' : 'Wallet rates per 1M tokens'}
           </Text>
           {prices}
         </View>
