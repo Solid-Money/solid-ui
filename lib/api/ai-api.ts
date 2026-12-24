@@ -39,6 +39,11 @@ const request = async <T>(method: string, path: string, body?: unknown): Promise
 
 const amount = z.number().nonnegative();
 const modelCapability = z.enum(AI_API_MODEL_CAPABILITIES);
+const unitPrice = z.object({
+  unit: z.enum(['video_generations', 'video_seconds', 'output_images', 'input_characters']),
+  priceUsd: amount,
+  match: z.record(z.string(), z.string()).optional(),
+});
 const publicPricing = z.object({
   available: z.boolean(),
   baseUrl: z.string().nullable(),
@@ -60,28 +65,16 @@ const publicPricing = z.object({
       cachedInputUsdPerMTok: amount.nullish(),
       openRouterInputUsdPerMTok: amount.optional(),
       openRouterOutputUsdPerMTok: amount.optional(),
+      openRouterMinPromptTokens: amount.int().positive().optional().catch(undefined),
       veniceInputUsdPerMTok: amount.optional(),
       veniceOutputUsdPerMTok: amount.optional(),
+      veniceUnitPrice: unitPrice.optional().catch(undefined),
       officialInputUsdPerMTok: amount.nullable(),
       officialOutputUsdPerMTok: amount.nullable(),
       networkPricing: z.boolean().optional(),
       sellerName: z.string().optional(),
       serviceKind: z.enum(['video', 'image', 'audio', 'decision']).optional().catch(undefined),
-      unitPrices: z
-        .array(
-          z.object({
-            unit: z.enum([
-              'video_generations',
-              'video_seconds',
-              'output_images',
-              'input_characters',
-            ]),
-            priceUsd: amount,
-            match: z.record(z.string(), z.string()).optional(),
-          }),
-        )
-        .optional()
-        .catch(undefined),
+      unitPrices: z.array(unitPrice).optional().catch(undefined),
       capabilities: z
         .array(z.unknown())
         .transform(tags =>

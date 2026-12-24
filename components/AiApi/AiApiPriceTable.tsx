@@ -5,7 +5,7 @@ import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
 import { EMPTY_AI_API_FILTERS, filterAiApiModels } from './aiApiFilters';
-import { aiApiModelIsFree, formatAiApiDiscount, formatAiApiRate } from './aiApiFormat';
+import { aiApiModelIsFree, formatAiApiRate } from './aiApiFormat';
 import { AiApiModelTabs } from './AiApiIntroModels';
 import AiApiModelDetails, { PriceChevron } from './AiApiModelDetails';
 import AiApiModelLogo from './AiApiModelLogo';
@@ -14,8 +14,8 @@ import {
   benchmarkPair,
   catalogForPage,
   chargedPair,
-  priceReference,
-  savingsPercent,
+  referenceLabel,
+  savingsLabel,
   searchModels,
 } from './aiApiPage';
 
@@ -47,13 +47,13 @@ export function ModelLabel({
 }
 
 export function Saving({ model, rate = 0 }: { model: AiApiModel; rate?: number }) {
-  const cashback = model.unitPrices?.length && rate > 0 ? formatAiApiRate(rate) + ' back' : null;
-  const percent = savingsPercent(model);
-  const label = cashback ?? (percent ? formatAiApiDiscount(percent) : null);
-  if (!label) return <Text className="text-white/50">—</Text>;
+  const label = savingsLabel(model, rate);
+  if (!label.startsWith('−') && label !== '<1% less') {
+    return <Text className="text-right text-[13px] text-white/65">{label}</Text>;
+  }
   return (
     <View
-      accessibilityLabel={cashback ?? percent + '% input savings before cashback'}
+      accessibilityLabel={label.replace('−', '') + ' savings' + (rate ? ' after cashback' : '')}
       className="rounded-full bg-brand/[0.12] px-2.5 py-1"
     >
       <Text className="text-[13px] font-semibold leading-4 text-brand">{label}</Text>
@@ -63,7 +63,7 @@ export function Saving({ model, rate = 0 }: { model: AiApiModel; rate?: number }
 
 const PREVIEW_ROWS = 8;
 
-/** Keep popularity order and compare input rates before cashback. */
+/** Keep popularity order and compare the displayed Solid price with the reference. */
 export default function AiApiPriceTable({
   models,
   rate,
@@ -86,9 +86,6 @@ export default function AiApiPriceTable({
   const [expanded, setExpanded] = useState<string | null>(null);
   const isFree = (!paid.length && !!free.length) || (selected === 'free' && free.length > 0);
   const list = isFree ? free : paid;
-  const hasUnits = list.some(model => model.unitPrices?.length);
-  const unitsOnly = hasUnits && list.every(model => model.unitPrices?.length);
-  const showReference = !unitsOnly || rate > 0;
   const rows = all ? list : list.slice(0, PREVIEW_ROWS);
   const percent = formatAiApiRate(rate);
   if (!models.length) return null;
@@ -102,26 +99,16 @@ export default function AiApiPriceTable({
           >
             {isFree ? `${free.length} models, free` : 'Compare model prices'}
           </Text>
-          {!unitsOnly && (
-            <Text className="text-[16px] leading-[23px] text-white/60">
-              {isFree
-                ? freeRequestsPerDay
-                  ? `No charge. Each account gets ${freeRequestsPerDay} free requests per day.`
-                  : 'No charge for input or output on the same API key.'
-                : capReached
-                  ? 'You reached this month’s cashback cap. Prices per 1M tokens reflect what you pay now.'
-                  : rate
-                    ? 'Input / output per 1M tokens. Savings compare input prices before cashback.'
-                    : 'Input / output per 1M tokens. Savings compare input prices.'}
-            </Text>
-          )}
-          {hasUnits && (
-            <Text className="text-[16px] leading-[23px] text-white/60">
-              {unitsOnly && capReached ? 'You reached this month’s cashback cap. ' : ''}
-              {rate ? 'Cashback applies to the wallet price. ' : ''}
-              Expand a model to see its rates by size, quality or resolution.
-            </Text>
-          )}
+          <Text className="text-[16px] leading-[23px] text-white/60">
+            {isFree
+              ? freeRequestsPerDay
+                ? `No charge. Each account gets ${freeRequestsPerDay} free requests per day.`
+                : 'No charge for input or output on the same API key.'
+              : (capReached ? 'You reached this month’s cashback cap. ' : '') +
+                'Savings compare ' +
+                (rate ? 'your price after cashback' : 'your price') +
+                ' with OpenRouter or Venice. For text, we compare input prices per 1M tokens.'}
+          </Text>
         </View>
         {query.length ||
         filters.maker ||
@@ -162,23 +149,20 @@ export default function AiApiPriceTable({
         <View className="overflow-hidden rounded-3xl bg-card">
           <View className="h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
             <Text className="flex-[3] text-[14px] text-white/65">Model</Text>
-            {showReference && (
-              <Text className="flex-[2] text-right text-[14px] text-white/65">
-                {isFree ? 'Input' : unitsOnly ? 'Wallet price' : 'Reference price'}
-              </Text>
-            )}
+            <Text className="flex-[2] text-right text-[14px] text-white/65">
+              {isFree ? 'Input' : 'Reference price'}
+            </Text>
             <Text className="flex-[2.4] text-right text-[14px] text-white/65">
               {isFree ? 'Output' : rate ? `Solid after ${percent} back` : 'You pay'}
             </Text>
             <Text className="flex-[1.5] text-right text-[14px] text-white/65">
-              {isFree ? 'Cost' : hasUnits ? 'Savings' : 'Input savings'}
+              {isFree ? 'Cost' : 'Savings'}
             </Text>
             <View className="w-12" />
           </View>
           {rows.map(model => {
             const open = expanded === model.id;
-            const source = priceReference(model)?.source;
-            const showWalletPrice = !!model.unitPrices?.length && rate > 0;
+            const source = referenceLabel(model);
             return (
               <View
                 key={model.id}
@@ -193,22 +177,14 @@ export default function AiApiPriceTable({
                   <View className="flex-[3] flex-row">
                     <ModelLabel model={model} caption={model.provider || model.id} />
                   </View>
-                  {showReference && (
-                    <View className="flex-[2] items-end gap-0.5">
-                      <Text className="text-right text-[15px] font-medium text-white xl:text-[16px]">
-                        {isFree
-                          ? '$0'
-                          : showWalletPrice
-                            ? chargedPair(model)
-                            : benchmarkPair(model)}
-                      </Text>
-                      {!isFree && (source || (!unitsOnly && showWalletPrice)) ? (
-                        <Text className="text-[13px] text-white/60">
-                          {source ?? 'Wallet price'}
-                        </Text>
-                      ) : null}
-                    </View>
-                  )}
+                  <View className="flex-[2] items-end gap-0.5">
+                    <Text className="text-right text-[15px] font-medium text-white xl:text-[16px]">
+                      {isFree ? '$0' : benchmarkPair(model)}
+                    </Text>
+                    {!isFree && source ? (
+                      <Text className="text-right text-[13px] text-white/60">{source}</Text>
+                    ) : null}
+                  </View>
                   <Text className="flex-[2.4] text-right text-[15px] font-semibold text-brand xl:text-[16px]">
                     {isFree ? '$0' : chargedPair(model, rate)}
                   </Text>

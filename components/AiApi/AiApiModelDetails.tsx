@@ -10,7 +10,7 @@ import { getAntseedModelUrl } from './aiApiLinks';
 import {
   benchmarkPair,
   chargedPair,
-  priceReference,
+  referenceLabel,
   tokenPrice,
   unitPriceLabel,
 } from './aiApiPage';
@@ -175,9 +175,9 @@ export default function AiApiModelDetails({
     <View className="gap-5 pb-5">
       {!aiApiModelIsFree(model) ? (
         <View className="gap-2">
-          {!model.serviceKind ? (
+          {referenceLabel(model) ? (
             <Field
-              label={priceReference(model)?.source ?? 'Reference price'}
+              label={referenceLabel(model) ?? 'Reference price'}
               value={benchmarkPair(model)}
             />
           ) : null}

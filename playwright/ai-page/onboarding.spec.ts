@@ -10,22 +10,39 @@ const prices = {
     { tier: 'Core', rate: 0.1, monthlyCapUsd: 50 },
     { tier: 'Ultra', rate: 0.1, monthlyCapUsd: 200 },
   ],
-  models: ['Claude Opus', 'GPT', 'Gemini', 'Free test model'].map((name, i) => ({
+  models: [
+    'Claude Opus',
+    'GPT',
+    'Gemini',
+    'Free test model',
+    'Z Image Turbo',
+    'Unlisted Model',
+  ].map((name, i) => ({
+    ...(i === 4
+      ? {
+          serviceKind: 'image',
+          unitPrices: [{ unit: 'output_images', priceUsd: 0.005 }],
+          veniceUnitPrice: { unit: 'output_images', priceUsd: 0.01 },
+        }
+      : {}),
     id: 'model-' + i,
     name,
     provider: 'Demo',
     networkPricing: true,
+    ...(i === 2 ? { openRouterMinPromptTokens: 200000 } : {}),
     sellerName: 'QA seller',
     cachedInputUsdPerMTok: i === 3 ? 0 : 0.25,
-    ...(i === 1
-      ? { veniceInputUsdPerMTok: 4, veniceOutputUsdPerMTok: 20 }
-      : { openRouterInputUsdPerMTok: 4, openRouterOutputUsdPerMTok: 20 }),
+    ...(i >= 4
+      ? {}
+      : i === 1
+        ? { veniceInputUsdPerMTok: 4, veniceOutputUsdPerMTok: 20 }
+        : { openRouterInputUsdPerMTok: 4, openRouterOutputUsdPerMTok: 20 }),
     logoUrl: null,
     free: i === 3 ? true : undefined,
-    inputUsdPerMTok: 3 - i,
-    outputUsdPerMTok: (3 - i) * 5,
-    officialInputUsdPerMTok: 3 - i,
-    officialOutputUsdPerMTok: (3 - i) * 5,
+    inputUsdPerMTok: i === 5 ? 1 : Math.max(0, 3 - i),
+    outputUsdPerMTok: i === 5 ? 5 : Math.max(0, 3 - i) * 5,
+    officialInputUsdPerMTok: Math.max(0, 3 - i),
+    officialOutputUsdPerMTok: Math.max(0, 3 - i) * 5,
   })),
 };
 const testKey = {
@@ -141,11 +158,16 @@ test('public prices, free tab, and mobile CTA use the existing signup', async ({
   await expect(page.getByText(/lowest-priced reliable seller/)).toBeVisible();
   await expect(page.getByText('$2.70 in · $13.50 out').first()).toBeVisible();
   await expect(page.getByText('Charged $3.00 / $15.00').first()).toBeVisible();
-  await expect(page.getByText('−25%').first()).toBeVisible();
+  await expect(page.getByText('−33%').first()).toBeVisible();
   await page.getByText('See all prices', { exact: true }).first().click();
   const table = page.locator('#ai-models');
   await expect(table.getByRole('button', { name: /Claude Opus.*OpenRouter/ })).toBeVisible();
-  await expect(table.getByRole('button', { name: /GPT.*Venice.*50%/ })).toBeVisible();
+  await expect(table.getByRole('button', { name: /GPT.*Venice.*55%/ })).toBeVisible();
+  await expect(
+    table.getByRole('button', { name: /Gemini.*OpenRouter.*200K input tokens.*78%/ }),
+  ).toBeVisible();
+  await expect(table.getByRole('button', { name: /Z Image Turbo.*Venice.*55%/ })).toBeVisible();
+  await expect(table.getByRole('button', { name: /Unlisted Model.*No comparison/ })).toBeVisible();
   const opus = page.locator('#ai-models').getByText('Claude Opus', { exact: true });
   await opus.click();
   await expect(page.getByText('QA seller', { exact: true })).toBeVisible();
@@ -172,7 +194,8 @@ test('mobile shows the effective price, Wallet charge and expandable OpenRouter 
   await simulate(page, 'visitor');
   await page.goto('/ai');
   await expect(page.getByText('$2.70 / $13.50', { exact: true })).toBeVisible();
-  await expect(page.getByText('Venice', { exact: true })).toBeVisible();
+  await expect(page.getByText('Venice', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /Z Image Turbo.*55%.*Venice/ })).toBeVisible();
   await page.getByText('GPT', { exact: true }).click();
   await expect(page.getByText('$4.00 / $20.00', { exact: true })).toBeVisible();
   await page.getByText('Claude Opus', { exact: true }).click();
