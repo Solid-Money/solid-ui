@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { walletTopUpReceipt } from '@/lib/walletTopUp';
+
 import type {
   WalletTopUpCurrency,
   WalletTopUpMethod,
@@ -43,7 +45,7 @@ interface WalletTopUpState {
   quote: WalletTopUpQuoteResponse | null;
   /** The top-up the status step reads. Survives `endCheckout`. */
   estimationId: string | null;
-  /** What the user gets, for the status step until its first read lands. */
+  /** What reaches the wallet (after Solid's fee), for the status step until its first read lands. */
   receipt: WalletTopUpMoney | null;
   statusEntry: WalletTopUpStatusEntry;
   /**
@@ -94,7 +96,7 @@ export const useWalletTopUpStore = create<WalletTopUpState>(set => ({
     set({
       quote,
       estimationId: quote.estimationId,
-      receipt: quote.quote.destinationAmount,
+      receipt: walletTopUpReceipt(quote),
     }),
   endCheckout: (entry, topUp) =>
     set(

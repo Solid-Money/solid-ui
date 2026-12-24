@@ -14,12 +14,14 @@ import { useWalletTopUpAvailability } from '@/hooks/useWalletTopUpAvailability';
 import { track } from '@/lib/analytics';
 import {
   formatWalletTopUpMoney,
+  formatWalletTopUpSolidFee,
   formatWalletTopUpTokenAmount,
   getWalletExecuteFailureAction,
   getWalletTopUpPlatform,
   getWalletTopUpQuoteErrorMessage,
   toWalletTopUpWireAmount,
   WALLET_TOPUP_METHOD_LABEL,
+  walletTopUpReceipt,
 } from '@/lib/walletTopUp';
 import {
   useWalletTopUpStore,
@@ -118,7 +120,7 @@ export const WalletTopUpReview = () => {
   const current = useMemo<WalletTopUpWatched | undefined>(
     () =>
       checkout
-        ? { estimationId: checkout.estimationId, receipt: checkout.quote.destinationAmount }
+        ? { estimationId: checkout.estimationId, receipt: walletTopUpReceipt(checkout) }
         : undefined,
     [checkout],
   );
@@ -303,7 +305,10 @@ export const WalletTopUpReview = () => {
     refreshQuote('retry', true);
   };
 
-  const { destinationAmount, fee, sourceAmount } = checkout.quote;
+  const { fee, solidFee, sourceAmount } = checkout.quote;
+  // What arrives: the top-up less Solid's fee. Wirex's checkout below is still
+  // bound to the whole top-up, which is what it credits us.
+  const receipt = walletTopUpReceipt(checkout);
   // A held re-price shows as one: the expired quote cannot be paid either way.
   const isRepricing = isRequoting || isRepriceHeld;
 
@@ -313,9 +318,11 @@ export const WalletTopUpReview = () => {
   const rows = [
     {
       label: 'You get',
-      value: formatWalletTopUpTokenAmount(destinationAmount.amount, destinationAmount.currency),
+      value: formatWalletTopUpTokenAmount(receipt.amount, receipt.currency),
     },
     { label: 'To', value: 'Solid wallet' },
+    // Ours, so shown on every platform: no checkout lists it.
+    ...(solidFee ? [{ label: 'Solid fee', value: formatWalletTopUpSolidFee(solidFee) }] : []),
     ...(SHOWS_PRICE_DETAILS && fee
       ? [{ label: 'Fee', value: formatWalletTopUpMoney(fee.amount, fee.currency) }]
       : []),
