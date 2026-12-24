@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import Toast from 'react-native-toast-message';
 
@@ -9,7 +9,7 @@ import WalletCheckout from '@/components/WalletTopUp/WalletCheckout';
 import { useWalletTopUpNavigation } from '@/components/WalletTopUp/WalletTopUpNavigation';
 import { DEPOSIT_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
-import { useCreateWalletTopUpQuote, useWalletTopUpStatus } from '@/hooks/useWalletTopUp';
+import { useCreateWalletTopUpQuote, useWalletTopUpStatuses } from '@/hooks/useWalletTopUp';
 import { useWalletTopUpAvailability } from '@/hooks/useWalletTopUpAvailability';
 import { track } from '@/lib/analytics';
 import {
@@ -21,15 +21,37 @@ import {
   toWalletTopUpWireAmount,
   WALLET_TOPUP_METHOD_LABEL,
 } from '@/lib/walletTopUp';
-import { useWalletTopUpStore, WalletTopUpStatusEntry } from '@/store/useWalletTopUpStore';
+import {
+  useWalletTopUpStore,
+  WalletTopUpStatusEntry,
+  WalletTopUpWatched,
+} from '@/store/useWalletTopUpStore';
 
 import type { WalletCheckoutHandlers } from '@/components/WalletTopUp/WalletCheckout.types';
+import type { WalletTopUpStatuses } from '@/hooks/useWalletTopUp';
+import type { WalletTopUpStatus } from '@/lib/types/wallet-topup';
 
 /**
  * The web checkout is compact — just Wirex's total, button and countdown — so the
- * fee is ours to show. The native checkout lists the fee and rate itself.
+ * fee is ours to show. The iPhone checkout lists the fee and rate itself.
  */
-const SHOWS_PRICE_DETAILS = Platform.OS === 'web';
+const SHOWS_PRICE_DETAILS = Platform.OS !== 'ios';
+
+/**
+ * Android shows no part of Wirex's checkout until its Custom Tab opens, so the
+ * total the card is charged is ours to show too.
+ */
+const SHOWS_TOTAL = Platform.OS === 'android';
+
+/** What the review says while it watches a payment it cannot see. */
+const HANDOFF_PENDING_TEXT =
+  Platform.OS === 'android'
+    ? 'If you finished paying, this moves on by itself in a moment.'
+    : 'Finish paying on your phone. This page moves on by itself once you have.';
+
+/** Wirex has the top-up: it is neither waiting to be paid nor closed unpaid. */
+const isMovedOn = (status: WalletTopUpStatus | null | undefined) =>
+  !!status && status !== 'quoted' && status !== 'expired';
 
 const ReviewRow = ({ label, value, last }: { label: string; value: string; last?: boolean }) => (
   <View
@@ -50,6 +72,11 @@ const ReviewRow = ({ label, value, last }: { label: string; value: string; last?
  * the quote runs out on screen, and hands over to the status step once the
  * top-up has been executed or might have been: from then on only the backend's
  * status says what happened to the money.
+ *
+ * A payment this step cannot see — a desktop QR handed to a phone, a Custom Tab
+ * closed without saying how it went — is watched by its own estimation, not the
+ * quote on screen, and every such payment is watched until its status says, so
+ * neither a re-price nor a later launch can stop us hearing that one went through.
  */
 export const WalletTopUpReview = () => {
   const navigate = useWalletTopUpNavigation();
@@ -69,10 +96,32 @@ export const WalletTopUpReview = () => {
   const [error, setError] = useState<string | null>(null);
   // Remounts the checkout after it failed to load: that mount has nothing more to say.
   const [checkoutKey, setCheckoutKey] = useState(0);
-  const [isHandoffPending, setIsHandoffPending] = useState(false);
+  /** Payments that may be under way, each watched until its status says. */
+  const [watched, setWatched] = useState<WalletTopUpWatched[]>([]);
+  /** A re-price waiting to hear from the watched payments first: the hold it started. */
+  const repriceHold = useRef<object | null>(null);
+  const [isRepriceHeld, setIsRepriceHeld] = useState(false);
+  // Leaving the step drops a hold still waiting: its re-price is not wanted.
+  useEffect(
+    () => () => {
+      repriceHold.current = null;
+    },
+    [],
+  );
 
   const label = WALLET_TOPUP_METHOD_LABEL[method];
   const estimationId = checkout?.estimationId;
+  /**
+   * The payment on screen. Its checkout's callbacks open the status for it, even
+   * when one comes back after the review has moved on to an earlier payment.
+   */
+  const current = useMemo<WalletTopUpWatched | undefined>(
+    () =>
+      checkout
+        ? { estimationId: checkout.estimationId, receipt: checkout.quote.destinationAmount }
+        : undefined,
+    [checkout],
+  );
 
   const analytics = useMemo(
     () => ({ payment_method: method, source, currency, estimation_id: estimationId }),
@@ -81,12 +130,25 @@ export const WalletTopUpReview = () => {
 
   // The checkout's work is done (or may be): the token goes, the status step reads the rest.
   const goToStatus = useCallback(
-    (entry: WalletTopUpStatusEntry) => {
+    (entry: WalletTopUpStatusEntry, topUp?: WalletTopUpWatched) => {
       navigate(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS);
-      endCheckout(entry);
+      endCheckout(entry, topUp);
     },
     [endCheckout, navigate],
   );
+
+  // Desktop web: the phone that scanned the QR pays and executes, and this page
+  // never hears about it. Android: the Custom Tab closed without saying how it
+  // went. Watch those top-ups' statuses, and move on once Wirex has one.
+  const watchedIds = useMemo(() => watched.map(topUp => topUp.estimationId), [watched]);
+  const { statuses: watchedStatuses, readAfresh: readWatchedAfresh } =
+    useWalletTopUpStatuses(watchedIds);
+  const watchCurrent = useCallback(() => {
+    if (!current) return;
+    setWatched(list =>
+      list.some(topUp => topUp.estimationId === current.estimationId) ? list : [...list, current],
+    );
+  }, [current]);
 
   /**
    * A fresh quote with its own checkout token. The checkout is hidden while it
@@ -139,10 +201,30 @@ export const WalletTopUpReview = () => {
           text2: 'Nothing was charged. Try again.',
         });
       },
-      onEstimationExpired: () => refreshQuote('expired'),
+      onEstimationExpired: () => {
+        if (!watched.length) {
+          refreshQuote('expired');
+          return;
+        }
+        // The quote ran out with payments perhaps under way: hear from each, in
+        // a read begun from now on, before a new checkout can be paid.
+        const hold = {};
+        repriceHold.current = hold;
+        setIsRepriceHeld(true);
+        void readWatchedAfresh()
+          .catch((): WalletTopUpStatuses => ({}))
+          .then(statuses => {
+            if (repriceHold.current !== hold) return;
+            // One has moved on: the status step takes it once that read is on screen.
+            if (Object.values(statuses).some(isMovedOn)) return;
+            repriceHold.current = null;
+            setIsRepriceHeld(false);
+            refreshQuote('expired');
+          });
+      },
       onExecuted: result => {
         track(TRACKING_EVENTS.WALLET_TOPUP_EXECUTED, { ...analytics, status: result.status });
-        goToStatus('executed');
+        goToStatus('executed', current);
       },
       onExecuteFailed: ({ reason, status }) => {
         const action = getWalletExecuteFailureAction(reason);
@@ -155,7 +237,7 @@ export const WalletTopUpReview = () => {
         if (action === 'reconcile') {
           // The card may have been charged. Only the status can say, so it decides.
           Toast.show({ type: 'info', text1: 'Checking your top-up…' });
-          goToStatus('reconcile');
+          goToStatus('reconcile', current);
           return;
         }
         if (action === 'retry') {
@@ -174,22 +256,41 @@ export const WalletTopUpReview = () => {
       },
       onHandoffPending: () => {
         track(TRACKING_EVENTS.WALLET_TOPUP_HANDOFF_STARTED, analytics);
-        setIsHandoffPending(true);
+        watchCurrent();
+      },
+      onLaunch: () => track(TRACKING_EVENTS.WALLET_TOPUP_LAUNCH_OPENED, analytics),
+      onLaunchReturned: ({ via, outcome }) => {
+        track(TRACKING_EVENTS.WALLET_TOPUP_LAUNCH_RETURNED, { ...analytics, via, outcome });
+        if (outcome === 'completed' || outcome === 'pending' || outcome === 'already_executed') {
+          goToStatus('executed', current);
+          return;
+        }
+        if (outcome === 'failed') {
+          // The page could not finish it, but the card may have been charged:
+          // only the status can say.
+          goToStatus('reconcile', current);
+          return;
+        }
+        // Closed without the page saying how it went. Watch the status — the
+        // payment may have gone through — and keep the button for another go.
+        watchCurrent();
       },
     }),
-    [analytics, goToStatus, label, refreshQuote],
+    [analytics, current, goToStatus, label, readWatchedAfresh, refreshQuote, watchCurrent, watched],
   );
 
-  // Desktop web: the phone that scanned the QR pays and executes, and this page
-  // never hears about it. Watch the status while the QR stays up, and move on
-  // once Wirex has the top-up. An expired quote is not news here: the checkout
-  // re-prices it, and the QR with it.
-  const { data: handoffStatus } = useWalletTopUpStatus(isHandoffPending ? estimationId : null);
+  // Not paid yet (`quoted`), or never will be (`expired`, which ends that one's
+  // watch); anything else means Wirex has it, and the status step reads it.
   useEffect(() => {
-    if (!handoffStatus) return;
-    if (handoffStatus.status === 'quoted' || handoffStatus.status === 'expired') return;
-    goToStatus('handoff');
-  }, [goToStatus, handoffStatus]);
+    const movedOn = watched.find(topUp => isMovedOn(watchedStatuses[topUp.estimationId]));
+    if (movedOn) {
+      goToStatus('handoff', movedOn);
+      return;
+    }
+    if (watched.some(topUp => watchedStatuses[topUp.estimationId] === 'expired')) {
+      setWatched(list => list.filter(topUp => watchedStatuses[topUp.estimationId] !== 'expired'));
+    }
+  }, [goToStatus, watched, watchedStatuses]);
 
   if (!checkout) return null;
 
@@ -202,7 +303,9 @@ export const WalletTopUpReview = () => {
     refreshQuote('retry', true);
   };
 
-  const { destinationAmount, fee } = checkout.quote;
+  const { destinationAmount, fee, sourceAmount } = checkout.quote;
+  // A held re-price shows as one: the expired quote cannot be paid either way.
+  const isRepricing = isRequoting || isRepriceHeld;
 
   // No rate row: Wirex documents `rate` only as "card-to-reference-currency", so
   // which way round it reads is not pinned down, and the total Wirex shows under
@@ -215,6 +318,14 @@ export const WalletTopUpReview = () => {
     { label: 'To', value: 'Solid wallet' },
     ...(SHOWS_PRICE_DETAILS && fee
       ? [{ label: 'Fee', value: formatWalletTopUpMoney(fee.amount, fee.currency) }]
+      : []),
+    ...(SHOWS_TOTAL
+      ? [
+          {
+            label: 'You pay',
+            value: formatWalletTopUpMoney(sourceAmount.amount, sourceAmount.currency),
+          },
+        ]
       : []),
   ];
 
@@ -231,7 +342,7 @@ export const WalletTopUpReview = () => {
         ))}
       </View>
 
-      {isRequoting ? (
+      {isRepricing ? (
         <View className="flex-row items-center gap-2">
           <ActivityIndicator size="small" color="#94F27F" />
           <Text className="text-sm font-medium leading-5 text-white/70">Getting a new price…</Text>
@@ -250,14 +361,12 @@ export const WalletTopUpReview = () => {
             <Text className="text-base font-semibold text-white">Try again</Text>
           </Button>
         </View>
-      ) : isRequoting ? null : (
+      ) : isRepricing ? null : (
         <WalletCheckout key={checkoutKey} sdk={sdk} checkout={checkout} handlers={handlers} />
       )}
 
-      {isHandoffPending ? (
-        <Text className="text-sm font-medium leading-5 text-white/70">
-          Finish paying on your phone. This page moves on by itself once you have.
-        </Text>
+      {watched.length ? (
+        <Text className="text-sm font-medium leading-5 text-white/70">{HANDOFF_PENDING_TEXT}</Text>
       ) : null}
 
       <NeedHelp />

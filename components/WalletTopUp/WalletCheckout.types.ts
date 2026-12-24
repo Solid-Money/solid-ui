@@ -1,4 +1,15 @@
 import type { WalletTopUpQuoteResponse, WalletTopUpSdkConfig } from '@/lib/types/wallet-topup';
+import type { WalletTopUpLaunchOutcome } from '@/lib/walletTopUpReturn';
+
+/**
+ * Android: how the Custom Tab the checkout ran in came back. `return_link` when
+ * Wirex's page sent the user back (with what it says happened), `closed` when
+ * the user closed the tab without it.
+ */
+export interface WalletCheckoutLaunchReturn {
+  via: 'return_link' | 'closed';
+  outcome?: WalletTopUpLaunchOutcome;
+}
 
 /**
  * What Wirex's checkout reports, in one vocabulary for both platforms. The native
@@ -22,6 +33,13 @@ export interface WalletCheckoutHandlers {
   onLoadFailed: (kind: string) => void;
   /** Web, desktop: the QR handed the payment to a phone. Only the status says how it went. */
   onHandoffPending: () => void;
+  /** Android: the checkout opened in a Custom Tab, where Google Pay can run. */
+  onLaunch: () => void;
+  /**
+   * Android: the Custom Tab is gone. May come twice for one launch — `closed`
+   * first, then the return link it raced — but never twice with an outcome.
+   */
+  onLaunchReturned: (result: WalletCheckoutLaunchReturn) => void;
 }
 
 export interface WalletCheckoutProps {

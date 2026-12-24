@@ -169,6 +169,7 @@ const PUSH_LINK_DENIED_PREFIXES: readonly string[] = [
   '/welcome',
   '/recovery',
   '/passkey-not-supported',
+  '/wallet-return',
   '/notifications',
   '/rescue-token',
   '/qr-scanner',

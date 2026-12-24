@@ -526,6 +526,13 @@ function RootLayout() {
                           }}
                         />
                         <Stack.Screen
+                          name="wallet-return"
+                          options={{
+                            headerShown: false,
+                            animation: 'none',
+                          }}
+                        />
+                        <Stack.Screen
                           name="onboarding"
                           options={{
                             headerShown: false,

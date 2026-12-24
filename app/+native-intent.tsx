@@ -2,6 +2,7 @@ import * as Linking from 'expo-linking';
 
 import { KNOWN_HOSTS } from '@/constants/deeplink';
 import { captureGiftUrl } from '@/lib/gifts/incomingLink';
+import { captureWalletTopUpReturn, isWalletTopUpReturnUrl } from '@/lib/walletTopUpReturn';
 
 /**
  * Expo Router native deep-link hook.
@@ -16,9 +17,18 @@ import { captureGiftUrl } from '@/lib/gifts/incomingLink';
  * independently, so rewriting here does not affect referral/UTM tracking.
  *
  * A gift link's secret is taken here, before the fragment it sits in is dropped.
+ *
+ * The Google Pay top-up's return link (`lib/walletTopUpReturn.ts`) opens no
+ * screen: the top-up screen that launched the checkout is still underneath and
+ * reads it from there. Returning an empty path leaves the router where it is;
+ * a cold start from the link (the app was closed meanwhile) opens home.
  */
-export function redirectSystemPath({ path }: { path: string; initial: boolean }): string {
+export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }): string {
   try {
+    if (isWalletTopUpReturnUrl(path)) {
+      captureWalletTopUpReturn(path);
+      return initial ? '/' : '';
+    }
     path = captureGiftUrl(path);
     if (!path.startsWith('http')) return path;
 

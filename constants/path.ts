@@ -100,6 +100,7 @@ type Path = {
   SETTINGS: Href;
   NOTIFICATIONS: Href;
   PASSKEY_NOT_SUPPORTED: Href;
+  WALLET_RETURN: Href;
   POINTS: Href;
   REFERRAL: Href;
   /**
@@ -208,6 +209,7 @@ export const path: Path = {
   SETTINGS: '/settings',
   NOTIFICATIONS: '/notifications',
   PASSKEY_NOT_SUPPORTED: '/passkey-not-supported',
+  WALLET_RETURN: '/wallet-return',
   POINTS: '/points',
   REFERRAL: '/referral',
   REFERRAL_PROGRAM: { pathname: '/rewards', params: { referral: 'open' } } as Href,
