@@ -540,7 +540,7 @@ function NetworkModels({
       {list.length ? (
         <Text className="text-[12px] text-white/60">
           {tab === 'paid'
-            ? 'Badges show input savings vs OpenRouter or Venice before cashback'
+            ? 'Input savings compare OpenRouter or Venice prices before cashback.'
             : freeRequestsPerDay
               ? 'Up to ' + freeRequestsPerDay + ' free requests per account each day.'
               : 'No charge for input or output.'}
@@ -576,7 +576,11 @@ function NetworkModels({
                 <Pill label="Free" />
               ) : (
                 <View className="items-end gap-1">
-                  {saving ? <Pill label={formatAiApiDiscount(saving)} /> : null}
+                  {model.unitPrices?.length && rate > 0 ? (
+                    <Pill label={formatAiApiRate(rate) + ' back'} />
+                  ) : saving ? (
+                    <Pill label={formatAiApiDiscount(saving)} />
+                  ) : null}
                   {!open && source ? (
                     <Text className="text-[12px] text-white/60">{source}</Text>
                   ) : null}

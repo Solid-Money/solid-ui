@@ -103,7 +103,7 @@ const unitNames: Record<AiApiUnitPrice['unit'], string> = {
 function unitAmount(unit: AiApiUnitPrice['unit'], price: number, rate: number) {
   const amount = price * (unit === 'input_characters' ? 1_000_000 : 1) * (1 - rate);
   if (amount > 0 && amount < 0.0000000001) return '<$0.0000000001';
-  if (!rate && amount > 0 && amount < 0.001) return '$' + amount.toFixed(10).replace(/0+$/, '');
+  if (amount > 0 && amount < 0.001) return '$' + amount.toFixed(10).replace(/0+$/, '');
   return tokenPrice(amount);
 }
 
@@ -111,7 +111,7 @@ export function unitPriceLabel(price: AiApiUnitPrice, rate = 0) {
   return unitAmount(price.unit, price.priceUsd, rate) + ' / ' + unitNames[price.unit];
 }
 
-function unitPriceRange(prices: AiApiUnitPrice[], rate: number) {
+function lowestUnitPrice(prices: AiApiUnitPrice[], rate: number) {
   const unit = prices[0].unit;
   const totals = new Map<string, number>();
   let base = 0;
@@ -128,15 +128,15 @@ function unitPriceRange(prices: AiApiUnitPrice[], rate: number) {
   }
   const amounts = [...totals.values()].map(price => base + price);
   if (!amounts.length || base) amounts.push(base);
-  const low = unitAmount(unit, Math.min(...amounts), rate);
-  const high = unitAmount(unit, Math.max(...amounts), rate);
-  return (low === high ? low : low + '–' + high) + ' / ' + unitNames[unit];
+  const lowest = Math.min(...amounts);
+  const prefix = amounts.some(amount => amount > lowest) ? 'From ' : '';
+  return prefix + unitAmount(unit, lowest, rate) + ' / ' + unitNames[unit];
 }
 
 export function chargedPair(model: AiApiModel, rate = 0) {
   if (model.serviceKind && model.serviceKind !== 'decision') {
     if (!model.unitPrices?.length) return 'Pricing unavailable';
-    return unitPriceRange(model.unitPrices, rate);
+    return lowestUnitPrice(model.unitPrices, rate);
   }
   return [model.inputUsdPerMTok, model.outputUsdPerMTok]
     .map(n => tokenPrice(n * (1 - rate)))
