@@ -18,6 +18,7 @@ import {
   unitPriceLabel,
   usageLimitsCopy,
 } from '@/components/AiApi/aiApiPage';
+import { videoComparison } from '@/components/AiApi/aiApiVideoComparison';
 
 import type { AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
 
@@ -54,6 +55,34 @@ it('labels paid video by unit and leaves it out of text comparisons', () => {
   );
   expect(catalogForPage([offer]).paid).toEqual([offer]);
   expect(catalogForPage([offer]).popular).toEqual([]);
+});
+
+it('only compares a video quote with fal when its lowest rate matches the reference settings', () => {
+  const offer: AiApiModel = {
+    ...model('Wan', 0, 0),
+    id: 'alibaba/wan-3.0/text-to-video',
+    serviceKind: 'video',
+    unitPrices: [{ unit: 'video_seconds', priceUsd: 0.02, match: { resolution: '480p' } }],
+  };
+  expect(videoComparison(offer)?.savings).toBe('60.000%');
+  expect(videoComparison({ ...offer, id: 'unlisted' })).toBeUndefined();
+  expect(
+    videoComparison({ ...offer, unitPrices: [{ unit: 'video_generations', priceUsd: 0.02 }] }),
+  ).toBeUndefined();
+  expect(
+    videoComparison({
+      ...offer,
+      unitPrices: [{ unit: 'video_seconds', priceUsd: 0.02, match: { resolution: '720p' } }],
+    }),
+  ).toBeUndefined();
+  expect(
+    videoComparison({
+      ...offer,
+      unitPrices: [
+        { unit: 'video_seconds', priceUsd: 0.02, match: { resolution: '480p', audio: 'true' } },
+      ],
+    }),
+  ).toBeUndefined();
 });
 
 it('shows the lowest resolution price with cashback and includes the base fee', () => {

@@ -29,6 +29,7 @@ import AiApiModelLogo from './AiApiModelLogo';
 import AiApiModelSearch from './AiApiModelSearch';
 import { chargedPair, priceReference, savingsPercent, searchModels } from './aiApiPage';
 import { AiApiCopyPill, AiApiIntroChevron } from './AiApiPrimitives';
+import { videoComparison } from './aiApiVideoComparison';
 import { useAntseedPopularModels } from './useAntseedPopularModels';
 
 import type { AiApiModel, AiApiModelList, AiApiSavingsBasis } from '@/lib/types/ai-api';
@@ -540,7 +541,9 @@ function NetworkModels({
       {list.length ? (
         <Text className="text-[12px] text-white/60">
           {tab === 'paid'
-            ? 'Input savings compare OpenRouter or Venice prices before cashback.'
+            ? list.some(model => videoComparison(model))
+              ? 'Video savings compare seller quotes with fal before cashback.'
+              : 'Input savings compare OpenRouter or Venice prices before cashback.'
             : freeRequestsPerDay
               ? 'Up to ' + freeRequestsPerDay + ' free requests per account each day.'
               : 'No charge for input or output.'}
@@ -549,6 +552,7 @@ function NetworkModels({
       {shown.map(model => {
         const open = expanded === model.id,
           saving = savingsPercent(model);
+        const video = videoComparison(model);
         const source = priceReference(model)?.source;
         return (
           <View
@@ -576,12 +580,18 @@ function NetworkModels({
                 <Pill label="Free" />
               ) : (
                 <View className="items-end gap-1">
-                  {model.unitPrices?.length && rate > 0 ? (
+                  {video?.savings ? (
+                    <Pill label={video.savings + ' less'} />
+                  ) : model.unitPrices?.length && rate > 0 ? (
                     <Pill label={formatAiApiRate(rate) + ' back'} />
                   ) : saving ? (
                     <Pill label={formatAiApiDiscount(saving)} />
                   ) : null}
-                  {!open && source ? (
+                  {!open && video ? (
+                    <Text className="text-right text-[12px] text-white/60">
+                      fal · {video.price}
+                    </Text>
+                  ) : !open && source ? (
                     <Text className="text-[12px] text-white/60">{source}</Text>
                   ) : null}
                 </View>

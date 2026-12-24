@@ -18,6 +18,7 @@ import {
   savingsPercent,
   searchModels,
 } from './aiApiPage';
+import { videoComparison } from './aiApiVideoComparison';
 
 import type { AiApiModelTab } from './aiApiModelList';
 import type { AiApiModel } from '@/lib/types/ai-api';
@@ -46,7 +47,26 @@ export function ModelLabel({
   );
 }
 
-export function Saving({ model, rate = 0 }: { model: AiApiModel; rate?: number }) {
+export function Saving({
+  model,
+  rate = 0,
+  video,
+}: {
+  model: AiApiModel;
+  rate?: number;
+  video?: ReturnType<typeof videoComparison>;
+}) {
+  if (video?.savings) {
+    return (
+      <View className="items-end gap-1">
+        <Text className="rounded-full bg-brand/[0.12] px-2.5 py-1 text-[13px] font-semibold text-brand">
+          {video.savings} less
+        </Text>
+        <Text className="text-[12px] text-white/60">vs fal</Text>
+      </View>
+    );
+  }
+  if (video) return <Text className="text-white/50">—</Text>;
   const cashback = model.unitPrices?.length && rate > 0 ? formatAiApiRate(rate) + ' back' : null;
   const percent = savingsPercent(model);
   const label = cashback ?? (percent ? formatAiApiDiscount(percent) : null);
@@ -88,7 +108,8 @@ export default function AiApiPriceTable({
   const list = isFree ? free : paid;
   const hasUnits = list.some(model => model.unitPrices?.length);
   const unitsOnly = hasUnits && list.every(model => model.unitPrices?.length);
-  const showReference = !unitsOnly || rate > 0;
+  const hasVideoPrices = list.some(model => videoComparison(model));
+  const showReference = !unitsOnly || rate > 0 || hasVideoPrices;
   const rows = all ? list : list.slice(0, PREVIEW_ROWS);
   const percent = formatAiApiRate(rate);
   if (!models.length) return null;
@@ -113,6 +134,11 @@ export default function AiApiPriceTable({
                   : rate
                     ? 'Input / output per 1M tokens. Savings compare input prices before cashback.'
                     : 'Input / output per 1M tokens. Savings compare input prices.'}
+            </Text>
+          )}
+          {hasVideoPrices && (
+            <Text className="text-[16px] leading-[23px] text-white/60">
+              Video savings compare the lowest wallet price before cashback with fal’s list price.
             </Text>
           )}
           {hasUnits && (
@@ -164,7 +190,11 @@ export default function AiApiPriceTable({
             <Text className="flex-[3] text-[14px] text-white/65">Model</Text>
             {showReference && (
               <Text className="flex-[2] text-right text-[14px] text-white/65">
-                {isFree ? 'Input' : unitsOnly ? 'Wallet price' : 'Reference price'}
+                {isFree
+                  ? 'Input'
+                  : unitsOnly && !hasVideoPrices
+                    ? 'Wallet price'
+                    : 'Reference price'}
               </Text>
             )}
             <Text className="flex-[2.4] text-right text-[14px] text-white/65">
@@ -177,8 +207,11 @@ export default function AiApiPriceTable({
           </View>
           {rows.map(model => {
             const open = expanded === model.id;
-            const source = priceReference(model)?.source;
-            const showWalletPrice = !!model.unitPrices?.length && rate > 0;
+            const video = videoComparison(model);
+            const source = video ? 'fal · ' + video.settings : priceReference(model)?.source;
+            const showWalletPrice = !!model.unitPrices?.length && rate > 0 && !video;
+            const reference =
+              video?.price ?? (showWalletPrice ? chargedPair(model) : benchmarkPair(model));
             return (
               <View
                 key={model.id}
@@ -196,20 +229,17 @@ export default function AiApiPriceTable({
                   {showReference && (
                     <View className="flex-[2] items-end gap-0.5">
                       <Text className="text-right text-[15px] font-medium text-white xl:text-[16px]">
-                        {isFree
-                          ? '$0'
-                          : showWalletPrice
-                            ? chargedPair(model)
-                            : benchmarkPair(model)}
+                        {isFree ? '$0' : reference}
                       </Text>
-                      {!isFree && (source || (!unitsOnly && showWalletPrice)) ? (
+                      {!isFree &&
+                      (source || ((!unitsOnly || hasVideoPrices) && showWalletPrice)) ? (
                         <Text className="text-[13px] text-white/60">
                           {source ?? 'Wallet price'}
                         </Text>
                       ) : null}
                     </View>
                   )}
-                  <Text className="flex-[2.4] text-right text-[15px] font-semibold text-brand xl:text-[16px]">
+                  <Text className="flex-[2.4] pl-3 text-right text-[15px] font-semibold text-brand xl:text-[16px]">
                     {isFree ? '$0' : chargedPair(model, rate)}
                   </Text>
                   <View className="flex-[1.5] items-end">
@@ -218,7 +248,7 @@ export default function AiApiPriceTable({
                         Free
                       </Text>
                     ) : (
-                      <Saving model={model} rate={rate} />
+                      <Saving model={model} rate={rate} video={video} />
                     )}
                   </View>
                   <View className="w-12 items-end">

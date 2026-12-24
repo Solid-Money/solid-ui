@@ -112,7 +112,7 @@ const pressable = (tree: any, label: string) =>
 describe('AiApiIntroModels', () => {
   it('shows the lowest video price and only shows cashback while it applies', () => {
     const video = model({
-      id: 'wan',
+      id: 'alibaba/wan-3.0/text-to-video',
       name: 'Wan',
       serviceKind: 'video',
       networkPricing: true,
@@ -123,10 +123,12 @@ describe('AiApiIntroModels', () => {
     });
     const eligible = texts(render({ models: [video], cashbackRate: 0.1 }));
     expect(eligible).toContain('From $0.00000522 / second of video');
-    expect(eligible).toContain('10% back');
+    expect(eligible).toContain('99.988% less');
+    expect(eligible).toContain('fal · $0.05 / second');
 
     const capped = texts(render({ models: [video], cashbackRate: 0 }));
     expect(capped).toContain('From $0.0000058 / second of video');
+    expect(capped).toContain('99.988% less');
     expect(capped).not.toContain('10% back');
   });
 

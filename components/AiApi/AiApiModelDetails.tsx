@@ -15,6 +15,7 @@ import {
   unitPriceLabel,
 } from './aiApiPage';
 import { AiApiCopyPill } from './AiApiPrimitives';
+import { videoComparison } from './aiApiVideoComparison';
 
 import type { AiApiModel } from '@/lib/types/ai-api';
 
@@ -83,6 +84,16 @@ export default function AiApiModelDetails({
     <Field label="Selected seller" value={model.sellerName} desktop={desktop} />
   ) : null;
   const isVideo = model.serviceKind === 'video';
+  const video = videoComparison(model);
+  const falLink = video ? (
+    <ExternalLink href={video.url} asChild>
+      <Pressable>
+        <Text className="text-[14px] font-medium text-brand">
+          fal pricing · {video.settings} · {video.price}
+        </Text>
+      </Pressable>
+    </ExternalLink>
+  ) : null;
   const unitPriced = isVideo || model.serviceKind === 'image' || model.serviceKind === 'audio';
   const endpoint =
     model.serviceKind === 'image'
@@ -167,6 +178,7 @@ export default function AiApiModelDetails({
               ? ` You get ${formatAiApiRate(rate)} back later${capped ? ', up to your monthly cap' : ''}.`
               : ''}
           </Text>
+          {falLink}
           {link}
         </View>
       </View>
@@ -201,7 +213,10 @@ export default function AiApiModelDetails({
           {prices}
         </View>
       ) : null}
-      <View className="border-t border-white/10 pt-4">{link}</View>
+      <View className="gap-3 border-t border-white/10 pt-4">
+        {falLink}
+        {link}
+      </View>
     </View>
   );
 }
