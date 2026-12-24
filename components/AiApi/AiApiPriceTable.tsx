@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import TooltipPopover from '@/components/Tooltip';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
@@ -91,6 +92,11 @@ export default function AiApiPriceTable({
   const showReference = !unitsOnly || rate > 0;
   const rows = all ? list : list.slice(0, PREVIEW_ROWS);
   const percent = formatAiApiRate(rate);
+  const inputComparison =
+    'Savings compare Solid’s input price before cashback with the OpenRouter or Venice price shown in the same row. Output prices are excluded.';
+  const mediaComparison = rate
+    ? 'For images, video and audio, the badge shows cashback on the Wallet price.'
+    : 'Images, video and audio have no reference price.';
   if (!models.length) return null;
   return (
     <View nativeID="ai-models" className="gap-8">
@@ -170,9 +176,24 @@ export default function AiApiPriceTable({
             <Text className="flex-[2.4] text-right text-[14px] text-white/65">
               {isFree ? 'Output' : rate ? `Solid after ${percent} back` : 'You pay'}
             </Text>
-            <Text className="flex-[1.5] text-right text-[14px] text-white/65">
-              {isFree ? 'Cost' : hasUnits ? 'Savings' : 'Input savings'}
-            </Text>
+            <View className="flex-[1.5] flex-row items-center justify-end gap-1.5">
+              <Text className="text-[14px] text-white/65">
+                {isFree ? 'Cost' : hasUnits ? 'Savings' : 'Input savings'}
+              </Text>
+              {!isFree && (
+                <TooltipPopover
+                  accessibilityLabel="How savings are calculated"
+                  analyticsContext="ai_api_price_savings"
+                  text={
+                    unitsOnly
+                      ? mediaComparison
+                      : hasUnits
+                        ? inputComparison + ' ' + mediaComparison
+                        : inputComparison
+                  }
+                />
+              )}
+            </View>
             <View className="w-12" />
           </View>
           {rows.map(model => {
