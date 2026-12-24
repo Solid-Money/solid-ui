@@ -81,21 +81,21 @@ function SavingsHelp({ text }: { text: string }) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open]);
   return (
-    <Pressable className="z-10" onHoverIn={show} onHoverOut={hide}>
-      <Pressable
-        {...description}
-        accessibilityRole="button"
-        accessibilityLabel="How savings are calculated"
-        aria-expanded={open}
-        onFocus={show}
-        onBlur={hide}
-        onPress={show}
-        className="h-6 w-6 items-center justify-center"
-      >
-        <Text className="h-4 w-4 rounded-full border border-white/40 text-center text-[11px] font-semibold leading-[14px] text-white/80">
-          ?
-        </Text>
-      </Pressable>
+    <Pressable
+      {...description}
+      accessibilityRole="button"
+      accessibilityLabel="How savings are calculated"
+      aria-expanded={open}
+      onFocus={show}
+      onBlur={hide}
+      onHoverIn={show}
+      onHoverOut={hide}
+      onPress={show}
+      className="z-10 h-6 w-6 items-center justify-center"
+    >
+      <Text className="h-4 w-4 rounded-full border border-white/40 text-center text-[11px] font-semibold leading-[14px] text-white/80">
+        ?
+      </Text>
       {open && (
         <View
           nativeID={tooltipId}
