@@ -61,17 +61,28 @@ export function usageLimitsCopy({
 
 export const pricePair = (model: AiApiModel) => model.inputUsdPerMTok + model.outputUsdPerMTok;
 
-// OpenRouter savings use input rates before rewards. Never substitute the provider's MSRP.
+export function priceReference(model: AiApiModel) {
+  if (model.serviceKind) return;
+  if (model.openRouterInputUsdPerMTok != null) {
+    return {
+      source: 'OpenRouter',
+      input: model.openRouterInputUsdPerMTok,
+      output: model.openRouterOutputUsdPerMTok,
+    };
+  }
+  if (model.veniceInputUsdPerMTok != null) {
+    return {
+      source: 'Venice',
+      input: model.veniceInputUsdPerMTok,
+      output: model.veniceOutputUsdPerMTok,
+    };
+  }
+}
+
+// Compare input prices before cashback.
 export function savingsPercent(model: AiApiModel) {
-  const list = model.openRouterInputUsdPerMTok;
-  if (
-    model.serviceKind ||
-    !list ||
-    list <= 0 ||
-    aiApiModelIsFree(model) ||
-    model.inputUsdPerMTok >= list
-  )
-    return null;
+  const list = priceReference(model)?.input;
+  if (!list || list <= 0 || aiApiModelIsFree(model) || model.inputUsdPerMTok >= list) return null;
   return Math.round(100 * (1 - model.inputUsdPerMTok / list) + 1e-9) || null;
 }
 export function tokenPrice(amount: number | undefined) {
@@ -135,13 +146,13 @@ export const tokenPair = (m: AiApiModel, rate = 0) =>
   ' in · ' +
   tokenPrice(m.outputUsdPerMTok * (1 - rate)) +
   ' out';
-export const routerPair = (m: AiApiModel) =>
-  m.openRouterInputUsdPerMTok != null && m.openRouterOutputUsdPerMTok != null
-    ? tokenPrice(m.openRouterInputUsdPerMTok) +
-      ' in / ' +
-      tokenPrice(m.openRouterOutputUsdPerMTok) +
-      ' out'
-    : '—';
+export function benchmarkPair(model: AiApiModel, withUnits = false) {
+  const reference = priceReference(model);
+  if (reference?.output == null) return '—';
+  const input = tokenPrice(reference.input);
+  const output = tokenPrice(reference.output);
+  return withUnits ? input + ' in / ' + output + ' out' : input + ' / ' + output;
+}
 
 type AntseedRankedModel = { model: string; display: string };
 

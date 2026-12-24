@@ -60,6 +60,8 @@ const publicPricing = z.object({
       cachedInputUsdPerMTok: amount.nullish(),
       openRouterInputUsdPerMTok: amount.optional(),
       openRouterOutputUsdPerMTok: amount.optional(),
+      veniceInputUsdPerMTok: amount.optional(),
+      veniceOutputUsdPerMTok: amount.optional(),
       officialInputUsdPerMTok: amount.nullable(),
       officialOutputUsdPerMTok: amount.nullable(),
       networkPricing: z.boolean().optional(),

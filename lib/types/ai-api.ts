@@ -110,9 +110,11 @@ export interface AiApiModel {
   outputUsdPerMTok: number;
   /** What Solid charges for cached input; null (or missing, on an older backend) shows none. */
   cachedInputUsdPerMTok?: number | null;
-  /** Separate benchmark, omitted when the OpenRouter ID or quote is unavailable. */
+  /** Reference prices per 1M tokens. Venice is the fallback for unlisted models. */
   openRouterInputUsdPerMTok?: number;
   openRouterOutputUsdPerMTok?: number;
+  veniceInputUsdPerMTok?: number;
+  veniceOutputUsdPerMTok?: number;
   networkPricing?: boolean;
   sellerName?: string;
   serviceKind?: 'video' | 'image' | 'audio' | 'decision';
