@@ -85,6 +85,7 @@ export const formatAiApiTokenPrice = (usdPerMTok: number): string => {
 };
 
 type AiApiPricedModel = {
+  serviceKind?: 'video';
   inputUsdPerMTok: number;
   outputUsdPerMTok: number;
   cachedInputUsdPerMTok?: number | null;
@@ -132,9 +133,11 @@ export const aiApiModelPriceExample = (model: AiApiPricedModel, cashbackRate: nu
  * cached prices of 0 decide.
  */
 export const aiApiModelIsFree = (model: AiApiPricedModel): boolean =>
-  typeof model.free === 'boolean'
-    ? model.free
-    : model.inputUsdPerMTok === 0 && model.outputUsdPerMTok === 0 && !model.cachedInputUsdPerMTok;
+  model.serviceKind === 'video'
+    ? false
+    : typeof model.free === 'boolean'
+      ? model.free
+      : model.inputUsdPerMTok === 0 && model.outputUsdPerMTok === 0 && !model.cachedInputUsdPerMTok;
 
 /**
  * How far below the model maker's list price ours is, as a whole percent, on

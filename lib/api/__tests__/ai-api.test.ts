@@ -8,7 +8,7 @@ jest.mock('@/lib/config', () => ({
   EXPO_PUBLIC_FLASH_API_BASE_URL: 'https://api.example.test',
 }));
 
-it('preserves supported public catalog capabilities without rejecting new or absent tags', async () => {
+it('preserves supported capabilities and video unit prices in the public catalog', async () => {
   const model = {
     id: 'example',
     name: 'Example',
@@ -29,6 +29,13 @@ it('preserves supported public catalog capabilities without rejecting new or abs
       models: [
         { ...model, capabilities: ['chat', 'new-tag', 'vision'] },
         { ...model, id: 'legacy' },
+        {
+          ...model,
+          id: 'example/text-to-video',
+          serviceKind: 'video',
+          capabilities: ['image-video'],
+          unitPrices: [{ unit: 'video_seconds', priceUsd: 0.068 }],
+        },
       ],
     }),
   } as Response);
@@ -37,6 +44,11 @@ it('preserves supported public catalog capabilities without rejecting new or abs
     const pricing = await fetchAiApiPricing();
     expect(pricing.models[0].capabilities).toEqual(['chat', 'vision']);
     expect(pricing.models[1].capabilities).toBeUndefined();
+    expect(pricing.models[2]).toMatchObject({
+      serviceKind: 'video',
+      unitPrices: [{ unit: 'video_seconds', priceUsd: 0.068 }],
+      capabilities: ['image-video'],
+    });
   } finally {
     fetchMock.mockRestore();
   }

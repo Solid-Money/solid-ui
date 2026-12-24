@@ -103,6 +103,11 @@ export default function AiApiPriceTable({
                   ? 'Input / output per 1M tokens. Savings compare input prices before cashback.'
                   : 'Input / output per 1M tokens. Savings compare input prices.'}
           </Text>
+          {list.some(model => model.serviceKind === 'video') && (
+            <Text className="text-[16px] leading-[23px] text-white/60">
+              Video prices are per second or per video.
+            </Text>
+          )}
         </View>
         {query.length ||
         filters.maker ||

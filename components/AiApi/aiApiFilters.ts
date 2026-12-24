@@ -11,6 +11,7 @@ export const AI_API_CAPABILITY_LABELS = [
   ['coding', 'Coding'],
   ['reasoning', 'Reasoning'],
   ['vision', 'Vision'],
+  ['image-video', 'Video'],
   ['tools', 'Tools'],
   ['long-context', 'Long context'],
   ['web', 'Web research'],

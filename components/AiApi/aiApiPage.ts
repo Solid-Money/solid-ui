@@ -2,7 +2,12 @@ import { aiApiModelIsFree, formatAiApiLimit, formatAiApiRate, formatAiApiUsd } f
 import { getAntseedModelSlug } from './aiApiLinks';
 import { modelMaker } from './modelBrand';
 
-import type { AiApiCashbackTier, AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
+import type {
+  AiApiCashbackTier,
+  AiApiModel,
+  AiApiOverview,
+  AiApiUnitPrice,
+} from '@/lib/types/ai-api';
 
 export type AiApiOffer = Pick<
   AiApiOverview,
@@ -59,7 +64,14 @@ export const pricePair = (model: AiApiModel) => model.inputUsdPerMTok + model.ou
 // OpenRouter savings use input rates before rewards. Never substitute the provider's MSRP.
 export function savingsPercent(model: AiApiModel) {
   const list = model.openRouterInputUsdPerMTok;
-  if (!list || list <= 0 || aiApiModelIsFree(model) || model.inputUsdPerMTok >= list) return null;
+  if (
+    model.serviceKind ||
+    !list ||
+    list <= 0 ||
+    aiApiModelIsFree(model) ||
+    model.inputUsdPerMTok >= list
+  )
+    return null;
   return Math.round(100 * (1 - model.inputUsdPerMTok / list) + 1e-9) || null;
 }
 export function tokenPrice(amount: number | undefined) {
@@ -70,8 +82,23 @@ export function tokenPrice(amount: number | undefined) {
   const rounded = Math.round(amount * 1_000_000) / 1_000_000;
   return '$' + rounded.toFixed(6).replace(/(\.\d{2}\d*?)0+$/, '$1');
 }
-export const chargedPair = (m: AiApiModel, rate = 0) =>
-  [m.inputUsdPerMTok, m.outputUsdPerMTok].map(n => tokenPrice(n * (1 - rate))).join(' / ');
+export function unitPriceLabel(price: AiApiUnitPrice, rate = 0) {
+  const unit = price.unit === 'video_seconds' ? 'second of video' : 'video';
+  return tokenPrice(price.priceUsd * (1 - rate)) + ' / ' + unit;
+}
+
+export function chargedPair(model: AiApiModel, rate = 0) {
+  if (model.serviceKind === 'video') {
+    if (!model.unitPrices?.length) return 'Pricing unavailable';
+    const [price] = model.unitPrices;
+    return model.unitPrices.length === 1 && !Object.keys(price.match ?? {}).length
+      ? unitPriceLabel(price, rate)
+      : 'See unit rates';
+  }
+  return [model.inputUsdPerMTok, model.outputUsdPerMTok]
+    .map(n => tokenPrice(n * (1 - rate)))
+    .join(' / ');
+}
 export const tokenPair = (m: AiApiModel, rate = 0) =>
   tokenPrice(m.inputUsdPerMTok * (1 - rate)) +
   ' in · ' +
@@ -116,8 +143,9 @@ export function orderByAntseedPopularity(models: AiApiModel[], ranking: AntseedR
 export function catalogForPage(models: AiApiModel[]) {
   const paid = models.filter(model => !aiApiModelIsFree(model));
   const free = models.filter(aiApiModelIsFree);
-  const popular = paid.slice(0, 4);
-  const example = paid.find(model => /claude opus/i.test(model.name)) ?? paid[0];
+  const text = paid.filter(model => !model.serviceKind);
+  const popular = text.slice(0, 4);
+  const example = text.find(model => /claude opus/i.test(model.name)) ?? text[0];
   return { popular, example, free, paid };
 }
 
