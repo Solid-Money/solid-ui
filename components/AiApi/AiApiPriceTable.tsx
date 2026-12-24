@@ -1,7 +1,6 @@
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, Pressable, View } from 'react-native';
 
-import TooltipPopover from '@/components/Tooltip';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
@@ -63,6 +62,44 @@ export function Saving({ model, rate = 0 }: { model: AiApiModel; rate?: number }
 }
 
 const PREVIEW_ROWS = 8;
+
+function SavingsHelp({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const show = () => setOpen(true);
+  const hide = () => setOpen(false);
+  useEffect(() => {
+    if (!open || Platform.OS !== 'web') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+  return (
+    <View className="z-10">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="How savings are calculated"
+        aria-expanded={open}
+        onFocus={show}
+        onBlur={hide}
+        onHoverIn={show}
+        onHoverOut={hide}
+        onPress={show}
+        className="h-6 w-6 items-center justify-center"
+      >
+        <Text className="h-4 w-4 rounded-full border border-white/40 text-center text-[11px] font-semibold leading-[14px] text-white/80">
+          ?
+        </Text>
+      </Pressable>
+      {open && (
+        <View className="absolute right-0 top-7 w-[280px] rounded-xl border border-white/15 bg-[#303030] p-3 shadow-lg">
+          <Text className="text-[14px] leading-5 text-white">{text}</Text>
+        </View>
+      )}
+    </View>
+  );
+}
 
 /** Keep popularity order and compare input rates before cashback. */
 export default function AiApiPriceTable({
@@ -166,7 +203,7 @@ export default function AiApiPriceTable({
       />
       {rows.length ? (
         <View className="overflow-hidden rounded-3xl bg-card">
-          <View className="h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
+          <View className="z-10 h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
             <Text className="flex-[3] text-[14px] text-white/65">Model</Text>
             {showReference && (
               <Text className="flex-[2] text-right text-[14px] text-white/65">
@@ -181,9 +218,7 @@ export default function AiApiPriceTable({
                 {isFree ? 'Cost' : hasUnits ? 'Savings' : 'Input savings'}
               </Text>
               {!isFree && (
-                <TooltipPopover
-                  accessibilityLabel="How savings are calculated"
-                  analyticsContext="ai_api_price_savings"
+                <SavingsHelp
                   text={
                     unitsOnly
                       ? mediaComparison
