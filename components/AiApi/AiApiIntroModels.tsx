@@ -27,7 +27,13 @@ import {
 } from './aiApiModelList';
 import AiApiModelLogo from './AiApiModelLogo';
 import AiApiModelSearch from './AiApiModelSearch';
-import { chargedPair, priceReference, savingsPercent, searchModels } from './aiApiPage';
+import {
+  chargedPair,
+  priceReference,
+  referenceLabel,
+  savingsLabel,
+  searchModels,
+} from './aiApiPage';
 import { AiApiCopyPill, AiApiIntroChevron } from './AiApiPrimitives';
 import { useAntseedPopularModels } from './useAntseedPopularModels';
 
@@ -540,7 +546,9 @@ function NetworkModels({
       {list.length ? (
         <Text className="text-[12px] text-white/60">
           {tab === 'paid'
-            ? 'Input savings compare OpenRouter or Venice prices before cashback.'
+            ? rate
+              ? 'Savings compare prices after cashback with OpenRouter or Venice. Text comparisons use input prices.'
+              : 'Savings compare prices with OpenRouter or Venice. Text comparisons use input prices.'
             : freeRequestsPerDay
               ? 'Up to ' + freeRequestsPerDay + ' free requests per account each day.'
               : 'No charge for input or output.'}
@@ -548,8 +556,8 @@ function NetworkModels({
       ) : null}
       {shown.map(model => {
         const open = expanded === model.id,
-          saving = savingsPercent(model);
-        const source = priceReference(model)?.source;
+          saving = savingsLabel(model, rate);
+        const source = referenceLabel(model);
         return (
           <View
             key={model.id}
@@ -576,13 +584,13 @@ function NetworkModels({
                 <Pill label="Free" />
               ) : (
                 <View className="items-end gap-1">
-                  {model.unitPrices?.length && rate > 0 ? (
-                    <Pill label={formatAiApiRate(rate) + ' back'} />
-                  ) : saving ? (
-                    <Pill label={formatAiApiDiscount(saving)} />
-                  ) : null}
+                  {saving.startsWith('−') || saving === '<1% less' ? (
+                    <Pill label={saving} />
+                  ) : (
+                    <Text className="text-[13px] text-white/65">{saving}</Text>
+                  )}
                   {!open && source ? (
-                    <Text className="text-[12px] text-white/60">{source}</Text>
+                    <Text className="text-right text-[12px] text-white/60">{source}</Text>
                   ) : null}
                 </View>
               )}

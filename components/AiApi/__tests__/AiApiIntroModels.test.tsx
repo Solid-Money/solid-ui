@@ -110,7 +110,7 @@ const pressable = (tree: any, label: string) =>
   );
 
 describe('AiApiIntroModels', () => {
-  it('shows the lowest video price and only shows cashback while it applies', () => {
+  it('shows the lowest video price without a reference when none is available', () => {
     const video = model({
       id: 'wan',
       name: 'Wan',
@@ -123,11 +123,11 @@ describe('AiApiIntroModels', () => {
     });
     const eligible = texts(render({ models: [video], cashbackRate: 0.1 }));
     expect(eligible).toContain('From $0.00000522 / second of video');
-    expect(eligible).toContain('10% back');
+    expect(eligible).toContain('No comparison');
 
     const capped = texts(render({ models: [video], cashbackRate: 0 }));
     expect(capped).toContain('From $0.0000058 / second of video');
-    expect(capped).not.toContain('10% back');
+    expect(capped).toContain('No comparison');
   });
 
   it('opens on the paid tab, with companies in the dashboard order and their best saving', () => {
