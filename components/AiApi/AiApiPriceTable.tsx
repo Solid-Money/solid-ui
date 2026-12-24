@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
 import { Text } from '@/components/ui/text';
@@ -65,6 +65,11 @@ const PREVIEW_ROWS = 8;
 
 function SavingsHelp({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
+  const tooltipId = useId();
+  const description =
+    Platform.OS === 'web'
+      ? { 'aria-describedby': open ? tooltipId : undefined }
+      : { accessibilityHint: text };
   const show = () => setOpen(true);
   const hide = () => setOpen(false);
   useEffect(() => {
@@ -76,15 +81,14 @@ function SavingsHelp({ text }: { text: string }) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open]);
   return (
-    <View className="z-10">
+    <Pressable className="z-10" onHoverIn={show} onHoverOut={hide}>
       <Pressable
+        {...description}
         accessibilityRole="button"
         accessibilityLabel="How savings are calculated"
         aria-expanded={open}
         onFocus={show}
         onBlur={hide}
-        onHoverIn={show}
-        onHoverOut={hide}
         onPress={show}
         className="h-6 w-6 items-center justify-center"
       >
@@ -93,11 +97,15 @@ function SavingsHelp({ text }: { text: string }) {
         </Text>
       </Pressable>
       {open && (
-        <View className="absolute right-0 top-7 w-[280px] rounded-xl border border-white/15 bg-[#303030] p-3 shadow-lg">
+        <View
+          nativeID={tooltipId}
+          role="tooltip"
+          className="absolute right-0 top-6 w-[280px] rounded-xl border border-white/15 bg-[#303030] p-3 shadow-lg"
+        >
           <Text className="text-[14px] leading-5 text-white">{text}</Text>
         </View>
       )}
-    </View>
+    </Pressable>
   );
 }
 
