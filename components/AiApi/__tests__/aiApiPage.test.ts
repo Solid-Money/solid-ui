@@ -84,6 +84,51 @@ it('compares only matching billing units and image settings', () => {
   };
   expect(benchmarkPair(speech)).toBe('$3.50 / 1M characters');
   expect(savingsLabel(speech, 0.1)).toBe('−55%');
+  expect(
+    savingsLabel(
+      {
+        ...speech,
+        unitPrices: [
+          { unit: 'input_characters', priceUsd: 0.00000175, match: { voice: 'premium' } },
+        ],
+        veniceUnitPrice: {
+          unit: 'input_characters',
+          priceUsd: 0.0000035,
+          match: { voice: 'standard' },
+        },
+      },
+      0.1,
+    ),
+  ).toBe('No comparison');
+});
+
+it('uses the same image settings for the displayed price and the savings badge', () => {
+  const image: AiApiModel = {
+    ...model('GPT Image 2', 0, 0),
+    serviceKind: 'image',
+    unitPrices: [
+      { unit: 'output_images', priceUsd: 0.019 },
+      { unit: 'output_images', priceUsd: 0.064, match: { quality: 'medium' } },
+      { unit: 'output_images', priceUsd: 0.238, match: { quality: 'high' } },
+    ],
+    veniceUnitPrice: {
+      unit: 'output_images',
+      priceUsd: 0.02,
+      match: { size: '1K', quality: 'low' },
+    },
+  };
+  expect(savingsLabel(image, 0.1)).toBe('−15%');
+  expect(chargedPair(image, 0.1)).toBe('$0.0171 / image');
+  expect(referenceLabel(image)).toBe('Venice · 1K · low');
+  const medium = {
+    ...image,
+    veniceUnitPrice: { ...image.veniceUnitPrice!, match: { size: '1K', quality: 'medium' } },
+  };
+  expect(chargedPair(medium, 0.1)).toBe('$0.0747 / image');
+  expect(savingsLabel(medium, 0.1)).toBe('Higher');
+  expect(
+    savingsLabel({ ...image, veniceUnitPrice: { unit: 'output_images', priceUsd: 0.02 } }, 0.1),
+  ).toBe('No comparison');
 });
 
 it('labels paid video by unit and leaves it out of text comparisons', () => {
