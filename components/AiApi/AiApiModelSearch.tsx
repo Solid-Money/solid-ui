@@ -90,8 +90,12 @@ export default function AiApiModelSearch({
   if (selectedLab && !shownLabs.includes(selectedLab)) {
     shownLabs = [...shownLabs.slice(0, LAB_PREVIEW_LIMIT - 1), selectedLab];
   }
+  const hasMedia = models.some(model => model.serviceKind && model.serviceKind !== 'video');
   const capabilities = AI_API_CAPABILITY_LABELS.filter(
-    ([key]) => offeredCapabilities.has(key) || filters.capabilities.includes(key),
+    ([key]) =>
+      offeredCapabilities.has(key) ||
+      filters.capabilities.includes(key) ||
+      (hasMedia && (key === 'image' || key === 'audio' || key === 'decision')),
   );
   const hasFilters = Boolean(filters.maker || filters.capabilities.length);
 
@@ -194,7 +198,9 @@ export default function AiApiModelSearch({
       ) : null}
       {empty ? (
         <Text accessibilityLiveRegion="polite" className="py-4 text-center text-white/70">
-          No matching models. Try changing your search or filters.
+          {filters.capabilities.includes('decision') && !offeredCapabilities.has('decision')
+            ? 'No decision models are currently available.'
+            : 'No matching models. Try changing your search or filters.'}
         </Text>
       ) : null}
     </View>

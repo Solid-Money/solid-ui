@@ -47,6 +47,8 @@ it('shows cashback-adjusted resolution ranges and includes the base fee', () => 
     ],
   };
   expect(chargedPair(offer, 0.1)).toBe('$0.000005–$0.000021 / second of video');
+  expect(unitPriceLabel(offer.unitPrices![0])).toBe('$0.0000058 / second of video');
+  expect(chargedPair(offer)).toBe('$0.0000058–$0.000023 / second of video');
   expect(
     chargedPair({
       ...offer,
@@ -55,7 +57,7 @@ it('shows cashback-adjusted resolution ranges and includes the base fee', () => 
         { unit: 'video_seconds', priceUsd: 0.0000089, match: { resolution: '1080p' } },
       ],
     }),
-  ).toBe('$0.000018–$0.000027 / second of video');
+  ).toBe('$0.000018–$0.0000269 / second of video');
 });
 
 it('prices image and speech by their units and filters native decisions separately', () => {

@@ -90,7 +90,9 @@ const unitNames: Record<AiApiUnitPrice['unit'], string> = {
 };
 
 function unitAmount(unit: AiApiUnitPrice['unit'], price: number, rate: number) {
-  return tokenPrice(price * (unit === 'input_characters' ? 1_000_000 : 1) * (1 - rate));
+  const amount = price * (unit === 'input_characters' ? 1_000_000 : 1) * (1 - rate);
+  if (!rate && amount > 0 && amount < 0.001) return '$' + amount.toFixed(10).replace(/0+$/, '');
+  return tokenPrice(amount);
 }
 
 export function unitPriceLabel(price: AiApiUnitPrice, rate = 0) {
