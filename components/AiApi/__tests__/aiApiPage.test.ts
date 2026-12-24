@@ -45,14 +45,65 @@ it('labels paid video by unit and leaves it out of text comparisons', () => {
     unitPrices: [rate],
   };
   expect(unitPriceLabel(rate)).toBe('$0.068 / second of video');
+  expect(unitPriceLabel({ ...rate, priceUsd: 1e-11 })).toBe('<$0.0000000001 / second of video');
   expect(chargedPair(offer, 0.1)).toBe('$0.0612 / second of video');
   expect(chargedPair({ ...offer, unitPrices: undefined })).toBe('Pricing unavailable');
   expect(chargedPair({ ...offer, unitPrices: [] })).toBe('Pricing unavailable');
   expect(chargedPair({ ...offer, unitPrices: [{ ...rate, match: { resolution: '720p' } }] })).toBe(
-    'See unit rates',
+    '$0.068 / second of video',
   );
   expect(catalogForPage([offer]).paid).toEqual([offer]);
   expect(catalogForPage([offer]).popular).toEqual([]);
+});
+
+it('shows cashback-adjusted resolution ranges and includes the base fee', () => {
+  const offer: AiApiModel = {
+    ...model('Wan', 0, 0),
+    serviceKind: 'video',
+    unitPrices: [
+      { unit: 'video_seconds', priceUsd: 0.0000058, match: { resolution: '480p' } },
+      { unit: 'video_seconds', priceUsd: 0.000023, match: { resolution: '1080p' } },
+    ],
+  };
+  expect(chargedPair(offer, 0.1)).toBe('$0.000005–$0.000021 / second of video');
+  expect(unitPriceLabel(offer.unitPrices![0])).toBe('$0.0000058 / second of video');
+  expect(chargedPair(offer)).toBe('$0.0000058–$0.000023 / second of video');
+  expect(
+    chargedPair({
+      ...offer,
+      unitPrices: [
+        { unit: 'video_seconds', priceUsd: 0.000018 },
+        { unit: 'video_seconds', priceUsd: 0.0000089, match: { resolution: '1080p' } },
+      ],
+    }),
+  ).toBe('$0.000018–$0.0000269 / second of video');
+});
+
+it('prices image and speech by their units and filters native decisions separately', () => {
+  const image: AiApiModel = {
+    ...model('Image', 0, 0),
+    serviceKind: 'image',
+    capabilities: ['image'],
+    unitPrices: [{ unit: 'output_images', priceUsd: 0.01 }],
+  };
+  const audio: AiApiModel = {
+    ...model('Audio', 0, 0),
+    serviceKind: 'audio',
+    capabilities: ['audio'],
+    unitPrices: [{ unit: 'input_characters', priceUsd: 0.00000175 }],
+  };
+  const decision: AiApiModel = {
+    ...model('Decision', 1, 2),
+    serviceKind: 'decision',
+    capabilities: ['decision'],
+  };
+  expect(chargedPair(image, 0.1)).toBe('$0.009 / image');
+  expect(chargedPair(audio, 0.1)).toBe('$1.575 / 1M characters');
+  expect(chargedPair(decision)).toBe('$1.00 / $2.00');
+  expect(catalogForPage([image, audio, decision]).paid).toHaveLength(3);
+  expect(
+    filterAiApiModels([image, audio, decision], { maker: '', capabilities: ['decision'] }),
+  ).toEqual([decision]);
 });
 
 const model = (name: string, input: number, output: number): AiApiModel => ({

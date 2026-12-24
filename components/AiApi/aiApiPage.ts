@@ -93,18 +93,50 @@ export function tokenPrice(amount: number | undefined) {
   const rounded = Math.round(amount * 1_000_000) / 1_000_000;
   return '$' + rounded.toFixed(6).replace(/(\.\d{2}\d*?)0+$/, '$1');
 }
+const unitNames: Record<AiApiUnitPrice['unit'], string> = {
+  video_seconds: 'second of video',
+  video_generations: 'video',
+  output_images: 'image',
+  input_characters: '1M characters',
+};
+
+function unitAmount(unit: AiApiUnitPrice['unit'], price: number, rate: number) {
+  const amount = price * (unit === 'input_characters' ? 1_000_000 : 1) * (1 - rate);
+  if (amount > 0 && amount < 0.0000000001) return '<$0.0000000001';
+  if (!rate && amount > 0 && amount < 0.001) return '$' + amount.toFixed(10).replace(/0+$/, '');
+  return tokenPrice(amount);
+}
+
 export function unitPriceLabel(price: AiApiUnitPrice, rate = 0) {
-  const unit = price.unit === 'video_seconds' ? 'second of video' : 'video';
-  return tokenPrice(price.priceUsd * (1 - rate)) + ' / ' + unit;
+  return unitAmount(price.unit, price.priceUsd, rate) + ' / ' + unitNames[price.unit];
+}
+
+function unitPriceRange(prices: AiApiUnitPrice[], rate: number) {
+  const unit = prices[0].unit;
+  const totals = new Map<string, number>();
+  let base = 0;
+  for (const price of prices) {
+    // Different units add up on a single request, so show each separately.
+    if (price.unit !== unit) return 'See unit rates';
+    const match = Object.entries(price.match ?? {}).filter(([key]) => key !== 'model');
+    if (!match.length) {
+      base += price.priceUsd;
+      continue;
+    }
+    const variant = JSON.stringify(match.sort(([a], [b]) => a.localeCompare(b)));
+    totals.set(variant, (totals.get(variant) ?? 0) + price.priceUsd);
+  }
+  const amounts = [...totals.values()].map(price => base + price);
+  if (!amounts.length || base) amounts.push(base);
+  const low = unitAmount(unit, Math.min(...amounts), rate);
+  const high = unitAmount(unit, Math.max(...amounts), rate);
+  return (low === high ? low : low + '–' + high) + ' / ' + unitNames[unit];
 }
 
 export function chargedPair(model: AiApiModel, rate = 0) {
-  if (model.serviceKind === 'video') {
+  if (model.serviceKind && model.serviceKind !== 'decision') {
     if (!model.unitPrices?.length) return 'Pricing unavailable';
-    const [price] = model.unitPrices;
-    return model.unitPrices.length === 1 && !Object.keys(price.match ?? {}).length
-      ? unitPriceLabel(price, rate)
-      : 'See unit rates';
+    return unitPriceRange(model.unitPrices, rate);
   }
   return [model.inputUsdPerMTok, model.outputUsdPerMTok]
     .map(n => tokenPrice(n * (1 - rate)))

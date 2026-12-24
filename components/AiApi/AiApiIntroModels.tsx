@@ -499,8 +499,8 @@ function NetworkModels({
       <View>
         <Text className="text-[26px] font-semibold text-white">Compare model prices</Text>
         <Text className="text-[13px] text-white/60">
-          {models.some(model => model.serviceKind === 'video')
-            ? 'Text prices are per 1M tokens. Video uses the listed unit rates.'
+          {models.some(model => model.unitPrices?.length)
+            ? 'Token prices are per 1M tokens. Other prices show their billing unit.'
             : 'Input / output per 1M tokens'}
           {rate ? ' · ' + formatAiApiRate(rate) + ' cashback' : ''}
         </Text>

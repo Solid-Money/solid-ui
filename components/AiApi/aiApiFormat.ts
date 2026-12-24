@@ -1,3 +1,5 @@
+import type { AiApiModel } from '@/lib/types/ai-api';
+
 const shortDate = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   day: 'numeric',
@@ -85,7 +87,7 @@ export const formatAiApiTokenPrice = (usdPerMTok: number): string => {
 };
 
 type AiApiPricedModel = {
-  serviceKind?: 'video';
+  serviceKind?: AiApiModel['serviceKind'];
   inputUsdPerMTok: number;
   outputUsdPerMTok: number;
   cachedInputUsdPerMTok?: number | null;
@@ -133,7 +135,7 @@ export const aiApiModelPriceExample = (model: AiApiPricedModel, cashbackRate: nu
  * cached prices of 0 decide.
  */
 export const aiApiModelIsFree = (model: AiApiPricedModel): boolean =>
-  model.serviceKind === 'video'
+  model.serviceKind
     ? false
     : typeof model.free === 'boolean'
       ? model.free
@@ -152,7 +154,8 @@ export const aiApiModelIsFree = (model: AiApiPricedModel): boolean =>
  */
 export const aiApiModelDiscount = (model: AiApiPricedModel): number | null => {
   const { officialInputUsdPerMTok: officialIn, officialOutputUsdPerMTok: officialOut } = model;
-  if (!officialIn || !officialOut || officialIn <= 0 || officialOut <= 0) return null;
+  if (model.serviceKind || !officialIn || !officialOut || officialIn <= 0 || officialOut <= 0)
+    return null;
   const { solid, official } = modelPricesAtBlend(model);
   if (solid <= 0) return null;
   return percentBelowOfficial(solid, official);
