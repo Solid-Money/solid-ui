@@ -60,7 +60,7 @@ const SummaryRow = ({
 );
 
 /**
- * Paying the pre-order (Figma "2 · Pay"): from the user's own balance on Fuse,
+ * Paying the pre-order (Figma "2 · Pay"): from the user's own balance on Base,
  * through the same rail as the card and bank account setup fees. The transfer
  * is read back off the chain before it is credited, and a payment that was
  * sent but not yet credited is confirmed on the next press, never sent again.
