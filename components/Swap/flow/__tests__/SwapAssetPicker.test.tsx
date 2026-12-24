@@ -248,14 +248,14 @@ it('excludes the Base input and coins available only on other networks', () => {
 // soUSD is listed at production's addresses in every build, so it stands in for any yield share.
 const usdYieldBase = coin('soUSD', 8453, PRODUCTION_VAULT_ADDRESSES.base.vault, 10);
 
-it('offers a Base yield share its Fuse counterpart, named by network', () => {
+it('never offers a Base yield share its Fuse counterpart', () => {
   mockYieldPairs = [[swapAssetKey(usdYieldBase), swapAssetKey(usdYield)]];
   mockFrom = usdYieldBase;
   mockAssets.push(usdYield, usdYieldBase);
   mount('get');
-  expect(text()).toContain('soUSD · Fuse');
-  press('USD Yield, soUSD · Fuse');
-  expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.OUTPUT, usdYield);
+  expect(text()).not.toContain('soUSD');
+  expect(text()).not.toContain('networks');
+  expect(button('USD Coin, USDC, Base')).toBeDefined();
 });
 
 it('offers a Fuse yield share its Base counterpart, named by network', () => {
@@ -265,16 +265,6 @@ it('offers a Fuse yield share its Base counterpart, named by network', () => {
   mount('get');
   press('USD Yield, soUSD · Base');
   expect(mockAssetSelection).toHaveBeenCalledWith(SwapField.OUTPUT, usdYieldBase);
-});
-
-it('adds only the counterpart, no other Fuse coin, when paying with a yield share', () => {
-  mockYieldPairs = [[swapAssetKey(usdYieldBase), swapAssetKey(usdYield)]];
-  mockFrom = usdYieldBase;
-  mockAssets.push(usdYield, usdYieldBase);
-  mount('get');
-  // USDC on Fuse stays off: the USD Coin row has Base alone.
-  expect(text()).not.toContain('networks');
-  expect(button('USD Coin, USDC, Base')).toBeDefined();
 });
 
 it('selects Base directly even when other networks are reachable from Fuse', () => {

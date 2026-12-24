@@ -10,7 +10,7 @@ import SwapAssetLogo from '@/components/Swap/SwapAssetLogo';
 import { Text } from '@/components/ui/text';
 import { CHAIN_ICONS, CHAIN_NAMES } from '@/constants/chains';
 import { SWAP_MODAL } from '@/constants/modals';
-import { isSwapPairOpen, swapAssetKey, yieldBridgeRoute } from '@/constants/swapChains';
+import { isSwapPairOpen, swapAssetKey } from '@/constants/swapChains';
 import { useSwapAssets } from '@/hooks/swap/useSwapAssets';
 import { useMaxAPY } from '@/hooks/useAnalytics';
 import { useStockVaultsAccess } from '@/hooks/useStockVaultsAccess';
@@ -193,11 +193,9 @@ const SwapAssetPicker = (props: SwapAssetPickerProps) => {
     if (isListLoading) return [];
     if (isPay) return payAssetRows(assets);
 
-    // "You get" offers Base, plus the paid yield share's own counterpart on the other chain
-    // (soUSD or soFUSE on Fuse for the Base share, and back), which its teller moves one for one.
-    const destinations = assets.filter(
-      asset => asset.chainId === base.id || (!!fromAsset && !!yieldBridgeRoute(fromAsset, asset)),
-    );
+    // "You get" offers Base only, yield shares included: soUSD and soFUSE held on Fuse move to
+    // their Base counterpart, never the other way.
+    const destinations = assets.filter(asset => asset.chainId === base.id);
     return getAssetRows(destinations, { from: fromAsset, reachable: reachable ?? null }).filter(
       row => isStocksOffered || row.category !== 'stocks',
     );
