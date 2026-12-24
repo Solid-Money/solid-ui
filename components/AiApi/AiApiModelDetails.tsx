@@ -10,7 +10,7 @@ import { getAntseedModelUrl } from './aiApiLinks';
 import {
   benchmarkPair,
   chargedPair,
-  priceReference,
+  referenceLabel,
   tokenPrice,
   unitPriceLabel,
 } from './aiApiPage';
@@ -110,6 +110,9 @@ export default function AiApiModelDetails({
   ) : model.serviceKind ? (
     <Field desktop={desktop} label="Endpoint" value={endpoint} />
   ) : null;
+  const videoBase = isVideo
+    ? model.unitPrices?.find(price => price.unit === 'video_seconds' && !price.match)
+    : undefined;
   const prices = unitPriced ? (
     <View className="flex-1 gap-2">
       {!model.unitPrices?.length && (
@@ -125,7 +128,11 @@ export default function AiApiModelDetails({
               .map(([key, value]) => key + ' ' + value)
               .join(' · ') || 'Unit rate'
           }
-          value={unitPriceLabel(price)}
+          value={unitPriceLabel(
+            videoBase && price.unit === 'video_seconds' && price.match?.resolution
+              ? { ...price, priceUsd: videoBase.priceUsd + price.priceUsd }
+              : price,
+          )}
         />
       ))}
     </View>
@@ -187,9 +194,9 @@ export default function AiApiModelDetails({
     <View className="gap-5 pb-5">
       {!aiApiModelIsFree(model) ? (
         <View className="gap-2">
-          {!model.serviceKind ? (
+          {referenceLabel(model) ? (
             <Field
-              label={priceReference(model)?.source ?? 'Reference price'}
+              label={referenceLabel(model) ?? 'Reference price'}
               value={benchmarkPair(model)}
             />
           ) : null}

@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useId, useState } from 'react';
+import { Platform, Pressable, View } from 'react-native';
 
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
 import { EMPTY_AI_API_FILTERS, filterAiApiModels } from './aiApiFilters';
-import { aiApiModelIsFree, formatAiApiDiscount, formatAiApiRate } from './aiApiFormat';
+import { aiApiModelIsFree, formatAiApiRate } from './aiApiFormat';
 import { AiApiModelTabs } from './AiApiIntroModels';
 import AiApiModelDetails, { PriceChevron } from './AiApiModelDetails';
 import AiApiModelLogo from './AiApiModelLogo';
@@ -14,11 +14,10 @@ import {
   benchmarkPair,
   catalogForPage,
   chargedPair,
-  priceReference,
-  savingsPercent,
+  referenceLabel,
+  savingsLabel,
   searchModels,
 } from './aiApiPage';
-import { videoComparison } from './aiApiVideoComparison';
 
 import type { AiApiModelTab } from './aiApiModelList';
 import type { AiApiModel } from '@/lib/types/ai-api';
@@ -47,33 +46,14 @@ export function ModelLabel({
   );
 }
 
-export function Saving({
-  model,
-  rate = 0,
-  video,
-}: {
-  model: AiApiModel;
-  rate?: number;
-  video?: ReturnType<typeof videoComparison>;
-}) {
-  if (video?.savings) {
-    return (
-      <View className="items-end gap-1">
-        <Text className="rounded-full bg-brand/[0.12] px-2.5 py-1 text-[13px] font-semibold text-brand">
-          {video.savings} less
-        </Text>
-        <Text className="text-[12px] text-white/60">vs fal</Text>
-      </View>
-    );
+export function Saving({ model, rate = 0 }: { model: AiApiModel; rate?: number }) {
+  const label = savingsLabel(model, rate);
+  if (!label.startsWith('−') && label !== '<1% less') {
+    return <Text className="text-right text-[13px] text-white/65">{label}</Text>;
   }
-  if (video) return <Text className="text-white/50">—</Text>;
-  const cashback = model.unitPrices?.length && rate > 0 ? formatAiApiRate(rate) + ' back' : null;
-  const percent = savingsPercent(model);
-  const label = cashback ?? (percent ? formatAiApiDiscount(percent) : null);
-  if (!label) return <Text className="text-white/50">—</Text>;
   return (
     <View
-      accessibilityLabel={cashback ?? percent + '% input savings before cashback'}
+      accessibilityLabel={label.replace('−', '') + ' savings' + (rate ? ' after cashback' : '')}
       className="rounded-full bg-brand/[0.12] px-2.5 py-1"
     >
       <Text className="text-[13px] font-semibold leading-4 text-brand">{label}</Text>
@@ -83,7 +63,53 @@ export function Saving({
 
 const PREVIEW_ROWS = 8;
 
-/** Keep popularity order and compare input rates before cashback. */
+function SavingsHelp({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const tooltipId = useId();
+  const description =
+    Platform.OS === 'web'
+      ? { 'aria-describedby': open ? tooltipId : undefined }
+      : { accessibilityHint: text };
+  const show = () => setOpen(true);
+  const hide = () => setOpen(false);
+  useEffect(() => {
+    if (!open || Platform.OS !== 'web') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+  return (
+    <Pressable
+      {...description}
+      accessibilityRole="button"
+      accessibilityLabel="How savings are calculated"
+      aria-expanded={open}
+      onFocus={show}
+      onBlur={hide}
+      onHoverIn={show}
+      onHoverOut={hide}
+      onPress={show}
+      className="z-10 h-6 w-6 items-center justify-center"
+    >
+      <Text className="h-4 w-4 rounded-full border border-white/40 text-center text-[11px] font-semibold leading-[14px] text-white/80">
+        ?
+      </Text>
+      {open && (
+        <View
+          nativeID={tooltipId}
+          role="tooltip"
+          className="absolute right-0 top-6 w-[280px] rounded-xl border border-white/15 bg-[#303030] p-3 shadow-lg"
+        >
+          <Text className="text-[14px] leading-5 text-white">{text}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+/** Keep popularity order and compare the displayed Solid price with the reference. */
 export default function AiApiPriceTable({
   models,
   rate,
@@ -106,12 +132,13 @@ export default function AiApiPriceTable({
   const [expanded, setExpanded] = useState<string | null>(null);
   const isFree = (!paid.length && !!free.length) || (selected === 'free' && free.length > 0);
   const list = isFree ? free : paid;
-  const hasUnits = list.some(model => model.unitPrices?.length);
-  const unitsOnly = hasUnits && list.every(model => model.unitPrices?.length);
-  const hasVideoPrices = list.some(model => videoComparison(model));
-  const showReference = !unitsOnly || rate > 0 || hasVideoPrices;
+  const hasVideos = list.some(model => model.serviceKind === 'video');
+  const videosOnly = hasVideos && list.every(model => model.serviceKind === 'video');
   const rows = all ? list : list.slice(0, PREVIEW_ROWS);
   const percent = formatAiApiRate(rate);
+  const comparison =
+    (rate ? 'Your Solid price after cashback' : 'Your Solid price') +
+    ' is compared with the reference price in the same row. For text, only input tokens count. For video, we compare the lowest seller quote with fal for the settings shown. For images and audio, we compare the same unit. “No comparison” means there’s no matching reference price.';
   if (!models.length) return null;
   return (
     <View nativeID="ai-models" className="gap-8">
@@ -123,29 +150,21 @@ export default function AiApiPriceTable({
           >
             {isFree ? `${free.length} models, free` : 'Compare model prices'}
           </Text>
-          {!unitsOnly && (
+          <Text className="text-[16px] leading-[23px] text-white/60">
+            {isFree
+              ? freeRequestsPerDay
+                ? `No charge. Each account gets ${freeRequestsPerDay} free requests per day.`
+                : 'No charge for input or output on the same API key.'
+              : (capReached ? 'You reached this month’s cashback cap. ' : '') +
+                'Savings compare ' +
+                (rate ? 'your price after cashback' : 'your price') +
+                (videosOnly
+                  ? ' with fal’s list price. Video prices use the lowest seller quote.'
+                  : ' with OpenRouter, Venice or fal. For text, we compare input prices per 1M tokens.')}
+          </Text>
+          {hasVideos && rate > 0 && (
             <Text className="text-[16px] leading-[23px] text-white/60">
-              {isFree
-                ? freeRequestsPerDay
-                  ? `No charge. Each account gets ${freeRequestsPerDay} free requests per day.`
-                  : 'No charge for input or output on the same API key.'
-                : capReached
-                  ? 'You reached this month’s cashback cap. Prices per 1M tokens reflect what you pay now.'
-                  : rate
-                    ? 'Input / output per 1M tokens. Savings compare input prices before cashback.'
-                    : 'Input / output per 1M tokens. Savings compare input prices.'}
-            </Text>
-          )}
-          {hasVideoPrices && (
-            <Text className="text-[16px] leading-[23px] text-white/60">
-              Video savings compare the lowest wallet price before cashback with fal’s list price.
-            </Text>
-          )}
-          {hasUnits && (
-            <Text className="text-[16px] leading-[23px] text-white/60">
-              {unitsOnly && capReached ? 'You reached this month’s cashback cap. ' : ''}
-              {rate ? 'Cashback applies to the wallet price. ' : ''}
-              Expand a model to see its rates by size, quality or resolution.
+              Your wallet pays the quoted price first. Expand a video to see all rates.
             </Text>
           )}
         </View>
@@ -186,32 +205,23 @@ export default function AiApiPriceTable({
       />
       {rows.length ? (
         <View className="overflow-hidden rounded-3xl bg-card">
-          <View className="h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
+          <View className="z-10 h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
             <Text className="flex-[3] text-[14px] text-white/65">Model</Text>
-            {showReference && (
-              <Text className="flex-[2] text-right text-[14px] text-white/65">
-                {isFree
-                  ? 'Input'
-                  : unitsOnly && !hasVideoPrices
-                    ? 'Wallet price'
-                    : 'Reference price'}
-              </Text>
-            )}
+            <Text className="flex-[2] text-right text-[14px] text-white/65">
+              {isFree ? 'Input' : 'Reference price'}
+            </Text>
             <Text className="flex-[2.4] text-right text-[14px] text-white/65">
               {isFree ? 'Output' : rate ? `Solid after ${percent} back` : 'You pay'}
             </Text>
-            <Text className="flex-[1.5] text-right text-[14px] text-white/65">
-              {isFree ? 'Cost' : hasUnits ? 'Savings' : 'Input savings'}
-            </Text>
+            <View className="flex-[1.5] flex-row items-center justify-end gap-1.5">
+              <Text className="text-[14px] text-white/65">{isFree ? 'Cost' : 'Savings'}</Text>
+              {!isFree && <SavingsHelp text={comparison} />}
+            </View>
             <View className="w-12" />
           </View>
           {rows.map(model => {
             const open = expanded === model.id;
-            const video = videoComparison(model);
-            const source = video ? 'fal · ' + video.settings : priceReference(model)?.source;
-            const showWalletPrice = !!model.unitPrices?.length && rate > 0 && !video;
-            const reference =
-              video?.price ?? (showWalletPrice ? chargedPair(model) : benchmarkPair(model));
+            const source = referenceLabel(model);
             return (
               <View
                 key={model.id}
@@ -226,29 +236,31 @@ export default function AiApiPriceTable({
                   <View className="flex-[3] flex-row">
                     <ModelLabel model={model} caption={model.provider || model.id} />
                   </View>
-                  {showReference && (
-                    <View className="flex-[2] items-end gap-0.5">
-                      <Text className="text-right text-[15px] font-medium text-white xl:text-[16px]">
-                        {isFree ? '$0' : reference}
+                  <View className="flex-[2] items-end gap-0.5">
+                    <Text className="text-right text-[15px] font-medium text-white xl:text-[16px]">
+                      {isFree ? '$0' : benchmarkPair(model)}
+                    </Text>
+                    {!isFree && source ? (
+                      <Text className="text-right text-[13px] text-white/60">{source}</Text>
+                    ) : null}
+                  </View>
+                  <View className="flex-[2.4] items-end gap-0.5 pl-3">
+                    <Text className="text-right text-[15px] font-semibold text-brand xl:text-[16px]">
+                      {isFree ? '$0' : chargedPair(model, rate)}
+                    </Text>
+                    {model.serviceKind === 'video' && rate > 0 && (
+                      <Text className="text-right text-[13px] text-white/60">
+                        Wallet · {chargedPair(model)}
                       </Text>
-                      {!isFree &&
-                      (source || ((!unitsOnly || hasVideoPrices) && showWalletPrice)) ? (
-                        <Text className="text-[13px] text-white/60">
-                          {source ?? 'Wallet price'}
-                        </Text>
-                      ) : null}
-                    </View>
-                  )}
-                  <Text className="flex-[2.4] pl-3 text-right text-[15px] font-semibold text-brand xl:text-[16px]">
-                    {isFree ? '$0' : chargedPair(model, rate)}
-                  </Text>
+                    )}
+                  </View>
                   <View className="flex-[1.5] items-end">
                     {isFree ? (
                       <Text className="rounded-full bg-brand/[0.12] px-3 py-1 text-[13px] font-semibold text-brand">
                         Free
                       </Text>
                     ) : (
-                      <Saving model={model} rate={rate} video={video} />
+                      <Saving model={model} rate={rate} />
                     )}
                   </View>
                   <View className="w-12 items-end">

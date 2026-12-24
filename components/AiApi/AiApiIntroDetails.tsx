@@ -173,7 +173,7 @@ export const AiApiIntroFaq = ({
       question: 'How does Solid choose the price?',
       answer: networkPricing
         ? 'We check seller health, trust and recent success, then choose the lowest total for 1M input and 1M output tokens. Free offers come first. If a rate goes up, we switch to another trusted seller at or under the price your key accepted. If there isn’t one, your key stops for that model. Review the new price before creating another key.'
-        : 'Solid sources models through AntSeed, a marketplace where providers compete on price. Savings compare input rates with OpenRouter or Venice before cashback.',
+        : 'Solid sources models through AntSeed, a marketplace where providers compete on price. Savings compare your effective price with OpenRouter or Venice.',
     },
     {
       question: 'How do I set it up?',

@@ -51,8 +51,9 @@ export function videoComparison(model: AiApiModel) {
   if (!walletPrice || (reference.resolution && base > 0)) return;
   if (Array.from(variants.values()).some(value => base + value < walletPrice)) return;
 
-  const savings = 100 * (1 - walletPrice / reference.usd);
   return {
+    walletPrice,
+    input: reference.usd,
     price:
       (reference.settings.includes('16:9') ? '≈' : '') +
       '$' +
@@ -60,6 +61,5 @@ export function videoComparison(model: AiApiModel) {
       ' / second',
     settings: reference.settings,
     url: 'https://fal.ai/models/' + model.id,
-    savings: savings >= 0.001 ? Math.min(99.999, savings).toFixed(3) + '%' : null,
   };
 }

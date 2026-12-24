@@ -10,8 +10,9 @@ import {
   heroCopy,
   orderByAntseedPopularity,
   priceReference,
+  referenceLabel,
   remainingDiscountedSpend,
-  savingsPercent,
+  savingsLabel,
   searchModels,
   tokenPair,
   tokenPrice,
@@ -22,7 +23,7 @@ import { videoComparison } from '@/components/AiApi/aiApiVideoComparison';
 
 import type { AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
 
-it('uses the displayed reference for input savings before cashback', () => {
+it('uses the displayed reference for input savings after cashback', () => {
   const offer = {
     ...model('DeepSeek', 0.08, 0.33),
     veniceInputUsdPerMTok: 0.165,
@@ -30,12 +31,59 @@ it('uses the displayed reference for input savings before cashback', () => {
   };
   expect(priceReference(offer)?.source).toBe('Venice');
   expect(benchmarkPair(offer)).toBe('$0.165 / $0.66');
-  expect(savingsPercent(offer)).toBe(52);
+  expect(savingsLabel(offer, 0.1)).toBe('−56%');
+  expect(savingsLabel(offer, 0)).toBe('−52%');
   const both = { ...offer, openRouterInputUsdPerMTok: 0.06, openRouterOutputUsdPerMTok: 0.2 };
   expect(priceReference(both)?.source).toBe('OpenRouter');
   expect(benchmarkPair(both)).toBe('$0.06 / $0.20');
-  expect(savingsPercent(both)).toBeNull();
+  expect(savingsLabel(both, 0.1)).toBe('Higher');
   expect(priceReference({ ...offer, serviceKind: 'video' })).toBeUndefined();
+});
+
+it('labels the threshold and compares the long-context rate with the effective price', () => {
+  const offer = {
+    ...model('GPT 5.4 1M', 4.71339, 21.210255),
+    openRouterInputUsdPerMTok: 5,
+    openRouterOutputUsdPerMTok: 22.5,
+    openRouterMinPromptTokens: 272000,
+  };
+  expect(referenceLabel(offer)).toBe('OpenRouter · >272K input tokens');
+  expect(savingsLabel(offer, 0.1)).toBe('−15%');
+  expect(savingsLabel(offer, 0)).toBe('−6%');
+  expect(savingsLabel({ ...offer, inputUsdPerMTok: 5 }, 0)).toBe('Same price');
+  expect(savingsLabel({ ...offer, inputUsdPerMTok: 5 }, 0.1)).toBe('−10%');
+});
+
+it('compares only matching billing units and image settings', () => {
+  const offer: AiApiModel = {
+    ...model('Image', 0, 0),
+    serviceKind: 'image',
+    unitPrices: [{ unit: 'output_images', priceUsd: 0.005 }],
+    veniceUnitPrice: {
+      unit: 'output_images',
+      priceUsd: 0.01,
+      match: { size: '1K', quality: 'low' },
+    },
+  };
+  expect(referenceLabel(offer)).toBe('Venice · 1K · low');
+  expect(benchmarkPair(offer)).toBe('$0.01 / image');
+  expect(savingsLabel(offer, 0.1)).toBe('−55%');
+  expect(savingsLabel(offer, 0)).toBe('−50%');
+  expect(
+    savingsLabel(
+      { ...offer, unitPrices: [{ unit: 'output_images', priceUsd: 0.005, match: { size: '2K' } }] },
+      0.1,
+    ),
+  ).toBe('No comparison');
+  expect(savingsLabel({ ...offer, serviceKind: 'video' }, 0.1)).toBe('No comparison');
+  const speech: AiApiModel = {
+    ...model('Speech', 0, 0),
+    serviceKind: 'audio',
+    unitPrices: [{ unit: 'input_characters', priceUsd: 0.00000175 }],
+    veniceUnitPrice: { unit: 'input_characters', priceUsd: 0.0000035 },
+  };
+  expect(benchmarkPair(speech)).toBe('$3.50 / 1M characters');
+  expect(savingsLabel(speech, 0.1)).toBe('−55%');
 });
 
 it('labels paid video by unit and leaves it out of text comparisons', () => {
@@ -64,7 +112,10 @@ it('only compares a video quote with fal when its lowest rate matches the refere
     serviceKind: 'video',
     unitPrices: [{ unit: 'video_seconds', priceUsd: 0.02, match: { resolution: '480p' } }],
   };
-  expect(videoComparison(offer)?.savings).toBe('60.000%');
+  expect(savingsLabel(offer, 0)).toBe('−60.000%');
+  expect(savingsLabel(offer, 0.1)).toBe('−64.000%');
+  expect(benchmarkPair(offer)).toBe('$0.05 / second');
+  expect(referenceLabel(offer)).toBe('fal · 480p');
   expect(videoComparison({ ...offer, id: 'unlisted' })).toBeUndefined();
   expect(
     videoComparison({ ...offer, unitPrices: [{ unit: 'video_generations', priceUsd: 0.02 }] }),
@@ -212,11 +263,14 @@ describe('AI API page', () => {
     const m = { ...model('DeepSeek', 0.045, 0.09), openRouterInputUsdPerMTok: 0.06 };
     expect(tokenPair(m, 0.1)).toBe('$0.0405 in · $0.081 out');
     expect(chargedPair(m)).toBe('$0.045 / $0.09');
-    expect(savingsPercent(m)).toBe(25);
+    expect(savingsLabel(m, 0)).toBe('−25%');
     expect(
-      savingsPercent({ ...m, openRouterInputUsdPerMTok: undefined, officialInputUsdPerMTok: 0.06 }),
-    ).toBeNull();
-    expect(savingsPercent({ ...m, openRouterInputUsdPerMTok: 0.04 })).toBeNull();
+      savingsLabel(
+        { ...m, openRouterInputUsdPerMTok: undefined, officialInputUsdPerMTok: 0.06 },
+        0.1,
+      ),
+    ).toBe('No comparison');
+    expect(savingsLabel({ ...m, openRouterInputUsdPerMTok: 0.04 }, 0)).toBe('Higher');
   });
   it('rounds half-micro-dollar rates like Antseed', () => {
     expect(tokenPrice(0.0515625)).toBe('$0.051563');

@@ -27,9 +27,15 @@ import {
 } from './aiApiModelList';
 import AiApiModelLogo from './AiApiModelLogo';
 import AiApiModelSearch from './AiApiModelSearch';
-import { chargedPair, priceReference, savingsPercent, searchModels } from './aiApiPage';
+import {
+  benchmarkPair,
+  chargedPair,
+  priceReference,
+  referenceLabel,
+  savingsLabel,
+  searchModels,
+} from './aiApiPage';
 import { AiApiCopyPill, AiApiIntroChevron } from './AiApiPrimitives';
-import { videoComparison } from './aiApiVideoComparison';
 import { useAntseedPopularModels } from './useAntseedPopularModels';
 
 import type { AiApiModel, AiApiModelList, AiApiSavingsBasis } from '@/lib/types/ai-api';
@@ -541,9 +547,9 @@ function NetworkModels({
       {list.length ? (
         <Text className="text-[12px] text-white/60">
           {tab === 'paid'
-            ? list.some(model => videoComparison(model))
-              ? 'Video savings compare seller quotes with fal before cashback.'
-              : 'Input savings compare OpenRouter or Venice prices before cashback.'
+            ? rate
+              ? 'Savings compare prices after cashback with OpenRouter, Venice or fal. Video prices use the lowest seller quote.'
+              : 'Savings compare prices with OpenRouter, Venice or fal. Video prices use the lowest seller quote.'
             : freeRequestsPerDay
               ? 'Up to ' + freeRequestsPerDay + ' free requests per account each day.'
               : 'No charge for input or output.'}
@@ -551,9 +557,8 @@ function NetworkModels({
       ) : null}
       {shown.map(model => {
         const open = expanded === model.id,
-          saving = savingsPercent(model);
-        const video = videoComparison(model);
-        const source = priceReference(model)?.source;
+          saving = savingsLabel(model, rate);
+        const source = referenceLabel(model);
         return (
           <View
             key={model.id}
@@ -580,19 +585,15 @@ function NetworkModels({
                 <Pill label="Free" />
               ) : (
                 <View className="items-end gap-1">
-                  {video?.savings ? (
-                    <Pill label={video.savings + ' less'} />
-                  ) : model.unitPrices?.length && rate > 0 ? (
-                    <Pill label={formatAiApiRate(rate) + ' back'} />
-                  ) : saving ? (
-                    <Pill label={formatAiApiDiscount(saving)} />
-                  ) : null}
-                  {!open && video ? (
+                  {saving.startsWith('−') || saving === '<1% less' ? (
+                    <Pill label={saving} />
+                  ) : (
+                    <Text className="text-[13px] text-white/65">{saving}</Text>
+                  )}
+                  {!open && source ? (
                     <Text className="text-right text-[12px] text-white/60">
-                      fal · {video.price}
+                      {model.serviceKind === 'video' ? 'fal · ' + benchmarkPair(model) : source}
                     </Text>
-                  ) : !open && source ? (
-                    <Text className="text-[12px] text-white/60">{source}</Text>
                   ) : null}
                 </View>
               )}

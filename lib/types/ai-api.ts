@@ -113,8 +113,10 @@ export interface AiApiModel {
   /** Reference prices per 1M tokens. Venice is the fallback for unlisted models. */
   openRouterInputUsdPerMTok?: number;
   openRouterOutputUsdPerMTok?: number;
+  openRouterMinPromptTokens?: number;
   veniceInputUsdPerMTok?: number;
   veniceOutputUsdPerMTok?: number;
+  veniceUnitPrice?: AiApiUnitPrice;
   networkPricing?: boolean;
   sellerName?: string;
   serviceKind?: 'video' | 'image' | 'audio' | 'decision';

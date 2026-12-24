@@ -22,6 +22,7 @@ import {
   minimumNotice,
   pricePair,
   priceReference,
+  referenceLabel,
   tokenPair,
   tokenPrice,
 } from './aiApiPage';
@@ -104,9 +105,13 @@ function Receipt({ model, rate }: { model: AiApiModel; rate: number }) {
       <View className="flex-row pb-5">
         <ModelLabel model={model} caption="1M tokens in + 1M tokens out" large />
       </View>
-      {reference && list != null ? row(reference.source, tokenPrice(list)) : null}
+      {reference && list != null
+        ? row(referenceLabel(model) ?? reference.source, tokenPrice(list))
+        : null}
       {row('Solid charge', tokenPrice(billed))}
-      {list != null && list > billed ? row('Saved on tokens', tokenPrice(list - billed)) : null}
+      {list != null && list > billed * (1 - rate)
+        ? row('Savings' + (rate ? ' after cashback' : ''), tokenPrice(list - billed * (1 - rate)))
+        : null}
       {rate > 0 ? (
         <View className="flex-row items-center justify-between rounded-2xl bg-brand/10 p-4">
           <Text className="font-medium text-brand">{formatAiApiRate(rate)} cashback later</Text>
@@ -317,7 +322,9 @@ export default function AiApiDesktop({
                           ? ' cashback up to your cap. '
                           : ' cashback. ')
                       : ''}
-                    Badges compare input prices before cashback.
+                    {rate
+                      ? 'Savings compare input prices after cashback.'
+                      : 'Savings compare input prices.'}
                   </Text>
                 </View>
                 <View className="flex-row flex-wrap gap-5">
@@ -331,7 +338,7 @@ export default function AiApiDesktop({
                       </View>
                       <View className="flex-row flex-wrap justify-between gap-1">
                         <Text className="text-[13px] text-white/60">
-                          {priceReference(model)?.source ?? 'Reference price'}
+                          {referenceLabel(model) ?? 'Reference price'}
                         </Text>
                         <Text className="text-[13px] font-medium text-white">
                           {benchmarkPair(model, true)}
@@ -351,7 +358,7 @@ export default function AiApiDesktop({
                             </Text>
                           ) : null}
                         </View>
-                        <Saving model={model} />
+                        <Saving model={model} rate={rate} />
                       </View>
                     </View>
                   ))}

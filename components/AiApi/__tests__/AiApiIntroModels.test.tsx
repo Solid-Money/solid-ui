@@ -110,9 +110,9 @@ const pressable = (tree: any, label: string) =>
   );
 
 describe('AiApiIntroModels', () => {
-  it('shows the lowest video price and only shows cashback while it applies', () => {
+  it('shows the lowest video price without a reference when none is available', () => {
     const video = model({
-      id: 'alibaba/wan-3.0/text-to-video',
+      id: 'wan',
       name: 'Wan',
       serviceKind: 'video',
       networkPricing: true,
@@ -123,13 +123,28 @@ describe('AiApiIntroModels', () => {
     });
     const eligible = texts(render({ models: [video], cashbackRate: 0.1 }));
     expect(eligible).toContain('From $0.00000522 / second of video');
-    expect(eligible).toContain('99.988% less');
-    expect(eligible).toContain('fal · $0.05 / second');
+    expect(eligible).toContain('No comparison');
 
     const capped = texts(render({ models: [video], cashbackRate: 0 }));
     expect(capped).toContain('From $0.0000058 / second of video');
-    expect(capped).toContain('99.988% less');
-    expect(capped).not.toContain('10% back');
+    expect(capped).toContain('No comparison');
+  });
+
+  it('shows the full 1080p wallet price and compares the base video quote with fal', () => {
+    const video = model({
+      id: 'kling/v4/text-to-video',
+      serviceKind: 'video',
+      networkPricing: true,
+      unitPrices: [
+        { unit: 'video_seconds', priceUsd: 0.000018 },
+        { unit: 'video_seconds', priceUsd: 0.0000089, match: { resolution: '1080p' } },
+      ],
+    });
+    const tree = render({ models: [video], cashbackRate: 0.1 });
+    expect(texts(tree)).toContain('−99.990%');
+    expect(texts(tree)).toContain('fal · $0.157 / second');
+    act(() => closedModelRow(tree).props.onPress());
+    expect(texts(tree)).toContain('$0.0000269 / second of video');
   });
 
   it('opens on the paid tab, with companies in the dashboard order and their best saving', () => {
