@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -6,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { APP_STORE_URL, PLAY_STORE_URL } from '@/constants/appStores';
 import { useStoreUpdateRequired } from '@/hooks/useStoreUpdateRequired';
+import { useStoreUpdateGateStore } from '@/store/useStoreUpdateGateStore';
 
 /**
  * Covers the whole app with "Update Solid" when this build is older than the
@@ -14,16 +16,32 @@ import { useStoreUpdateRequired } from '@/hooks/useStoreUpdateRequired';
  * store, and the minimum is only set once that version is live there.
  *
  * Mount once, last in the root tree so it sits above every screen, sheet and
- * the OTA gate, and only on native.
+ * the OTA gate, and only on native. A native `Modal` would still show above
+ * it, so it says it is up (`useStoreUpdateGateStore`) and the hosts that open
+ * one on their own stay closed.
  */
 export default function StoreUpdateGate() {
   const { required, platform } = useStoreUpdateRequired();
+  const setBlocking = useStoreUpdateGateStore(state => state.setBlocking);
+  const [openFailed, setOpenFailed] = useState(false);
+
+  useEffect(() => {
+    setBlocking(required);
+    return () => setBlocking(false);
+  }, [required, setBlocking]);
 
   if (!required) return null;
 
   const storeName = platform === 'android' ? 'Google Play' : 'the App Store';
-  const openStore = () => {
-    void Linking.openURL(platform === 'android' ? PLAY_STORE_URL : APP_STORE_URL);
+  // Rejects when no app can open the link or the person backs out of the
+  // chooser: say so and keep the gate, so Update can be pressed again.
+  const openStore = async () => {
+    setOpenFailed(false);
+    try {
+      await Linking.openURL(platform === 'android' ? PLAY_STORE_URL : APP_STORE_URL);
+    } catch {
+      setOpenFailed(true);
+    }
   };
 
   return (
@@ -56,7 +74,16 @@ export default function StoreUpdateGate() {
         </View>
 
         <View className="gap-2 px-[18px] pb-4 pt-10">
-          <Button variant="brand" className="h-12 w-full rounded-full" onPress={openStore}>
+          {openFailed && (
+            <Text className="text-center text-sm text-red-400">
+              {`Couldn't open ${storeName}. Try again, or open it yourself and search for Solid.`}
+            </Text>
+          )}
+          <Button
+            variant="brand"
+            className="h-12 w-full rounded-full"
+            onPress={() => void openStore()}
+          >
             <Text className="text-base font-semibold">Update</Text>
           </Button>
         </View>

@@ -91,6 +91,7 @@ import { ensureFreshAccessToken } from '@/lib/utils';
 import { isCancelledByUser } from '@/lib/utils/passkeyErrors';
 import { redactSecretsDeep } from '@/lib/utils/userFacingError';
 import { config } from '@/lib/wagmi';
+import { useStoreUpdateGateStore } from '@/store/useStoreUpdateGateStore';
 import { useUserStore } from '@/store/useUserStore';
 import { useWhatsNewStore } from '@/store/useWhatsNewStore';
 
@@ -229,13 +230,16 @@ function WhatsNewWrapper() {
   const { whatsNew, isVisible, initialStep, closeWhatsNew, abandonWhatsNew } = useWhatsNew(
     pathname === path.HOME && isHomeReady,
   );
+  // Its Modal would show above the "Update Solid" gate. Held closed rather
+  // than dismissed, it isn't marked as seen, so it shows once the app is updated.
+  const storeUpdateBlocking = useStoreUpdateGateStore(state => state.blocking);
 
   if (!whatsNew) return null;
 
   return (
     <LazyWhatsNewModal
       whatsNew={whatsNew}
-      isOpen={isVisible}
+      isOpen={isVisible && !storeUpdateBlocking}
       onClose={closeWhatsNew}
       initialStep={initialStep}
       onFailed={abandonWhatsNew}
