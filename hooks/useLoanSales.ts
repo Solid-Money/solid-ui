@@ -63,6 +63,13 @@ const FIRST_READ_CONCURRENCY = 4;
  */
 const salesRead = new Map<string, { readTo: bigint; readAt: number; sales: LoanSaleEvent[] }>();
 
+/**
+ * The read in progress, per chain, module and Safe. A second caller while one runs (a refetch
+ * that replaced an earlier one, say) shares it: two scans of the same blocks would both add their
+ * sales to the one {@link salesRead} entry, and show each sale twice.
+ */
+const salesReading = new Map<string, Promise<LoanSaleEvent[]>>();
+
 type ChainClient = ReturnType<typeof publicClient>;
 
 /** A `Liquidated` log, as read. */
@@ -200,19 +207,36 @@ const newestFirst = (a: LoanSaleEvent, b: LoanSaleEvent) =>
  *
  * `Liquidated` indexes the Safe, so the filter is by topic and each response stays small. The
  * first read of the week goes through it 10,000 blocks at a time; later reads take only the
- * blocks since (see {@link salesRead}).
+ * blocks since (see {@link salesRead}). A call while a read of the same Safe runs gets that read
+ * (see {@link salesReading}).
  */
-export const readLoanSales = async (
+export const readLoanSales = (
   chainId: number,
   moduleAddress: Address,
   safe: Address,
+): Promise<LoanSaleEvent[]> => {
+  const key = `${chainId}:${moduleAddress.toLowerCase()}:${safe.toLowerCase()}`;
+  const running = salesReading.get(key);
+  if (running) return running;
+
+  const reading = scanLoanSales(chainId, moduleAddress, safe, key).finally(() => {
+    salesReading.delete(key);
+  });
+  salesReading.set(key, reading);
+  return reading;
+};
+
+const scanLoanSales = async (
+  chainId: number,
+  moduleAddress: Address,
+  safe: Address,
+  key: string,
 ): Promise<LoanSaleEvent[]> => {
   const client = publicClient(chainId);
   const head = await client.getBlock({ blockTag: 'latest' });
   const now = Number(head.timestamp);
   const since = now - SALE_LOOKBACK_SECONDS;
 
-  const key = `${chainId}:${moduleAddress.toLowerCase()}:${safe.toLowerCase()}`;
   const previous = salesRead.get(key);
   // Read more than a week ago (the app was away): what it kept is past news, start the week over.
   const known: { readTo: bigint; readAt: number; sales: LoanSaleEvent[] } =

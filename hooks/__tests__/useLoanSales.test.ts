@@ -130,6 +130,32 @@ it('reads only the blocks since on a refresh, keeping what it read before', asyn
   ]);
 });
 
+it('shares a read in progress, so overlapping refreshes keep each sale once', async () => {
+  const safe = newSafe();
+  sales = [{ safe, blockNumber: START_HEAD - 100_000n }];
+  await readLoanSales(base.id, MODULE, safe);
+  mockClient.getContractEvents.mockClear();
+
+  // Two refreshes at once, over a new sale: one scan, and the sale once.
+  chain.head = START_HEAD + 300n;
+  sales.push({ safe, blockNumber: START_HEAD + 200n });
+  const [first, second] = await Promise.all([
+    readLoanSales(base.id, MODULE, safe),
+    readLoanSales(base.id, MODULE, safe),
+  ]);
+
+  expect(second).toBe(first);
+  expect(logRanges()).toHaveLength(1);
+  expect(first.map(sale => sale.blockNumber)).toEqual([START_HEAD + 200n, START_HEAD - 100_000n]);
+
+  // Once it is done, the next refresh reads again, and still keeps each sale once.
+  mockClient.getContractEvents.mockClear();
+  chain.head = START_HEAD + 600n;
+  const later = await readLoanSales(base.id, MODULE, safe);
+  expect(logRanges()).toHaveLength(1);
+  expect(later.map(sale => sale.blockNumber)).toEqual([START_HEAD + 200n, START_HEAD - 100_000n]);
+});
+
 it('keeps the windows read before a failed one, and goes on from there', async () => {
   const safe = newSafe();
   sales = [{ safe, blockNumber: START_HEAD - 2_500_000n }];
