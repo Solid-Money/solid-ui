@@ -25,7 +25,6 @@ it('labels paid video by unit and leaves it out of text comparisons', () => {
     ...model('Kling 3.0', 0, 0),
     serviceKind: 'video',
     unitPrices: [rate],
-    free: false,
   };
   expect(unitPriceLabel(rate)).toBe('$0.068 / second of video');
   expect(chargedPair(offer, 0.1)).toBe('$0.0612 / second of video');
