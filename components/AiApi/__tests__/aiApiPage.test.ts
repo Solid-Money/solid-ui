@@ -45,6 +45,7 @@ it('labels paid video by unit and leaves it out of text comparisons', () => {
     unitPrices: [rate],
   };
   expect(unitPriceLabel(rate)).toBe('$0.068 / second of video');
+  expect(unitPriceLabel({ ...rate, priceUsd: 1e-11 })).toBe('<$0.0000000001 / second of video');
   expect(chargedPair(offer, 0.1)).toBe('$0.0612 / second of video');
   expect(chargedPair({ ...offer, unitPrices: undefined })).toBe('Pricing unavailable');
   expect(chargedPair({ ...offer, unitPrices: [] })).toBe('Pricing unavailable');
