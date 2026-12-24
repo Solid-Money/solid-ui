@@ -7,6 +7,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Text } from '@/components/ui/text';
 import { getTierDisplayName } from '@/constants/rewards';
 import { TierTrial } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 import { trialRemainingLabel } from './tierTrialCopy';
 
@@ -62,25 +63,31 @@ const formatExpiry = (expiresAt: string | null): string | null => {
  *
  * Renders nothing without a running trial: an ordinary tier needs no countdown.
  */
-const TierTrialPill = ({ trial }: { trial?: TierTrial | null }) => {
+const TierTrialPill = ({ trial, variant }: { trial?: TierTrial | null; variant?: 'paired' }) => {
   const [isOpen, setIsOpen] = useState(false);
 
   if (!trial || trial.status !== 'active') return null;
 
   const tierName = getTierDisplayName(trial.tier);
   const expiry = formatExpiry(trial.expiresAt);
+  const remaining = trialRemainingLabel(trial);
+  const isPaired = variant === 'paired';
 
   return (
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${tierName} trial, ${trialRemainingLabel(trial)}. Tap for details.`}
+        accessibilityLabel={`${tierName} trial, ${remaining}. Tap for details.`}
         onPress={() => setIsOpen(true)}
         hitSlop={8}
-        className={`${TAB_SUMMARY_BADGE} bg-brand/15 transition-opacity active:opacity-70`}
+        className={cn(
+          TAB_SUMMARY_BADGE,
+          'justify-center bg-brand/15 transition-opacity active:opacity-70',
+          isPaired && 'min-w-0 shrink px-2',
+        )}
       >
-        <Text className={`${TAB_SUMMARY_BADGE_LABEL} text-brand`}>
-          {tierName} trial · {trialRemainingLabel(trial)}
+        <Text className={cn(TAB_SUMMARY_BADGE_LABEL, 'text-center text-brand')}>
+          {tierName} trial · {remaining}
         </Text>
       </Pressable>
 

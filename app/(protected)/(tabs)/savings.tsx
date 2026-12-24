@@ -155,7 +155,9 @@ function LegacySavings() {
 
   // Calculate projected earnings
   const projectedEarnings =
-    balance && vaultAPY ? balance * (exchangeRate ?? 1) * (vaultAPY / 100) : 0;
+    balance && vaultAPY && exchangeRate !== undefined
+      ? balance * exchangeRate * (vaultAPY / 100)
+      : 0;
 
   const pageHeader = (
     <View className="mx-auto w-full max-w-7xl px-4 pb-[40px] pt-6 md:pb-7 md:pt-12">

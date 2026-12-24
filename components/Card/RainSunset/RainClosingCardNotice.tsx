@@ -8,6 +8,7 @@ import { path } from '@/constants/path';
 import { useRainSunset } from '@/hooks/useRainSunset';
 import {
   cardNoticeCopy,
+  closedCardCopy,
   formatClosingBalance,
   hasClosingBalance,
   isClosingBalanceUnknown,
@@ -17,7 +18,11 @@ import { useRainSunsetStore } from '@/store/useRainSunsetStore';
 const AMBER = '#F2B544';
 const GREEN = '#94F27F';
 
-const NoticeButton = ({
+/** The notice's attention colour: its label, icon and border. */
+export { AMBER as NOTICE_AMBER };
+
+/** A full-width pill button on a card notice. */
+export const NoticeButton = ({
   label,
   primary,
   onPress,
@@ -30,7 +35,7 @@ const NoticeButton = ({
     accessibilityRole="button"
     accessibilityLabel={label}
     onPress={onPress}
-    style={[styles.button, { backgroundColor: primary ? GREEN : '#2A2A2A' }]}
+    style={[cardNoticeStyles.button, { backgroundColor: primary ? GREEN : '#2A2A2A' }]}
   >
     <Text
       className="text-[16px] font-semibold"
@@ -57,12 +62,16 @@ const RainClosingCardNotice = () => {
   const { sunset, cardStatus, balanceUsd, isBalanceLoading } = useRainSunset();
   const openSheet = useRainSunsetStore(state => state.setSheetOpen);
 
-  if (!sunset?.notice || !sunset.hasRainCard) return null;
+  const closed = Boolean(sunset?.cardClosed);
+  if (!sunset || (!closed && (!sunset.notice || !sunset.hasRainCard))) return null;
 
   const countryName = COUNTRIES.find(
     country => country.code === cardStatus?.country?.toUpperCase(),
   )?.name;
-  const { title, message } = cardNoticeCopy(sunset, balanceUsd, countryName);
+  // A card the sunset already closed: why it no longer works, and what is left.
+  const { title, message } = closed
+    ? closedCardCopy(sunset, balanceUsd, countryName)
+    : cardNoticeCopy(sunset, balanceUsd, countryName);
   // A read that failed still offers the withdrawal (its screen re-reads); one
   // still in flight waits rather than flashing a button that may go away.
   const balanceUnknown = isClosingBalanceUnknown(balanceUsd);
@@ -73,23 +82,26 @@ const RainClosingCardNotice = () => {
 
   const goToNewCard = () => router.push(path.CARD_NEW_CARD);
   const goToWithdraw = () => router.push(path.CARD_CLOSING_WITHDRAW);
+  // A closed card whose holder already started the move offers to continue
+  // it, as its copy and the closed-card screen do.
+  const offersNewCard = sunset.newCardAvailable || (closed && Boolean(sunset.migration));
 
   return (
-    <View style={styles.notice}>
-      <View style={styles.heading}>
-        <View style={styles.icon}>
+    <View style={cardNoticeStyles.notice}>
+      <View style={cardNoticeStyles.heading}>
+        <View style={cardNoticeStyles.icon}>
           <Clock size={20} color={AMBER} />
         </View>
-        <View style={styles.titles}>
+        <View style={cardNoticeStyles.titles}>
           <Text className="text-[13px] font-semibold" style={{ color: AMBER }}>
-            Card closing
+            {closed ? 'Card closed' : 'Card closing'}
           </Text>
           <Text className="text-[18px] font-semibold leading-[24px] text-white">{title}</Text>
         </View>
       </View>
       <Text className="text-[15px] leading-[21px] text-white/70">{message}</Text>
-      <View style={styles.buttons}>
-        {sunset.newCardAvailable ? (
+      <View style={cardNoticeStyles.buttons}>
+        {offersNewCard ? (
           <>
             <NoticeButton
               label={sunset.migration ? 'Continue to your new card' : 'Get your new card'}
@@ -123,7 +135,8 @@ const RainClosingCardNotice = () => {
   );
 };
 
-const styles = StyleSheet.create({
+/** The card notice's frame, heading and buttons, shared by the card-screen notices. */
+export const cardNoticeStyles = StyleSheet.create({
   notice: {
     gap: 14,
     padding: 20,

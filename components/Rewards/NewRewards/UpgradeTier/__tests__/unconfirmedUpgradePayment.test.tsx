@@ -58,7 +58,10 @@ jest.mock('@/components/Rewards/NewRewards/UpgradeTier/UpgradeTierHeroCard', () 
 jest.mock('@/constants/chains', () => ({ CHAIN_NAMES: { 8453: 'Base' } }));
 jest.mock('@/hooks/useAnalytics', () => ({ useMaxAPY: () => ({ maxAPY: 0 }) }));
 jest.mock('@/hooks/useNativePriceUsd', () => ({ useNativePriceUsd: () => 0 }));
-jest.mock('@/hooks/useRewards', () => ({ useTierBenefits: () => ({ data: undefined }) }));
+jest.mock('@/hooks/useRewards', () => ({
+  useRewardsUserData: () => ({ data: undefined }),
+  useTierBenefits: () => ({ data: undefined }),
+}));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
 jest.mock('@/lib/errors', () => ({ getUserErrorMessage: () => 'Something went wrong.' }));
 jest.mock('@/lib/help/links', () => ({ openHelpLink: jest.fn() }));

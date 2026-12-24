@@ -7,6 +7,7 @@ import { ChevronDown } from 'lucide-react-native';
 import CardFundGroup from '@/components/Card/CardFund/CardFundGroup';
 import CardFundRow from '@/components/Card/CardFund/CardFundRow';
 import CopyToClipboard from '@/components/CopyToClipboard';
+import MexcDepositWarning from '@/components/DepositOption/MexcDepositWarning';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { getBridgeChain } from '@/constants/bridge';
@@ -74,9 +75,11 @@ const RhinoDepositAddress = ({
 
   // rhino.fi pays out to the same savings / card destination a direct transfer
   // goes to, where the regular pipeline credits it. Its detection is what hands
-  // the user to the activity, exactly as on the direct-deposit address.
+  // the user to the activity, exactly as on the direct-deposit address. A payout
+  // into the Safe (the wallet's, the AI API's) has no such detection to wait for.
+  const { destinationType } = selection;
   const detectedDestination =
-    selection.destinationType === 'WALLET' ? undefined : selection.destinationType;
+    destinationType === 'WALLET' || destinationType === 'AI_API' ? undefined : destinationType;
   const handleDetected = useCallback(
     (deposit: DetectedDirectDepositResponse) => {
       if (deposit.clientTxId) onDepositDetected?.(deposit.clientTxId);
@@ -104,6 +107,7 @@ const RhinoDepositAddress = ({
 
   return (
     <View className="gap-y-4">
+      <MexcDepositWarning />
       <View className="items-center gap-y-3 rounded-[15px] bg-card px-4 py-6">
         <View className="flex-row items-center justify-center">
           <Text className="text-lg font-medium text-white" selectable>

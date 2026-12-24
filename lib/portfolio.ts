@@ -1,6 +1,8 @@
 import { formatUnits, zeroAddress } from 'viem';
+import { base } from 'viem/chains';
 
 import { isDisplayStablecoin } from '@/constants/stablecoins';
+import { getStockVaultByStockAddress, type StockVault } from '@/constants/stockVaults';
 import { VAULTS } from '@/constants/vaults';
 import { ADDRESSES } from '@/lib/config';
 import { TokenBalance, TokenType, VaultType } from '@/lib/types';
@@ -19,6 +21,16 @@ export type PortfolioAsset = {
   stable: boolean;
 };
 
+/** The stock a wallet holding is the token of (AAPLc on Base): it lists and opens as that stock. */
+export const stockOfAsset = (asset: Pick<PortfolioAsset, 'tokens'>): StockVault | undefined => {
+  for (const token of asset.tokens) {
+    if (token.chainId !== base.id) continue;
+    const stock = getStockVaultByStockAddress(token.contractAddress);
+    if (stock) return stock;
+  }
+  return undefined;
+};
+
 export const savingsUsdValue = (
   shares: number | undefined,
   rate: number | undefined,
@@ -30,6 +42,22 @@ export const savingsUsdValue = (
     return undefined;
   const value = shares * rate * price;
   return Number.isFinite(value) ? value : undefined;
+};
+
+/** Why {@link savingsUsdValue} has no value: the share balance, the share rate or the price. */
+export type SavingsValueGap = 'balance' | 'rate' | 'price';
+
+/** The reason {@link savingsUsdValue} returns undefined for these inputs, or undefined if it doesn't. */
+export const savingsValueGap = (
+  shares: number | undefined,
+  rate: number | undefined,
+  price: number | undefined = 1,
+): SavingsValueGap | undefined => {
+  if (shares === undefined || !Number.isFinite(shares) || shares < 0) return 'balance';
+  if (shares === 0) return undefined;
+  if (!rate || !Number.isFinite(rate) || rate < 0) return 'rate';
+  if (!price || !Number.isFinite(price) || price < 0) return 'price';
+  return savingsUsdValue(shares, rate, price) === undefined ? 'balance' : undefined;
 };
 
 export const portfolioVaultType = (address: string, chainId: number): VaultType | undefined => {

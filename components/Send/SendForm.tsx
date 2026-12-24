@@ -8,18 +8,21 @@ import { z } from 'zod';
 import { useShallow } from 'zustand/react/shallow';
 
 import Max from '@/components/Max';
-import RenderTokenIcon from '@/components/RenderTokenIcon';
+import SendTokenIcon from '@/components/Send/SendTokenIcon';
+import TierBalanceOutflowNotice from '@/components/TierBalance/TierBalanceOutflowNotice';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { SEND_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { useEarnOutflowUsd, useTierBalanceOutflowWarning } from '@/hooks/useTierBalance';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
 import { track } from '@/lib/analytics';
-import getTokenIcon from '@/lib/getTokenIcon';
 import { cn, formatNumber } from '@/lib/utils';
+import { sendNetworkName, sendTokenSymbol } from '@/lib/utils/sendTokenDisplay';
 import { useSendStore } from '@/store/useSendStore';
 
 import ToInput from './ToInput';
+import { formatTokenFiatValue, useSoEurPricingFor } from './tokenFiatValue';
 
 interface SendFormProps {
   onNext: () => void;
@@ -102,7 +105,10 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
             }
           },
           {
-            error: `Available balance is ${formatNumber(balanceAmount)} ${liveToken?.contractTickerSymbol || ''}`,
+            // The symbol and network the picker showed (USDC.e on Fuse, not USDC).
+            error: liveToken
+              ? `Available balance is ${formatNumber(balanceAmount)} ${sendTokenSymbol(liveToken)} on ${sendNetworkName(liveToken.chainId)}`
+              : `Available balance is ${formatNumber(balanceAmount)}`,
           },
         ),
     });
@@ -122,10 +128,26 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
     },
   });
 
-  const balanceUSD = useMemo(() => {
-    if (!liveToken) return 0;
-    return Number(amount) * (liveToken?.quoteRate || 0);
-  }, [liveToken, amount]);
+  // Dollars from the token's quote; soEURC, which has none, in the main currency.
+  const soEurPricing = useSoEurPricingFor([liveToken]);
+  const amountFiatLabel = useMemo(
+    () => (liveToken ? formatTokenFiatValue(liveToken, Number(amount) || 0, soEurPricing) : '$0'),
+    [liveToken, amount, soEurPricing],
+  );
+
+  // Sending an Earn share (on any chain) takes it out of Earn, which can cost
+  // a tier held or being built on the "Hold in Earn" route.
+  const outflowUsd = useEarnOutflowUsd({
+    address: liveToken?.contractAddress,
+    symbol: liveToken?.contractTickerSymbol,
+    amount: amount ? String(amount) : undefined,
+    decimals: liveToken?.contractDecimals,
+    priceUsd: liveToken?.quoteRate,
+  });
+  const { warning: tierBalanceWarning, proceed: proceedPastWarning } = useTierBalanceOutflowWarning(
+    'send',
+    outflowUsd,
+  );
 
   useEffect(() => {
     if (amount) setValue('amount', amount);
@@ -165,10 +187,11 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
 
   const onSubmit = useCallback(
     (data: any) => {
+      proceedPastWarning();
       setAmount(data.amount.toString());
       onNext();
     },
-    [setAmount, onNext],
+    [setAmount, onNext, proceedPastWarning],
   );
 
   return (
@@ -185,7 +208,7 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
                 <Text className="text-base opacity-50">
                   {isLoading && balanceWei === 0n
                     ? '...'
-                    : `${formatNumber(balanceAmount)} ${liveToken.contractTickerSymbol}`}
+                    : `${formatNumber(balanceAmount)} ${sendTokenSymbol(liveToken)}`}
                 </Text>
                 {balanceWei > 0n && <Max onPress={handleMaxPress} />}
               </View>
@@ -216,7 +239,7 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
                 )}
               />
 
-              <Text className="text-sm opacity-50">${formatNumber(balanceUSD, 2)}</Text>
+              <Text className="text-sm opacity-50">{amountFiatLabel}</Text>
             </View>
 
             <Pressable
@@ -225,16 +248,10 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
             >
               {selectedToken ? (
                 <>
-                  <RenderTokenIcon
-                    tokenIcon={getTokenIcon({
-                      logoUrl: selectedToken.logoUrl,
-                      tokenSymbol: selectedToken.contractTickerSymbol,
-                      size: 28,
-                    })}
-                    size={28}
-                  />
-                  <Text className="text-lg font-semibold">
-                    {selectedToken.contractTickerSymbol}
+                  <SendTokenIcon token={selectedToken} size={28} />
+                  <Text className="text-lg font-semibold">{sendTokenSymbol(selectedToken)}</Text>
+                  <Text className="text-sm font-medium opacity-60">
+                    {sendNetworkName(selectedToken.chainId)}
                   </Text>
                   <ChevronDown size={20} color="white" />
                 </>
@@ -250,6 +267,7 @@ const SendForm: React.FC<SendFormProps> = ({ onNext }) => {
           {errors.amount && (
             <Text className="text-sm text-red-400">{errors.amount.message as string}</Text>
           )}
+          <TierBalanceOutflowNotice warning={tierBalanceWarning} />
         </View>
       </View>
 

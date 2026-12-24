@@ -66,9 +66,38 @@ export interface AiApiBilling {
    * refused until funds arrive, without the account being paused.
    */
   walletShort: boolean;
+  /**
+   * How much the Wallet must receive, in USD, for agents to run again, rounded
+   * up to the cent: 0 when nothing is missing, null when the balance could not
+   * be read. Absent from a backend that predates it.
+   */
+  walletShortfallUsd?: number | null;
 }
 
-/** One model on the price list. Prices are USD per million tokens. */
+export const AI_API_MODEL_CAPABILITIES = [
+  'chat',
+  'coding',
+  'reasoning',
+  'vision',
+  'tools',
+  'web',
+  'long-context',
+  'translation',
+  'image-video',
+  'image',
+  'audio',
+  'decision',
+] as const;
+
+export type AiApiModelCapability = (typeof AI_API_MODEL_CAPABILITIES)[number];
+
+export interface AiApiUnitPrice {
+  unit: 'video_generations' | 'video_seconds' | 'output_images' | 'input_characters';
+  priceUsd: number;
+  match?: Record<string, string>;
+}
+
+/** One model on the price list. Text prices are USD per million tokens. */
 export interface AiApiModel {
   id: string;
   name: string;
@@ -81,9 +110,27 @@ export interface AiApiModel {
   outputUsdPerMTok: number;
   /** What Solid charges for cached input; null (or missing, on an older backend) shows none. */
   cachedInputUsdPerMTok?: number | null;
+  /** Reference prices per 1M tokens. Venice is the fallback for unlisted models. */
+  openRouterInputUsdPerMTok?: number;
+  openRouterOutputUsdPerMTok?: number;
+  openRouterMinPromptTokens?: number;
+  veniceInputUsdPerMTok?: number;
+  veniceOutputUsdPerMTok?: number;
+  veniceUnitPrice?: AiApiUnitPrice;
+  networkPricing?: boolean;
+  sellerName?: string;
+  serviceKind?: 'video' | 'image' | 'audio' | 'decision';
+  unitPrices?: AiApiUnitPrice[];
+  capabilities?: AiApiModelCapability[];
   /** The model maker's own list price; null when we don't show a discount. */
   officialInputUsdPerMTok: number | null;
   officialOutputUsdPerMTok: number | null;
+  /**
+   * Solid charges nothing for it, cache writes included: the backend's own
+   * test, the one that sends it upstream under its free-only key. Missing on
+   * an older backend, where the prices above decide.
+   */
+  free?: boolean;
   /**
    * Average output speed over the last ~24h of streamed requests, in tokens a
    * second. Null when too few requests were seen; missing on an older backend.
@@ -94,6 +141,41 @@ export interface AiApiModel {
    * Null when too few requests were seen; missing on an older backend.
    */
   timeToFirstTokenMs?: number | null;
+  /**
+   * How many AntSeed sellers served it at the last read, for "Served by 2
+   * sellers on AntSeed". Null when unknown; missing on an older backend.
+   */
+  sellers?: number | null;
+}
+
+/**
+ * One company on the Models card, as the admin dashboard set it. Matched to
+ * the models' provider whatever its case.
+ */
+export interface AiApiCompany {
+  name: string;
+  /** Uploaded from the admin dashboard; unset, its first model's logo stands in. */
+  logoUrl?: string;
+  /** `#D97757`: behind the initials when there is no logo. */
+  color?: string;
+  /** One or two characters, shown when there is no logo: `Mi`. */
+  initials?: string;
+}
+
+/** The request savings are priced on, in million tokens. */
+export interface AiApiSavingsBasis {
+  inputMTok: number;
+  outputMTok: number;
+}
+
+/** How the Models card groups and orders the models, from the admin dashboard. */
+export interface AiApiModelList {
+  companies: AiApiCompany[];
+  /** Companies first on the Paid tab, in this order; the rest follow, most used first. */
+  paidOrder: string[];
+  /** The same for the Free tab. */
+  freeOrder: string[];
+  savingsBasis: AiApiSavingsBasis;
 }
 
 /** One tier's AI cashback terms. */
@@ -106,7 +188,29 @@ export interface AiApiCashbackTier {
   monthlyCapUsd: number;
 }
 
+export interface AiApiPublicPricing {
+  available: boolean;
+  models: AiApiModel[];
+  baseUrl: string | null;
+  cashbackTiers: AiApiCashbackTier[];
+  cashbackSettlementDays: number;
+  walletMinimumUsd?: number;
+  freeRequestsPerDay?: number;
+  /** Requests one key can have running at once; missing on an older backend. */
+  maxConcurrentRequestsPerKey?: number;
+}
+
+export interface AiApiFirstRequest {
+  model: string;
+  tokens: number;
+  billedUsd: number;
+}
+
 export interface AiApiOverview {
+  walletMinimumUsd?: number;
+  freeRequestsPerDay?: number;
+  /** Requests one key can have running at once; missing on an older backend. */
+  maxConcurrentRequestsPerKey?: number;
   available: boolean;
   /** The user's tier's AI cashback: 0.5 is 50%. */
   cashbackRate: number;
@@ -125,6 +229,8 @@ export interface AiApiOverview {
   maxKeys: number;
   /** The models a key can call, most used across all users first. */
   models: AiApiModel[];
+  /** How the Models card lays them out. Missing on an older backend. */
+  modelList?: AiApiModelList;
   /** The model the setup guide suggests. */
   defaultModel: string | null;
   month: {
@@ -198,4 +304,6 @@ export interface AiApiChargeMetadata {
   cashbackTxHash?: string | null;
   /** The chain `cashbackTxHash` is on: Base (8453) or Fuse (122). */
   cashbackChainId?: number | null;
+  /** Some of the day's cashback went to Your rewards, to claim in the asset picked. */
+  cashbackToRewards?: boolean;
 }

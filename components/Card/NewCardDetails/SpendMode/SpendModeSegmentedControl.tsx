@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LayoutChangeEvent, Platform, Pressable, StyleSheet, View } from 'react-native';
+import {
+  LayoutChangeEvent,
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { EASE_OUT_EXPO } from '@/components/Card/NewCardDetails/heroMotion';
@@ -17,6 +24,7 @@ import { cn } from '@/lib/utils';
  */
 const CONTROL_HEIGHT = 73;
 const CONTROL_INSET = 3;
+const STACKED_FONT_SCALE = 1.75;
 /** How long the pill takes to reach the segment that was tapped. */
 const SLIDE_DURATION = 340;
 
@@ -33,7 +41,7 @@ const SegmentLabels = ({ mode, value, tone }: SegmentLabelsProps) => (
   <View style={styles.labels}>
     <Text
       className={cn(
-        'text-[18px] font-semibold leading-[25px]',
+        'text-center text-[18px] font-semibold leading-[25px]',
         tone === 'dark' ? 'text-black' : 'text-white',
       )}
     >
@@ -41,7 +49,7 @@ const SegmentLabels = ({ mode, value, tone }: SegmentLabelsProps) => (
     </Text>
     <Text
       className={cn(
-        'text-[14px] font-normal leading-[14px]',
+        'text-center text-[14px] font-normal leading-[14px]',
         tone === 'dark' ? 'text-black/70' : 'text-white/70',
       )}
     >
@@ -93,6 +101,8 @@ const SpendModeSegmentedControl = ({
   onSelect,
   disabled = false,
 }: SpendModeSegmentedControlProps) => {
+  const { fontScale } = useWindowDimensions();
+  const stacked = fontScale >= STACKED_FONT_SCALE;
   const [trackWidth, setTrackWidth] = useState(0);
   const segmentWidth = trackWidth > 0 ? (trackWidth - CONTROL_INSET * 2) / modes.length : 0;
 
@@ -121,8 +131,8 @@ const SpendModeSegmentedControl = ({
   }));
 
   return (
-    <View onLayout={handleLayout} style={styles.track}>
-      <Animated.View pointerEvents="none" style={[styles.pill, pillStyle]} />
+    <View onLayout={handleLayout} style={[styles.track, stacked && styles.stackedTrack]}>
+      {stacked ? null : <Animated.View pointerEvents="none" style={[styles.pill, pillStyle]} />}
       {modes.map((mode, index) => (
         <Segment
           key={mode}
@@ -130,6 +140,8 @@ const SpendModeSegmentedControl = ({
           value={segmentValue[mode]}
           index={index}
           position={position}
+          selected={mode === selected}
+          stacked={stacked}
           onSelect={onSelect}
           disabled={disabled}
         />
@@ -143,6 +155,8 @@ interface SegmentProps {
   value: string;
   index: number;
   position: ReturnType<typeof useSharedValue<number>>;
+  selected: boolean;
+  stacked: boolean;
   onSelect: (mode: SpendMode) => void;
   disabled: boolean;
 }
@@ -153,7 +167,16 @@ interface SegmentProps {
  * label flips with the background instead of a step behind it — including on the
  * segments the pill only passes over on its way.
  */
-const Segment = ({ mode, value, index, position, onSelect, disabled }: SegmentProps) => {
+const Segment = ({
+  mode,
+  value,
+  index,
+  position,
+  selected,
+  stacked,
+  onSelect,
+  disabled,
+}: SegmentProps) => {
   const darkStyle = useAnimatedStyle(() => ({
     opacity: Math.max(0, 1 - Math.abs(position.value - index)),
   }));
@@ -162,15 +185,21 @@ const Segment = ({ mode, value, index, position, onSelect, disabled }: SegmentPr
     <Pressable
       accessibilityLabel={`${SPEND_MODE_COPY[mode].label} spend mode`}
       accessibilityRole="tab"
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={() => onSelect(mode)}
-      style={styles.segment}
+      style={stacked ? [styles.stackedSegment, selected && styles.selectedSegment] : styles.segment}
     >
-      <SegmentLabels mode={mode} value={value} tone="light" />
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, darkStyle]}>
-        <SegmentLabels mode={mode} value={value} tone="dark" />
-      </Animated.View>
+      <SegmentLabels mode={mode} value={value} tone={stacked && selected ? 'dark' : 'light'} />
+      {stacked ? null : (
+        <Animated.View
+          aria-hidden
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, styles.darkLayer, darkStyle]}
+        >
+          <SegmentLabels mode={mode} value={value} tone="dark" />
+        </Animated.View>
+      )}
     </Pressable>
   );
 };
@@ -178,28 +207,30 @@ const Segment = ({ mode, value, index, position, onSelect, disabled }: SegmentPr
 const styles = StyleSheet.create({
   track: {
     backgroundColor: '#2B2B2B',
-    borderRadius: 200,
+    borderRadius: CONTROL_HEIGHT / 2,
     flexDirection: 'row',
-    height: CONTROL_HEIGHT,
+    minHeight: CONTROL_HEIGHT,
     overflow: 'hidden',
     padding: CONTROL_INSET,
   },
+  stackedTrack: { borderRadius: 24, flexDirection: 'column' },
   pill: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 200,
+    borderRadius: CONTROL_HEIGHT / 2 - CONTROL_INSET,
     bottom: CONTROL_INSET,
     left: CONTROL_INSET,
     position: 'absolute',
     top: CONTROL_INSET,
   },
-  segment: { flex: 1, justifyContent: 'center' },
-  // Keep the name 10pt inside the pill and tighten the iOS spacer without
-  // reducing the text boxes that protect the glyphs from clipping.
+  segment: { flex: 1, justifyContent: 'center', minWidth: 0 },
+  stackedSegment: { borderRadius: 24 - CONTROL_INSET, paddingHorizontal: 12 },
+  selectedSegment: { backgroundColor: '#FFFFFF' },
+  darkLayer: { justifyContent: 'center' },
   labels: {
     alignItems: 'center',
-    flex: 1,
     gap: Platform.OS === 'ios' ? 3 : 5,
-    paddingTop: 10,
+    paddingHorizontal: 4,
+    paddingVertical: 8,
   },
 });
 

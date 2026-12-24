@@ -1,9 +1,13 @@
 import DefaultTokenIcon from '@/components/DefaultTokenIcon';
+import StockTickerIcon from '@/components/StockTickerIcon';
 import { G_DOLLAR_LOGO_URI } from '@/constants/gooddollar';
+import { getStockVaultByShareSymbol, getStockVaultByStockSymbol } from '@/constants/stockVaults';
 import { WALLET_DEPOSIT_TOKENS } from '@/constants/walletDepositTokens';
 
 import { AssetPath, getAsset } from './assets';
 import { TokenIcon } from './types';
+
+import type { BtcYieldShareIcon as BtcYieldShareIconType } from '@/components/Earn/YieldIcon';
 
 type GetTokenIconProps = {
   logoUrl?: string;
@@ -31,6 +35,18 @@ const getTokenIcon = ({ logoUrl, tokenSymbol, size = 24 }: GetTokenIconProps): T
   const shareIcon = SHARE_ICONS[tokenSymbol?.toUpperCase() ?? ''];
   if (shareIcon) return { type: 'image', source: getAsset(shareIcon), bare: true };
 
+  // BTC Yield's share has no PNG mark: the one Earn draws, with the live dot like the others.
+  // Ahead of `logoUrl` for the same reason as the marks above.
+  if (tokenSymbol?.toUpperCase() === 'SOBTC') {
+    // Loaded here rather than imported: YieldIcon → PortfolioIcon imports this module, and a
+    // top-level import would make the two depend on each other's load order.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { BtcYieldShareIcon } = require('@/components/Earn/YieldIcon') as {
+      BtcYieldShareIcon: typeof BtcYieldShareIconType;
+    };
+    return { type: 'component', component: <BtcYieldShareIcon size={size} /> };
+  }
+
   if (logoUrl) {
     return { type: 'image', source: { uri: logoUrl } };
   }
@@ -47,6 +63,7 @@ const getTokenIcon = ({ logoUrl, tokenSymbol, size = 24 }: GetTokenIconProps): T
         source: getAsset('images/usdc-4x.png'),
       };
     case 'USDT':
+    case 'USDT0':
       return {
         type: 'image',
         source: getAsset('images/usdt.png'),
@@ -62,8 +79,6 @@ const getTokenIcon = ({ logoUrl, tokenSymbol, size = 24 }: GetTokenIconProps): T
         type: 'image',
         source: getAsset('images/eth.png'),
       };
-    // soBTC has no share mark of its own yet: it draws the BTC mark.
-    case 'SOBTC':
     case 'BTC':
       return {
         type: 'image',
@@ -103,6 +118,17 @@ const getTokenIcon = ({ logoUrl, tokenSymbol, size = 24 }: GetTokenIconProps): T
         token => token.symbol.toUpperCase() === tokenSymbol?.toUpperCase(),
       );
       if (depositToken) return { type: 'image', source: getAsset(depositToken.icon) };
+
+      // A stock token (AAPLc) without a logo of its own, and its vault's share (soAAPL), are
+      // the company's logo.
+      const stock =
+        getStockVaultByShareSymbol(tokenSymbol) ?? getStockVaultByStockSymbol(tokenSymbol);
+      if (stock) {
+        return {
+          type: 'component',
+          component: <StockTickerIcon size={size} ticker={stock.ticker} />,
+        };
+      }
 
       return {
         type: 'component',

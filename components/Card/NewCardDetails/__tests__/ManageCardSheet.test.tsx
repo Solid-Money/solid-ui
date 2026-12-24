@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { ComponentProps } from 'react';
 import { router } from 'expo-router';
 
 import ManageCardSheet from '@/components/Card/NewCardDetails/ManageCardSheet';
@@ -50,12 +50,13 @@ jest.mock(
 );
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 
-const render = (canWithdraw = false) => {
+const render = (canWithdraw = false, freeze?: ComponentProps<typeof ManageCardSheet>['freeze']) => {
   const props = {
     isOpen: true,
     onOpenChange: jest.fn(),
     onAddToWallet: jest.fn(),
     canWithdraw,
+    freeze,
   };
   let tree: any;
   act(() => {
@@ -125,5 +126,36 @@ test('restricted Rain cards cannot withdraw', () => {
   expect(buttons.map((button: any) => button.props.accessibilityLabel)).toEqual([
     'Add to Apple Wallet',
   ]);
+  act(() => tree.unmount());
+});
+
+test('offers Freeze card in Manage and reflects a customer freeze as Unfreeze card', () => {
+  const onFreezeToggle = jest.fn();
+  const freeze = { canToggleFreeze: true, isCardFrozen: false, isFreezing: false, onFreezeToggle };
+  const { props, tree, buttons } = render(false, freeze);
+
+  const row = buttons.at(-1);
+  expect(row.props.accessibilityLabel).toBe('Freeze card');
+  press(row);
+  expect(onFreezeToggle).toHaveBeenCalledTimes(1);
+
+  act(() => {
+    tree.update(<ManageCardSheet {...props} freeze={{ ...freeze, isCardFrozen: true }} />);
+  });
+  expect(
+    tree.root.findAll((node: any) => node.props.accessibilityLabel === 'Unfreeze card'),
+  ).not.toHaveLength(0);
+
+  act(() => {
+    tree.update(
+      <ManageCardSheet
+        {...props}
+        freeze={{ ...freeze, isCardFrozen: true, canToggleFreeze: false }}
+      />,
+    );
+  });
+  expect(
+    tree.root.findAll((node: any) => node.props.accessibilityLabel === 'Unfreeze card'),
+  ).toHaveLength(0);
   act(() => tree.unmount());
 });

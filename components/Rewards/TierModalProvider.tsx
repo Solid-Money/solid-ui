@@ -8,6 +8,11 @@ import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { getTierDisplayName, getTierIcon } from '@/constants/rewards';
 import { useRewardsUserData, useTierBenefits } from '@/hooks/useRewards';
+import {
+  type PurchaseLimitNotice,
+  purchaseLimitPhrase,
+  resolvePurchaseLimit,
+} from '@/lib/cashbackPurchaseLimit';
 import { RewardsTier, TierBenefits } from '@/lib/types';
 import { useRewards } from '@/store/useRewardsStore';
 
@@ -30,6 +35,7 @@ interface ModalBenefitItem {
  */
 const transformTierBenefitsToItems = (
   tierBenefits: TierBenefits | undefined,
+  purchaseLimit?: PurchaseLimitNotice,
 ): ModalBenefitItem[] => {
   if (!tierBenefits) {
     return [];
@@ -50,7 +56,8 @@ const transformTierBenefitsToItems = (
   items.push({
     iconText: cashbackPercent,
     title: `${cashbackPercent} Cashback`,
-    description: 'for every purchase',
+    // Every tier's cashback is held to the viewer's per-purchase limit.
+    description: purchaseLimit ? purchaseLimitPhrase(purchaseLimit) : 'for every purchase',
   });
 
   // Virtual card benefit
@@ -87,7 +94,10 @@ const TierModalProvider = () => {
   const selectedTierBenefits = allTierBenefits?.find(tb => tb.tier === selectedTierModalId);
 
   // Transform API data to display format
-  const tierBenefitItems = transformTierBenefitsToItems(selectedTierBenefits);
+  const tierBenefitItems = transformTierBenefitsToItems(
+    selectedTierBenefits,
+    resolvePurchaseLimit(rewardsData?.cashbackPurchaseLimit),
+  );
 
   const handleOpenChange = (open: boolean) => {
     if (!open) {

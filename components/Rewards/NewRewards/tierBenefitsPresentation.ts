@@ -1,13 +1,22 @@
+import { formatUnits } from 'viem';
+
+import { formatBandRate, formatBandUsd } from '@/lib/cashbackBands';
+import { formatThresholdUsd } from '@/lib/tierBalance';
 import { formatTierCashbackRate } from '@/lib/tierCashback';
 import {
   canPayCashFor,
+  formatInviteDiscount,
+  formatLockInviteDiscount,
   formatPriceUsd,
   isOfferOnSale,
   offerFirstYearFeeUsd,
+  offerLockInviteDiscount,
 } from '@/lib/tierUpgrade';
 import { TIER_YIELD_BOOST_RATES } from '@/lib/tierYieldBoost';
 import {
+  type CashbackBandsTier,
   RewardsTier,
+  type TierBalanceTrackDto,
   type TierBenefits,
   type TierFees,
   type TierMembershipContracts,
@@ -95,7 +104,17 @@ export type PerkIconName =
   | 'yield'
   | 'subscription'
   | 'cap'
-  | 'airline';
+  | 'airline'
+  | 'fx';
+
+/** One row of the benefits card. */
+export interface TierPerk {
+  icon: PerkIconName;
+  title: string;
+  description: string;
+  /** A small tag beside the title, e.g. "New". */
+  badge?: string;
+}
 
 export interface TierPresentationContent {
   headline: string;
@@ -117,7 +136,7 @@ export interface TierPresentationContent {
    */
   subscriptionCategories: CashbackCategory[];
   stats: { value: string; label: string }[];
-  perks: { icon: PerkIconName; title: string; description: string }[];
+  perks: TierPerk[];
 }
 
 const balanceCapLabel = (amount: number) =>
@@ -128,10 +147,17 @@ const balanceCapLabel = (amount: number) =>
 const isBenefitNumber = (value: number | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
-/** Live numerical benefits win, including zero; older APIs keep the design fallback. */
+/**
+ * Live numerical benefits win, including zero; older APIs keep the design fallback.
+ *
+ * @param band This tier's cashback band, for a user the backend has put on
+ * bands. It sets the cashback stat, and turns Prime's "higher caps" perk into
+ * the band it is now (Figma 31651:18274): there is no cap left to raise.
+ */
 export function tierPresentationContent(
   tier: RewardsTier,
   live?: TierBenefits,
+  band?: CashbackBandsTier,
 ): TierPresentationContent {
   const fallback = TIER_PRESENTATION[tier];
   const hasSubscriptionRate = isBenefitNumber(live?.subscriptionDiscountRate);
@@ -185,7 +211,9 @@ export function tierPresentationContent(
           ? `${subscriptionPercentage}%`
           : stat.label === 'Yield boost'
             ? yieldRate
-            : stat.value,
+            : stat.label === 'Cashback' && band
+              ? formatBandRate(band.fullRate)
+              : stat.value,
     })),
     perks: fallback.perks
       // An airline perk with nothing behind it is an advert for a category the
@@ -199,19 +227,25 @@ export function tierPresentationContent(
         // "& ride rewards" is an advert for them, which is the one thing
         // pausing a category has to stop.
         title:
-          perk.icon === 'subscription' && ridePercentage <= 0 ? 'Subscription rewards' : perk.title,
+          perk.icon === 'subscription' && ridePercentage <= 0
+            ? 'Subscription rewards'
+            : perk.icon === 'cap' && band
+              ? `${formatBandRate(band.fullRate)} cashback on more spend`
+              : perk.title,
         description:
-          perk.icon === 'yield'
-            ? `${yieldRate} APY on up to ${balanceCapLabel(balanceCap)} in savings`
-            : perk.icon === 'subscription'
-              ? ridePercentage > 0
-                ? `${subscriptionPercentage}% on subscriptions, ${formatCashbackRate(
-                    ridePercentage,
-                  )} on rides`
-                : `${subscriptionPercentage}% on subscriptions`
-              : perk.icon === 'airline'
-                ? `${formatCashbackRate(airlinePercentage)} back on 12 global airlines`
-                : perk.description,
+          perk.icon === 'cap' && band
+            ? `Full rate on your first ${formatBandUsd(band.limitUsd)} a month`
+            : perk.icon === 'yield'
+              ? `${yieldRate} APY on up to ${balanceCapLabel(balanceCap)} in savings`
+              : perk.icon === 'subscription'
+                ? ridePercentage > 0
+                  ? `${subscriptionPercentage}% on subscriptions, ${formatCashbackRate(
+                      ridePercentage,
+                    )} on rides`
+                  : `${subscriptionPercentage}% on subscriptions`
+                : perk.icon === 'airline'
+                  ? `${formatCashbackRate(airlinePercentage)} back on 12 global airlines`
+                  : perk.description,
       })),
   };
 }
@@ -253,6 +287,16 @@ export interface TierOfferRow {
    * where a component can do that, and as "(was $999)" where only text can.
    */
   listValue?: string;
+  /**
+   * Why the price is lower, when an invite discount made it so: "50% off your
+   * first year with dana's invite". Drawn under the row.
+   */
+  note?: string;
+  /**
+   * Set on the "Hold in Earn" row only: the tier's track on that route, whose
+   * progress and status the panel draws under the row.
+   */
+  balanceTrack?: TierBalanceTrackDto;
 }
 
 /** The addresses that decide whether the cash route can be built — see `canPayCashFor`. */
@@ -266,12 +310,36 @@ type OfferContracts = Pick<
  * only shown when the cash route can actually be taken — the same test
  * `availableRoutes` sells by — so an upgrade paid by transfer with no treasury
  * to pay is offered by its lock alone rather than at a price no button takes.
+ *
+ * `balanceTrack` adds the "Hold in Earn" route as the last way, for a user it is
+ * staged to: priced at the threshold the backend sends, and listed even when
+ * neither purchase route is on.
  */
 export function tierOfferRows(
   offer: TierOffer | undefined,
   contracts?: OfferContracts,
+  balanceTrack?: TierBalanceTrackDto,
 ): TierOfferRow[] {
-  if (!offer) return [];
+  const rows: TierOfferRow[] = offer ? purchaseRows(offer, contracts) : [];
+  if (balanceTrack && balanceTrack.thresholdUsd > 0) {
+    rows.push({
+      label: rows.length ? 'Or hold in Earn' : 'Hold in Earn',
+      value: formatThresholdUsd(balanceTrack.thresholdUsd),
+      balanceTrack,
+    });
+  }
+  return rows;
+}
+
+/**
+ * A whole-FUSE lock amount as the panel writes it, "24.5K FUSE": thousands,
+ * in exact integer arithmetic rather than a float division.
+ */
+const formatLockFuseK = (fuse: number): string =>
+  `${formatUnits(BigInt(Math.round(fuse)), 3)}K FUSE`;
+
+/** The two ways to buy a tier: an annual fee and a FUSE lock. */
+function purchaseRows(offer: TierOffer, contracts?: OfferContracts): TierOfferRow[] {
   const rows: TierOfferRow[] = [];
   // The first year's price is what is paid now — the sale price during a sale.
   const firstYear = offerFirstYearFeeUsd(offer);
@@ -282,12 +350,20 @@ export function tierOfferRows(
       ...(isOfferOnSale(offer) && offer.annualFeeUsd !== null
         ? { listValue: formatPriceUsd(offer.annualFeeUsd) }
         : {}),
+      ...(formatInviteDiscount(offer) ? { note: formatInviteDiscount(offer) } : {}),
     });
   }
   if (offer.lockAvailable && offer.lockFuse > 0) {
+    const lockDiscount = offerLockInviteDiscount(offer);
     rows.push({
       label: rows.length ? 'Or lock FUSE' : 'Lock FUSE',
-      value: `${offer.lockFuse / 1000}K FUSE`,
+      value: formatLockFuseK(offer.lockFuse),
+      ...(lockDiscount
+        ? {
+            listValue: formatLockFuseK(lockDiscount.fullLockFuse),
+            note: formatLockInviteDiscount(offer),
+          }
+        : {}),
     });
   }
   return rows;
@@ -297,12 +373,34 @@ export function tierOfferRows(
 const offerRowText = (row: TierOfferRow) =>
   row.listValue ? `${row.value} (was ${row.listValue})` : row.value;
 
-export function tierOfferSubtitle(offer: TierOffer | undefined, contracts?: OfferContracts) {
-  const rows = tierOfferRows(offer, contracts);
-  if (rows.length === 2) return `${offerRowText(rows[0])} or ${rows[1].value} locked`;
-  if (rows.length === 1)
-    return rows[0].label === 'Lock FUSE'
-      ? `Requires ${rows[0].value} locked`
-      : offerRowText(rows[0]);
-  return null;
+/**
+ * The ways to get a tier in one line, for the pager subtitle: "$999/year or
+ * 50K FUSE locked", and with the "Hold in Earn" route "$999/year, 50K FUSE
+ * locked or $7.5K in Earn".
+ *
+ * The upgrade button's own subtitle leaves `balanceTrack` out: that button sells
+ * the purchase routes only, and the balance route has its own action.
+ */
+export function tierOfferSubtitle(
+  offer: TierOffer | undefined,
+  contracts?: OfferContracts,
+  balanceTrack?: TierBalanceTrackDto,
+) {
+  const rows = tierOfferRows(offer, contracts, balanceTrack);
+  const balance = rows.find(row => row.balanceTrack);
+  const purchase = rows.filter(row => !row.balanceTrack);
+  const purchaseText =
+    purchase.length === 2
+      ? `${offerRowText(purchase[0])}${balance ? ',' : ' or'} ${purchase[1].value} locked`
+      : purchase.length === 1
+        ? purchase[0].label === 'Lock FUSE'
+          ? balance
+            ? `${purchase[0].value} locked`
+            : `Requires ${purchase[0].value} locked`
+          : offerRowText(purchase[0])
+        : null;
+  if (!balance) return purchaseText;
+  return purchaseText
+    ? `${purchaseText} or ${balance.value} in Earn`
+    : `Hold ${balance.value} in Earn`;
 }

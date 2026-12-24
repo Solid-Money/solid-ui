@@ -17,9 +17,10 @@ import {
 import AiApiHeroOrbit from './AiApiHeroOrbit';
 import { AiApiIntroFaq, AiApiIntroSteps } from './AiApiIntroDetails';
 import AiApiIntroModels from './AiApiIntroModels';
+import { heroCopy, minimumNotice } from './aiApiPage';
 import { AI_API_ICON_STROKE } from './AiApiPrimitives';
 
-import type { AiApiCashbackTier, AiApiModel } from '@/lib/types/ai-api';
+import type { AiApiCashbackTier, AiApiModel, AiApiModelList } from '@/lib/types/ai-api';
 
 const FOOTER_BACKGROUND = '#0F0F10';
 
@@ -55,7 +56,7 @@ export const AiApiIntroFooter = ({ label, onPress }: { label: string; onPress: (
 /**
  * Figma's footnote: `Every tier gets 50% back, on top of your card cashback: up
  * to $50 a month on Core, $100 on Prime and $200 on Ultra. Cashback is
- * credited 14 days after each charge, into USD Yield.` When the tiers' rates
+ * credited 14 days after each charge.` When the tiers' rates
  * differ, or an older backend sends only the user's own, it speaks for their
  * tier alone.
  */
@@ -72,7 +73,8 @@ const cashbackFootnote = ({
   cashbackMonthlyCapUsd: number;
   settlementDays: number;
 }): string => {
-  const settles = `Cashback is credited ${settlementDays} days after each charge, into USD Yield.`;
+  if (!cashbackRate) return 'Prices show the full Wallet charge. No cashback is applied.';
+  const settles = `Cashback is credited ${settlementDays} days after each charge.`;
   const sharedRate = cashbackTiers ? aiApiSharedTierRate(cashbackTiers) : null;
   if (cashbackTiers && sharedRate !== null) {
     const caps = formatAiApiTierCaps(cashbackTiers);
@@ -120,6 +122,10 @@ const AiApiIntro = ({
   cashbackMonthlyCapUsd,
   settlementDays,
   models,
+  modelList,
+  walletMinimumUsd = 1,
+  freeRequestsPerDay,
+  maxConcurrentRequestsPerKey,
   billingTokens,
   onOpenSetup,
 }: {
@@ -133,10 +139,23 @@ const AiApiIntro = ({
   settlementDays: number;
   /** The models a key can call, most used first. */
   models: AiApiModel[];
+  /** How the Models card lays them out, from the admin dashboard; missing on an older backend. */
+  modelList?: AiApiModelList;
+  walletMinimumUsd?: number;
+  freeRequestsPerDay?: number;
+  /** Requests one key can have running at once; missing on an older backend. */
+  maxConcurrentRequestsPerKey?: number;
   billingTokens: string[];
   onOpenSetup: () => void;
 }) => {
-  const rate = formatAiApiRate(cashbackRate);
+  const copy = heroCopy({
+    cashbackRate,
+    cashbackTier,
+    cashbackTiers,
+    cashbackMonthlyCapUsd,
+    models,
+    cashbackSettlementDays: settlementDays,
+  });
 
   return (
     <View className="w-full gap-5 px-4 web:[font-synthesis:none]">
@@ -144,28 +163,42 @@ const AiApiIntro = ({
         <HeroGlow />
         <AiApiHeroOrbit />
         <View className="items-center px-6 pb-[7px] pt-0.5">
-          <Text className="text-[64px] font-semibold leading-[68px] text-white">{rate}</Text>
-          <Text className="text-center text-[22px] font-semibold leading-7 text-white">
-            cashback to run your agents
+          <Text
+            accessibilityRole="header"
+            className="text-center text-[30px] font-semibold leading-[34px] tracking-[-0.6px] text-white"
+          >
+            {copy.headline}
           </Text>
-          <Text className="mt-4 text-center text-[15px] leading-[21px] text-white/65">
-            One API key for top AI models. Pay as you go from your Wallet and get{' '}
-            {cashbackRate === 0.5 ? 'half' : rate} of it back.
+          <Text className="mt-3 text-center text-[15px] leading-[21px] text-white/65">
+            {copy.description}
           </Text>
+          <Text className="mt-3 text-center text-[14px] font-medium leading-[19px] text-brand">
+            {copy.cap}
+          </Text>
+          {walletMinimumUsd > 0 ? (
+            <Text className="mt-2 text-center text-[13px] text-white/60">
+              {minimumNotice(walletMinimumUsd, billingTokens)}
+            </Text>
+          ) : null}
         </View>
       </View>
 
       <AiApiIntroModels
         models={models}
+        modelList={modelList}
+        freeRequestsPerDay={freeRequestsPerDay}
         cashbackRate={cashbackRate}
         isCapped={cashbackMonthlyCapUsd > 0}
       />
       <AiApiIntroSteps cashbackRate={cashbackRate} onOpenSetup={onOpenSetup} />
       <AiApiIntroFaq
+        networkPricing={models.some(m => m.networkPricing)}
         cashbackRate={cashbackRate}
         cashbackMonthlyCapUsd={cashbackMonthlyCapUsd}
         settlementDays={settlementDays}
         billingTokens={billingTokens}
+        freeRequestsPerDay={freeRequestsPerDay}
+        maxConcurrentRequestsPerKey={maxConcurrentRequestsPerKey}
         onOpenSetup={onOpenSetup}
       />
 

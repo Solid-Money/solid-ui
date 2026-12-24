@@ -1,5 +1,17 @@
-/** Token symbols that can be withdrawn from vaults (soUSD/soUSDC, soFUSE, fUSDC, soETH, soEURC). */
-export const SOLID_TOKEN_SYMBOLS = [
+import { base } from 'viem/chains';
+
+import {
+  byStockTicker,
+  getStockVaultByShareSymbol,
+  STOCK_VAULTS,
+  type StockTicker,
+} from '@/constants/stockVaults';
+
+/**
+ * Token symbols that can be withdrawn from vaults (soUSD/soUSDC, soFUSE, fUSDC, soETH,
+ * soEURC, soBTC, and each stock vault's share: soAAPL, soNVDA…).
+ */
+export const SOLID_TOKEN_SYMBOLS: readonly string[] = [
   'sousd',
   'sousdc',
   'sofuse',
@@ -9,21 +21,21 @@ export const SOLID_TOKEN_SYMBOLS = [
   // The same share's on-chain symbol on the Base deployments from Oct 15 2026 on.
   'soeur',
   'sobtc',
-] as const;
-
-export type SolidTokenSymbol = (typeof SOLID_TOKEN_SYMBOLS)[number];
+  ...STOCK_VAULTS.map(stock => stock.shareSymbol.toLowerCase()),
+];
 
 export function isSolidTokenSymbol(symbol: string | undefined): boolean {
   if (!symbol) return false;
-  return (SOLID_TOKEN_SYMBOLS as readonly string[]).includes(symbol.toLowerCase());
+  return SOLID_TOKEN_SYMBOLS.includes(symbol.toLowerCase());
 }
 
 /**
  * A savings "vault" groups the withdrawable tokens by their underlying asset,
  * independent of the network they sit on. soUSD and fUSDC both belong to the
- * USD vault; soFUSE, soETH and soEURC have their own vaults.
+ * USD vault; soFUSE, soETH, soEURC and each stock vault (keyed by its ticker,
+ * `AAPL`) have their own vaults.
  */
-export type VaultKey = 'USD' | 'FUSE' | 'ETH' | 'EUR' | 'BTC';
+export type VaultKey = 'USD' | 'FUSE' | 'ETH' | 'EUR' | 'BTC' | StockTicker;
 
 export interface VaultMeta {
   key: VaultKey;
@@ -37,9 +49,10 @@ export interface VaultMeta {
   destinationNetwork: string;
   /**
    * Whether reaching the destination requires bridging off Fuse first (a 2-step
-   * flow): to Base or Ethereum for soUSD, Ethereum for soETH and soBTC. soFUSE withdraws
-   * directly on Fuse and soEURC directly on Base, each in a single step, and so
-   * do soUSD and soETH already held on Base or Ethereum.
+   * flow): to Base or Ethereum for soUSD, Ethereum for soETH and soBTC (from Fuse or
+   * Base). soFUSE withdraws directly where it sits (WFUSE on Fuse, or FUSE on Base where
+   * this build has Base soFUSE), and soEURC and the stock vaults directly on Base, each in
+   * a single step, and so do soUSD already on Base or Ethereum and soETH already on Ethereum.
    */
   requiresBridge: boolean;
 }
@@ -66,6 +79,7 @@ export const VAULT_META: Record<VaultKey, VaultMeta> = {
     displayName: 'soFUSE',
     iconSymbol: 'soFUSE',
     destinationSymbol: 'FUSE',
+    // Shares on Fuse. Shares on Base pay FUSE on Base: see soFuseDestinationNetwork.
     destinationNetwork: 'Fuse',
     requiresBridge: false,
   },
@@ -87,7 +101,22 @@ export const VAULT_META: Record<VaultKey, VaultMeta> = {
     destinationNetwork: 'Ethereum',
     requiresBridge: true,
   },
+  ...byStockTicker<VaultMeta>(stock => ({
+    key: stock.ticker,
+    displayName: stock.shareSymbol,
+    iconSymbol: stock.shareSymbol,
+    destinationSymbol: stock.stockToken.symbol,
+    destinationNetwork: 'Base',
+    requiresBridge: false,
+  })),
 };
+
+/**
+ * The network a soFUSE withdrawal pays out on: where the shares sit. Base shares are redeemed on
+ * the Base queue for Base FUSE; everything else on Fuse for WFUSE.
+ */
+export const soFuseDestinationNetwork = (chainId: number | undefined): 'Fuse' | 'Base' =>
+  chainId === base.id ? 'Base' : 'Fuse';
 
 /** Maps a token symbol to the vault it belongs to (null if not a vault token). */
 export function getVaultKey(symbol: string | undefined): VaultKey | null {
@@ -99,7 +128,7 @@ export function getVaultKey(symbol: string | undefined): VaultKey | null {
   if (s === 'soeth') return 'ETH';
   if (s === 'soeurc' || s === 'soeur') return 'EUR';
   if (s === 'sobtc') return 'BTC';
-  return null;
+  return getStockVaultByShareSymbol(s)?.ticker ?? null;
 }
 
 /**

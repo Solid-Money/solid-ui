@@ -19,6 +19,7 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useAllowAiApiCharges, useRetryAiApiBilling } from '@/hooks/useAiApi';
 import { track } from '@/lib/analytics';
 import { showErrorToast } from '@/lib/errors';
+import { cn } from '@/lib/utils';
 
 import {
   formatAiApiBillingFunds,
@@ -33,6 +34,7 @@ import {
   formatAiApiTokens,
   formatAiApiUsd,
 } from './aiApiFormat';
+import { remainingDiscountedSpend } from './aiApiPage';
 import {
   AI_API_AMBER,
   AI_API_BRAND,
@@ -41,6 +43,7 @@ import {
   AiApiChip,
   AiApiDivider,
   AiApiGroup,
+  AiApiProgress,
   AiApiRow,
 } from './AiApiPrimitives';
 
@@ -80,6 +83,20 @@ const SectionHeading = ({ title, action }: { title: string; action?: ReactNode }
     <Text className="text-[16px] font-semibold text-white">{title}</Text>
     {action}
   </View>
+);
+
+/** A section heading's action: "New key", "Add funds". */
+const HeadingAction = ({ label, onPress }: { label: string; onPress: () => void }) => (
+  <Pressable
+    accessibilityRole="button"
+    accessibilityLabel={label}
+    onPress={onPress}
+    hitSlop={8}
+    className="flex-row items-center gap-1.5 rounded-full bg-card px-3 py-[7px] active:opacity-70 web:hover:bg-[#262626]"
+  >
+    <Plus size={14} color="white" strokeWidth={AI_API_ICON_STROKE} />
+    <Text className="text-[13px] font-medium text-white">{label}</Text>
+  </Pressable>
 );
 
 /**
@@ -146,7 +163,7 @@ const StatusBanner = ({
         isLoading={retry.isPending}
         onAction={() => {
           if (covered) return startAgain();
-          track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED);
+          track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED, { source: 'banner' });
           onAddFunds();
         }}
       />
@@ -192,7 +209,7 @@ const StatusBanner = ({
         )} Add funds and they start again within a minute.`}
         actionLabel="Add funds"
         onAction={() => {
-          track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED);
+          track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED, { source: 'banner' });
           onAddFunds();
         }}
       />
@@ -220,7 +237,54 @@ const StatusBanner = ({
 };
 
 /** Figma "6 · AI agents — dashboard", with the paused and limit states (10, 11) on top. */
+const CashbackProgress = ({
+  overview,
+  onUpgrade,
+}: {
+  overview: AiApiOverview;
+  onUpgrade?: () => void;
+}) => {
+  const { month, cashbackRate: rate, cashbackTier: tier, cashbackMonthlyCapUsd: cap } = overview;
+  const remaining = remainingDiscountedSpend(overview);
+  const ultra = overview.cashbackTiers?.find(item => item.tier.toLowerCase() === 'ultra');
+  if (remaining === null) return null;
+  return (
+    <View className="gap-3.5 rounded-twice bg-card p-5">
+      <View className="flex-row items-center justify-between">
+        <Text className="text-[16px] font-semibold text-white">
+          {formatAiApiRate(rate) + ' cashback'}
+        </Text>
+        <Text className="rounded-full bg-white/[0.08] px-2.5 py-1 text-[12px] font-medium text-white">
+          {tier}
+        </Text>
+      </View>
+      <View className="flex-row items-baseline gap-2">
+        <Text className="text-[30px] font-semibold text-brand">
+          {formatAiApiUsd(month.cashbackUsd)}
+        </Text>
+        <Text className="text-[15px] text-white/60">of {formatAiApiLimit(cap)} back</Text>
+      </View>
+      <AiApiProgress progress={month.cashbackUsd / cap} />
+      <Text className="text-[14px] leading-5 text-white/65">
+        {remaining >= 0.01
+          ? `Your next ${formatAiApiUsd(remaining)} of usage earns ${formatAiApiRate(rate)} back.`
+          : 'You’ve reached your monthly cashback cap.'}{' '}
+        Your cap resets on {formatAiApiShortDate(month.resetsAt)}.
+      </Text>
+      {onUpgrade && ultra && ultra.monthlyCapUsd > cap && tier.toLowerCase() !== 'ultra' ? (
+        <Pressable accessibilityRole="button" onPress={onUpgrade}>
+          <Text className="text-[14px] font-medium text-brand">
+            Get up to {formatAiApiLimit(ultra.monthlyCapUsd)} back a month with Ultra →
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+};
+
 const AiApiDashboard = ({
+  desktop = false,
+  onUpgrade,
   overview,
   canCreateKey,
   onOpenKey,
@@ -231,6 +295,8 @@ const AiApiDashboard = ({
   onAddFunds,
 }: {
   overview: AiApiOverview;
+  desktop?: boolean;
+  onUpgrade?: () => void;
   /** False at the key limit, or while the AI API is switched off for new keys. */
   canCreateKey: boolean;
   onOpenKey: (key: AiApiKey, view?: AiApiKeySheetView) => void;
@@ -248,143 +314,193 @@ const AiApiDashboard = ({
   const shortMonth = formatAiApiShortDate(monthStart).split(' ')[0];
 
   return (
-    <View className="w-full gap-5 px-4">
+    <View className={cn('w-full gap-5', !desktop && 'px-4')}>
+      {desktop ? (
+        <View className="mb-2 flex-row items-center justify-between">
+          <View className="gap-2">
+            <Text
+              accessibilityRole="header"
+              className="text-[40px] font-semibold leading-[48px] tracking-[-0.8px] text-[#faf6f0]"
+            >
+              AI agents
+            </Text>
+            <Text className="text-[16px] text-white/60">
+              {formatAiApiMonth(monthStart)} {month.key.slice(0, 4)} · {overview.cashbackTier} tier
+            </Text>
+          </View>
+          <View className="flex-row gap-3">
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenSetup}
+              className="h-[52px] justify-center rounded-full bg-white/[0.08] px-6"
+            >
+              <Text className="text-[16px] font-medium text-white">Setup guides</Text>
+            </Pressable>
+            {canCreateKey ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onNewKey}
+                className="h-[52px] flex-row items-center gap-2 rounded-full bg-brand px-6"
+              >
+                <Plus size={18} color="black" />
+                <Text className="text-[16px] font-semibold text-black">New key</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
       <StatusBanner
         overview={overview}
         onAddFunds={onAddFunds}
         onRaiseLimit={key => onOpenKey(key, 'limit')}
       />
 
-      <View className="items-center gap-1.5 pb-1 pt-2">
-        <Text className="text-[15px] text-white/60">Spent this month</Text>
-        <Text className="text-[44px] font-semibold text-white">
-          {formatAiApiUsd(month.spentUsd)}
-        </Text>
-        <View className="flex-row items-center gap-1.5 rounded-full bg-brand/[0.12] px-3 py-1.5">
-          <Percent size={14} color={AI_API_BRAND} strokeWidth={AI_API_ICON_STROKE} />
-          <Text className="text-[14px] font-medium text-brand">
-            {formatAiApiCashback(month.cashbackUsd)} cashback
+      <View className={cn('gap-5', desktop && 'lg:flex-row lg:items-start')}>
+        <View className={cn('gap-5', desktop && 'lg:flex-1')}>
+          <View
+            className={cn(
+              'items-center gap-1.5',
+              desktop ? 'rounded-twice bg-card py-9' : 'pb-1 pt-2',
+            )}
+          >
+            <Text className="text-[15px] text-white/60">Spent this month</Text>
+            <Text className="text-[44px] font-semibold text-white">
+              {formatAiApiUsd(month.spentUsd)}
+            </Text>
+            <View className="flex-row items-center gap-1.5 rounded-full bg-brand/[0.12] px-3 py-1.5">
+              <Percent size={14} color={AI_API_BRAND} strokeWidth={AI_API_ICON_STROKE} />
+              <Text className="text-[14px] font-medium text-brand">
+                {formatAiApiCashback(month.cashbackUsd)} cashback
+              </Text>
+            </View>
+          </View>
+
+          <View className="gap-3 rounded-twice bg-card p-4">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-[14px] text-white/60">Daily spend</Text>
+              <Text className="text-[14px] text-white/60">{formatAiApiMonth(monthStart)}</Text>
+            </View>
+            <DailyBars
+              values={values}
+              lastDayIndex={Math.max(0, daily.length - 1)}
+              startLabel={`${shortMonth} 1`}
+              midLabel={`${shortMonth} 15`}
+              endLabel={`${shortMonth} ${totalDays}`}
+            />
+          </View>
+        </View>
+        <View className={cn('gap-5', desktop && 'lg:flex-1')}>
+          <CashbackProgress overview={overview} onUpgrade={onUpgrade} />
+          {/* Always offered, not only once the Wallet runs short: topping up
+          ahead keeps the agents from stopping at all. */}
+          <View className="gap-3">
+            <SectionHeading
+              title="Billing"
+              action={
+                <HeadingAction
+                  label="Add funds"
+                  onPress={() => {
+                    track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED, { source: 'dashboard' });
+                    onAddFunds();
+                  }}
+                />
+              }
+            />
+            <AiApiGroup>
+              <AiApiRow
+                icon={<Wallet {...ICON} />}
+                title="Paid from"
+                onPress={desktop ? onAddFunds : undefined}
+                subtitle={
+                  billing.billingTokens.length > 0
+                    ? `${formatAiApiPaidFrom(billing.billingTokens)} on Base`
+                    : undefined
+                }
+                value={
+                  billing.walletBalanceUsd === null
+                    ? 'Wallet'
+                    : `Wallet · ${formatAiApiUsd(billing.walletBalanceUsd)}`
+                }
+              />
+              <AiApiDivider />
+              <AiApiRow
+                icon={<Percent {...ICON} />}
+                title="Cashback this month"
+                subtitle={`${overview.cashbackTier} · ${formatAiApiRate(overview.cashbackRate)} back${
+                  overview.cashbackMonthlyCapUsd > 0
+                    ? `, up to ${formatAiApiLimit(overview.cashbackMonthlyCapUsd)} a month`
+                    : ''
+                }`}
+                value={formatAiApiCashback(month.cashbackUsd)}
+              />
+            </AiApiGroup>
+          </View>
+
+          <View className="gap-3">
+            <SectionHeading
+              title="API keys"
+              action={canCreateKey ? <HeadingAction label="New key" onPress={onNewKey} /> : null}
+            />
+            <AiApiGroup>
+              {keys.map((key, index) => {
+                const chip = keyChip(key);
+                return (
+                  <View key={key.id}>
+                    {index > 0 ? <AiApiDivider /> : null}
+                    <AiApiRow
+                      icon={<KeyRound {...ICON} />}
+                      title={key.name}
+                      subtitle={keySubtitle(key)}
+                      trailing={chip}
+                      value={
+                        chip
+                          ? undefined
+                          : `${formatAiApiUsd(key.spentThisMonthUsd)} / ${formatAiApiLimit(
+                              key.monthlyLimitUsd,
+                            )}`
+                      }
+                      onPress={() => onOpenKey(key)}
+                    />
+                  </View>
+                );
+              })}
+            </AiApiGroup>
+          </View>
+        </View>
+        <View className={cn('gap-5', desktop && 'lg:flex-1')}>
+          {topModels.length > 0 ? (
+            <View className="gap-3">
+              <SectionHeading title="Top models this month" />
+              <AiApiGroup>
+                {topModels.map((model, index) => (
+                  <View key={model.model}>
+                    {index > 0 ? <AiApiDivider /> : null}
+                    <AiApiRow
+                      icon={<Cpu {...ICON} />}
+                      title={model.name}
+                      subtitle={formatAiApiTokens(model.tokens)}
+                      value={formatAiApiUsd(model.spentUsd)}
+                    />
+                  </View>
+                ))}
+              </AiApiGroup>
+            </View>
+          ) : null}
+
+          <AiApiGroup>
+            <AiApiRow icon={<Terminal {...ICON} />} title="Set up an agent" onPress={onOpenSetup} />
+            <AiApiDivider />
+            <AiApiRow icon={<Tag {...ICON} />} title="Models & prices" onPress={onOpenModels} />
+            <AiApiDivider />
+            <AiApiRow icon={<Info {...ICON} />} title="How it works" onPress={onOpenHowItWorks} />
+          </AiApiGroup>
+
+          <Text className="text-[12px] leading-[17px] text-white/45">
+            Usage is taken from your Wallet as you go, a few dollars at a time. Cashback is credited{' '}
+            {overview.cashbackSettlementDays} days after each charge.
           </Text>
         </View>
       </View>
-
-      <View className="gap-3 rounded-twice bg-card p-4">
-        <View className="flex-row items-center justify-between">
-          <Text className="text-[14px] text-white/60">Daily spend</Text>
-          <Text className="text-[14px] text-white/60">{formatAiApiMonth(monthStart)}</Text>
-        </View>
-        <DailyBars
-          values={values}
-          lastDayIndex={Math.max(0, daily.length - 1)}
-          startLabel={`${shortMonth} 1`}
-          midLabel={`${shortMonth} 15`}
-          endLabel={`${shortMonth} ${totalDays}`}
-        />
-      </View>
-
-      <AiApiGroup>
-        <AiApiRow
-          icon={<Wallet {...ICON} />}
-          title="Paid from"
-          subtitle={
-            billing.billingTokens.length > 0
-              ? `${formatAiApiPaidFrom(billing.billingTokens)} on Base`
-              : undefined
-          }
-          value={
-            billing.walletBalanceUsd === null
-              ? 'Wallet'
-              : `Wallet · ${formatAiApiUsd(billing.walletBalanceUsd)}`
-          }
-        />
-        <AiApiDivider />
-        <AiApiRow
-          icon={<Percent {...ICON} />}
-          title="Cashback this month"
-          subtitle={`${overview.cashbackTier} · ${formatAiApiRate(overview.cashbackRate)} back${
-            overview.cashbackMonthlyCapUsd > 0
-              ? `, up to ${formatAiApiLimit(overview.cashbackMonthlyCapUsd)} a month`
-              : ''
-          }`}
-          value={formatAiApiCashback(month.cashbackUsd)}
-        />
-      </AiApiGroup>
-
-      <View className="gap-3">
-        <SectionHeading
-          title="API keys"
-          action={
-            canCreateKey ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="New key"
-                onPress={onNewKey}
-                hitSlop={8}
-                className="flex-row items-center gap-1.5 rounded-full bg-card px-3 py-[7px] active:opacity-70 web:hover:bg-[#262626]"
-              >
-                <Plus size={14} color="white" strokeWidth={AI_API_ICON_STROKE} />
-                <Text className="text-[13px] font-medium text-white">New key</Text>
-              </Pressable>
-            ) : null
-          }
-        />
-        <AiApiGroup>
-          {keys.map((key, index) => {
-            const chip = keyChip(key);
-            return (
-              <View key={key.id}>
-                {index > 0 ? <AiApiDivider /> : null}
-                <AiApiRow
-                  icon={<KeyRound {...ICON} />}
-                  title={key.name}
-                  subtitle={keySubtitle(key)}
-                  trailing={chip}
-                  value={
-                    chip
-                      ? undefined
-                      : `${formatAiApiUsd(key.spentThisMonthUsd)} / ${formatAiApiLimit(
-                          key.monthlyLimitUsd,
-                        )}`
-                  }
-                  onPress={() => onOpenKey(key)}
-                />
-              </View>
-            );
-          })}
-        </AiApiGroup>
-      </View>
-
-      {topModels.length > 0 ? (
-        <View className="gap-3">
-          <SectionHeading title="Top models this month" />
-          <AiApiGroup>
-            {topModels.map((model, index) => (
-              <View key={model.model}>
-                {index > 0 ? <AiApiDivider /> : null}
-                <AiApiRow
-                  icon={<Cpu {...ICON} />}
-                  title={model.name}
-                  subtitle={formatAiApiTokens(model.tokens)}
-                  value={formatAiApiUsd(model.spentUsd)}
-                />
-              </View>
-            ))}
-          </AiApiGroup>
-        </View>
-      ) : null}
-
-      <AiApiGroup>
-        <AiApiRow icon={<Terminal {...ICON} />} title="Set up an agent" onPress={onOpenSetup} />
-        <AiApiDivider />
-        <AiApiRow icon={<Tag {...ICON} />} title="Models & prices" onPress={onOpenModels} />
-        <AiApiDivider />
-        <AiApiRow icon={<Info {...ICON} />} title="How it works" onPress={onOpenHowItWorks} />
-      </AiApiGroup>
-
-      <Text className="text-[12px] leading-[17px] text-white/45">
-        Usage is taken from your Wallet as you go, a few dollars at a time. Cashback is credited{' '}
-        {overview.cashbackSettlementDays} days after each charge, into USD Yield.
-      </Text>
     </View>
   );
 };

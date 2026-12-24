@@ -11,6 +11,7 @@ import {
   normalizeErrorAsync,
   toUserError,
 } from '@/lib/errors/classify';
+import { StoppedBeforeSendError } from '@/lib/errors/StoppedBeforeSendError';
 import { UserCopyError } from '@/lib/errors/UserCopyError';
 
 /** The shape `lib/api`'s ApiError has; the classifier reads it by duck type. */
@@ -55,6 +56,10 @@ describe('toUserError', () => {
   ])('preserves app-authored recovery instructions: %s', message => {
     expect(getUserErrorMessage(new UserCopyError(message))).toBe(message);
     expect(getUserErrorMessage(new Error(message))).not.toBe(message);
+  });
+  it('shows a send stopped before broadcast in its own words', () => {
+    const message = 'We couldn’t reach the network. Nothing was sent — try again.';
+    expect(getUserErrorMessage(new StoppedBeforeSendError(message))).toBe(message);
   });
   it('turns the paymaster failure into "what failed" and "nothing was sent"', () => {
     const userError = toUserError(PIMLICO_ERROR, {

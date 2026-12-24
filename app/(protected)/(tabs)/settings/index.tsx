@@ -1,26 +1,35 @@
 import React, { useCallback, useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Linking, Platform, Pressable, View } from 'react-native';
 import * as Application from 'expo-application';
 import { Href, router, useFocusEffect } from 'expo-router';
+import { Briefcase } from 'lucide-react-native';
 
 import PageLayout from '@/components/PageLayout';
 import ProfileAvatar from '@/components/Profile/ProfileAvatar';
 import ProfileHubIcon from '@/components/Profile/ProfileHubIcon';
-import { ProfileRow, ProfileRowGroup } from '@/components/Profile/ProfileRow';
+import { ProfileRow, ProfileRowGroup, ProfileSectionLabel } from '@/components/Profile/ProfileRow';
+import CashbackAssetIcon from '@/components/Rewards/CashbackAsset/CashbackAssetIcon';
 import TierMembershipSheet from '@/components/Rewards/NewRewards/TierMembershipSheet';
 import TrustpilotReviewCard from '@/components/Trustpilot/TrustpilotReviewCard';
 import { BackButton } from '@/components/ui/back-button';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { getTierDisplayName } from '@/constants/rewards';
+import { SOCIAL_LINKS, type SocialLink } from '@/constants/social';
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { useMyBusinessPreorder } from '@/hooks/useBusinessPreorder';
+import { useCashbackAsset } from '@/hooks/useCashbackAsset';
 import useNotificationPermissionStatus from '@/hooks/useNotificationPermissionStatus';
 import { useReferralSummary, useRewardsUserData } from '@/hooks/useRewards';
 import { useTotp } from '@/hooks/useTotp';
 import useUser from '@/hooks/useUser';
+import { track } from '@/lib/analytics';
 import { openHelpLink } from '@/lib/help/links';
 import { RewardsTier } from '@/lib/types';
 import { formatWholeDollars, getUserDisplayName } from '@/lib/utils';
 import { openSupportDrawer } from '@/store/useSupportDrawerStore';
+
+import type { MyBusinessPreorder } from '@/lib/types/business-preorder';
 
 const LEGAL_URL =
   'https://support.solid.xyz/en/articles/13184959-legal-privacy-policy-terms-conditions#h_5cf45398ce';
@@ -36,8 +45,29 @@ const mobileHeader = (
   </View>
 );
 
+/** The Solid Business row's status, or null when there is nothing to show this user. */
+const businessPreorderRow = (
+  data: MyBusinessPreorder | undefined,
+): { value: string; warning?: boolean } | null => {
+  const preorder = data?.preorder;
+  // Still shown once refunded: the pre-order screen is where its refund status is.
+  if (preorder?.status === 'refunded') return { value: 'Refunded' };
+  if (preorder) {
+    return preorder.detailsSubmittedAt
+      ? { value: 'Reserved' }
+      : { value: 'Add details', warning: true };
+  }
+  return data?.offer.available ? { value: 'Pre-order' } : null;
+};
+
 // In the app's help center when it can; the website otherwise.
 const openLegal = () => openHelpLink(LEGAL_URL);
+
+// x.com and t.me open the X or Telegram app when it's installed, the browser otherwise.
+const openSocial = (link: SocialLink) => {
+  track(TRACKING_EVENTS.SOCIAL_LINK_OPENED, { network: link.network, context: 'settings' });
+  Linking.openURL(link.url).catch(() => undefined);
+};
 
 /**
  * Settings hub: editable identity above compact membership, account, security
@@ -51,6 +81,11 @@ export default function Settings() {
   const { data: referralSummary } = useReferralSummary();
   const { isVerified: isTotpOn, isLoading: isTotpLoading, refetch: refetchTotp } = useTotp();
   const { status: notificationStatus } = useNotificationPermissionStatus();
+  // Only for users the server gives the picker to (tagged team members while staged).
+  const { state: cashbackAsset } = useCashbackAsset();
+  // Shown once pre-orders are open to this user, or to anyone who has one.
+  const { data: businessPreorder } = useMyBusinessPreorder();
+  const businessRow = businessPreorderRow(businessPreorder);
 
   // Setting up 2FA happens a screen away, so "Add 2FA" is re-checked on the way back.
   useFocusEffect(
@@ -115,6 +150,37 @@ export default function Settings() {
             title={referrerUsd ? `Refer & earn ${formatWholeDollars(referrerUsd)}` : 'Refer & earn'}
             onPress={() => router.push(path.REFERRAL_PROGRAM)}
           />
+          {businessRow ? (
+            <ProfileRow
+              variant="hub"
+              icon={<Briefcase size={22} color="#FFFFFF" strokeWidth={1.75} />}
+              title="Solid Business"
+              value={businessRow.value}
+              valueTone={businessRow.warning ? 'warning' : undefined}
+              onPress={() => {
+                track(TRACKING_EVENTS.BUSINESS_PREORDER_ENTRY_PRESSED, {
+                  entry: 'settings',
+                  status: businessPreorder?.preorder?.status ?? 'none',
+                });
+                router.push(path.BUSINESS_PREORDER);
+              }}
+            />
+          ) : null}
+          {cashbackAsset ? (
+            <ProfileRow
+              variant="hub"
+              icon={<CashbackAssetIcon asset={cashbackAsset.current.asset} size={36} bare />}
+              title={cashbackAsset.copy.settingsRowTitle}
+              value={cashbackAsset.current.label}
+              onPress={() => {
+                track(TRACKING_EVENTS.CASHBACK_ASSET_ENTRY_PRESSED, {
+                  entry: 'settings',
+                  current: cashbackAsset.current.asset,
+                });
+                router.push(path.SETTINGS_CASHBACK_ASSET);
+              }}
+            />
+          ) : null}
         </ProfileRowGroup>
 
         <ProfileRowGroup variant="hub">
@@ -164,6 +230,24 @@ export default function Settings() {
             onPress={openLegal}
           />
         </ProfileRowGroup>
+
+        {/* Most of what we ship is announced on our socials first. */}
+        <View>
+          <ProfileSectionLabel className="mt-0 px-1">Follow us</ProfileSectionLabel>
+          <ProfileRowGroup variant="hub">
+            {SOCIAL_LINKS.map(link => (
+              <ProfileRow
+                key={link.network}
+                variant="hub"
+                icon={<ProfileHubIcon name={link.network} />}
+                title={link.label}
+                value={link.handle}
+                accessibilityLabel={`Follow Solid on ${link.label}`}
+                onPress={() => openSocial(link)}
+              />
+            ))}
+          </ProfileRowGroup>
+        </View>
 
         {/* Web/desktop only — native asks for a rating through the OS sheet. */}
         <TrustpilotReviewCard analyticsContext="settings" />

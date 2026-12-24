@@ -10,10 +10,11 @@ import { cn } from '@/lib/utils';
 import { formatAiApiBillingFunds, formatAiApiLimit, formatAiApiRate } from './aiApiFormat';
 import AiApiIntroDisclosure from './AiApiIntroDisclosure';
 import { ANTSEED_DOCS_URL } from './aiApiLinks';
+import { billingAsset, usageLimitsCopy } from './aiApiPage';
 import { AI_API_BRAND, AI_API_ICON_STROKE, AiApiIntroChevron } from './AiApiPrimitives';
 
 const ANTSEED_POINTS = [
-  'One fixed price per model, set by Solid',
+  'One API key for all available models',
   'We don’t store your prompts or answers',
   'Only usage is kept, for billing',
 ];
@@ -34,7 +35,7 @@ const SetupLink = ({ onPress }: { onPress: () => void }) => (
   <IntroLink label="See setup guides" onPress={onPress} />
 );
 
-const AntseedRow = () => {
+const AntSeedRow = () => {
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -53,7 +54,7 @@ const AntseedRow = () => {
           />
         </View>
         <View className="flex-1 gap-px">
-          <Text className="text-[16px] font-semibold leading-5 text-white">Powered by Antseed</Text>
+          <Text className="text-[16px] font-semibold leading-5 text-white">Powered by AntSeed</Text>
           <Text className="text-[13px] leading-[17px] text-white/50">
             An open market for AI models
           </Text>
@@ -63,8 +64,8 @@ const AntseedRow = () => {
       {expanded ? (
         <>
           <Text className="text-[14px] leading-5 text-white/70">
-            Your requests run on Antseed’s network of AI providers. Solid sets one fixed price for
-            each model, so you always know what you’ll pay.
+            AntSeed connects your agent to providers that run each model. The price list shows what
+            Solid charges before cashback.
           </Text>
           <View className="gap-2.5">
             {ANTSEED_POINTS.map(point => (
@@ -77,7 +78,7 @@ const AntseedRow = () => {
             ))}
           </View>
           <IntroLink
-            label="Learn about Antseed"
+            label="Learn about AntSeed"
             onPress={() => void Linking.openURL(ANTSEED_DOCS_URL).catch(() => undefined)}
           />
         </>
@@ -105,10 +106,12 @@ export const AiApiIntroSteps = ({
       hasSetupLink: true,
     },
     {
-      title: `Get ${rate} back`,
-      body: `What your agents use is paid from your Wallet. ${
-        cashbackRate === 0.5 ? 'Half' : rate
-      } of it comes back as cashback.`,
+      title: cashbackRate ? `Get ${rate} back` : 'Pay as you go',
+      body: !cashbackRate
+        ? 'Paid usage comes from your Wallet.'
+        : `What your agents use is paid from your Wallet. ${
+            cashbackRate === 0.5 ? 'Half' : rate
+          } of it comes back as cashback up to your monthly cap.`,
     },
   ];
 
@@ -133,29 +136,45 @@ export const AiApiIntroSteps = ({
           </View>
         </View>
       ))}
-      <AntseedRow />
+      <AntSeedRow />
     </View>
   );
 };
 
 export const AiApiIntroFaq = ({
+  desktop = false,
+  networkPricing = false,
   cashbackRate,
   cashbackMonthlyCapUsd,
   settlementDays,
   billingTokens,
+  freeRequestsPerDay,
+  maxConcurrentRequestsPerKey,
   onOpenSetup,
 }: {
   cashbackRate: number;
+  desktop?: boolean;
+  networkPricing?: boolean;
   cashbackMonthlyCapUsd: number;
   settlementDays: number;
   billingTokens: string[];
+  /** From the backend; 0 means no daily cap. */
+  freeRequestsPerDay?: number;
+  /** From the backend; missing on an older one. */
+  maxConcurrentRequestsPerKey?: number;
   onOpenSetup: () => void;
 }) => {
   const [expanded, setExpanded] = useState<number | null>(0);
-  const rate = formatAiApiRate(cashbackRate);
   const funds = formatAiApiBillingFunds(billingTokens);
   const walletFunds = billingTokens.length === 1 ? funds : 'funds';
+  const limits = usageLimitsCopy({ freeRequestsPerDay, maxConcurrentRequestsPerKey });
   const questions = [
+    {
+      question: 'How does Solid choose the price?',
+      answer: networkPricing
+        ? 'We check seller health, trust and recent success, then choose the lowest total for 1M input and 1M output tokens. Free offers come first. If a rate goes up, we switch to another trusted seller at or under the price your key accepted. If there isn’t one, your key stops for that model. Review the new price before creating another key.'
+        : 'Solid sources models through AntSeed, a marketplace where providers compete on price. Savings compare your effective price with OpenRouter or Venice.',
+    },
     {
       question: 'How do I set it up?',
       answer:
@@ -169,12 +188,13 @@ export const AiApiIntroFaq = ({
     },
     {
       question: 'How do I pay for it?',
-      answer:
-        'You pay as you go from your Wallet. Set a monthly spending limit for each API key when you create it.',
+      answer: `Only ${billingAsset(billingTokens)} counts toward your API balance. ETH doesn’t count. Free models require the minimum balance but don’t spend it. You can set a monthly limit for each key.`,
     },
     {
-      question: `When do I get my ${rate} back?`,
-      answer: `Cashback lands in USD Yield ${settlementDays} ${settlementDays === 1 ? 'day' : 'days'} after each charge.`,
+      question: cashbackRate
+        ? `When do I get my ${formatAiApiRate(cashbackRate)} back?`
+        : 'When do I get my cashback?',
+      answer: `Cashback is credited ${settlementDays} ${settlementDays === 1 ? 'day' : 'days'} after each charge.`,
     },
     {
       question: 'Is there a cap on the cashback?',
@@ -183,11 +203,7 @@ export const AiApiIntroFaq = ({
           ? `Your tier gets up to ${formatAiApiLimit(cashbackMonthlyCapUsd)} in AI cashback per month.`
           : 'There’s no monthly AI cashback cap on your tier.',
     },
-    {
-      question: 'Why is it so much cheaper?',
-      answer:
-        'Antseed is an open market of AI providers. Solid sets a fixed price for each model, so you can see how it compares with the official API price.',
-    },
+    ...(limits ? [{ question: 'Are there usage limits?', answer: limits }] : []),
     {
       question: 'Do you see my prompts?',
       answer: 'Solid doesn’t store your prompts or answers. We keep usage data for billing.',
@@ -201,7 +217,9 @@ export const AiApiIntroFaq = ({
 
   return (
     <View className="gap-1 rounded-twice bg-card px-4 pb-1 pt-[18px]">
-      <Text className="text-[16px] font-semibold leading-5 text-white">Questions</Text>
+      {!desktop ? (
+        <Text className="text-[16px] font-semibold leading-5 text-white">Questions</Text>
+      ) : null}
       <View className="pt-1">
         {questions.map(({ question, answer, hasSetupLink }, index) => {
           const isOpen = index === expanded;

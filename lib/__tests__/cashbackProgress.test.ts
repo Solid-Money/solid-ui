@@ -252,6 +252,13 @@ describe('resolveLifetimeCashback', () => {
       });
       expect(resolveLifetimeCashback(undefined, undefined).lifetimeCashback).toEqual(usd(0));
     });
+
+    it('says the card total may be incomplete once the rewards read has failed', () => {
+      // $40 paid on this card; whatever is still in escrow can't be read.
+      expect(resolveLifetimeCashback(undefined, cardCashback({ totalUsdValue: 40 }), true)).toEqual(
+        { lifetimeCashback: usd(40), lifetimeCashbackIsPartial: true },
+      );
+    });
   });
 
   it('gives a euro cardholder their euro lifetime, with any dollar lifetime beside it', () => {

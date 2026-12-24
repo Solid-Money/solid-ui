@@ -40,11 +40,32 @@ export type SendActivityOverride = {
   metadata?: Record<string, string>;
 };
 
+type SendOptions = {
+  /**
+   * The EntryPoint nonce to send with, instead of the account's next one read
+   * when sending: the one the caller put on record before it could be sent.
+   */
+  nonce?: bigint;
+  /**
+   * Called right before the transfer can reach the bundler (after any TOTP
+   * check, before the passkey): from here on, a failure may leave it sent
+   * even if the bundler's answer never arrives. Throwing stops it, unsent.
+   */
+  onBeforeBroadcast?: () => void | Promise<void>;
+  /**
+   * Called once the transfer is broadcast, before its receipt, with the
+   * EntryPoint nonce it was sent with: from here on it may land even if
+   * waiting for the receipt fails, for as long as that nonce is unused.
+   */
+  onUserOpHash?: (userOpHash: `0x${string}`, nonce: bigint) => void;
+};
+
 type SendResult = {
   send: (
     amount: string,
     to: Address,
     activity?: SendActivityOverride,
+    options?: SendOptions,
   ) => Promise<TransactionReceipt>;
   sendStatus: Status;
   error: string | null;
@@ -70,7 +91,12 @@ const useSend = ({
   } | null>(null);
   const chain = getChain(chainId);
 
-  const send = async (amount: string, to: Address, activity?: SendActivityOverride) => {
+  const send = async (
+    amount: string,
+    to: Address,
+    activity?: SendActivityOverride,
+    options?: SendOptions,
+  ) => {
     try {
       if (!user) {
         throw new Error('User not found');
@@ -155,16 +181,23 @@ const useSend = ({
             transactions,
             'Send failed',
             chain,
-            onUserOpHash,
-            requiresTotp
+            (userOpHash, nonce) => {
+              onUserOpHash(userOpHash);
+              options?.onUserOpHash?.(userOpHash, nonce);
+            },
+            requiresTotp || options?.onBeforeBroadcast
               ? async () => {
-                  // Show TOTP modal and wait for verification
-                  return new Promise<void>((resolve, reject) => {
-                    setTotpVerificationPromise({ resolve, reject });
-                    setShowTotpModal(true);
-                  });
+                  if (requiresTotp) {
+                    // Show TOTP modal and wait for verification
+                    await new Promise<void>((resolve, reject) => {
+                      setTotpVerificationPromise({ resolve, reject });
+                      setShowTotpModal(true);
+                    });
+                  }
+                  await options?.onBeforeBroadcast?.();
                 }
               : undefined,
+            options?.nonce,
           ),
       );
 

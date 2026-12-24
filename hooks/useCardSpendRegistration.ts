@@ -21,6 +21,7 @@ import {
 } from '@/constants/cardSpendV2';
 import { BASE_SPEND_DEPLOYMENT } from '@/constants/spendModuleDeployments';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { resolveBaseCore } from '@/hooks/useBaseCore';
 import { useCardProvider } from '@/hooks/useCardProvider';
 import { CARD_SPEND_MODE_ACCESS_QUERY_KEY } from '@/hooks/useCardSpendModeAccess';
 import { CARD_SPEND_DEPLOYMENTS_QUERY_KEY } from '@/hooks/useEuroSpendEnablement';
@@ -414,6 +415,7 @@ export interface CardBorrowPosition {
   debtUsd: bigint;
   /**
    * What could be borrowed right now, from `SolidSpendLens.availableToBorrowUsd`.
+   * Absent when the lens has no answer.
    *
    * Not `power - debt`: the lens has already clamped it by the per-Safe debt cap, the
    * global debt cap and the Safe's remaining spending limit. Those are the same clamps
@@ -421,7 +423,7 @@ export interface CardBorrowPosition {
    * "you can spend this on credit" — anything derived from collateral alone would quote a
    * number a card tap then declines.
    */
-  availableToBorrowUsd: bigint;
+  availableToBorrowUsd?: bigint;
   /**
    * What the credit line leaves to draw: {@link availableToBorrowUsd} without the Safe's
    * rolling spending limit.
@@ -582,7 +584,7 @@ export const creditHeadroom = (
  * because its v1 sentinel has no code (see `useEuroSpendEnablement`). Base's `modeDelay` is zero,
  * so `getMode` is the whole answer: nothing is ever armed there.
  */
-const readBaseModeState = async (
+export const readBaseModeState = async (
   safeAddress: Address,
   moduleAddress: Address,
 ): Promise<{ live: boolean; mode: SpendMode }> => {
@@ -626,6 +628,7 @@ const readBaseModeState = async (
 const resolveBaseModeModule = async (
   queryClient: QueryClient,
   userId: string,
+  safeAddress: string | undefined,
 ): Promise<Address | undefined> => {
   const fetchOrCached = async <T>(queryKey: unknown[], queryFn: () => Promise<T>): Promise<T> => {
     try {
@@ -649,6 +652,14 @@ const resolveBaseModeModule = async (
     getCardSpendModeAccess,
   );
   if (access?.enabled !== true) return undefined;
+
+  // A Safe on Base's v3 core switches mode there: v2 would refuse a Safe that left it.
+  const core = await resolveBaseCore(
+    queryClient,
+    deployment,
+    (deployment.safeAddress ?? safeAddress) as Address | undefined,
+  );
+  if (core.onV3 && core.module) return core.module;
 
   // Both gates are open, so Base should follow. Without an address it cannot, and that has to
   // reach the cardholder as Base not following rather than as a Fuse-only switch that succeeded.
@@ -790,11 +801,8 @@ const readV2State = async (safeAddress: Address): Promise<V2State | null> => {
         prospectivePowerUsd: credit?.prospectiveCollateralUsd ?? 0n,
         liquidationCapacityUsd: credit?.liquidationCapacityUsd ?? capacityUsd,
         debtUsd: credit?.debtUsd ?? debt,
-        // Without the lens there is no honest borrowable figure: the module's power covers
-        // only escrowed collateral and none of the caps, so a derived number would be wrong
-        // in both directions. Zero says "we do not know" and the UI shows a line of zero
-        // rather than one it cannot stand behind.
-        availableToBorrowUsd: credit?.availableToBorrowUsd ?? 0n,
+        // The module's fallback only covers escrowed collateral. A spendable figure needs the lens.
+        availableToBorrowUsd: credit?.availableToBorrowUsd,
         // Zero without the lens for the same reason: the line it is cut from is the lens's.
         creditHeadroomUsd: credit
           ? creditHeadroom(credit, p, totalDebtUsd as unknown as bigint)
@@ -1084,6 +1092,7 @@ interface UseCardSpendRegistrationOptions {
    * there is a card to resolve an issuer from.
    */
   enabled?: boolean;
+  refetchInterval?: number;
 }
 
 /**
@@ -1130,7 +1139,10 @@ interface UseCardSpendRegistrationOptions {
  * and {@link cancelPendingIncrease} exists so the delay window is something the user can
  * actually act inside.
  */
-export function useCardSpendRegistration({ enabled }: UseCardSpendRegistrationOptions = {}) {
+export function useCardSpendRegistration({
+  enabled,
+  refetchInterval,
+}: UseCardSpendRegistrationOptions = {}) {
   const { provider } = useCardProvider();
   const { user, safeAA } = useUser();
   const queryClient = useQueryClient();
@@ -1150,6 +1162,7 @@ export function useCardSpendRegistration({ enabled }: UseCardSpendRegistrationOp
   const query = useQuery<CardSpendRegistration>({
     ...cardSpendRegistrationQueryOptions(selectedUserId, safeAddress, preferV2),
     enabled: isEnabled,
+    refetchInterval,
   });
 
   const registration = query.data ?? null;
@@ -1568,7 +1581,7 @@ export function useCardSpendRegistration({ enabled }: UseCardSpendRegistrationOp
       let baseModuleAddress: Address | undefined;
       let isBaseUnreadable = false;
       try {
-        baseModuleAddress = await resolveBaseModeModule(queryClient, user.userId);
+        baseModuleAddress = await resolveBaseModeModule(queryClient, user.userId, safeAddress);
         if (baseModuleAddress) {
           baseState = await readBaseModeState(safeAddress, baseModuleAddress);
         }
@@ -1996,7 +2009,16 @@ export function useCardSpendRegistration({ enabled }: UseCardSpendRegistrationOp
     carriedLimit: registration?.carriedLimit ?? null,
 
     isLoading: query.isLoading,
+    /** This account's registration read is in flight, a background refetch included. */
+    isFetching: query.isFetching,
+    /** This account's registration read is waiting for the network to come back (offline). */
+    isReadPaused: query.fetchStatus === 'paused',
+    /** When the registration last arrived, 0 before it ever did. */
+    updatedAt: query.dataUpdatedAt,
     readError: query.error,
+    // v1 can answer even when the configured v2 contract read did not.
+    isV2ReadUnavailable: isEnabled && preferV2 && registration?.v2Available === false,
+    isReadPending: isEnabled && query.isPending && query.fetchStatus !== 'idle',
     isSwitchingMode: switchModeMutation.isPending,
     isRegistering: mutation.isPending,
     isUpdatingLimit: updateMutation.isPending,

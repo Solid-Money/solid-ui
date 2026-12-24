@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
+import BlackFridayPromotion from '@/components/Promotions/BlackFridayPromotion';
 import ReferralProgramModalNew from '@/components/Referral/ReferralProgramModalNew';
 import RewardsWelcomePopup from '@/components/Rewards/RewardsWelcomePopup';
 import {
@@ -19,12 +20,19 @@ import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { SPIN_WIN_MODAL } from '@/constants/modals';
 import { path } from '@/constants/path';
+import { MOCK_REWARDS_USER_DATA } from '@/constants/rewards';
 import { SPIN_WIN } from '@/constants/spinWinDesign';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { cardDetailsQueryOptions } from '@/hooks/cardDetailsQueryOptions';
 import { useAiApiOverview } from '@/hooks/useAiApi';
+import { useBlackFridayPromotion } from '@/hooks/useBlackFridayCampaign';
+import { useCashbackAssetRewards } from '@/hooks/useCashbackAsset';
+import { useCashbackDetails } from '@/hooks/useCashbackDetails';
+import { useUiRefresh } from '@/hooks/useFeatureAccess';
+import { usePoints } from '@/hooks/usePoints';
 import {
   useOptInToRewards,
+  usePointsProgram,
   useReferralSummary,
   useReferralV4Summary,
   useRewardsUserData,
@@ -32,13 +40,9 @@ import {
 import { useSpinStatus } from '@/hooks/useSpinWin';
 import { useTierMembership } from '@/hooks/useTierMembership';
 import { track } from '@/lib/analytics';
-import {
-  monthlyCashbackCap,
-  resolveCashbackMonth,
-  resolveLifetimeCashback,
-} from '@/lib/cashbackProgress';
+import { cashbackRewardsTotalUsd } from '@/lib/cashbackAsset';
 import { isDevFeatureEnabled } from '@/lib/config';
-import { formatMonthlyCashback } from '@/lib/formatMonthlyCashback';
+import { isLocalRewardsPreview } from '@/lib/localRewardsPreview';
 import { isReferralV4Live } from '@/lib/referral/referralV4';
 import { resolveUserCashbackRate } from '@/lib/tierCashback';
 import { isTierOnTrial, nextPurchasableTier } from '@/lib/tierUpgrade';
@@ -51,38 +55,55 @@ import { useUserStore } from '@/store/useUserStore';
 
 import JoinTierClubCard from './JoinTierClubCard';
 import PointsHeadline from './PointsHeadline';
+import PointsSeasonCards from './PointsSeasonCards';
 import RewardsHelpModal from './RewardsHelpModal';
 import RewardsSummaryCard from './RewardsSummaryCard';
 import { resolveTierUpgradeCardData } from './skipTheLine';
 import { resolveTierBenefitRates } from './tierBenefitCards';
 import TierBenefitsGrid from './TierBenefitsGrid';
+import TierHeadline from './TierHeadline';
 import TierMembershipSheet from './TierMembershipSheet';
+import TierPointsSheet from './TierPointsSheet';
 import TierTrialPill from './TierTrialPill';
 import TierUpgradeCard from './TierUpgradeCard';
 
-/**
- * Redesigned rewards screen (Apple "glass" style), shown only on qa/preview
- * builds via the dispatcher in rewards/index.tsx. Production and all
- * desktop-web users keep the legacy rewards screen.
- *
- * Shows the user's CURRENT tier + points, a rewards summary (lifetime cashback
- * + referrals), and the current tier's daily benefits. "Invite friends" opens the
- * referral program popup; "Explore tiers" opens the rewards benefits screen
- * (full tier comparison).
- */
+const localRewardsData = {
+  ...MOCK_REWARDS_USER_DATA,
+  nextTier: null,
+  totalPoints: 4820,
+  cashbackRate: 3,
+};
+
 export default function RewardsScreenNew() {
   const isFocused = useIsFocused();
+  const uiRefresh = useUiRefresh();
   const selectedUserId = useUserStore(state => state.users.find(user => user.selected)?.userId);
-  const { data: rewardsData, isLoading } = useRewardsUserData();
+  const {
+    data: userRewards,
+    isLoading,
+    isError: isRewardsError,
+  } = useRewardsUserData({ enabled: !isLocalRewardsPreview });
+  const rewardsData = isLocalRewardsPreview ? localRewardsData : userRewards;
   const { data: referralSummary } = useReferralSummary();
   // Referral v4's switch: while it is off — or its summary can't be read — the
   // referral entry points keep opening today's popup.
-  const { data: referralV4, isLoading: isReferralV4Loading } = useReferralV4Summary();
+  const { data: referralV4, isLoading: isReferralV4Loading } = useReferralV4Summary({
+    enabled: !isLocalRewardsPreview,
+  });
   const isReferralV4 = isReferralV4Live(referralV4);
-  const { data: cardDetails } = useQuery(cardDetailsQueryOptions(selectedUserId));
+  const { data: cardDetails } = useQuery(
+    cardDetailsQueryOptions(isLocalRewardsPreview ? undefined : selectedUserId),
+  );
+  const cashbackDetails = useCashbackDetails(rewardsData, cardDetails ?? undefined, {
+    rewardsFailed: isRewardsError,
+  });
   const { data: spinStatus } = useSpinStatus();
-  const { data: membership } = useTierMembership();
-  const { data: aiApi } = useAiApiOverview();
+  const { data: membership } = useTierMembership({ enabled: !isLocalRewardsPreview });
+  const { promotion: blackFridayPromotion } = useBlackFridayPromotion();
+  const { data: aiApi } = useAiApiOverview({ enabled: !isLocalRewardsPreview });
+  // Loaded ahead so the "How to earn" sheet opens with its rates ready.
+  usePointsProgram({ enabled: !isLocalRewardsPreview });
+  const { points } = usePoints();
   const openSpinWinModal = useSpinWinModalStore(state => state.setModal);
   const { mutate: joinRewards, isPending: isJoining } = useOptInToRewards();
   const hasCompletedIntro = useRewardsIntroStore(
@@ -97,6 +118,7 @@ export default function RewardsScreenNew() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const openTierUpgrade = useTierUpgradeStore(state => state.open);
   const [isMembershipSheetOpen, setIsMembershipSheetOpen] = useState(false);
+  const [isPointsSheetOpen, setIsPointsSheetOpen] = useState(false);
 
   /**
    * Opens the upgrade flow on a specific tier.
@@ -121,6 +143,7 @@ export default function RewardsScreenNew() {
   // true when the backend doesn't send it, so we never prompt prematurely.
   const hasOptedIn = rewardsData?.hasOptedIn ?? true;
   const rewardsLocked = Boolean(rewardsData && !hasOptedIn);
+  const { rewards: cashbackRewards } = useCashbackAssetRewards({ enabled: !rewardsLocked });
   const legacyPoints = rewardsData?.legacyPoints ?? 0;
   const showRewardsIntro = isFocused && rewardsLocked && !hasCompletedIntro;
   const showWelcomePopup = isFocused && rewardsLocked && hasCompletedIntro && !welcomeDismissed;
@@ -156,7 +179,7 @@ export default function RewardsScreenNew() {
     openReferral();
   }, [referralParam, isReferralV4Loading, openReferral]);
 
-  if (isLoading) {
+  if (isLoading && !isLocalRewardsPreview) {
     return (
       <PageLayout
         scrollable={false}
@@ -190,6 +213,13 @@ export default function RewardsScreenNew() {
   // page with Core-tier defaults and zeroed stats rather than an error state.
   const currentTier = rewardsData?.currentTier ?? RewardsTier.CORE;
   const totalPoints = rewardsData?.totalPoints ?? 0;
+  const pointsProgress =
+    membership?.pointsUnlockEnabled &&
+    rewardsData?.nextTier &&
+    Number.isFinite(rewardsData.nextTierPoints) &&
+    rewardsData.nextTierPoints > 0
+      ? { nextTier: rewardsData.nextTier, targetPoints: rewardsData.nextTierPoints }
+      : undefined;
   const { nextTier, targetPoints, skipLine, showTierUpgradeCard } = resolveTierUpgradeCardData({
     currentTier,
     nextTier: rewardsData?.nextTier,
@@ -240,20 +270,10 @@ export default function RewardsScreenNew() {
     );
   }
 
-  // In the cardholder's cashback currency: a euro cardholder's figures and caps
-  // are all in EUR — see `resolveCashbackMonth`.
-  const cashbackMonth = resolveCashbackMonth(rewardsData);
-  const cashbackCurrency = cashbackMonth?.currency ?? 'USD';
-  const monthlyCashbackLabel = formatMonthlyCashback(rewardsData);
   // v4's total already includes the legacy rewards paid, so it replaces today's figure.
   const referrals = isReferralV4
     ? (referralV4?.totals.earnedUsd ?? 0)
     : (referralSummary?.totalRewardedUsd ?? 0);
-  // Everything earned, paid and still escrowed, on every card held — the
-  // summary card's headline and the sheet's row, so they can't disagree. A
-  // lifetime figure, like the referrals total beside it. Per currency, never
-  // summed.
-  const lifetimeCashback = resolveLifetimeCashback(rewardsData, cardDetails?.cashback);
   // Both the benefit card's "N% Cashback" title and the cashback sheet's "Your
   // cashback rate" row read this, so they can't disagree with each other.
   const cashbackRate = resolveUserCashbackRate(rewardsData, currentTier);
@@ -270,6 +290,19 @@ export default function RewardsScreenNew() {
     },
     isDevFeatureEnabled,
   );
+
+  const openBreakdown = () => {
+    if (!cashbackRewards) return;
+    if (!isLocalRewardsPreview) {
+      track(TRACKING_EVENTS.CASHBACK_ASSET_ENTRY_PRESSED, {
+        entry: 'rewards_card',
+        current: cashbackRewards.current.asset,
+        ready_usd: cashbackRewards.readyUsd,
+        pending_usd: cashbackRewards.pendingUsd,
+      });
+    }
+    router.push(path.CASHBACK_REWARDS);
+  };
 
   return (
     <PageLayout
@@ -288,31 +321,60 @@ export default function RewardsScreenNew() {
     >
       <View className="mb-5 w-full pb-24">
         <View className="mb-5 gap-5">
+          {isLocalRewardsPreview && (
+            <Text className="text-center text-sm text-white/60">Preview data</Text>
+          )}
           <TabSummary
+            className={cashbackRewards ? 'gap-5' : undefined}
             headline={
-              <PointsHeadline
-                tier={currentTier}
-                points={totalPoints}
-                badge={<TierTrialPill trial={rewardsData?.activeTierTrial} />}
-                onPressTier={() => setIsMembershipSheetOpen(true)}
-              />
+              cashbackRewards || uiRefresh ? (
+                <TierHeadline
+                  tier={currentTier}
+                  points={totalPoints}
+                  trial={rewardsData?.activeTierTrial}
+                  onPressTier={() => setIsMembershipSheetOpen(true)}
+                  onPressPoints={() => setIsPointsSheetOpen(true)}
+                  claim={
+                    cashbackRewards && {
+                      totalUsd: cashbackRewardsTotalUsd(cashbackRewards),
+                      onPress: openBreakdown,
+                    }
+                  }
+                />
+              ) : (
+                <PointsHeadline
+                  tier={currentTier}
+                  points={totalPoints}
+                  badge={<TierTrialPill trial={rewardsData?.activeTierTrial} />}
+                  onPressTier={() => setIsMembershipSheetOpen(true)}
+                  onPressPoints={() => setIsPointsSheetOpen(true)}
+                />
+              )
             }
             actions={
               <View className={TAB_SUMMARY_ACTION_ROW}>
                 <TabSummaryActionButton
-                  label="Invite friends"
+                  label={cashbackRewards ? 'Claim rewards' : 'Invite friends'}
+                  labelClassName={cashbackRewards ? 'text-base' : undefined}
                   primary
                   className="flex-1"
-                  onPress={openReferral}
+                  onPress={cashbackRewards ? openBreakdown : openReferral}
                 />
                 <TabSummaryActionButton
                   label="Explore tiers"
+                  labelClassName={cashbackRewards ? 'text-base' : undefined}
                   className="flex-1"
                   onPress={() => router.push(path.REWARDS_BENEFITS)}
                 />
               </View>
             }
           />
+
+          {blackFridayPromotion && (
+            <View className="px-4">
+              <BlackFridayPromotion promotion={blackFridayPromotion} />
+            </View>
+          )}
 
           {/* The spin & win flow is a native-only modal — SpinWinModalProvider
               force-closes itself on web — so the button stays native-only. It is
@@ -337,17 +399,18 @@ export default function RewardsScreenNew() {
 
         <RewardsSummaryCard
           referrals={referrals}
-          cashbackDetails={{
-            cashbackRate,
-            currency: cashbackCurrency,
-            monthlyCashbackLabel,
-            maxCashbackMonthly: monthlyCashbackCap(cashbackMonth),
-            tierMonthlyCap: cashbackMonth?.maxCashbackMonthly,
-            ...lifetimeCashback,
-          }}
+          cashbackDetails={{ cashbackRate, ...cashbackDetails }}
           onGetMoreCashback={() => router.push(path.REWARDS_BENEFITS)}
           onReferralsPress={openReferral}
         />
+
+        <View className="mt-8">
+          <PointsSeasonCards
+            leaderboardPosition={isLocalRewardsPreview ? undefined : points.leaderboardPosition}
+            onHowToEarn={() => setIsPointsSheetOpen(true)}
+            onLeaderboard={() => router.push(path.POINTS_LEADERBOARD)}
+          />
+        </View>
 
         <View className="mt-8">
           <TierBenefitsGrid
@@ -355,11 +418,7 @@ export default function RewardsScreenNew() {
             actualSubscriptionDiscountRate={rewardsData?.subscriptionDiscountRate ?? 0}
             subscriptionCategoryRates={rewardsData?.subscriptionCategoryRates}
             cashbackRate={cashbackRate}
-            currency={cashbackCurrency}
-            monthlyCashbackLabel={monthlyCashbackLabel}
-            maxCashbackMonthly={monthlyCashbackCap(cashbackMonth)}
-            tierMonthlyCap={cashbackMonth?.maxCashbackMonthly}
-            {...lifetimeCashback}
+            {...cashbackDetails}
             {...benefitRates}
             yieldBoostBalanceCap={rewardsData?.yieldBoostBalanceCap ?? 0}
             onGetMoreCashback={() => router.push(path.REWARDS_BENEFITS)}
@@ -422,6 +481,11 @@ export default function RewardsScreenNew() {
         onClose={() => setIsReferralModalOpen(false)}
       />
       <TierMembershipSheet open={isMembershipSheetOpen} onOpenChange={setIsMembershipSheetOpen} />
+      <TierPointsSheet
+        open={isPointsSheetOpen}
+        onOpenChange={setIsPointsSheetOpen}
+        summary={rewardsData ? { totalPoints, progress: pointsProgress } : undefined}
+      />
     </PageLayout>
   );
 }

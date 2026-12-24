@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 import { ActivityEvent, TransactionStatus, TransactionType } from '@/lib/types';
-import { deduplicateTransactions } from '@/lib/utils/deduplicateTransactions';
+import { deduplicateTransactions, findSavingsSibling } from '@/lib/utils/deduplicateTransactions';
 
 function makeActivity(overrides: Partial<ActivityEvent> = {}): ActivityEvent {
   return {
@@ -75,27 +75,31 @@ describe('deduplicateTransactions — identifier matching', () => {
     expect(result).toHaveLength(2);
   });
 
-  it('keeps a _savings step the index turned up as a candidate separate', () => {
-    // Different dedup keys, overlapping hashes — so the veto inside isDuplicate
-    // is what has to hold the two apart, not the keys.
+  it('folds a _savings step into its deposit row, even with an overlapping hash', () => {
+    // Different dedup keys, overlapping hashes: the first pass must not merge them
+    // by whichever has a hash; the deposit-sibling pass keeps the deposit row.
     const result = deduplicateTransactions([
       makeActivity({ clientTxId: 'dep-1', hash: HASH_A }),
       makeActivity({ clientTxId: 'dep-1_savings', hash: HASH_B, metadata: { txHash: HASH_A } }),
     ]);
 
-    expect(result).toHaveLength(2);
+    expect(result).toHaveLength(1);
+    expect(result[0].clientTxId).toBe('dep-1');
   });
 
-  it('collapses a _savings pair that resolves to one dedup key', () => {
-    // Long-standing behaviour, kept deliberately: with no hash on either row the
-    // shared userOpHash *is* the dedup key, and a key collision merges without
-    // consulting the _savings veto.
-    const result = deduplicateTransactions([
+  it('keeps the deposit row when the pair resolves to one dedup key, whichever comes first', () => {
+    // With no hash on either row the shared userOpHash *is* the dedup key.
+    const savingsFirst = deduplicateTransactions([
+      makeActivity({ clientTxId: 'dep-1_savings', userOpHash: HASH_A }),
+      makeActivity({ clientTxId: 'dep-1', userOpHash: HASH_A }),
+    ]);
+    const depositFirst = deduplicateTransactions([
       makeActivity({ clientTxId: 'dep-1', userOpHash: HASH_A }),
       makeActivity({ clientTxId: 'dep-1_savings', userOpHash: HASH_A }),
     ]);
 
-    expect(result).toHaveLength(1);
+    expect(savingsFirst.map(tx => tx.clientTxId)).toEqual(['dep-1']);
+    expect(depositFirst.map(tx => tx.clientTxId)).toEqual(['dep-1']);
   });
 
   it('still collapses a _card sibling that shares no hash at all', () => {
@@ -226,5 +230,78 @@ describe('deduplicateTransactions — cost', () => {
 
     expect(result).toHaveLength(1000);
     expect(elapsed).toBeLessThan(150);
+  });
+});
+
+/**
+ * One row per deposit: Mark's Nov 27 savings deposit showed "Deposit USDC" and "Deposit soUSD to
+ * Savings" for the same 2,795.41 USDC, and the same goes for every vault.
+ */
+describe('deduplicateTransactions — one row per deposit', () => {
+  const deposit = makeActivity({
+    clientTxId: 'mwzdyj3l-z3y6upcl',
+    title: 'Deposit USDC',
+    amount: '2795.409097',
+    hash: HASH_A,
+  });
+  const savings = makeActivity({
+    clientTxId: 'mwzdyj3l-z3y6upcl_savings',
+    title: 'Deposit soUSD to Savings',
+    amount: '2561.470038',
+    symbol: 'soUSD',
+    hash: HASH_B,
+  });
+
+  it.each([
+    ['soUSD', 'Deposit soUSD to Savings'],
+    ['soEURC', 'Deposit soEURC to Savings'],
+    ['soETH', 'Deposit soETH to Savings'],
+    ['soFUSE', 'Deposit soFUSE to Savings'],
+  ])('shows a %s savings deposit once, as the deposit row', (symbol, title) => {
+    const result = deduplicateTransactions([deposit, { ...savings, symbol, title }]);
+
+    expect(result.map(tx => tx.clientTxId)).toEqual(['mwzdyj3l-z3y6upcl']);
+  });
+
+  it('keeps a _savings row when its deposit row is not in the list', () => {
+    const result = deduplicateTransactions([savings]);
+
+    expect(result.map(tx => tx.clientTxId)).toEqual(['mwzdyj3l-z3y6upcl_savings']);
+  });
+
+  it('finds the hidden _savings row for the deposit row’s detail screen', () => {
+    expect(findSavingsSibling(deposit, [deposit, savings])).toBe(savings);
+    expect(findSavingsSibling(savings, [deposit, savings])).toBeUndefined();
+    expect(findSavingsSibling(deposit, [deposit])).toBeUndefined();
+  });
+
+  it('shows a cross-chain swap once, not again as the transfer that delivered it', () => {
+    const swap = makeActivity({
+      clientTxId: 'mwwhfumm-lpd84sf1',
+      type: TransactionType.SWAP,
+      title: 'Swap EURC for USDC(Stargate)',
+      hash: HASH_A,
+      metadata: { destinationTxHash: HASH_B.toUpperCase() },
+    });
+    const delivered = makeActivity({
+      clientTxId: `blockscout_122_${HASH_B}_incoming`,
+      type: TransactionType.RECEIVE,
+      title: 'Receive USDC.E',
+      hash: HASH_B,
+    });
+
+    const result = deduplicateTransactions([swap, delivered]);
+
+    expect(result.map(tx => tx.clientTxId)).toEqual(['mwwhfumm-lpd84sf1']);
+  });
+
+  it('keeps an incoming transfer that no swap in the list delivered', () => {
+    const received = makeActivity({
+      clientTxId: `blockscout_122_${HASH_B}_incoming`,
+      type: TransactionType.RECEIVE,
+      hash: HASH_B,
+    });
+
+    expect(deduplicateTransactions([received])).toHaveLength(1);
   });
 });

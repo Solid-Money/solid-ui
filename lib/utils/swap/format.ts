@@ -21,13 +21,24 @@ export function formatSwapAmount(value: number, minimumFractionDigits = 0): stri
   }).format(value);
 }
 
-/** Picker balances use the same display precision while keeping their exact token units. */
-export function formatSwapTokenAmount(value: TokenUnits, minimumFractionDigits = 0): string {
+/**
+ * Picker balances use the same display precision while keeping their exact token units.
+ * `wholeFractionDigits` caps the decimals of an amount of 1 or more: 2 by default, more
+ * for a coin whose fractions matter (a stock token, where 0.01 can be dollars).
+ */
+export function formatSwapTokenAmount(
+  value: TokenUnits,
+  minimumFractionDigits = 0,
+  wholeFractionDigits = 2,
+): string {
   if (value.raw === 0n) return '0';
   const [whole, fraction = ''] = formatUnits(value.raw, value.decimals).split('.');
   const firstNonzero = fraction.search(/[1-9]/);
   if (whole === '0' && firstNonzero >= 6) return '<0.000001';
-  const maximumFractionDigits = whole === '0' ? Math.min(6, firstNonzero + 4) : 2;
+  const maximumFractionDigits =
+    whole === '0'
+      ? Math.min(6, firstNonzero + 4)
+      : Math.max(wholeFractionDigits, minimumFractionDigits);
   return formatTokenUnits(value, maximumFractionDigits, minimumFractionDigits);
 }
 

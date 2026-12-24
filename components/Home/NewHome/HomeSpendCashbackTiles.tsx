@@ -10,14 +10,10 @@ import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { useCardDetails } from '@/hooks/useCardDetails';
+import { useCashbackDetails } from '@/hooks/useCashbackDetails';
 import { useRewardsUserData } from '@/hooks/useRewards';
-import {
-  CASHBACK_EARNED_COLOR,
-  monthlyCashbackCap,
-  resolveCashbackMonth,
-  resolveLifetimeCashback,
-} from '@/lib/cashbackProgress';
-import { formatMonthlyCashback } from '@/lib/formatMonthlyCashback';
+import { useUnfinishedSpendModeSwitch } from '@/hooks/useUnfinishedSpendModeSwitch';
+import { CASHBACK_EARNED_COLOR } from '@/lib/cashbackProgress';
 import { resolveUserCashbackRate, TIER_CASHBACK_RATES } from '@/lib/tierCashback';
 import { RewardsTier } from '@/lib/types';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
@@ -36,14 +32,18 @@ const tileRipple =
   Platform.OS === 'android' ? { color: 'rgba(255, 255, 255, 0.08)', foreground: true } : undefined;
 
 type HomeSpendCashbackTilesProps = {
-  figures: Pick<
-    SpendModeFigures,
-    'mode' | 'canChangeMode' | 'cashBalance' | 'segmentValue' | 'isLoading'
-  >;
+  figures: Pick<SpendModeFigures, 'mode' | 'canChangeMode' | 'availableToSpend' | 'isLoading'>;
+  spendLabel?: string;
+  variant?: 'home' | 'card';
 };
 
 /** Figma 27864:7806 / 27864:7789, beneath the Wirex card on home. */
-const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
+const HomeSpendCashbackTiles = ({
+  figures,
+  spendLabel,
+  variant = 'home',
+}: HomeSpendCashbackTilesProps) => {
+  const isCardTab = variant === 'card';
   const [tileWidth, setTileWidth] = useState(TILE_ARTWORK_WIDTH);
   const tilePadding = tileWidth < 160 ? 12 : tileWidth < 180 ? 16 : 20;
   // Web Text truncates instead of auto-fitting. Keep the full captions visible
@@ -58,25 +58,32 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
     Platform.OS === 'web' && { transform: [{ scale: tileWidth / TILE_ARTWORK_WIDTH }] },
   ];
   const openSpendMode = useCardPaneStore(state => state.openSpendMode);
-  const { data: rewardsData } = useRewardsUserData();
+  // A mode switch that reached one part of the balance and not the other. The chip then says
+  // where the rest still is instead of the new mode alone; the tile opens the sheet that finishes it.
+  // Only on a tile that opens that sheet: the card tab also shows this tile as a plain balance.
+  const unfinishedSwitch = useUnfinishedSpendModeSwitch();
+  const behindLabel =
+    unfinishedSwitch && figures.canChangeMode
+      ? SPEND_MODE_COPY[unfinishedSwitch.baseMode].label
+      : null;
+  const { data: rewardsData, isError: isRewardsError } = useRewardsUserData();
   const { data: cardDetails } = useCardDetails();
   const rate = resolveUserCashbackRate(rewardsData) || TIER_CASHBACK_RATES[RewardsTier.CORE];
-  // In the cardholder's cashback currency: euros for a euro cardholder.
-  const cashbackMonth = resolveCashbackMonth(rewardsData);
-  const cashbackCurrency = cashbackMonth?.currency ?? 'USD';
-  const monthlyCashbackLabel = formatMonthlyCashback(rewardsData);
-  // The Cash segment's empty-state text is "Add funds"; the home tile always
-  // shows a balance. Credit and Smart use the same availability as the picker.
-  const available =
-    figures.mode === 'cash' ? figures.cashBalance : figures.segmentValue[figures.mode];
-  const modeLabel = `${SPEND_MODE_COPY[figures.mode].label} mode`;
+  const cashbackDetails = useCashbackDetails(rewardsData, cardDetails, {
+    rewardsFailed: isRewardsError,
+  });
+  const { monthlyCashbackLabel } = cashbackDetails;
+  // What one payment can use, not the picker's totals: one side (Fuse or Base) pays a whole
+  // payment, so the total could read "enough" for a payment that still declines.
+  const available = figures.availableToSpend;
+  const modeLabel = spendLabel ?? `${SPEND_MODE_COPY[figures.mode].label} mode`;
 
   return (
     <View style={styles.row}>
       <View style={styles.slot} onLayout={event => setTileWidth(event.nativeEvent.layout.width)}>
         <Pressable
           accessibilityRole={figures.canChangeMode ? 'button' : undefined}
-          accessibilityLabel={`${modeLabel}. Available to spend: ${figures.isLoading ? 'Loading' : available}`}
+          accessibilityLabel={`${modeLabel}. ${behindLabel ? `The change did not finish: part of your balance is still on ${behindLabel}. Open to finish it. ` : ''}Available to spend: ${figures.isLoading ? 'Loading' : available}`}
           disabled={!figures.canChangeMode}
           onPress={() => openSpendMode()}
           android_ripple={tileRipple}
@@ -99,12 +106,17 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
               />
             </View>
           </View>
-          <View style={styles.modeChip}>
+          <View style={[styles.modeChip, isCardTab && styles.plainChip]}>
             <Text
               numberOfLines={1}
-              style={[styles.chipText, tileWidth < 160 && styles.compactChipText]}
+              style={[
+                styles.chipText,
+                isCardTab && styles.plainChipText,
+                tileWidth < 160 && styles.compactChipText,
+                !!behindLabel && styles.unfinishedChipText,
+              ]}
             >
-              {modeLabel}
+              {behindLabel ? `Partly on ${behindLabel}` : modeLabel}
             </Text>
             {figures.canChangeMode && (
               <Image accessible={false} source={down} contentFit="fill" style={styles.down} />
@@ -138,11 +150,7 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
         <CashbackDetailsSheet
           triggerContainerClassName=""
           cashbackRate={rate}
-          currency={cashbackCurrency}
-          monthlyCashbackLabel={monthlyCashbackLabel}
-          maxCashbackMonthly={monthlyCashbackCap(cashbackMonth)}
-          tierMonthlyCap={cashbackMonth?.maxCashbackMonthly}
-          {...resolveLifetimeCashback(rewardsData, cardDetails?.cashback)}
+          {...cashbackDetails}
           onGetMoreCashback={() => router.push(path.REWARDS_BENEFITS)}
           trigger={
             <Pressable
@@ -168,10 +176,14 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
                   />
                 </View>
               </View>
-              <View style={styles.cashbackChip}>
+              <View style={[styles.cashbackChip, isCardTab && styles.plainChip]}>
                 <Text
                   numberOfLines={1}
-                  style={[styles.chipText, tileWidth < 160 && styles.compactChipText]}
+                  style={[
+                    styles.chipText,
+                    isCardTab && styles.plainChipText,
+                    tileWidth < 160 && styles.compactChipText,
+                  ]}
                 >
                   {rate}% Cashback
                 </Text>
@@ -183,7 +195,7 @@ const HomeSpendCashbackTiles = ({ figures }: HomeSpendCashbackTilesProps) => {
                   minimumFontScale={0.7}
                   style={[styles.amount, styles.cashbackAmount]}
                 >
-                  +{monthlyCashbackLabel}
+                  {monthlyCashbackLabel === undefined ? '—' : `+${monthlyCashbackLabel}`}
                 </Text>
                 <Text
                   numberOfLines={1}
@@ -240,8 +252,16 @@ const styles = StyleSheet.create({
     paddingRight: 11,
     paddingVertical: 5,
   },
+  plainChip: {
+    backgroundColor: 'transparent',
+    paddingLeft: 0,
+    paddingRight: 0,
+    paddingVertical: 0,
+  },
   chipText: { color: '#FFFFFF', fontFamily: 'MonaSans_500Medium', fontSize: 14, lineHeight: 20 },
+  plainChipText: { fontSize: 16, lineHeight: 22 },
   compactChipText: { fontSize: 12 },
+  unfinishedChipText: { color: '#E8A33D' },
   down: { width: 14, height: 14 },
   amount: {
     color: '#FFFFFF',

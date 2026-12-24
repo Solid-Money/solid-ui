@@ -229,6 +229,34 @@ export const DEPOSIT_MODAL = {
     name: 'open_orchestra_error',
     number: 32,
   },
+  /**
+   * Apple Pay / Google Pay top-up through Wirex's hosted checkout: how much, the
+   * summary with Wirex's Pay button under it, then where the top-up is. Entered
+   * from the first "Deposit with" row, and run embedded by the Wirex card's
+   * funding options. Numbered after every other step so entering it always
+   * animates forward.
+   */
+  OPEN_WALLET_TOPUP_AMOUNT: {
+    name: 'open_wallet_topup_amount',
+    number: 33,
+  },
+  OPEN_WALLET_TOPUP_REVIEW: {
+    name: 'open_wallet_topup_review',
+    number: 34,
+  },
+  OPEN_WALLET_TOPUP_STATUS: {
+    name: 'open_wallet_topup_status',
+    number: 35,
+  },
+  /**
+   * "No Apple Pay top-ups in your region yet", for a user the backend refuses
+   * because Wirex does not serve the country it verified them in. The row's
+   * tap opens it instead of the amount step.
+   */
+  OPEN_WALLET_TOPUP_REGION: {
+    name: 'open_wallet_topup_region',
+    number: 36,
+  },
 };
 
 export const SEND_MODAL = {
@@ -331,6 +359,27 @@ export const SEND_MODAL = {
     name: 'open_cashout_status',
     number: 1.7,
   },
+  // Scan to Pay (TransFi QR payouts): numbered after cash-out's steps, in flow
+  // order, so each slides forward from the last. Its KYC screens are cash-out's
+  // (OPEN_CASHOUT_KYC), which return here when Scan to Pay opened them.
+  OPEN_QR_PAY_SCAN: {
+    name: 'open_qr_pay_scan',
+    number: 1.8,
+  },
+  /** Static codes only: a dynamic code fixes its own amount. */
+  OPEN_QR_PAY_AMOUNT: {
+    name: 'open_qr_pay_amount',
+    number: 1.82,
+  },
+  OPEN_QR_PAY_REVIEW: {
+    name: 'open_qr_pay_review',
+    number: 1.84,
+  },
+  /** Paying, then the receipt or the refund. */
+  OPEN_QR_PAY_STATUS: {
+    name: 'open_qr_pay_status',
+    number: 1.86,
+  },
 };
 
 export const WITHDRAW_MODAL = {
@@ -424,6 +473,10 @@ export const SWAP_MODAL = {
   },
   OPEN_BUY_FUSE: {
     name: 'open_buy_fuse',
+    number: 1,
+  },
+  OPEN_MOVE_TO_BASE: {
+    name: 'open_move_to_base',
     number: 1,
   },
   OPEN_TRANSACTION_STATUS: {

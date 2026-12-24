@@ -105,6 +105,28 @@ describe('resolveUserCashbackRate', () => {
     expect(resolveUserCashbackRate(undefined, RewardsTier.ULTRA)).toBe(5);
     expect(resolveUserCashbackRate(undefined)).toBe(0);
   });
+
+  it('quotes the band’s full rate for a user on cashback bands, never the launch table', () => {
+    // The bands block is what the backend pays them; the launch override would
+    // otherwise print 4% beside a bands table that says something else.
+    const cashbackBands = {
+      tier: RewardsTier.PRIME,
+      fullRate: 4.5,
+      baseRate: 1,
+      limitUsd: 2000,
+    } as RewardsUserData['cashbackBands'];
+    expect(
+      resolveUserCashbackRate(
+        rewards({ currentTier: RewardsTier.PRIME, cashbackRate: 3, cashbackBands }),
+      ),
+    ).toBe(4.5);
+    expect(
+      resolveUserCashbackRate(
+        rewards({ currentTier: RewardsTier.PRIME, cashbackRate: 3, cashbackBands }),
+        RewardsTier.CORE,
+      ),
+    ).toBe(4.5);
+  });
 });
 
 describe('formatTierCashbackRate', () => {

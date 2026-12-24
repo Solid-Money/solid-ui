@@ -6,7 +6,9 @@ import {
   formatFuse,
   formatFuseHeld,
   formatFuseShortfall,
+  formatInviteDiscount,
   formatLockDuration,
+  formatLockInviteDiscount,
   formatMembershipDate,
   formatMembershipDay,
   formatPriceUsd,
@@ -24,6 +26,8 @@ import {
   membershipDateLabel,
   nextPurchasableTier,
   offerFirstYearFeeUsd,
+  offerInviteDiscount,
+  offerLockInviteDiscount,
   offerMandateUsd,
   offerPaymentMode,
   remainingFuseForTier,
@@ -607,5 +611,70 @@ describe('formatting', () => {
     expect(formatLockDuration(180)).toBe('6 months');
     expect(formatLockDuration(730)).toBe('2 years');
     expect(formatLockDuration(0)).toBe('');
+  });
+});
+
+describe('offerInviteDiscount', () => {
+  it('reads the KOL invite discount that prices the first year', () => {
+    const discounted = offer({
+      firstYearFeeUsd: 99.5,
+      inviteDiscount: { pct: 50, inviterUsername: 'artem.betev' },
+    });
+    expect(offerInviteDiscount(discounted)).toEqual({ pct: 50, inviterUsername: 'artem.betev' });
+    expect(formatInviteDiscount(discounted)).toBe(
+      "50% off your first year with artem.betev's invite",
+    );
+    // No sale-style end: the invite line is what explains the price.
+    expect(formatSaleEnds(discounted)).toBe('');
+  });
+
+  it('ignores a discount that does not lower the price, or is malformed', () => {
+    expect(
+      offerInviteDiscount(offer({ inviteDiscount: { pct: 50, inviterUsername: 'x' } })),
+    ).toBeNull();
+    expect(
+      offerInviteDiscount(
+        offer({
+          firstYearFeeUsd: 99.5,
+          inviteDiscount: { pct: Number.NaN, inviterUsername: 'x' },
+        }),
+      ),
+    ).toBeNull();
+    expect(offerInviteDiscount(offer({ firstYearFeeUsd: 99.5, inviteDiscount: null }))).toBeNull();
+    expect(formatInviteDiscount(undefined)).toBe('');
+  });
+});
+
+describe('offerLockInviteDiscount', () => {
+  it('reads the KOL invite discount taken off the lock, with the full lock it replaces', () => {
+    const discounted = offer({
+      lockFuse: 24_500,
+      lockInviteDiscount: { pct: 50, inviterUsername: 'artem.betev', fullLockFuse: 49_000 },
+    });
+    expect(offerLockInviteDiscount(discounted)).toEqual({
+      pct: 50,
+      inviterUsername: 'artem.betev',
+      fullLockFuse: 49_000,
+    });
+    expect(formatLockInviteDiscount(discounted)).toBe("50% off with artem.betev's invite");
+  });
+
+  it('ignores a discount that does not shrink the lock, is malformed, or prices a closed route', () => {
+    const discount = { pct: 50, inviterUsername: 'x', fullLockFuse: 49_000 };
+    expect(
+      offerLockInviteDiscount(offer({ lockFuse: 49_000, lockInviteDiscount: discount })),
+    ).toBeNull();
+    expect(
+      offerLockInviteDiscount(
+        offer({ lockFuse: 24_500, lockInviteDiscount: { ...discount, pct: Number.NaN } }),
+      ),
+    ).toBeNull();
+    expect(
+      offerLockInviteDiscount(
+        offer({ lockFuse: 24_500, lockAvailable: false, lockInviteDiscount: discount }),
+      ),
+    ).toBeNull();
+    expect(offerLockInviteDiscount(offer({ lockInviteDiscount: null }))).toBeNull();
+    expect(formatLockInviteDiscount(undefined)).toBe('');
   });
 });

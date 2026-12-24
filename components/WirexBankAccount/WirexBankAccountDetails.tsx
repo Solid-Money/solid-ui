@@ -10,20 +10,24 @@ import { DEPOSIT_MODAL } from '@/constants/modals';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useConfirmResidence } from '@/hooks/useConfirmResidence';
-import { useEurDepositPromotion } from '@/hooks/useProductFees';
+import { useEurDepositPromotion, useKolPerk } from '@/hooks/useProductFees';
 import { useActivateWirexBankAccount, useWirexBankOverview } from '@/hooks/useWirexBankAccounts';
 import { useWirexWalletLink } from '@/hooks/useWirexWalletLink';
 import { track } from '@/lib/analytics';
 import { getAsset } from '@/lib/assets';
+import { kolSepaPerkCopy } from '@/lib/referral/invitePerk';
 import { WirexBankAccountType, WirexBankRailStatusDto } from '@/lib/types/wirex-bank';
 import { cn } from '@/lib/utils';
 import { useCountryStore } from '@/store/useCountryStore';
 import { useDepositStore } from '@/store/useDepositStore';
 import { useKycStore } from '@/store/useKycStore';
+import { openSupportDrawer } from '@/store/useSupportDrawerStore';
 
 import { FeePromotionNotice } from './FeePromotionNotice';
+import { KolPerkNotice } from './KolPerkNotice';
 import {
   detailRows,
+  endedAccountNotice,
   RAIL_PRESENTATION,
   selectActiveRail,
   unavailableRail,
@@ -95,6 +99,28 @@ const RailPlaceholder = ({
     );
   }
 
+  // An account Wirex ended outranks the capability reason: "not offered in
+  // your country" is wrong for a user whose account was opened and then
+  // closed. Only a closed one may be replaced by opening a new account; a
+  // failed or blocked one is support's to raise with Wirex.
+  const ended = endedAccountNotice(rail);
+  if (ended && !(ended.replaceable && rail.canActivate)) {
+    return (
+      <View className="flex-1 items-center justify-center gap-3 py-16">
+        <Text className="text-center text-base text-white">{ended.title}</Text>
+        <Text className="max-w-[300px] text-center text-sm text-white/60">{ended.body}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Contact support about your ${label} account`}
+          onPress={() => openSupportDrawer(ended.supportMessage)}
+          className="mt-2 rounded-lg bg-white/10 px-4 py-2"
+        >
+          <Text className="text-sm font-semibold text-white">Contact support</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   if (rail.canActivate) {
     // The wallet-link path raises a passkey prompt to prove wallet ownership to
     // Wirex's external provider, so the button says so rather than promising
@@ -161,6 +187,8 @@ export const WirexBankAccountDetails = ({
   const walletLink = useWirexWalletLink();
   // Free SEPA deposits, while a promotion runs and the user has some left.
   const eurPromotion = useEurDepositPromotion();
+  // Free SEPA from a KOL's invite perk, which is used before any promotion.
+  const kolSepaCopy = kolSepaPerkCopy(useKolPerk());
   const router = useRouter();
   const setModal = useDepositStore(state => state.setModal);
   const countrySource = useCountryStore(state => state.countryInfo?.source);
@@ -422,7 +450,9 @@ export const WirexBankAccountDetails = ({
       rows={detailRows(activeRail)}
       header={switcher}
       notice={
-        activeRail.accountType === WirexBankAccountType.SEPA && eurPromotion ? (
+        activeRail.accountType !== WirexBankAccountType.SEPA ? null : kolSepaCopy ? (
+          <KolPerkNotice title={kolSepaCopy.title} body={kolSepaCopy.body} />
+        ) : eurPromotion ? (
           <FeePromotionNotice promotion={eurPromotion} />
         ) : null
       }

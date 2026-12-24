@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, TextStyle, View } from 'react-native';
 import { Percent, Wallet } from 'lucide-react-native';
 
@@ -10,9 +10,11 @@ import {
 import SheetTextInput from '@/components/Card/NewCardDetails/SpendMode/SheetTextInput';
 import { Text } from '@/components/ui/text';
 import { useCreateAiApiKey } from '@/hooks/useAiApi';
+import { useDimension } from '@/hooks/useDimension';
 import { cn } from '@/lib/utils';
 
-import { formatAiApiPaidFrom, formatAiApiRate, formatAiApiUsd } from './aiApiFormat';
+import { formatAiApiRate, formatAiApiUsd } from './aiApiFormat';
+import { billingAsset, formatAiApiAmount } from './aiApiPage';
 import { AI_API_BRAND, AI_API_ICON_STROKE, AiApiLimitOptions } from './AiApiPrimitives';
 
 /** The limit a new key starts on — the design's pre-selected option. */
@@ -38,44 +40,43 @@ interface AiApiCreateKeySheetProps {
   limitOptions: number[];
   maxLimitUsd: number;
   cashbackRate: number;
+  networkPricing?: boolean;
   /** The Wallet's billable balance on Base, USD; null when it cannot be read. */
   walletBalanceUsd: number | null;
   /** What a charge is drawn from, in order: `["USDC"]`, later `["USDC", "soUSD"]`. */
   billingTokens: string[];
   /** The key exists; its secret is handed on to be shown once. */
-  onCreated: (secret: string, name: string) => void;
+  onCreated: (secret: string, keyId: string) => void;
+  shortfallUsd: number | null;
+  onFund: () => void;
+  onRefresh: () => void;
+  suspended: boolean;
 }
 
 const CreateKeyBody = ({
-  session,
+  shortfallUsd,
+  onFund,
+  onRefresh,
+  draft,
+  setDraft,
   topPadding,
   presentation,
   limitOptions,
   maxLimitUsd,
   cashbackRate,
+  networkPricing,
   walletBalanceUsd,
   billingTokens,
   onCreated,
-}: CardSheetBody & Omit<AiApiCreateKeySheetProps, 'isOpen' | 'onOpenChange'>) => {
+}: CardSheetBody &
+  Omit<AiApiCreateKeySheetProps, 'isOpen' | 'onOpenChange' | 'suspended'> & {
+    draft: Draft;
+    setDraft: (draft: Draft) => void;
+  }) => {
   const { createKey, isCreating } = useCreateAiApiKey();
-  const [name, setName] = useState('');
-  const [limit, setLimit] = useState<number | null>(DEFAULT_LIMIT_USD);
-  const [isCustom, setIsCustom] = useState(false);
-  const [customText, setCustomText] = useState('');
-
-  // A number, not the options array: every refetch of the overview makes a new
-  // array, and resetting on that would wipe a name mid-typing.
-  const defaultLimit = limitOptions.includes(DEFAULT_LIMIT_USD)
-    ? DEFAULT_LIMIT_USD
-    : (limitOptions[0] ?? null);
-
-  useEffect(() => {
-    setName('');
-    setLimit(defaultLimit);
-    setIsCustom(false);
-    setCustomText('');
-  }, [session, defaultLimit]);
-
+  const { name, limit, isCustom, customText } = draft;
+  const needsFunds = shortfallUsd !== null && shortfallUsd > 0;
+  const amount = shortfallUsd == null ? '' : formatAiApiAmount(shortfallUsd);
   const customValue = Number.parseInt(customText, 10);
   const chosenLimit = isCustom ? (Number.isFinite(customValue) ? customValue : null) : limit;
   const limitError =
@@ -84,17 +85,23 @@ const CreateKeyBody = ({
       : null;
   const canCreate = name.trim().length > 0 && chosenLimit !== null && !limitError && !isCreating;
 
+  const disabled = isCreating || (!needsFunds && shortfallUsd !== null && !canCreate);
   const submit = async () => {
+    if (shortfallUsd === null) return onRefresh();
+    if (needsFunds) return onFund();
     if (!canCreate || chosenLimit === null) return;
     const result = await createKey({ name: name.trim(), monthlyLimitUsd: chosenLimit }).catch(
       () => null,
     );
-    if (result) onCreated(result.secret, result.key.name);
+    if (result) onCreated(result.secret, result.key.id);
   };
 
   return (
     <View
-      style={{ paddingTop: topPadding, paddingHorizontal: sheetBodyInset(presentation) }}
+      style={{
+        paddingTop: topPadding,
+        paddingHorizontal: presentation === 'modal' ? 17 : sheetBodyInset(presentation),
+      }}
       className="w-full gap-4 pb-2"
     >
       <View className="gap-4">
@@ -108,7 +115,7 @@ const CreateKeyBody = ({
         <Text className="text-[13px] text-white/55">Name</Text>
         <SheetTextInput
           value={name}
-          onChangeText={setName}
+          onChangeText={name => setDraft({ ...draft, name })}
           placeholder="My laptop"
           placeholderTextColor="rgba(255,255,255,0.35)"
           maxLength={MAX_NAME_LENGTH}
@@ -127,15 +134,14 @@ const CreateKeyBody = ({
           value={limit}
           custom={isCustom}
           onSelect={value => {
-            setIsCustom(false);
-            setLimit(value);
+            setDraft({ ...draft, isCustom: false, limit: value });
           }}
-          onCustom={() => setIsCustom(true)}
+          onCustom={() => setDraft({ ...draft, isCustom: true })}
         />
         {isCustom ? (
           <SheetTextInput
             value={customText}
-            onChangeText={text => setCustomText(text.replace(/[^0-9]/g, ''))}
+            onChangeText={text => setDraft({ ...draft, customText: text.replace(/[^0-9]/g, '') })}
             placeholder={`Amount in USD, up to ${maxLimitUsd}`}
             placeholderTextColor="rgba(255,255,255,0.35)"
             keyboardType="number-pad"
@@ -163,37 +169,58 @@ const CreateKeyBody = ({
             <Wallet size={18} color="white" strokeWidth={AI_API_ICON_STROKE} />
           </View>
           <View className="flex-1 gap-0.5">
-            <Text className="text-[16px] font-semibold text-white">Wallet</Text>
-            <Text className="text-[13px] text-white/55">
-              {walletBalanceUsd === null
-                ? formatAiApiPaidFrom(billingTokens)
-                : `${formatAiApiUsd(walletBalanceUsd)} available · ${formatAiApiPaidFrom(
-                    billingTokens,
-                  )}`}
+            <Text className="text-[16px] font-semibold text-white">
+              {billingAsset(billingTokens)}
+            </Text>
+            <Text
+              className="text-[13px]"
+              style={{ color: needsFunds ? '#FFC158' : 'rgba(255,255,255,0.6)' }}
+            >
+              {needsFunds
+                ? `${formatAiApiUsd(walletBalanceUsd ?? 0)} available · Add ${amount} more`
+                : walletBalanceUsd === null
+                  ? 'Balance unavailable'
+                  : `${formatAiApiUsd(walletBalanceUsd)} available`}
             </Text>
           </View>
         </View>
       </View>
 
-      <View className="flex-row items-center gap-2.5 rounded-[14px] bg-brand/10 px-3.5 py-3">
-        <Percent size={18} color={AI_API_BRAND} strokeWidth={AI_API_ICON_STROKE} />
-        <Text className="flex-1 text-[14px] leading-[19px] text-brand">
-          You get {formatAiApiRate(cashbackRate)} back on everything this key spends.
+      {needsFunds ? (
+        <Pressable accessibilityRole="button" onPress={onRefresh} className="self-start py-2">
+          <Text className="font-medium text-brand">Refresh balance</Text>
+        </Pressable>
+      ) : null}
+      {networkPricing ? (
+        <Text className="text-[13px] leading-[18px] text-white/70">
+          This key accepts current prices. If a model gets more expensive, we use another seller at
+          or under that price, or stop requests to it if there isn’t one. Free requests never switch
+          to paid.
         </Text>
-      </View>
+      ) : null}
+      {cashbackRate > 0 ? (
+        <View className="flex-row items-center gap-2.5 rounded-[14px] bg-brand/10 px-3.5 py-3">
+          <Percent size={18} color={AI_API_BRAND} strokeWidth={AI_API_ICON_STROKE} />
+          <Text className="flex-1 text-[14px] leading-[19px] text-brand">
+            You get {formatAiApiRate(cashbackRate)} back on paid usage up to your monthly cap.
+          </Text>
+        </View>
+      ) : null}
 
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ disabled: !canCreate }}
+        accessibilityState={{ disabled }}
         onPress={submit}
-        disabled={!canCreate}
+        disabled={disabled}
         className={cn(
           'h-[52px] w-full flex-row items-center justify-center gap-2 rounded-full bg-brand active:opacity-80',
-          !canCreate && 'opacity-50',
+          disabled && 'opacity-50',
         )}
       >
         {isCreating ? <ActivityIndicator size="small" color="black" /> : null}
-        <Text className="text-[16px] font-bold text-black">Create key</Text>
+        <Text className="text-[16px] font-bold text-black">
+          {shortfallUsd === null ? 'Check balance' : needsFunds ? `Add ${amount}` : 'Create key'}
+        </Text>
       </Pressable>
     </View>
   );
@@ -204,16 +231,41 @@ const CreateKeyBody = ({
  * charges yet — or the new limit needs a bigger daily allowance — creating asks
  * for one passkey signature first, then makes the key.
  */
-const AiApiCreateKeySheet = ({ isOpen, onOpenChange, ...props }: AiApiCreateKeySheetProps) => (
-  <CardBottomSheet
-    isOpen={isOpen}
-    onOpenChange={onOpenChange}
-    contentKey="ai-api-create-key"
-    designTop={37}
-    designBottom={34}
-  >
-    {body => <CreateKeyBody {...body} {...props} />}
-  </CardBottomSheet>
-);
+type Draft = { name: string; limit: number | null; isCustom: boolean; customText: string };
+
+// Keep the draft while the deposit or swap UI takes over. A new create session
+// remounts this component, so it never inherits another account’s draft.
+const AiApiCreateKeySheet = ({
+  isOpen,
+  onOpenChange,
+  suspended,
+  ...props
+}: AiApiCreateKeySheetProps) => {
+  const { isDesktop } = useDimension();
+  const [draft, setDraft] = useState<Draft>(() => ({
+    name: '',
+    limit: props.limitOptions.includes(DEFAULT_LIMIT_USD)
+      ? DEFAULT_LIMIT_USD
+      : (props.limitOptions[0] ?? null),
+    isCustom: false,
+    customText: '',
+  }));
+  return (
+    <CardBottomSheet
+      isOpen={isOpen}
+      isSuspended={suspended}
+      onOpenChange={onOpenChange}
+      contentKey="ai-api-create-key"
+      fullBleed={
+        isDesktop ? { title: 'Create API key', radius: 30, backgroundColor: '#1C1C1C' } : undefined
+      }
+      designTop={isDesktop ? 24 : 37}
+      designBottom={34}
+      scrollable
+    >
+      {body => <CreateKeyBody {...body} {...props} draft={draft} setDraft={setDraft} />}
+    </CardBottomSheet>
+  );
+};
 
 export default AiApiCreateKeySheet;

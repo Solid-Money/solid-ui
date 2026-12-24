@@ -1,8 +1,9 @@
 import { Fragment, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 
 import { BalanceAmount } from '@/components/BalanceHeadline';
+import GreenStatsCard from '@/components/GreenStatsCard';
 import SavingsFundedActions from '@/components/Savings/NewSavings/SavingsFundedActions';
 import StartEarningButton from '@/components/Savings/NewSavings/StartEarningButton';
 import {
@@ -15,6 +16,7 @@ import {
 } from '@/components/TabSummary';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
+import { getStockVault, isStockVaultType } from '@/constants/stockVaults';
 import { formatTokenAmount } from '@/lib/portfolio';
 import { VaultType } from '@/lib/types';
 import { cn, formatNumber } from '@/lib/utils';
@@ -33,6 +35,8 @@ export type EarnProduct = {
   valueEur?: number;
   /** soUSD / soETH / soFUSE / soEURC held, for the line under the value. */
   shareAmount: number;
+  /** A stock vault only: the stock tokens its shares redeem for, shown instead of the shares. */
+  underlyingAmount?: number;
   /** FUSE locked for a tier: soFUSE in the lock, still earning FUSE Yield's rate. */
   lockedFuse?: number;
   apy: number | undefined;
@@ -71,6 +75,41 @@ const Stat = ({
 
 const StatDivider = () => <View className="h-9 w-px bg-[#2A2A2A]" />;
 
+const RefreshedStat = ({
+  value,
+  label,
+}: {
+  /** Undefined while it loads. */
+  value: string | undefined;
+  label: string;
+}) => (
+  <View className="min-w-0 flex-1 items-center justify-center gap-2.5 px-2">
+    <Text
+      className="max-w-full text-center text-[16px] font-normal leading-5 text-white/70"
+      numberOfLines={1}
+      style={styles.statLabel}
+    >
+      {label}
+    </Text>
+    {value === undefined ? (
+      <Skeleton className="h-8 w-20 max-w-full rounded-md bg-white/10" />
+    ) : (
+      <Text
+        className="max-w-full text-center text-[26px] font-semibold leading-8 text-white web:[font-synthesis:none]"
+        numberOfLines={1}
+        style={styles.statValue}
+      >
+        {value}
+      </Text>
+    )}
+  </View>
+);
+
+const styles = StyleSheet.create({
+  statLabel: { fontFamily: 'MonaSans_400Regular' },
+  statValue: { fontFamily: 'MonaSans_600SemiBold', fontWeight: 'normal' },
+});
+
 const ProductRow = ({
   product,
   isLoading,
@@ -85,8 +124,17 @@ const ProductRow = ({
   // Each product in its own currency: euros for EUR Yield, dollars for the rest.
   const isEur = isEurVault(product.type);
   const value = isEur ? product.valueEur : product.valueUsd;
-  const funded = !isLoading && (value ?? 0) > 0;
   const locked = (product.lockedFuse ?? 0) > 0;
+  // A stock position reads in the stock it is held in (AAPLc), not in its shares.
+  const stock = getStockVault(product.type);
+  // Stock shares are a position even when the stock has no price to value them at: the
+  // row then shows an unknown value over the amount held, never the empty-row chevron.
+  const hasStockShares = stock !== undefined && product.shareAmount > 0;
+  const funded = !isLoading && ((value ?? 0) > 0 || hasStockShares);
+  const holding =
+    stock && product.underlyingAmount !== undefined
+      ? `${formatTokenAmount(product.underlyingAmount)} ${stock.stockToken.symbol}`
+      : `${formatTokenAmount(product.shareAmount)} ${token}`;
 
   return (
     <Pressable
@@ -103,7 +151,7 @@ const ProductRow = ({
         <ApyTag
           apy={product.apy}
           isLoading={product.isApyLoading}
-          emptyLabel={isEur ? '0.0% APY' : undefined}
+          emptyLabel={isEur || stock ? '0.0% APY' : undefined}
         />
       </View>
       {isLoading ? (
@@ -111,14 +159,12 @@ const ProductRow = ({
       ) : funded ? (
         <View className="shrink-0 items-end gap-[5px]">
           <Text className="text-[16px] font-semibold leading-5 text-white">
-            {formatYieldAmount(value, product.type)}
+            {formatYieldAmount((value ?? 0) > 0 ? value : undefined, product.type)}
           </Text>
           <View className="flex-row items-center gap-1">
             {locked ? <LockIcon /> : null}
             <Text className="text-[13px] leading-[17px] text-white/50" numberOfLines={1}>
-              {locked
-                ? `${formatNumber(product.lockedFuse ?? 0, 0)} FUSE locked`
-                : `${formatTokenAmount(product.shareAmount)} ${token}`}
+              {locked ? `${formatNumber(product.lockedFuse ?? 0, 0)} FUSE locked` : holding}
             </Text>
           </View>
         </View>
@@ -142,8 +188,16 @@ export interface EarnViewProps {
   past30: number | undefined;
   products: EarnProduct[];
   onOpenProduct: (type: VaultType) => void;
-  /** The yield boost card; it renders nothing for a user without one. */
+  /** The Yield boost row, embedded in the summary on the refreshed Earn tab. */
   boost?: ReactNode;
+  /** The "Hold in Earn" tier nudge. */
+  tierBanner?: ReactNode;
+  /**
+   * The Stocks section under Yields (Figma 30349:14358). Stock products passed in
+   * `products` are left out of Yields either way: they are listed there.
+   */
+  stocks?: ReactNode;
+  uiRefresh?: boolean;
 }
 
 /**
@@ -160,15 +214,39 @@ export default function EarnView({
   products,
   onOpenProduct,
   boost,
+  tierBanner,
+  stocks,
+  uiRefresh = false,
 }: EarnViewProps) {
+  const yields = products.filter(product => !isStockVaultType(product.type));
+  const { fontScale } = useWindowDimensions();
   const isFunded = !isLoading && (total ?? 0) > 0;
+  const showStartEarning = !isLoading && !isFunded;
+  const totalEarnedLabel = !isFunded
+    ? formatYieldUsd(0)
+    : totalEarned === undefined
+      ? undefined
+      : formatYieldUsd(totalEarned);
+  const past30Label = !isFunded
+    ? formatYieldUsd(0)
+    : past30 === undefined
+      ? undefined
+      : `${past30 > 0 ? '+' : ''}${formatYieldUsd(past30)}`;
 
   return (
     <>
       <TabSummary
         headline={
           <TabSummaryHeadline
-            label={<Text className={TAB_SUMMARY_LABEL}>Total in Earn</Text>}
+            label={
+              // Remount the iOS label when Dynamic Type changes so it is measured again.
+              <Text
+                key={Platform.OS === 'ios' ? fontScale : undefined}
+                className={`${TAB_SUMMARY_LABEL} w-full text-center`}
+              >
+                Total in Earn
+              </Text>
+            }
             value={
               isLoading || total === undefined ? (
                 <Skeleton className="h-[54px] w-[215px] rounded-xl bg-white/10" />
@@ -189,52 +267,54 @@ export default function EarnView({
           />
         }
         actions={
-          isLoading ? (
-            <TabSummaryActionSkeleton count={2} />
-          ) : isFunded ? (
-            <SavingsFundedActions vaultType={VaultType.USDC} variant="tab" />
-          ) : (
+          showStartEarning ? (
             <StartEarningButton vaultType={VaultType.USDC} variant="tab" source="earn_start" />
+          ) : uiRefresh ? null : isLoading ? (
+            <TabSummaryActionSkeleton count={2} />
+          ) : (
+            <SavingsFundedActions vaultType={VaultType.USDC} variant="tab" />
           )
         }
       />
 
-      <View className="mx-auto mt-5 w-full max-w-[419px] gap-6 px-4 pb-[140px] web:md:max-w-[40rem]">
-        <View className="gap-3">
-          <Text className="text-[16px] leading-5 text-white/50">Balances</Text>
-          <View className="flex-row items-center rounded-[20px] bg-[#1C1C1C] py-4">
-            <Stat
-              value={
-                !isFunded
-                  ? formatYieldUsd(0)
-                  : totalEarned === undefined
-                    ? undefined
-                    : formatYieldUsd(totalEarned)
-              }
-              label="Total earned"
-              positive={isFunded && (totalEarned ?? 0) > 0}
-            />
-            <StatDivider />
-            <Stat
-              value={
-                !isFunded
-                  ? formatYieldUsd(0)
-                  : past30 === undefined
-                    ? undefined
-                    : `${past30 > 0 ? '+' : ''}${formatYieldUsd(past30)}`
-              }
-              label="Last 30 days"
-              positive={isFunded && (past30 ?? 0) > 0}
-            />
-            <StatDivider />
-            <Stat value="Daily" label="Interest added" />
+      <View className="mx-auto mt-6 w-full max-w-[419px] gap-6 px-4 pb-[140px] web:md:max-w-[40rem]">
+        {uiRefresh ? (
+          <>
+            <GreenStatsCard>
+              <View className="min-h-24 flex-row">
+                <RefreshedStat value={totalEarnedLabel} label="Total earned" />
+                <View className="w-px bg-white/10" />
+                <RefreshedStat value={past30Label} label="Last 30 days" />
+              </View>
+              {boost}
+            </GreenStatsCard>
+            {tierBanner}
+          </>
+        ) : (
+          <View className="gap-3">
+            <Text className="text-[16px] leading-5 text-white/50">Balances</Text>
+            <View className="flex-row items-center rounded-[20px] bg-[#1C1C1C] py-4">
+              <Stat
+                value={totalEarnedLabel}
+                label="Total earned"
+                positive={isFunded && (totalEarned ?? 0) > 0}
+              />
+              <StatDivider />
+              <Stat
+                value={past30Label}
+                label="Last 30 days"
+                positive={isFunded && (past30 ?? 0) > 0}
+              />
+              <StatDivider />
+              <Stat value="Daily" label="Interest added" />
+            </View>
           </View>
-        </View>
+        )}
 
         <View className="gap-3">
           <Text className="text-[16px] leading-5 text-white/50">Yields</Text>
           <View className="overflow-hidden rounded-[20px] bg-[#1C1C1C]">
-            {products.map((product, index) => (
+            {yields.map((product, index) => (
               <Fragment key={product.type}>
                 {index > 0 && <View className="h-px bg-[#2A2A2A]" />}
                 <ProductRow
@@ -247,10 +327,18 @@ export default function EarnView({
           </View>
         </View>
 
-        {boost}
+        {stocks}
+
+        {!uiRefresh && (
+          <>
+            {tierBanner}
+            {boost}
+          </>
+        )}
 
         <Text className="px-4 text-center text-[13px] leading-[18px] text-white/40">
           APY is after fees and changes with the market. It is not guaranteed.
+          {stocks ? ' Stock prices can go up or down.' : ''}
         </Text>
       </View>
     </>

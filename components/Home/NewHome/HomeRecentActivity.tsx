@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 
 import UnifiedActivityRow, {
@@ -25,14 +25,15 @@ const RECENT_ACTIVITY_LIMIT = 3;
  * view of it. The section hides itself entirely when the account has no history,
  * so a new wallet is not given an empty box to look at.
  */
-export default function HomeRecentActivity() {
+export default function HomeRecentActivity({ variant = 'home' }: { variant?: 'home' | 'card' }) {
   const { items, isLoading, userHasCard } = useUnifiedActivity();
   const { data: cashbacks } = useCashbacks({ enabled: userHasCard });
   const { provider } = useCardProvider();
   const handlePress = useUnifiedActivityPress(ActivityTab.ALL);
 
   const recentItems = useMemo(() => items.slice(0, RECENT_ACTIVITY_LIMIT), [items]);
-  const hasMore = items.length > RECENT_ACTIVITY_LIMIT;
+  const showFooter = variant === 'home' && items.length > RECENT_ACTIVITY_LIMIT;
+  const openActivity = () => router.push(path.ACTIVITY);
 
   if (!recentItems.length) {
     if (!isLoading) return null;
@@ -46,7 +47,19 @@ export default function HomeRecentActivity() {
 
   return (
     <View className="mt-5 gap-3 px-4">
-      <Text className="text-base font-normal text-white/50">Recent activity</Text>
+      <View className="flex-row items-center justify-between">
+        <Text className="text-base font-normal text-white/50">Recent activity</Text>
+        {variant === 'card' && (
+          <Pressable
+            accessibilityLabel="See all activity"
+            accessibilityRole="button"
+            className="rounded-full bg-card px-[13px] py-1 active:opacity-80"
+            onPress={openActivity}
+          >
+            <Text className="text-sm font-medium text-white/70">See all</Text>
+          </Pressable>
+        )}
+      </View>
 
       <View className="overflow-hidden rounded-[20px]">
         {recentItems.map((item, index) => (
@@ -57,16 +70,13 @@ export default function HomeRecentActivity() {
             provider={provider}
             isFirst={index === 0}
             // With a footer below, the last row keeps its divider and the footer rounds the card.
-            isLast={!hasMore && index === recentItems.length - 1}
+            isLast={!showFooter && index === recentItems.length - 1}
             onPress={handlePress}
           />
         ))}
-        {hasMore && (
+        {showFooter && (
           <View className="rounded-b-[20px] bg-card">
-            <ShowMoreRow
-              onPress={() => router.push(path.ACTIVITY)}
-              accessibilityLabel="Show all activity"
-            />
+            <ShowMoreRow onPress={openActivity} accessibilityLabel="Show all activity" />
           </View>
         )}
       </View>

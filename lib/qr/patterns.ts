@@ -8,10 +8,18 @@
 import { isAddress } from 'viem';
 
 import {
+  EMVCO_PAYLOAD_PREFIX,
+  parseEmvcoQr,
+  QR_PAY_RAIL_NAMES,
+  qrPayCurrencyFor,
+  SANDBOX_QR_PREFIX,
+} from './emvco';
+import {
   QRCodeType,
   QREIP681URI,
   QRENSName,
   QREthereumAddress,
+  QRMerchantPayment,
   QRParsedData,
   QRScannerMode,
   QRSolidProfile,
@@ -33,7 +41,8 @@ export const QR_PATTERNS = {
   WALLET_CONNECT_V2: /^wc:([a-f0-9]+)@2\?(.+)$/i,
 
   /** ENS name: alphanumeric with dots, ending in .eth */
-  ENS_NAME: /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.eth$/,
+  ENS_NAME:
+    /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.eth$/,
 
   /** Solid profile URL */
   SOLID_PROFILE: /^(?:https?:\/\/)?(?:www\.)?solid\.xyz\/profile\/([a-zA-Z0-9_-]+)/i,
@@ -45,7 +54,12 @@ export const QR_PATTERNS = {
 const MODE_ALLOWED_TYPES: Record<QRScannerMode, QRCodeType[]> = {
   send: [QRCodeType.ETHEREUM_ADDRESS, QRCodeType.EIP_681_URI, QRCodeType.ENS_NAME],
   connect: [QRCodeType.WALLET_CONNECT_V2],
-  all: Object.values(QRCodeType).filter(t => t !== QRCodeType.UNKNOWN),
+  merchant: [QRCodeType.MERCHANT_PAYMENT],
+  // Merchant codes are paid inside the Send drawer's Scan to Pay, which runs
+  // its own gate first; a scanner in another mode routes them there itself.
+  all: Object.values(QRCodeType).filter(
+    t => t !== QRCodeType.UNKNOWN && t !== QRCodeType.MERCHANT_PAYMENT,
+  ),
 };
 
 /**
@@ -53,6 +67,13 @@ const MODE_ALLOWED_TYPES: Record<QRScannerMode, QRCodeType[]> = {
  */
 export function detectQRType(data: string): QRCodeType {
   const trimmed = data.trim();
+
+  // A merchant code before anything else: an EMVCo payload is all digits and
+  // letters, and some carry a hex run that the address search below would
+  // otherwise take for a wallet.
+  if (isMerchantPaymentCode(trimmed)) {
+    return QRCodeType.MERCHANT_PAYMENT;
+  }
 
   // Check WalletConnect first (most specific pattern)
   if (QR_PATTERNS.WALLET_CONNECT_V2.test(trimmed)) {
@@ -197,6 +218,9 @@ export function parseQRData(data: string): QRParsedData {
       } satisfies QRENSName;
     }
 
+    case QRCodeType.MERCHANT_PAYMENT:
+      return parseMerchantPayment(trimmed);
+
     case QRCodeType.SOLID_PROFILE: {
       const match = trimmed.match(QR_PATTERNS.SOLID_PROFILE);
       return {
@@ -209,6 +233,38 @@ export function parseQRData(data: string): QRParsedData {
     default:
       return { type: QRCodeType.UNKNOWN, raw: trimmed } satisfies QRUnknown;
   }
+}
+
+/**
+ * Whether a scanned string is a merchant payment code: an EMVCo
+ * merchant-presented payload whose fields parse (`000201…`), or a TransFi
+ * sandbox code.
+ */
+export function isMerchantPaymentCode(data: string): boolean {
+  const trimmed = data.trim();
+  if (trimmed.startsWith(SANDBOX_QR_PREFIX)) return true;
+  return trimmed.startsWith(EMVCO_PAYLOAD_PREFIX) && parseEmvcoQr(trimmed) !== undefined;
+}
+
+/** Read a merchant code into what Scan to Pay needs before asking the server. */
+export function parseMerchantPayment(data: string): QRMerchantPayment {
+  const raw = data.trim();
+  if (raw.startsWith(SANDBOX_QR_PREFIX)) {
+    return { type: QRCodeType.MERCHANT_PAYMENT, raw, format: 'sandbox', isDynamic: false };
+  }
+  const fields = parseEmvcoQr(raw);
+  const currency = fields ? qrPayCurrencyFor(fields) : undefined;
+  const amount = fields?.amount && Number(fields.amount) > 0 ? fields.amount : undefined;
+  return {
+    type: QRCodeType.MERCHANT_PAYMENT,
+    raw,
+    format: 'emvco',
+    currency,
+    rail: currency ? QR_PAY_RAIL_NAMES[currency] : undefined,
+    merchantName: fields?.merchantName?.trim() || undefined,
+    amount,
+    isDynamic: fields?.pointOfInitiation === '12' || amount !== undefined,
+  };
 }
 
 /**

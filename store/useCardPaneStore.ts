@@ -2,7 +2,9 @@ import { create } from 'zustand';
 
 import { DigitalWalletType } from '@/constants/digital-wallet';
 
-import { CardHeroRect } from './useCardHeroStore';
+import { type CardHeroRect, useCardHeroStore } from './useCardHeroStore';
+
+import type { SpendMode } from '@/components/Card/NewCardDetails/SpendMode/spendModes';
 
 interface CardPaneState {
   /**
@@ -27,9 +29,11 @@ interface CardPaneState {
   walletGuide: DigitalWalletType | null;
   /** The spend-mode selector can open over Home or the card pane independently. */
   isSpendModeOpen: boolean;
+  spendModePreview?: SpendMode;
   open: (originRect?: CardHeroRect | null) => void;
   openSpendMode: () => void;
   closeSpendMode: () => void;
+  setSpendModePreview: (mode: SpendMode) => void;
   /** Open the pane with the wallet guide already up on `wallet`'s tab. */
   openWalletGuide: (wallet: DigitalWalletType) => void;
   /** Close the guide, leaving the pane itself open. */
@@ -44,7 +48,8 @@ export const useCardPaneStore = create<CardPaneState>(set => ({
   isSpendModeOpen: false,
   open: (originRect = null) => set({ isOpen: true, originRect }),
   openSpendMode: () => set({ isSpendModeOpen: true }),
-  closeSpendMode: () => set({ isSpendModeOpen: false }),
+  closeSpendMode: () => set({ isSpendModeOpen: false, spendModePreview: undefined }),
+  setSpendModePreview: spendModePreview => set({ spendModePreview }),
   openWalletGuide: (wallet: DigitalWalletType) =>
     // No origin rect: the user arrived by link, so there is no card on screen to
     // fly from — or back to when they close the pane.
@@ -53,5 +58,17 @@ export const useCardPaneStore = create<CardPaneState>(set => ({
   // Clear the guide too: it was a one-shot instruction from the link that
   // opened the pane, and re-opening the pane by tapping the card should not
   // resurrect it.
-  close: () => set({ isOpen: false, walletGuide: null, isSpendModeOpen: false }),
+  close: () =>
+    set({ isOpen: false, walletGuide: null, isSpendModeOpen: false, spendModePreview: undefined }),
 }));
+
+/** Leaving for another card surface invalidates the pane's saved position. */
+export const closeCardPaneForNavigation = ({ clearSpendMode = false } = {}) => {
+  const pane = useCardPaneStore.getState();
+  if (!pane.isOpen) {
+    if (clearSpendMode && pane.isSpendModeOpen) pane.closeSpendMode();
+    return;
+  }
+  useCardHeroStore.getState().end();
+  pane.close();
+};

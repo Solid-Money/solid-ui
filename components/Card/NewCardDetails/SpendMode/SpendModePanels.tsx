@@ -1,10 +1,12 @@
-import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { Image } from 'expo-image';
 
 import HelpBadge from '@/components/Card/NewCardDetails/SpendMode/HelpBadge';
+import StockTickerIcon from '@/components/StockTickerIcon';
 import { Text } from '@/components/ui/text';
 import { getAsset } from '@/lib/assets';
+import { isStockAssetIcon, stockOfIcon } from '@/lib/utils/stockAssetIcon';
 
 import type {
   CollateralRowFigures,
@@ -24,60 +26,10 @@ import type { ReactNode } from 'react';
  * same block shows the same number wherever it is placed.
  */
 
-/**
- * Figma 29120:9486, which grows a row per spendable asset held: 23 above the header, the 50pt
- * header, 16 below the last row; the divider (27) and the "Spendable assets" title (34) only when
- * there is a row to title. A row is 48pt, or 56 with a second line. Fixed per row, so the sheet can
- * reserve room for the panel before it renders.
- *
- * With Base's stables and crypto beside Fuse's, a Safe can hold a dozen of these, and a panel
- * that grew a row each pushed the sheet off the screen. The list stops growing at four and a half
- * rows and scrolls inside the panel instead; the half row showing is what says there is more.
- */
-const BALANCE_HEADER_HEIGHT = 23 + 50;
-const BALANCE_ASSETS_TITLE_HEIGHT = 27 + 34;
-const BALANCE_PANEL_BOTTOM = 16;
+/** At standard text sizes, leave part of the next row visible when the list scrolls. */
 const MAX_ASSET_LIST_HEIGHT = 4.5 * 56;
 const assetRowHeight = (row: Pick<SpendableAssetRow, 'subtitle' | 'detail'>) =>
   row.subtitle || row.detail ? 56 : 48;
-const assetListContentHeight = (rows: readonly Pick<SpendableAssetRow, 'subtitle' | 'detail'>[]) =>
-  rows.reduce((sum, row) => sum + assetRowHeight(row), 0);
-const assetListHeight = (rows: readonly Pick<SpendableAssetRow, 'subtitle' | 'detail'>[]) =>
-  Math.min(assetListContentHeight(rows), MAX_ASSET_LIST_HEIGHT);
-export const balancePanelHeight = (
-  rows: readonly Pick<SpendableAssetRow, 'subtitle' | 'detail'>[],
-) =>
-  BALANCE_HEADER_HEIGHT +
-  (rows.length ? BALANCE_ASSETS_TITLE_HEIGHT + assetListHeight(rows) : 0) +
-  BALANCE_PANEL_BOTTOM;
-/** Figma 25961:3504. Fixed, so the sheet can reserve room for any stack of these. */
-export const BORROWED_PANEL_HEIGHT = 126;
-
-/**
- * Figma 30394:14715, which grows a 58pt row per collateral asset: the borrowed block and the
- * divider take 120, the collateral title 18 + 20 + 8 above the rows, and 12 is left below them.
- * Under all of it, a divider and the 52pt "View Credit details" row. Fixed per row count, so the
- * sheet can still reserve room for the panel before it renders. Past three and a half rows the
- * list scrolls, as the balance panel's does.
- */
-const CREDIT_BORROWED_HEIGHT = 119;
-const CREDIT_PANEL_BASE_HEIGHT = CREDIT_BORROWED_HEIGHT + 1 + 18 + 28 + 12;
-const COLLATERAL_ROW_HEIGHT = 58;
-const MAX_COLLATERAL_LIST_HEIGHT = 3.5 * COLLATERAL_ROW_HEIGHT;
-const CREDIT_DETAILS_LINK_HEIGHT = 52;
-const collateralListHeight = (collateralRows: number) =>
-  Math.min(COLLATERAL_ROW_HEIGHT * collateralRows, MAX_COLLATERAL_LIST_HEIGHT);
-export const creditPanelHeight = (collateralRows: number) =>
-  (collateralRows > 0
-    ? CREDIT_PANEL_BASE_HEIGHT + collateralListHeight(collateralRows)
-    : BORROWED_PANEL_HEIGHT) +
-  1 +
-  CREDIT_DETAILS_LINK_HEIGHT;
-/**
- * Figma 26974:14829, at its two-line wrap on the 419pt artboard. Not fixed like the panels:
- * a narrower sheet wraps the message to a third line, so the sheet measures the real one.
- */
-export const SPEND_MODE_NOTICE_HEIGHT = 63;
 
 const NOTICE_BACKGROUND = getAsset('images/spend-mode-credit-notice-bg.png');
 const NOTICE_BADGE = getAsset('images/spend-mode-credit-notice-badge.svg');
@@ -99,7 +51,8 @@ const COLLATERAL_ICON = {
     height: 18,
   },
 } as const;
-const CREDIT_DETAILS_CHEVRON = getAsset('images/spend-mode-credit-details-chevron.svg');
+
+const CREDIT_DETAILS_CHEVRON = require('@/assets/images/credit-safety/next.svg');
 
 /**
  * The crypto Base takes as collateral, drawn with the marks the deposit screen uses. WETH takes
@@ -134,15 +87,42 @@ const BADGE_DOT = getAsset('images/spend-mode-badge-dot.svg');
  */
 const ETH_YIELD_ICON = getAsset('images/portfolio/eth.svg');
 
+/** WBTC, by the mark `getTokenIcon` gives it. */
+const BTC_TOKEN_LOGO = {
+  wbtc: getAsset('images/wbtc.png'),
+} as const;
+
+/**
+ * BTC Yield (soBTC): the mark Earn draws (`YieldIcon`), the Bitcoin glyph in the same tinted circle
+ * as the soUSD and soEUR glyphs, at Earn's proportion (28 in a 40 circle).
+ */
+const BTC_YIELD_GLYPH = {
+  source: getAsset('images/spend-mode-collateral-btc.svg'),
+  width: 22,
+  height: 22,
+} as const;
+
 /** The card mark the "How you earn" sheet gives card credit, drawn at the rows' 32pt. */
 const CARD_CREDIT_LOGO = getAsset('images/referral-v4/card-40.svg');
+
+/** A stock or its Stock Yield share: the company's logo, at the rows' 32pt. */
+const StockLogo = ({ icon }: { icon: string }) => {
+  const stock = stockOfIcon(icon);
+  if (!stock) return null;
+  return (
+    <View accessible={false} style={styles.tokenLogo}>
+      <StockTickerIcon size={32} ticker={stock.ticker} />
+    </View>
+  );
+};
 
 /**
  * A spendable asset's 32pt logo. The stablecoins use their token logos (USDT's is drawn 36.7pt
  * with its ring overhanging, as in Figma); a yield share is the yield icon with the dot badge
  * (Figma "so-token / soUSD / badge dot").
  */
-const AssetLogo = ({ icon }: { icon: SpendableAssetIcon }) => {
+export const AssetLogo = ({ icon }: { icon: SpendableAssetIcon }) => {
+  if (isStockAssetIcon(icon)) return <StockLogo icon={icon} />;
   if (icon === 'cardCredit') {
     return <Image accessible={false} source={CARD_CREDIT_LOGO} style={styles.tokenLogo} />;
   }
@@ -153,6 +133,22 @@ const AssetLogo = ({ icon }: { icon: SpendableAssetIcon }) => {
         source={COLLATERAL_TOKEN_LOGO[icon]}
         style={styles.collateralLogo}
       />
+    );
+  }
+  if (icon === 'wbtc') {
+    return <Image accessible={false} source={BTC_TOKEN_LOGO.wbtc} style={styles.collateralLogo} />;
+  }
+  if (icon === 'sobtc') {
+    return (
+      <View accessible={false} style={styles.tokenLogo}>
+        <View style={styles.yieldIcon}>
+          <Image
+            source={BTC_YIELD_GLYPH.source}
+            style={{ width: BTC_YIELD_GLYPH.width, height: BTC_YIELD_GLYPH.height }}
+          />
+        </View>
+        <Image source={BADGE_DOT} style={styles.badgeDot} />
+      </View>
     );
   }
   if (icon === 'usdc' || icon === 'eurc') {
@@ -194,11 +190,37 @@ const AssetLogo = ({ icon }: { icon: SpendableAssetIcon }) => {
 
 /**
  * A collateral row's mark: the yield glyphs and Bitcoin's in their tinted circle, or a token's own
- * logo for the crypto Figma has not drawn a glyph for.
+ * logo for the crypto Figma has not drawn a glyph for. BTC Yield takes Earn's mark; WBTC the
+ * coin `getTokenIcon` gives it, round at 32 like the other token logos.
  */
-const CollateralLogo = ({ icon }: { icon: CollateralRowFigures['icon'] }) => {
+export const CollateralLogo = ({ icon }: { icon: CollateralRowFigures['icon'] }) => {
+  if (isStockAssetIcon(icon)) return <StockLogo icon={icon} />;
+  if (icon === 'sobtc') {
+    return (
+      <View accessible={false} style={styles.collateralIcon}>
+        <Image
+          source={BTC_YIELD_GLYPH.source}
+          style={{ width: BTC_YIELD_GLYPH.width, height: BTC_YIELD_GLYPH.height }}
+        />
+      </View>
+    );
+  }
+  if (icon === 'wbtc') {
+    return <Image accessible={false} source={BTC_TOKEN_LOGO.wbtc} style={styles.collateralLogo} />;
+  }
   if (icon === 'eth') {
     return <Image accessible={false} source={ETH_YIELD_ICON} style={styles.collateralEthIcon} />;
+  }
+  // The Base stablecoins: their token logos, drawn as the Cash panel draws them.
+  if (icon === 'usdc' || icon === 'eurc') {
+    return <Image accessible={false} source={TOKEN_LOGO[icon]} style={styles.collateralLogo} />;
+  }
+  if (icon === 'usdt') {
+    return (
+      <View accessible={false} style={styles.tokenLogo}>
+        <Image source={TOKEN_LOGO.usdt} style={styles.usdtLogo} />
+      </View>
+    );
   }
   if (icon === 'usd' || icon === 'eur' || icon === 'cbbtc') {
     return (
@@ -215,31 +237,6 @@ const CollateralLogo = ({ icon }: { icon: CollateralRowFigures['icon'] }) => {
   );
 };
 
-/**
- * A panel's rows at a fixed height, scrolling once they outgrow it.
- *
- * Gesture handler's scroll view rather than React Native's, so on native a drag inside the list
- * scrolls the list instead of dragging the bottom sheet it sits in.
- */
-const PanelList = ({
-  height,
-  overflows,
-  children,
-}: {
-  height: number;
-  overflows: boolean;
-  children: ReactNode;
-}) => (
-  <ScrollView
-    style={{ height }}
-    scrollEnabled={overflows}
-    nestedScrollEnabled
-    showsVerticalScrollIndicator={false}
-  >
-    {children}
-  </ScrollView>
-);
-
 interface BalancePanelProps {
   /** "$246.50": every spendable asset, euro ones at their dollar value. */
   balance: string;
@@ -250,8 +247,10 @@ interface BalancePanelProps {
    * nothing behind it, and a button that ignores the tap reads as broken.
    */
   onAddFunds?: () => void;
-  /** The "?" beside "Spendable assets". */
+  /** The help button beside the list in Smart mode. */
   onHelpPress?: () => void;
+  /** Disables the buttons while another mode is selected. */
+  disabled?: boolean;
 }
 
 /**
@@ -265,82 +264,101 @@ export const SpendModeBalancePanel = ({
   rows,
   onAddFunds,
   onHelpPress,
-}: BalancePanelProps) => (
-  <View style={[styles.panel, styles.balancePanel, { height: balancePanelHeight(rows) }]}>
-    <View style={styles.balanceHeader}>
-      <View style={styles.balanceText}>
-        <Text className="text-[16px] font-normal leading-[16px] text-white/70">Your balance</Text>
-        <Text className="text-[24px] font-medium leading-[24px] text-white">{balance}</Text>
+  disabled = false,
+}: BalancePanelProps) => {
+  const { fontScale } = useWindowDimensions();
+  // At larger text sizes, let the sheet scroll through the entire list and down to its action.
+  const scrollWithinPanel =
+    fontScale <= 1 &&
+    rows.reduce((sum, row) => sum + assetRowHeight(row), 0) > MAX_ASSET_LIST_HEIGHT;
+  const assetRows = rows.map(row => (
+    <View key={row.key} style={[styles.assetRow, { minHeight: assetRowHeight(row) }]}>
+      <View style={styles.assetLeft}>
+        <AssetLogo icon={row.icon} />
+        <View style={styles.assetName}>
+          <Text className="text-[16px] font-medium leading-[20px] text-white">{row.name}</Text>
+          {row.subtitle ? (
+            <Text className="text-[14px] font-normal leading-[18px] text-white/50">
+              {row.subtitle}
+            </Text>
+          ) : null}
+        </View>
       </View>
-      {onAddFunds ? (
-        <Pressable
-          accessibilityLabel="Add funds"
-          accessibilityRole="button"
-          className="transition-all active:scale-95 active:opacity-80"
-          onPress={onAddFunds}
-          style={styles.addFunds}
-        >
-          <Text className="text-[16px] font-semibold text-black">Add funds</Text>
-        </Pressable>
+      <View style={styles.assetRight}>
+        <Text className="text-right text-[16px] font-medium leading-[20px] text-white">
+          {row.value}
+        </Text>
+        {row.detail ? (
+          <Text className="text-right text-[14px] font-normal leading-[18px] text-white/50">
+            {row.detail}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  ));
+
+  return (
+    <View style={[styles.panel, styles.balancePanel]}>
+      <View style={styles.balanceHeader}>
+        <View style={styles.balanceText}>
+          <Text className="text-[16px] font-normal leading-[16px] text-white/70">Your balance</Text>
+          <Text className="text-[24px] font-medium leading-[24px] text-white">{balance}</Text>
+        </View>
+        {onAddFunds ? (
+          <Pressable
+            accessibilityLabel="Add funds"
+            accessibilityRole="button"
+            className="transition-all active:scale-95 active:opacity-80"
+            disabled={disabled}
+            onPress={onAddFunds}
+            style={styles.addFunds}
+          >
+            <Text className="text-center text-[16px] font-semibold text-black">Add funds</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {rows.length > 0 ? (
+        <>
+          <View style={styles.balanceDivider}>
+            <View style={styles.balanceDividerLine} />
+          </View>
+          <View style={styles.assetsTitle}>
+            <View style={styles.assetsTitleLabel}>
+              <Text className="shrink text-[18px] font-medium leading-[18px] text-white">
+                Spendable assets
+              </Text>
+              {onHelpPress ? (
+                <Pressable
+                  accessibilityLabel="How spendable assets work"
+                  accessibilityRole="button"
+                  className="active:opacity-80"
+                  disabled={disabled}
+                  hitSlop={12}
+                  onPress={onHelpPress}
+                >
+                  <HelpBadge />
+                </Pressable>
+              ) : (
+                <HelpBadge />
+              )}
+            </View>
+          </View>
+          {scrollWithinPanel ? (
+            <ScrollView
+              style={styles.assetList}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={false}
+            >
+              {assetRows}
+            </ScrollView>
+          ) : (
+            assetRows
+          )}
+        </>
       ) : null}
     </View>
-    {rows.length ? (
-      <>
-        <View style={styles.balanceDivider}>
-          <View style={styles.balanceDividerLine} />
-        </View>
-        <View style={styles.assetsTitle}>
-          <Text className="text-[18px] font-medium leading-[18px] text-white">
-            Spendable assets
-          </Text>
-          {onHelpPress ? (
-            <Pressable
-              accessibilityLabel="How spendable assets work"
-              accessibilityRole="button"
-              className="active:opacity-80"
-              hitSlop={12}
-              onPress={onHelpPress}
-            >
-              <HelpBadge />
-            </Pressable>
-          ) : (
-            <HelpBadge />
-          )}
-        </View>
-        <PanelList
-          height={assetListHeight(rows)}
-          overflows={assetListContentHeight(rows) > MAX_ASSET_LIST_HEIGHT}
-        >
-          {rows.map(row => (
-            <View key={row.key} style={[styles.assetRow, { height: assetRowHeight(row) }]}>
-              <AssetLogo icon={row.icon} />
-              <View style={styles.assetLeft}>
-                <Text className="text-[16px] font-medium leading-[20px] text-white">
-                  {row.name}
-                </Text>
-                {row.subtitle ? (
-                  <Text className="text-[14px] font-normal leading-[18px] text-white/50">
-                    {row.subtitle}
-                  </Text>
-                ) : null}
-              </View>
-              <View style={styles.assetRight}>
-                <Text className="text-right text-[16px] font-medium leading-[20px] text-white">
-                  {row.value}
-                </Text>
-                {row.detail ? (
-                  <Text className="text-right text-[14px] font-normal leading-[18px] text-white/50">
-                    {row.detail}
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-          ))}
-        </PanelList>
-      </>
-    ) : null}
-  </View>
-);
+  );
+};
 
 /**
  * "Borrowed / $0.80 / $246.5 … at 5.57% APY" over the drawn-down track — the
@@ -362,18 +380,23 @@ export const BorrowedSummary = ({
   creditLimit,
   borrowApy,
   borrowedProgress,
-}: BorrowedSummaryFigures) => (
+  trackStyle,
+  status,
+}: BorrowedSummaryFigures & { trackStyle?: ViewStyle; status?: ReactNode }) => (
   <>
-    <Text className="px-5 text-[18px] font-medium leading-[18px] text-white">Borrowed</Text>
+    <View style={styles.borrowedTitle}>
+      <Text className="shrink text-[18px] font-medium leading-[18px] text-white">Borrowed</Text>
+      {status}
+    </View>
     <View style={styles.borrowedRow}>
-      <Text className="text-[16px] font-normal leading-[16px] text-white/70">
+      <Text className="shrink text-[16px] font-normal leading-[16px] text-white/70">
         {borrowed} / {creditLimit}
       </Text>
-      <Text className="text-[16px] font-normal leading-[16px] text-white/70">
+      <Text className="ml-auto shrink text-right text-[16px] font-normal leading-[16px] text-white/70">
         at {borrowApy} APY
       </Text>
     </View>
-    <View style={styles.track}>
+    <View style={[styles.track, trackStyle]}>
       {/* Clamped upstream, so this can only ever be 0–100%. */}
       <View style={[styles.fill, { width: `${borrowedProgress * 100}%` }]} />
     </View>
@@ -382,16 +405,14 @@ export const BorrowedSummary = ({
 
 interface NoticeProps {
   message: string;
-  /** Reports the rendered height, which grows when the message wraps further. */
-  onLayout?: (event: LayoutChangeEvent) => void;
 }
 
 /**
  * "! Currently credit mode works only with your USD yield balance" — a caveat about the
  * highlighted mode, in yellow on a faint yellow wash (Figma 26974:14829).
  */
-export const SpendModeNotice = ({ message, onLayout }: NoticeProps) => (
-  <View onLayout={onLayout} style={styles.notice}>
+export const SpendModeNotice = ({ message }: NoticeProps) => (
+  <View style={styles.notice}>
     <Image
       accessible={false}
       source={NOTICE_BACKGROUND}
@@ -414,152 +435,88 @@ export const SpendModeBorrowedPanel = (figures: BorrowedSummaryFigures) => (
 );
 
 interface CreditPanelProps extends BorrowedSummaryFigures {
-  collateral: CreditModeFigures['collateral'];
   /** The closest any loan is to liquidation, for the chip beside "Borrowed". */
   risk: CreditModeFigures['risk'];
   /** Whether anything is borrowed: with nothing, there is no health to report. */
   hasDebt: boolean;
-  /** The "?" beside "Collateral assets": opens "How collateral works". */
-  onHelpPress?: () => void;
-  /** "View Credit details" at the foot: opens the borrow position. */
+  /** Opens the full Credit page. */
   onViewDetails: () => void;
+  disabled?: boolean;
 }
 
 /**
- * The chip beside "Borrowed" (Figma 30396:14678): green "Healthy", or the borrow-position
- * sheet's own warning in its red once a loan nears liquidation. Left out with nothing borrowed.
+ * The chip beside "Borrowed" (Figma 30396:14678): green "Healthy", amber "Getting close", red
+ * "At risk" for loans with a balance.
  */
 const RISK_CHIP = {
   none: { label: 'Healthy', text: 'text-[#94F27F]', background: 'rgba(148, 242, 127, 0.15)' },
+  // Amber, not red: red is kept for "At risk", where part of the loan can actually be sold.
   caution: {
     label: 'Getting close',
-    text: 'text-[#D96167]',
-    background: 'rgba(217, 97, 103, 0.15)',
+    text: 'text-[#F5B547]',
+    background: 'rgba(245, 181, 71, 0.15)',
   },
   'at-risk': { label: 'At risk', text: 'text-[#D96167]', background: 'rgba(217, 97, 103, 0.15)' },
 } as const;
 
-/**
- * The Credit panel (Figma 30394:14715): the borrowed block with its health chip over the assets
- * that back it, each with its own LTV, on every instance the card borrows on — soUSD on Fuse and,
- * once Base spending is enabled, soUSD, soETH, soEUR and the crypto collateral (cbBTC, WETH, SOL,
- * AAVE, cbZEC) on Base — and "View Credit details" at the foot. A euro asset reads in euros with its dollar
- * value under it, because the line it backs is in dollars.
- */
+/** Figma 31143:15608. The borrowed summary and a link to the full Credit page. */
 export const SpendModeCreditPanel = ({
-  collateral,
   risk,
   hasDebt,
-  onHelpPress,
   onViewDetails,
+  disabled = false,
   ...borrowed
 }: CreditPanelProps) => (
-  <View style={[styles.panel, { height: creditPanelHeight(collateral.length) }]}>
-    {/* Without a row to list — a Safe the lens cannot read yet, or one on v1 — the borrowed
-        block stands alone, as before, rather than a collateral title over nothing. */}
-    <View
-      style={[
-        styles.creditBorrowed,
-        { height: collateral.length ? CREDIT_BORROWED_HEIGHT : BORROWED_PANEL_HEIGHT },
-      ]}
-    >
-      <BorrowedSummary {...borrowed} />
-    </View>
-    {collateral.length ? <View style={styles.divider} /> : null}
-    {collateral.length ? (
-      <View style={styles.collateral}>
-        <View style={styles.collateralTitle}>
-          <View style={styles.collateralTitleLeft}>
-            <Text className="text-[18px] font-medium leading-[18px] text-white">
-              Collateral assets
-            </Text>
-            {onHelpPress ? (
-              <Pressable
-                accessibilityLabel="How collateral works"
-                accessibilityRole="button"
-                className="active:opacity-80"
-                hitSlop={12}
-                onPress={onHelpPress}
-              >
-                <HelpBadge />
-              </Pressable>
-            ) : (
-              <HelpBadge />
-            )}
-          </View>
-          {/* True of the yield shares only: Bitcoin locked as collateral earns nothing. */}
-          {collateral.every(row => row.icon === 'usd' || row.icon === 'eur') ? (
-            <Text className="text-[14px] font-normal leading-[18px] text-[#94F27F]">
-              Keeps earning
-            </Text>
-          ) : null}
-        </View>
-        <PanelList
-          height={collateralListHeight(collateral.length)}
-          overflows={COLLATERAL_ROW_HEIGHT * collateral.length > MAX_COLLATERAL_LIST_HEIGHT}
-        >
-          {collateral.map(row => (
-            <View key={row.key} style={styles.collateralRow}>
-              <CollateralLogo icon={row.icon} />
-              {/* Figma 30396:14672: the label over the token's own LTV, inside the 58pt row. */}
-              <View style={styles.collateralLabel}>
-                <Text className="text-[16px] font-medium leading-[20px] text-white">
-                  {row.label}
-                </Text>
-                {row.ltv ? (
-                  <Text className="text-[14px] font-normal leading-[18px] text-white/50">
-                    {row.ltv}
-                  </Text>
-                ) : null}
-              </View>
-              <View style={styles.collateralValue}>
-                <Text className="text-right text-[16px] font-medium leading-[20px] text-white">
-                  {row.value}
-                </Text>
-                {row.usdEquivalent ? (
-                  <Text className="text-right text-[14px] font-normal leading-[18px] text-white/50">
-                    {row.usdEquivalent}
-                  </Text>
-                ) : null}
-              </View>
+  <Pressable
+    accessibilityLabel={[
+      `Borrowed ${borrowed.borrowed} of ${borrowed.creditLimit} at ${borrowed.borrowApy} APY`,
+      hasDebt ? RISK_CHIP[risk].label : null,
+      'View Credit details',
+    ]
+      .filter(Boolean)
+      .join('. ')}
+    accessibilityRole="button"
+    className="active:opacity-80"
+    disabled={disabled}
+    onPress={onViewDetails}
+    style={styles.panel}
+  >
+    <View style={styles.creditBorrowed}>
+      <BorrowedSummary
+        {...borrowed}
+        trackStyle={styles.creditTrack}
+        status={
+          hasDebt ? (
+            <View style={[styles.riskChip, { backgroundColor: RISK_CHIP[risk].background }]}>
+              <Text className={`text-[14px] font-medium ${RISK_CHIP[risk].text}`}>
+                {RISK_CHIP[risk].label}
+              </Text>
             </View>
-          ))}
-        </PanelList>
-      </View>
-    ) : null}
+          ) : null
+        }
+      />
+    </View>
     <View style={styles.divider} />
-    <Pressable
-      accessibilityLabel="View Credit details"
-      accessibilityRole="button"
-      className="active:opacity-80"
-      onPress={onViewDetails}
-      style={styles.detailsLink}
-    >
-      <Text className="text-[16px] font-medium text-[#94F27F]">View Credit details</Text>
+    <View style={styles.detailsLink}>
+      <Text className="shrink text-center text-[14px] text-white/50">View Credit details</Text>
       <Image accessible={false} source={CREDIT_DETAILS_CHEVRON} style={styles.detailsChevron} />
-    </Pressable>
-    {hasDebt ? (
-      <View style={[styles.riskChip, { backgroundColor: RISK_CHIP[risk].background }]}>
-        <Text className={`text-[14px] font-medium ${RISK_CHIP[risk].text}`}>
-          {RISK_CHIP[risk].label}
-        </Text>
-      </View>
-    ) : null}
-  </View>
+    </View>
+  </Pressable>
 );
 
 const styles = StyleSheet.create({
   panel: { backgroundColor: '#2B2B2B', borderRadius: 20, overflow: 'hidden' },
 
   // Figma 29120:9486: 23 above, 23 / 24 at the sides; rows below a full-bleed divider.
-  balancePanel: { paddingLeft: 23, paddingRight: 24, paddingTop: 23 },
+  balancePanel: { paddingBottom: 16, paddingLeft: 23, paddingRight: 24, paddingTop: 23 },
   balanceHeader: {
     alignItems: 'center',
     flexDirection: 'row',
-    height: 50,
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+    minHeight: 50,
   },
-  balanceText: { flex: 1, gap: 10 },
+  balanceText: { flexGrow: 1, flexShrink: 1, gap: 6 },
   // 27 tall with the line 20 down, running edge to edge past the panel's padding.
   balanceDivider: { height: 27 },
   balanceDividerLine: {
@@ -573,14 +530,23 @@ const styles = StyleSheet.create({
   assetsTitle: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 8,
-    height: 34,
-    paddingBottom: 8,
-    paddingTop: 6,
+    flexWrap: 'wrap',
+    gap: 4,
+    minHeight: 34,
   },
-  assetRow: { alignItems: 'center', flexDirection: 'row', gap: 12 },
-  assetLeft: { flex: 1, gap: 2 },
-  assetRight: { alignItems: 'flex-end', gap: 2 },
+  assetsTitleLabel: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: 8 },
+  assetList: { height: MAX_ASSET_LIST_HEIGHT },
+  assetRow: {
+    alignItems: 'center',
+    columnGap: 12,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingVertical: 4,
+    rowGap: 2,
+  },
+  assetLeft: { alignItems: 'center', flexDirection: 'row', flexGrow: 1, flexShrink: 1, gap: 12 },
+  assetName: { flexShrink: 1, gap: 2 },
+  assetRight: { alignItems: 'flex-end', flexShrink: 1, gap: 2, marginLeft: 'auto' },
   tokenLogo: { height: 32, width: 32 },
   eurcLogo: { borderRadius: 16, height: 32, width: 32 },
   // 36.7pt in a 32pt slot: its ring overhangs by 2.35 on every side (inset -7.35%).
@@ -602,16 +568,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderRadius: 100,
-    height: 35,
+    flexShrink: 1,
     justifyContent: 'center',
+    marginLeft: 'auto',
+    minHeight: 35,
     paddingHorizontal: 13,
+    paddingVertical: 4,
   },
 
-  // 126pt tall: the title at 23, the figures 35 below it, the track 15 below those.
-  borrowedPanel: { height: BORROWED_PANEL_HEIGHT, paddingTop: 23 },
+  borrowedPanel: { minHeight: 126, paddingBottom: 16, paddingTop: 23 },
+  borrowedTitle: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingHorizontal: 20,
+  },
   borrowedRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
     marginTop: 17,
     paddingLeft: 20,
     paddingRight: 25,
@@ -627,43 +603,26 @@ const styles = StyleSheet.create({
   },
   fill: { backgroundColor: '#94F27F', borderRadius: 5, height: 10 },
 
-  // The borrowed block ends with its track at 99; the divider sits 20 under it, at 119 — or,
-  // with no collateral to list, at the bare borrowed panel's 126.
-  creditBorrowed: { paddingTop: 23 },
-  // Figma 30396:14678: 19 down, its right edge on the figures' 365 of 385.
+  creditBorrowed: { minHeight: 119, paddingBottom: 12, paddingTop: 23 },
+  creditTrack: { marginLeft: 18, marginRight: 20 },
   riskChip: {
     borderRadius: 100,
+    flexShrink: 1,
+    marginLeft: 'auto',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    position: 'absolute',
-    right: 20,
-    top: 19,
   },
-  // Figma 30985:15442: the full width, 52 tall, the label and its chevron centred 6 apart.
   detailsLink: {
     alignItems: 'center',
     flexDirection: 'row',
     gap: 6,
-    height: CREDIT_DETAILS_LINK_HEIGHT,
     justifyContent: 'center',
+    minHeight: 48,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
   },
   detailsChevron: { height: 16, width: 16 },
   divider: { backgroundColor: 'rgba(255, 255, 255, 0.08)', height: 1 },
-  collateral: { paddingBottom: 12, paddingLeft: 20, paddingRight: 25, paddingTop: 18 },
-  collateralTitle: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    height: 20,
-    justifyContent: 'space-between',
-    marginBottom: 8,
-  },
-  collateralTitleLeft: { alignItems: 'center', flexDirection: 'row', gap: 8 },
-  collateralRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 12,
-    height: COLLATERAL_ROW_HEIGHT,
-  },
   // 32 × 31.4 in Figma, the glyph centred in it at its own size.
   collateralIcon: {
     alignItems: 'center',
@@ -676,8 +635,6 @@ const styles = StyleSheet.create({
   collateralLogo: { borderRadius: 16, height: 32, width: 32 },
   // soETH: the ETH Yield icon carries its own circle, at the collateral circle's size.
   collateralEthIcon: { height: 31.396, width: 32 },
-  collateralLabel: { flex: 1, gap: 2 },
-  collateralValue: { alignItems: 'flex-end', gap: 4 },
 
   // Figma places the badge at 15, the message at 50.5 and 12 from the top, and leaves 15
   // under it and 17.5 after it — all from the outer edge. Padding here starts inside the
@@ -695,5 +652,5 @@ const styles = StyleSheet.create({
     paddingRight: 16.5,
     paddingTop: 11,
   },
-  noticeBadge: { alignItems: 'center', height: 22, justifyContent: 'center', width: 22 },
+  noticeBadge: { alignItems: 'center', minHeight: 22, justifyContent: 'center', width: 22 },
 });

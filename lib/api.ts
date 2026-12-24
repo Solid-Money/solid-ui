@@ -13,15 +13,25 @@ import {
   BACKEND_PRICE_CHAIN_IDS,
 } from '@/constants/alchemy';
 import { MOCK_REWARDS_USER_DATA, MOCK_TIER_BENEFITS } from '@/constants/rewards';
+import { isStockVaultType } from '@/constants/stockVaults';
+import { authorizeAlchemyAxiosRequest, forgetRefusedAlchemyToken } from '@/lib/alchemyAuth';
 import { Cooldown, createBatchedLoader } from '@/lib/batchedLoader';
 import { getBotProtectionHeaders } from '@/lib/botProtection';
 import { readCashoutLimits } from '@/lib/cashoutLimits';
 import { fetchTokenTransferWithFallback } from '@/lib/data-source';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { parsePointsProgramView } from '@/lib/pointsProgramView';
+import { readQrPayConfig } from '@/lib/qrPay';
 import { TIER_MEMBERSHIP_PAYMENT_MODES } from '@/lib/tierUpgrade';
-import { toTransfiError } from '@/lib/transfiErrors';
+import { toTransfiError, TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
 import { BridgeApiTransfer } from '@/lib/types/bank-transfer';
+import {
+  WalletTopUpAvailability,
+  WalletTopUpQuoteRequest,
+  WalletTopUpQuoteResponse,
+  WalletTopUpRecord,
+} from '@/lib/types/wallet-topup';
 import {
   WirexBankAccountType,
   WirexBankOverviewDto,
@@ -32,6 +42,13 @@ import {
   WirexBankTransferExecuteRequest,
   WirexWalletLinkChallengeDto,
 } from '@/lib/types/wirex-bank';
+import { parseSafeRecovery, parseSafeRecoveryBalances } from '@/lib/utils/safeRecovery';
+import {
+  isWalletTopUpAvailability,
+  isWalletTopUpQuoteResponse,
+  readWalletTopUpResponse,
+  toWalletTopUpRequestError,
+} from '@/lib/walletTopUp';
 import { useUserStore } from '@/store/useUserStore';
 
 import {
@@ -61,6 +78,8 @@ import {
   CardAccessResponse,
   CardBalanceResponseDto,
   CardCollateralAvailableDto,
+  CardCollateralOrder,
+  CardCollateralOrderPreviewResponse,
   CardCreditHistoryResponse,
   CardCreditSummary,
   CardDepositBonusConfig,
@@ -74,6 +93,8 @@ import {
   CardSpendDeploymentConfirmRequest,
   CardSpendDeploymentsResponse,
   CardSpendModeAccessResponse,
+  CardSpendOrder,
+  CardSpendOrderPreviewResponse,
   CardStatusResponse,
   CardTransaction,
   CardTransactionsResponse,
@@ -105,6 +126,7 @@ import {
   GetLifiQuoteParams,
   HistoricalAPYPoint,
   HoldingFundsPointsMultiplierConfig,
+  KnownAddressResponse,
   KycLink,
   KycLinkAgreements,
   KycLinkForExistingCustomer,
@@ -122,6 +144,7 @@ import {
   OnrampAutomationRail,
   OnrampAutomationResponseDto,
   Points,
+  PointsProgramView,
   ProductFeeQuote,
   ProductFeeRates,
   PromotionsBannerResponse,
@@ -131,6 +154,10 @@ import {
   ProvisioningSessionRequest,
   ProvisioningSessionResponse,
   ProvisioningStepInput,
+  QrPayConfig,
+  QrPayDecodeResult,
+  QrPayPayment,
+  QrPayQuote,
   RainConsumerType,
   RainContractResponseDto,
   RainKycSubmitResponse,
@@ -149,11 +176,16 @@ import {
   RhinoDepositAddressResponse,
   RhinoDepositAssetsResponse,
   RhinoDepositsResponse,
+  SafeRecovery,
+  SafeRecoveryBalancesResponse,
+  SafeRecoveryPrepared,
   SavingsSummaryResponse,
   SignedTurnkeyRequest,
   SourceDepositInstructions,
   StatementDownload,
   StatementFormat,
+  StocksAccessResponse,
+  StockVaultsAccessResponse,
   StoreReviewPromptedResponse,
   SubmitPersonaKycResponse,
   SumsubSessionFlow,
@@ -197,6 +229,9 @@ import {
   WhatsNew,
   WirexCardRegistrationConfirmRequest,
   WirexCardRegistrationResponse,
+  WirexQuestionnaireAnswerError,
+  WirexQuestionnaireAnswers,
+  WirexQuestionnaireForUser,
   WirexRevealSessionResponse,
   WirexThreeDsDecisionResponse,
   WirexThreeDsRequestsResponse,
@@ -207,6 +242,7 @@ import {
   YieldBoostSummary,
 } from './types';
 import { generateClientNonceData } from './utils/cardDetailsReveal';
+import { requireOrderArrays, requirePreviewLines } from './utils/orderPreview';
 import { decryptSecret, generateSessionId } from './utils/rainCardSecrets';
 import { revealWirexCardWithSession } from './utils/wirexCardReveal';
 
@@ -325,14 +361,19 @@ axios.interceptors.response.use(response => response, captureAxiosError);
  * returns null on web and no header is attached there.
  *
  * `axios.create()` starts with no interceptors, so this instance sends neither
- * the JWT nor the platform headers. Error reporting is kept so failures against
- * these hosts stay visible in Sentry.
+ * the JWT nor the platform headers; Alchemy requests get the Alchemy JWT (or
+ * the fallback API key) from lib/alchemyAuth.ts instead. Error reporting is
+ * kept so failures against these hosts stay visible in Sentry.
  *
  * Same reasoning as the dedicated instance in `lib/alchemy.ts`.
  */
 export const externalAxios = axios.create();
 
-externalAxios.interceptors.response.use(response => response, captureAxiosError);
+externalAxios.interceptors.request.use(authorizeAlchemyAxiosRequest);
+externalAxios.interceptors.response.use(
+  response => response,
+  error => forgetRefusedAlchemyToken(error).catch(captureAxiosError),
+);
 
 export const refreshToken = async () => {
   const refreshTokenValue = getRefreshToken();
@@ -634,7 +675,8 @@ const fetchBackendPrices = async (body: {
 
 const fetchAlchemyPricesBySymbol = async (symbols: string[]) => {
   // externalAxios (not the global axios): Alchemy 401s when the Solid JWT is
-  // attached, which zeroes out every price on native builds.
+  // attached, which zeroes out every price on native builds. Its own
+  // interceptor attaches the Alchemy JWT instead.
   const response = await externalAxios.get<TokenPriceUsd>(
     `${ALCHEMY_PRICES_URL}/by-symbol?${symbols.map(s => `symbols=${encodeURIComponent(s)}`).join('&')}`,
     { timeout: ALCHEMY_REQUEST_TIMEOUT_MS },
@@ -1529,6 +1571,160 @@ export const getPhysicalCardShippingData = async (): Promise<{
   return response.json();
 };
 
+// --- Wirex KYC questionnaire ---
+
+/**
+ * A refused questionnaire submission: the {@link ApiError} with the server's
+ * per-question errors (`WIREX_QUESTIONNAIRE_INVALID`), so the screen can put
+ * each message under its question.
+ */
+export class WirexQuestionnaireError extends ApiError {
+  readonly answerErrors: WirexQuestionnaireAnswerError[];
+
+  constructor(base: ApiError, answerErrors: WirexQuestionnaireAnswerError[]) {
+    super(base.status, base.message, base.code, base.requestId);
+    this.name = 'WirexQuestionnaireError';
+    this.answerErrors = answerErrors;
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/** Text the screen may render: a string, or absent (nothing is shown). Never an object. */
+const isOptionalText = (value: unknown): boolean =>
+  value === undefined || value === null || typeof value === 'string';
+
+/**
+ * A condition the visibility rules can evaluate, or none. A partial one would
+ * never hold, hiding its section or question without a word.
+ */
+const isCondition = (value: unknown): boolean =>
+  value === undefined ||
+  value === null ||
+  (isRecord(value) &&
+    typeof value.sectionId === 'string' &&
+    typeof value.itemId === 'string' &&
+    (value.operator === 'equals' || value.operator === 'notEquals') &&
+    typeof value.value === 'string');
+
+/**
+ * Every level of the definition the screen reads: sections, their items, and
+ * their options, including the text each one renders.
+ */
+const isQuestionnaireShape = (questionnaire: unknown): boolean =>
+  isRecord(questionnaire) &&
+  typeof questionnaire.id === 'string' &&
+  Array.isArray(questionnaire.sections) &&
+  questionnaire.sections.every(
+    (section: unknown) =>
+      isRecord(section) &&
+      typeof section.id === 'string' &&
+      isOptionalText(section.title) &&
+      isOptionalText(section.description) &&
+      isCondition(section.condition) &&
+      Array.isArray(section.items) &&
+      section.items.every(
+        (item: unknown) =>
+          isRecord(item) &&
+          typeof item.id === 'string' &&
+          typeof item.type === 'string' &&
+          typeof item.required === 'boolean' &&
+          isCondition(item.condition) &&
+          isOptionalText(item.title) &&
+          isOptionalText(item.description) &&
+          isOptionalText(item.placeholder) &&
+          Array.isArray(item.options) &&
+          item.options.every(
+            (option: unknown) =>
+              isRecord(option) && typeof option.value === 'string' && isOptionalText(option.title),
+          ),
+      ),
+  );
+
+const QUESTIONNAIRE_STATES: unknown[] = ['required', 'processing', 'submitted'];
+
+/** The whole response the screen renders: the questionnaire and the copy and limits around it. */
+const isQuestionnaireResponse = (result: unknown): result is WirexQuestionnaireForUser =>
+  isRecord(result) &&
+  isQuestionnaireShape(result.questionnaire) &&
+  QUESTIONNAIRE_STATES.includes(result.state) &&
+  (result.deadline === null || typeof result.deadline === 'string') &&
+  typeof result.title === 'string' &&
+  typeof result.body === 'string' &&
+  typeof result.dismissible === 'boolean' &&
+  typeof result.textMaxLength === 'number' &&
+  Number.isFinite(result.textMaxLength) &&
+  result.textMaxLength > 0;
+
+/** The questionnaire for this user, or null when they are not asked (404). */
+export const getWirexQuestionnaire = async (): Promise<WirexQuestionnaireForUser | null> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/cards/wirex-questionnaire`,
+    {
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+    },
+  );
+
+  if (response.status === 404) return null;
+
+  if (!response.ok) throw await toApiError(response, 'Could not load the questions.');
+
+  const result: unknown = await response.json();
+  // Network data is untrusted: a malformed response fails the query, not the render.
+  if (!isQuestionnaireResponse(result)) {
+    throw new Error('Could not load the questions.');
+  }
+  return result;
+};
+
+/** Send the answers. `submitted`: Wirex has them; `processing`: they are on their way. */
+export const submitWirexQuestionnaire = async (body: {
+  questionnaireId: string;
+  answers: WirexQuestionnaireAnswers;
+}): Promise<{ state: 'submitted' | 'processing' }> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/cards/wirex-questionnaire`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        'Content-Type': 'application/json',
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      body: JSON.stringify(body),
+    },
+  );
+
+  if (!response.ok) {
+    const details = await response
+      .clone()
+      .json()
+      .catch(() => null);
+    const base = await toApiError(response, 'Could not send your answers.');
+    const answerErrors: WirexQuestionnaireAnswerError[] = Array.isArray(details?.errors)
+      ? details.errors.filter(
+          (entry: Partial<WirexQuestionnaireAnswerError> | null) =>
+            typeof entry?.sectionId === 'string' &&
+            typeof entry.itemId === 'string' &&
+            typeof entry.message === 'string',
+        )
+      : [];
+    throw new WirexQuestionnaireError(base, answerErrors);
+  }
+
+  return response.json();
+};
+
 export const getCardStatus = async (): Promise<CardStatusResponse | null> => {
   const jwt = getJWTToken();
 
@@ -1897,6 +2093,74 @@ export const getWirexBankTransfers = async (limit?: number): Promise<WirexBankTr
 };
 
 // -----------------------------------------------------------------------------
+// Wallet top-up — Apple Pay / Google Pay through Wirex's hosted checkout
+// -----------------------------------------------------------------------------
+
+const WALLET_TOPUP_BASE = `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wallet-topup`;
+
+const walletTopUpHeaders = (withBody = false) => {
+  const jwt = getJWTToken();
+  return {
+    ...(withBody ? { 'Content-Type': 'application/json' } : {}),
+    ...getPlatformHeaders(),
+    ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+  };
+};
+
+/**
+ * Whether this user is offered the top-up, and what the checkout needs to load.
+ *
+ * Always 200: an unavailable user comes back as `available: false` with the
+ * reason. The cohort and kill-switch checks answer without a Wirex call.
+ */
+export const getWalletTopUpAvailability = async (): Promise<WalletTopUpAvailability> => {
+  const response = await fetch(`${WALLET_TOPUP_BASE}/availability`, {
+    credentials: 'include',
+    headers: walletTopUpHeaders(),
+  });
+
+  if (!response.ok) throw response;
+
+  // An incomplete "yes" fails like a request would, so the row stays hidden.
+  return readWalletTopUpResponse(response, isWalletTopUpAvailability);
+};
+
+/**
+ * Price a top-up and mint the checkout token Wirex's checkout executes it with.
+ *
+ * Throws a `WalletTopUpRequestError` carrying the backend's `{ message, code }`:
+ * the amount step shows a 400's and a 429's message (they name the limit), and
+ * a Response body can only be read once.
+ */
+export const createWalletTopUpQuote = async (
+  body: WalletTopUpQuoteRequest,
+): Promise<WalletTopUpQuoteResponse> => {
+  const response = await fetch(`${WALLET_TOPUP_BASE}/quote`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: walletTopUpHeaders(true),
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) throw await toWalletTopUpRequestError(response);
+
+  // An incomplete quote fails here, under the amount, rather than in the review step.
+  return readWalletTopUpResponse(response, isWalletTopUpQuoteResponse);
+};
+
+/** One of the user's top-ups, refreshed from Wirex while it is still moving. */
+export const getWalletTopUp = async (estimationId: string): Promise<WalletTopUpRecord> => {
+  const response = await fetch(`${WALLET_TOPUP_BASE}/${encodeURIComponent(estimationId)}`, {
+    credentials: 'include',
+    headers: walletTopUpHeaders(),
+  });
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
+// -----------------------------------------------------------------------------
 // TransFi buy-crypto onramp
 // -----------------------------------------------------------------------------
 
@@ -2163,6 +2427,122 @@ export const getTransfiCashoutOrder = async (
   return response.json();
 };
 
+// -----------------------------------------------------------------------------
+// Scan to Pay (TransFi QR payouts). Same error contract as cash-out:
+// `{ code, message, action }`, read into a TransfiError.
+// -----------------------------------------------------------------------------
+
+const QR_PAY_BASE = () => `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/transfi/qr-pay`;
+
+/**
+ * Currencies open, the chains the USDC can come from, and how long a quote
+ * lasts. A body without those is refused like a failed request.
+ */
+export const getQrPayConfig = async (): Promise<QrPayConfig> => {
+  const response = await fetch(`${QR_PAY_BASE()}/config`, {
+    credentials: 'include',
+    headers: transfiHeaders(),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  const config = readQrPayConfig(await response.json().catch(() => undefined));
+  if (!config) {
+    throw new TransfiError(
+      TRANSFI_ERROR_CODE.UNKNOWN,
+      'retry',
+      'Scan to Pay isn’t available right now. Try again in a moment.',
+      0,
+    );
+  }
+  return config;
+};
+
+/**
+ * Read a scanned code: its rail, merchant, and amount if it fixes one. A POST,
+ * so the raw code never lands in a URL. `currency` is only a hint for a code
+ * that isn't EMVCo (TransFi's `sandbox_qr_…` codes).
+ */
+export const decodeQrPayCode = async (
+  qrCode: string,
+  currency?: string,
+): Promise<QrPayDecodeResult> => {
+  const response = await fetch(`${QR_PAY_BASE()}/decode`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+    body: JSON.stringify(currency ? { qrCode, currency } : { qrCode }),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Price a decoded code. `localAmount` is required for a static code only. */
+export const getQrPayQuote = async (
+  decodeId: string,
+  localAmount?: string,
+  signal?: AbortSignal,
+): Promise<QrPayQuote> => {
+  const response = await fetch(`${QR_PAY_BASE()}/quote`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+    body: JSON.stringify(localAmount ? { decodeId, localAmount } : { decodeId }),
+    signal,
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/**
+ * Open a payment from a live quote; resolves with where to send exactly how
+ * much USDC. The same `idempotencyKey` returns the same payment, so a retried
+ * press never opens a second one.
+ */
+export const createQrPayment = async (
+  body: { quoteId: string; chainId: number; tokenSymbol: string },
+  idempotencyKey: string,
+): Promise<QrPayPayment> => {
+  const response = await fetch(`${QR_PAY_BASE()}/payments`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+      ...transfiHeaders(),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Report the on-chain hash of the USDC transfer that funds a payment. */
+export const submitQrPayFunding = async (
+  paymentId: string,
+  txHash: string,
+): Promise<QrPayPayment> => {
+  const response = await fetch(
+    `${QR_PAY_BASE()}/payments/${encodeURIComponent(paymentId)}/funding`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+      body: JSON.stringify({ txHash }),
+    },
+  );
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Poll a payment. */
+export const getQrPayment = async (paymentId: string): Promise<QrPayPayment> => {
+  const response = await fetch(`${QR_PAY_BASE()}/payments/${encodeURIComponent(paymentId)}`, {
+    credentials: 'include',
+    headers: transfiHeaders(),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
 /** Rain MPP: wallet eligibility, or null when there is no card to provision. */
 export const getWalletEligibility = async (): Promise<WalletEligibilityResponse | null> => {
   const jwt = getJWTToken();
@@ -2395,24 +2775,6 @@ export const logRegionInterest = async (payload: RegionInterestPayload): Promise
   }
 };
 
-export const getSubOrgIdByUsername = async (username: string) => {
-  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/sub-org-id`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getPlatformHeaders(),
-      ...(await getBotProtectionHeaders()),
-    },
-    credentials: 'include',
-    body: JSON.stringify({
-      filterType: 'USERNAME',
-      filterValue: username,
-    }),
-  });
-  if (!response.ok) throw response;
-  return response.json();
-};
-
 export const fetchPoints = async (): Promise<Points> => {
   const jwt = getJWTToken();
 
@@ -2431,6 +2793,34 @@ export const fetchPoints = async (): Promise<Points> => {
 
   if (!response.ok) throw response;
   return response.json();
+};
+
+/**
+ * How points are earned for the signed-in user: the season (if any), its rates,
+ * the Season 1 rates that apply until it starts, and the user's own multiplier,
+ * bonuses and season points. A backend without points seasons answers 404, so
+ * callers treat any failure as "no season info", never as a blocker.
+ */
+export const fetchPointsProgram = async (): Promise<PointsProgramView> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_REWARDS_API_BASE_URL}/rewards/v1/points/program`,
+    {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+  // Checked before use: a malformed reply fails the query, and callers fall
+  // back to the Season 1 copy instead of throwing while they render.
+  return parsePointsProgramView(await response.json());
 };
 
 export const fetchReferralSummary = async (): Promise<ReferralSummary> => {
@@ -2915,6 +3305,26 @@ export const fetchFeePromotions = async (): Promise<UserFeePromotionsResponse> =
       credentials: 'include',
     },
   );
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+/**
+ * The user's own KOL invite perk — the membership discount they can still
+ * take and their free SEPA months — as `{ perk }`, `perk` null when they hold
+ * none. Untrusted: read it through `readUserKolPerk`.
+ */
+export const fetchKolPerk = async (): Promise<unknown> => {
+  const jwt = getJWTToken();
+  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/kol-perks/me`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getPlatformHeaders(),
+      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+    },
+    credentials: 'include',
+  });
   if (!response.ok) throw response;
   return response.json();
 };
@@ -4679,6 +5089,189 @@ export const setCardMainCurrency = async (
 };
 
 /**
+ * The Wirex card's saved spend order: one database read on the backend, no chain call, so it is
+ * cheap enough to back every Spendable figure.
+ */
+export const getCardSpendOrder = async (): Promise<CardSpendOrder> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/spend-order`, {
+    headers: {
+      ...getPlatformHeaders(),
+      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+    },
+    credentials: 'include',
+  });
+
+  if (!response.ok) throw response;
+
+  return requireOrderArrays<CardSpendOrder>(
+    await response.json(),
+    ['spendOrder', 'spendExcluded'],
+    'spend order',
+  );
+};
+
+/**
+ * Saves the order the card spends balances in and the ones it never uses. No transaction: it
+ * takes effect on the next payment. The default order with nothing excluded clears it.
+ */
+export const setCardSpendOrder = async (body: {
+  order: string[];
+  excluded: string[];
+}): Promise<CardSpendOrder> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/spend-order`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getPlatformHeaders(),
+      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+    },
+    credentials: 'include',
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) throw response;
+
+  return requireOrderArrays<CardSpendOrder>(
+    await response.json(),
+    ['spendOrder', 'spendExcluded'],
+    'spend order',
+  );
+};
+
+/**
+ * How a purchase would be paid under a (possibly unsaved) spend order, from the backend's own
+ * selection. `amount` is in `currency` for USD and EUR, and in dollars for any other currency.
+ */
+export const getCardSpendOrderPreview = async (params: {
+  amount: number;
+  currency: string;
+  order?: string[];
+  excluded?: string[];
+}): Promise<CardSpendOrderPreviewResponse> => {
+  const jwt = getJWTToken();
+  const query = new URLSearchParams({
+    amount: String(params.amount),
+    currency: params.currency,
+  });
+  if (params.order) query.set('order', params.order.join(','));
+  if (params.excluded) query.set('excluded', params.excluded.join(','));
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/spend-order/preview?${query.toString()}`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return requirePreviewLines<CardSpendOrderPreviewResponse>(await response.json(), 'spend order');
+};
+
+/**
+ * The order the Wirex card locks collateral in when it borrows: one database read on the backend,
+ * no chain call. The full list always comes back, the default when none was saved.
+ */
+export const getCardCollateralOrder = async (): Promise<CardCollateralOrder> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/collateral-order`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return requireOrderArrays<CardCollateralOrder>(
+    await response.json(),
+    ['collateralOrder', 'defaultCollateralOrder'],
+    'collateral order',
+  );
+};
+
+/**
+ * Saves the order the card locks collateral in. Reorder only: every key stays in it. No
+ * transaction: it governs the next purchase's new locks, and collateral already locked stays
+ * locked. Saving the default order clears it.
+ */
+export const setCardCollateralOrder = async (body: {
+  order: string[];
+}): Promise<CardCollateralOrder> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/collateral-order`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+      body: JSON.stringify(body),
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return requireOrderArrays<CardCollateralOrder>(
+    await response.json(),
+    ['collateralOrder', 'defaultCollateralOrder'],
+    'collateral order',
+  );
+};
+
+/**
+ * What a purchase would newly lock under a (possibly unsaved) collateral order, simulated by the
+ * backend. `amount` is in `currency` for USD and EUR, and in dollars for any other currency.
+ */
+export const getCardCollateralOrderPreview = async (params: {
+  amount: number;
+  currency: string;
+  order?: string[];
+}): Promise<CardCollateralOrderPreviewResponse> => {
+  const jwt = getJWTToken();
+  const query = new URLSearchParams({
+    amount: String(params.amount),
+    currency: params.currency,
+  });
+  if (params.order) query.set('order', params.order.join(','));
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/collateral-order/preview?${query.toString()}`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return requirePreviewLines<CardCollateralOrderPreviewResponse>(
+    await response.json(),
+    'collateral order',
+  );
+};
+
+/**
  * Every spend-module deployment and whether this user has already enabled each one.
  *
  * Its own request rather than a field on the registration read, for the same reason the
@@ -4772,6 +5365,46 @@ export const getDepositTokensAccess = async (): Promise<DepositTokensAccessRespo
 
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/deposit/tokens/access`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
+/** Whether Turn on Stocks may be offered to this user — see useStocksAccess. */
+export const getStocksAccess = async (): Promise<StocksAccessResponse> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/wirex/stocks/access`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
+/** Whether the stock vaults may be offered to this user — see useStockVaultsAccess. */
+export const getStockVaultsAccess = async (): Promise<StockVaultsAccessResponse> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/savings/stocks/access`,
     {
       headers: {
         ...getPlatformHeaders(),
@@ -4907,8 +5540,12 @@ export const fetchAPYs = async (): Promise<APYsByAsset> => {
   return response.data;
 };
 
+/**
+ * The active What's New popup, in any format. v2 because this code can draw a
+ * single image or video: v1 hides those from older app code, which can't.
+ */
 export const fetchLatestWhatsNew = async (): Promise<WhatsNew | null> => {
-  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/whats-new/latest`, {
+  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v2/whats-new/latest`, {
     credentials: 'include',
     headers: {
       ...getPlatformHeaders(),
@@ -5114,6 +5751,88 @@ export const deleteDirectDepositSession = async (
   return response.json();
 };
 
+// Safe recovery: funds in the user's Safe on networks the app does not run on
+
+/** How long `execute` may take: deploying the Safe, sending, and the receipt. */
+const SAFE_RECOVERY_EXECUTE_TIMEOUT_MS = 150_000;
+
+/** Reads: the balances read the chain, so they get more than a plain lookup. */
+const SAFE_RECOVERY_READ_TIMEOUT_MS = 20_000;
+
+/**
+ * Reads a recovery response inside the request's deadline: the status check and the body both,
+ * so a body that stalls after the headers still times out. A non-OK response is thrown as is.
+ */
+const readSafeRecovery =
+  <T>(parse: (body: unknown) => T) =>
+  async (response: Response): Promise<T> => {
+    if (!response.ok) throw response;
+    return parse(await response.json());
+  };
+
+const safeRecoveryHeaders = (): Record<string, string> => {
+  const jwt = getJWTToken();
+  return {
+    'Content-Type': 'application/json',
+    ...getPlatformHeaders(),
+    ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+  };
+};
+
+/** Tokens in the user's Safe on networks the app does not run on (Plasma). */
+export const getSafeRecoveryBalances = (): Promise<SafeRecoveryBalancesResponse> =>
+  fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/safe-recovery/balances`,
+    { headers: safeRecoveryHeaders(), credentials: 'include' },
+    SAFE_RECOVERY_READ_TIMEOUT_MS,
+    readSafeRecovery(parseSafeRecoveryBalances),
+  );
+
+/**
+ * The Safe transaction that moves the whole balance of one token back into
+ * Solid. The backend picks the destination and amount; the caller checks them
+ * before asking the user to sign.
+ */
+export const prepareSafeRecovery = async (request: {
+  chainId: number;
+  tokenAddress: string;
+}): Promise<SafeRecoveryPrepared> =>
+  fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/safe-recovery/prepare`,
+    {
+      method: 'POST',
+      headers: safeRecoveryHeaders(),
+      credentials: 'include',
+      body: JSON.stringify(request),
+    },
+    DIRECT_DEPOSIT_SESSION_TIMEOUT_MS,
+    // Checked field by field before signing, by `verifiedSafeRecoveryHash`.
+    readSafeRecovery(body => body as SafeRecoveryPrepared),
+  );
+
+/** Hand over the user's signature; the backend relays the Safe transaction. */
+export const executeSafeRecovery = (id: string, signature: string): Promise<SafeRecovery> =>
+  fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/safe-recovery/${encodeURIComponent(id)}/execute`,
+    {
+      method: 'POST',
+      headers: safeRecoveryHeaders(),
+      credentials: 'include',
+      body: JSON.stringify({ signature }),
+    },
+    SAFE_RECOVERY_EXECUTE_TIMEOUT_MS,
+    readSafeRecovery(parseSafeRecovery),
+  );
+
+/** One recovery, its status read fresh from the chain when still on its way. */
+export const getSafeRecovery = (id: string): Promise<SafeRecovery> =>
+  fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/safe-recovery/${encodeURIComponent(id)}`,
+    { headers: safeRecoveryHeaders(), credentials: 'include' },
+    SAFE_RECOVERY_READ_TIMEOUT_MS,
+    readSafeRecovery(parseSafeRecovery),
+  );
+
 // rhino.fi Smart Deposit Address API
 
 /**
@@ -5202,6 +5921,9 @@ export const fetchHistoricalAPY = async (
   days: string = '30',
   vault?: VaultType,
 ): Promise<HistoricalAPYPoint[]> => {
+  // No stock vault has a rate history to chart yet: an empty chart, rather than the
+  // USD vault's history under its name.
+  if (isStockVaultType(vault)) return [];
   const params = new URLSearchParams({ days });
   // Every vault but the USD default names itself. soEURC used to fall to the
   // default and would have charted the USD vault's history as its own; the
@@ -5326,11 +6048,19 @@ export const verifyRecoveryOtp = async (
   return data;
 };
 
+/**
+ * The swap list is part of every wallet balance read (it decides which tokens show), and the
+ * global axios has no timeout: a hung request held the whole read, and the home balances behind
+ * it, until the OS gave up. Without the list the read degrades as it already does on a failure.
+ */
+const TOKEN_LIST_TIMEOUT_MS = 10_000;
+
 export const fetchTokenList = async (params: SwapTokenRequest) => {
   const response = await axios.get<SwapTokenResponse[]>(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/swap-tokens`,
     {
       params,
+      timeout: TOKEN_LIST_TIMEOUT_MS,
     },
   );
   return response.data;
@@ -5440,6 +6170,27 @@ export const revokeAgentApiKey = async (id: string): Promise<void> => {
 export const fetchAddressBook = async (): Promise<AddressBookResponse[]> => {
   const jwt = getJWTToken();
   const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/address-book`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getPlatformHeaders(),
+      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+    },
+    credentials: 'include',
+  });
+
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+/**
+ * Addresses the feed can name without a saved contact: the user's own wallets ("your wallet") and
+ * Solid's (cashback and referral payouts, the deposit account). Lower priority than the user's own
+ * contacts, which they named themselves.
+ */
+export const fetchKnownAddresses = async (): Promise<KnownAddressResponse[]> => {
+  const jwt = getJWTToken();
+  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/address-book/known`, {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',
@@ -5633,7 +6384,16 @@ export const ensureWebhookSubscription = async (): Promise<EnsureWebhookResponse
 
 // Push Notification Token Management
 
-export const registerPushToken = async (token: string, platform: string) => {
+/**
+ * Register this device's push token. `timezone` (the device's IANA zone) lets
+ * marketing nudges wait out the user's quiet hours; `appVersion` lets the
+ * backend tell which builds a token belongs to. Older backends ignore both.
+ */
+export const registerPushToken = async (
+  token: string,
+  platform: string,
+  device: { timezone?: string; appVersion?: string } = {},
+) => {
   const jwt = getJWTToken();
   const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/users/push-token`, {
     method: 'POST',
@@ -5643,7 +6403,7 @@ export const registerPushToken = async (token: string, platform: string) => {
       ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
     },
     credentials: 'include',
-    body: JSON.stringify({ token, platform }),
+    body: JSON.stringify({ token, platform, ...device }),
   });
   if (!response.ok) throw response;
   return response.json();
@@ -5792,4 +6552,81 @@ export const fetchSavingsSummary = async (
   if (!response.ok) throw response;
 
   return response.json();
+};
+
+/** A stock token's market data from the backend's shared CoinGecko cache. */
+export type StockMarket = {
+  priceUsd: number;
+  /** Over the last 24 hours: the tokens trade around the clock. */
+  change24hUsd: number | null;
+  change24hPercent: number | null;
+  /** The token's own 24-hour trading volume. */
+  volume24hUsd: number | null;
+  high24hUsd: number | null;
+  low24hUsd: number | null;
+};
+
+/** The ranges the stock chart takes. */
+export type StockChartRange = '1D' | '1W' | '1M' | '3M' | '1Y' | 'ALL';
+
+/** `[timestamp ms, USD price]`, oldest first. */
+export type StockPricePoint = [number, number];
+
+const STOCK_MARKET_TIMEOUT_MS = 8_000;
+
+const fetchStockRoute = async <T>(route: string): Promise<T> => {
+  const jwt = getJWTToken();
+  const response = await fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/prices/stocks${route}`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+    STOCK_MARKET_TIMEOUT_MS,
+  );
+  if (!response.ok) throw new Error(`Stock market data responded ${response.status}`);
+  return (await response.json()) as T;
+};
+
+const finiteOrNull = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+/**
+ * Every stock token's market data (price, the last 24 hours' change and volume), by
+ * ticker. A stock with no data is left out.
+ */
+export const fetchStockMarkets = async (): Promise<Record<string, StockMarket>> => {
+  const data = await fetchStockRoute<{ stocks?: Record<string, Partial<StockMarket>> }>('');
+  const markets: Record<string, StockMarket> = {};
+  for (const [ticker, row] of Object.entries(data?.stocks ?? {})) {
+    const price = finiteOrNull(row?.priceUsd);
+    if (price === null || price <= 0) continue;
+    markets[ticker] = {
+      priceUsd: price,
+      change24hUsd: finiteOrNull(row.change24hUsd),
+      change24hPercent: finiteOrNull(row.change24hPercent),
+      volume24hUsd: finiteOrNull(row.volume24hUsd),
+      high24hUsd: finiteOrNull(row.high24hUsd),
+      low24hUsd: finiteOrNull(row.low24hUsd),
+    };
+  }
+  return markets;
+};
+
+/** A stock token's USD price over `range`, oldest first; malformed points dropped. */
+export const fetchStockChart = async (
+  ticker: string,
+  range: StockChartRange,
+): Promise<StockPricePoint[]> => {
+  const data = await fetchStockRoute<{ points?: unknown }>(
+    `/${encodeURIComponent(ticker)}/chart?range=${range}`,
+  );
+  if (!Array.isArray(data?.points)) return [];
+  return data.points.filter(
+    (point): point is StockPricePoint =>
+      Array.isArray(point) && finiteOrNull(point[0]) !== null && (finiteOrNull(point[1]) ?? 0) > 0,
+  );
 };

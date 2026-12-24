@@ -1,21 +1,29 @@
 import { ActivityIndicator, View } from 'react-native';
 
+import {
+  legacyRatesFromConfig,
+  pointsLabel,
+  topSavingsRate,
+} from '@/components/Rewards/NewRewards/pointsProgram';
 import { Text } from '@/components/ui/text';
 import { useDimension } from '@/hooks/useDimension';
-import { useRewardsConfig } from '@/hooks/useRewards';
+import { usePointsProgram, useRewardsConfig } from '@/hooks/useRewards';
+import { holdingVaultsTooltip } from '@/lib/rewardsPoints';
+import { type PointsProgramView } from '@/lib/types';
+import { formatNumber } from '@/lib/utils';
 
 import RewardBenefit from './RewardBenefit';
-
-// Amount deposited counts toward Save points across every supported vault.
-const SAVE_DEPOSIT_TOOLTIP = 'Amount deposited is calculated across the USDC, FUSE and ETH vaults';
 
 // Card balance points accrue on the balance sitting on the card, separately
 // from (and on top of) the points earned when that balance is spent.
 const CARD_BALANCE_TOOLTIP =
   'Points accrue every hour on the balance available on your card, on top of the points you earn when you spend it';
 
-// Default when the backend has not sent a rate yet: 1 point per $1 per hour.
-const DEFAULT_CARD_BALANCE_POINTS_PER_HOUR = 1;
+// In a points season balances earn once a day, on the day's lowest balance.
+const SEASON_SAVE_TOOLTIP =
+  'Each vault has its own rate. Points count your lowest balance of the day';
+const SEASON_CARD_BALANCE_TOOLTIP =
+  'Points accrue every day on your lowest card balance, on top of the points you earn when you spend it';
 
 interface EarningMethod {
   icon: string;
@@ -25,20 +33,85 @@ interface EarningMethod {
   tooltipAnalyticsContext?: string;
 }
 
+/** A live points season's rates, per $1 of activity and per $1 held per day. */
+const seasonEarningMethods = ({ rates, referral }: PointsProgramView): EarningMethod[] => {
+  const savingsRate = topSavingsRate(rates.balances);
+  const cardBalanceRate = rates.balances.idleCardBalance;
+  return [
+    ...(savingsRate > 0
+      ? [
+          {
+            icon: 'images/save-yellow.png',
+            title: 'Save',
+            description: `Up to ${pointsLabel(savingsRate)} a day for every $1 saved`,
+            tooltip: SEASON_SAVE_TOOLTIP,
+            tooltipAnalyticsContext: 'rewards_save_deposit_vaults',
+          },
+        ]
+      : []),
+    ...(rates.cardSpendPerUsd > 0
+      ? [
+          {
+            icon: 'images/spend-yellow.png',
+            title: 'Spend',
+            description: `${pointsLabel(rates.cardSpendPerUsd)} per $1 spent`,
+          },
+        ]
+      : []),
+    ...(cardBalanceRate > 0
+      ? [
+          {
+            icon: 'images/dollar-yellow.png',
+            title: 'Card balance',
+            description: `${pointsLabel(cardBalanceRate)} a day for every $1 on your card`,
+            tooltip: SEASON_CARD_BALANCE_TOOLTIP,
+            tooltipAnalyticsContext: 'rewards_card_balance_holding',
+          },
+        ]
+      : []),
+    ...(referral.recurringEnabled && referral.recurringShare > 0
+      ? [
+          {
+            icon: 'images/invite-yellow.png',
+            title: 'Invite friends',
+            description: `Earn ${formatNumber(referral.recurringShare * 100, 2, 0)}% of their points`,
+          },
+        ]
+      : []),
+    ...(rates.swapPerUsd > 0
+      ? [
+          {
+            icon: 'images/swap-yellow.png',
+            title: 'Swap',
+            description: `${pointsLabel(rates.swapPerUsd)} per $1 swapped`,
+          },
+        ]
+      : []),
+  ];
+};
+
 const EarnPointsSection = () => {
   const { data: config, isLoading } = useRewardsConfig();
+  const { data: program, isLoading: isProgramLoading } = usePointsProgram();
   const { isScreenMedium } = useDimension();
 
   // Format earning methods based on config
   const getEarningMethods = (): EarningMethod[] => {
-    if (!config) {
-      // Fallback values while loading
+    if (program?.live) return seasonEarningMethods(program);
+
+    // Season 1 rates: the points program's when the backend has it, the
+    // rewards config's otherwise (the same values, a switched-off source as
+    // 0). A source that earns nothing is left out rather than shown as 0.
+    const legacy = program?.legacy ?? legacyRatesFromConfig(config);
+
+    if (!legacy) {
+      // Neither source has answered (or an older backend): generic rows.
       return [
         {
           icon: 'images/save-yellow.png',
           title: 'Save',
           description: 'Earn points for deposits',
-          tooltip: SAVE_DEPOSIT_TOOLTIP,
+          tooltip: holdingVaultsTooltip(),
           tooltipAnalyticsContext: 'rewards_save_deposit_vaults',
         },
         {
@@ -62,52 +135,68 @@ const EarnPointsSection = () => {
       ];
     }
 
-    const { points, referral } = config;
+    const holdingRate = legacy.holdingPerUsdPerHour;
+    const spendRate = legacy.cardSpendPerUsd;
+    const cardBalanceRate = legacy.cardBalancePerUsdPerHour;
+    const swapRate = legacy.swapPerUsd;
 
-    // Format holding funds description
-    const holdingDesc = `${points.holdingFundsMultiplier} point/hour for every $1 deposited`;
-
-    // Format card spend description (points per dollar for every $1 spent)
-    const spendPoints = points.cardSpendPointsPerDollar;
-    const spendDesc = `${spendPoints.toLocaleString()} points per $1 spent`;
-
-    // Format card balance description, quoted per hour to match Save above.
-    const cardBalancePoints =
-      points.cardBalancePointsPerDollarPerHour ?? DEFAULT_CARD_BALANCE_POINTS_PER_HOUR;
-    const cardBalanceDesc = `${cardBalancePoints.toLocaleString()} point/hour for every $1 on your card`;
-
-    // Format referral description
-    const referralPercent = referral.recurringPercentage * 100;
-    const referralDesc = `Earn ${referralPercent}% of their daily points`;
-
-    // Format swap description (points per dollar for typical swap)
-    const swapPoints = points.swapPointsPerDollar;
-    const swapDesc = `${swapPoints.toLocaleString()} points per $1 swapped`;
+    // The referral share and the counted vaults come from the rewards
+    // config; without it, the points program's referral settings stand in.
+    const referralShare = config
+      ? config.referral.recurringPercentage
+      : program?.referral.recurringEnabled
+        ? program.referral.recurringShare
+        : 0;
+    const showReferral = Boolean(config) || referralShare > 0;
+    const referralDesc = `Earn ${formatNumber(referralShare * 100, 2, 0)}% of their daily points`;
 
     return [
-      {
-        icon: 'images/save-yellow.png',
-        title: 'Save',
-        description: holdingDesc,
-        tooltip: SAVE_DEPOSIT_TOOLTIP,
-        tooltipAnalyticsContext: 'rewards_save_deposit_vaults',
-      },
-      { icon: 'images/spend-yellow.png', title: 'Spend', description: spendDesc },
-      // Only advertise card balance points while the backend is accruing them;
-      // the rate is behind a config switch for a staged rollout.
-      ...(points.cardBalanceEnabled === false
-        ? []
-        : [
+      ...(holdingRate > 0
+        ? [
+            {
+              icon: 'images/save-yellow.png',
+              title: 'Save',
+              description: `${holdingRate} point/hour for every $1 deposited`,
+              tooltip: holdingVaultsTooltip(config?.points.holdingFundsCountedVaults),
+              tooltipAnalyticsContext: 'rewards_save_deposit_vaults',
+            },
+          ]
+        : []),
+      ...(spendRate > 0
+        ? [
+            {
+              icon: 'images/spend-yellow.png',
+              title: 'Spend',
+              description: `${spendRate.toLocaleString()} points per $1 spent`,
+            },
+          ]
+        : []),
+      // Card balance points are behind a config switch for a staged rollout:
+      // advertised only while the backend is accruing them, quoted per hour to
+      // match Save above.
+      ...(cardBalanceRate > 0
+        ? [
             {
               icon: 'images/dollar-yellow.png',
               title: 'Card balance',
-              description: cardBalanceDesc,
+              description: `${cardBalanceRate.toLocaleString()} point/hour for every $1 on your card`,
               tooltip: CARD_BALANCE_TOOLTIP,
               tooltipAnalyticsContext: 'rewards_card_balance_holding',
             },
-          ]),
-      { icon: 'images/invite-yellow.png', title: 'Invite friends', description: referralDesc },
-      { icon: 'images/swap-yellow.png', title: 'Swap', description: swapDesc },
+          ]
+        : []),
+      ...(showReferral
+        ? [{ icon: 'images/invite-yellow.png', title: 'Invite friends', description: referralDesc }]
+        : []),
+      ...(swapRate > 0
+        ? [
+            {
+              icon: 'images/swap-yellow.png',
+              title: 'Swap',
+              description: `${swapRate.toLocaleString()} points per $1 swapped`,
+            },
+          ]
+        : []),
     ];
   };
 
@@ -121,7 +210,7 @@ const EarnPointsSection = () => {
           Earn points for every action you take with Solid and unlock rewards
         </Text>
       </View>
-      {isLoading ? (
+      {isLoading || isProgramLoading ? (
         <View className="items-center justify-center py-8">
           <ActivityIndicator />
         </View>

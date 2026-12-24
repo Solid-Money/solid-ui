@@ -1,14 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { NATIVE_PRICE_REFRESH_MS } from '@/hooks/useNativePriceUsd';
+import { NATIVE_PRICE_REFRESH_MS, PriceUnavailableError } from '@/hooks/useNativePriceUsd';
 import { fetchCoinPricesById, fetchTokenPriceUsd } from '@/lib/api';
 
 /**
  * The BTC price in USD, for soBTC's dollar figures: Alchemy by symbol first, then CoinGecko
  * through the backend's shared cache, as for the native-token prices. soBTC's WBTC (on Ethereum
- * and on Base) is valued at it 1:1.
+ * and on Base) is valued at it 1:1. Resolves to a positive price or throws (see
+ * {@link PriceUnavailableError}).
  */
-export const fetchBtcPriceUsd = async (): Promise<string | undefined> => {
+export const fetchBtcPriceUsd = async (): Promise<string> => {
   try {
     const price = await fetchTokenPriceUsd('BTC');
     if (price != null && Number(price) > 0) return price;
@@ -16,7 +17,8 @@ export const fetchBtcPriceUsd = async (): Promise<string | undefined> => {
     // fall through to CoinGecko
   }
   const usd = (await fetchCoinPricesById(['bitcoin'])).bitcoin;
-  return usd != null && usd > 0 ? String(usd) : undefined;
+  if (usd != null && usd > 0) return String(usd);
+  throw new PriceUnavailableError('BTC');
 };
 
 export const useBtcPriceQuery = (enabled = true) =>

@@ -1,11 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { minutesToMilliseconds, secondsToMilliseconds } from 'date-fns';
-import { Address, erc20Abi } from 'viem';
-import { fuse, mainnet } from 'viem/chains';
+import { Address, erc20Abi, zeroAddress } from 'viem';
+import { base } from 'viem/chains';
 import { useReadContract } from 'wagmi';
 
-import { USDC_STARGATE } from '@/constants/addresses';
 import AccountantAbi from '@/lib/abis/Accountant';
 import { confirmOnboardingFee, fetchOnboardingFeeQuote } from '@/lib/api';
 import { ADDRESSES } from '@/lib/config';
@@ -34,15 +33,30 @@ import useUser from './useUser';
 const ONBOARDING_FEE = 'onboardingFee';
 
 /**
- * The fee is paid on Fuse, and only on Fuse.
+ * Where the fee is paid: the user's balance on Base, and only there.
  *
- * Gas is sponsored there, so the user signs once and pays nothing extra — and
- * both assets below are ones the server can price exactly on Fuse (soUSD
- * through the vault accountant, USDC through its token list). The server also
- * accepts mainnet, for support and manual payments, but the app never builds
- * one: a mainnet payment would cost the user gas to pay a $10 fee.
+ * Base is where a Solid balance sits, and gas is sponsored there, so the user
+ * signs once and pays nothing extra. Both assets are ones the server prices
+ * exactly on Base: soUSD at the Base accountant's rate, which is what a Base
+ * share redeems at and what the server values it at, and USDC at par.
+ *
+ * The one place the chain is chosen. The server also accepts Fuse, where the
+ * fee was paid before the move (a payment sent there still confirms, as the
+ * pending record carries its own chain), and mainnet, for support and manual
+ * payments; the app builds neither.
+ *
+ * soUSD has no Base vault or accountant in a build without them (QA, unless
+ * its env points at one); there the user pays in USDC.
  */
-const FEE_CHAIN = fuse;
+const FEE_RAIL = {
+  chain: base,
+  soUsd:
+    ADDRESSES.base.vault !== zeroAddress && ADDRESSES.base.accountant !== zeroAddress
+      ? { vault: ADDRESSES.base.vault, accountant: ADDRESSES.base.accountant }
+      : undefined,
+  usdc: ADDRESSES.base.usdc as Address,
+};
+const FEE_CHAIN = FEE_RAIL.chain;
 
 /** soUSD's accountant rate is quoted to 6 decimals, like the share itself. */
 const SOUSD_RATE_DECIMALS = 6;
@@ -94,10 +108,20 @@ export interface OnboardingFeePayment {
   satisfied: boolean;
   /** Which asset would be spent, and how much of it. */
   payment: FeePayment | undefined;
+  /** Every asset the user could pay with, in preference order. */
+  assets: FeePaymentAsset[];
   /** Everything the user could pay with, for the "available" line. */
   availableUsd: number;
-  /** True when the quote is known and nothing covers it. */
+  /**
+   * True when the quote is known and nothing covers it. False while a payment
+   * is waiting to be confirmed: that payment is usually what spent the balance.
+   */
   insufficientFunds: boolean;
+  /**
+   * A payment was sent but not yet credited. `pay` confirms it instead of
+   * paying again, so it must stay available even with no balance left.
+   */
+  pendingConfirmation: boolean;
   isLoading: boolean;
   phase: FeePaymentPhase;
   error: string | null;
@@ -118,6 +142,11 @@ export interface OnboardingFeePayment {
 export const useOnboardingFeePayment = (
   product: OnboardingFeeProduct,
   enabled = true,
+  /**
+   * Pay with this asset rather than the first that covers the fee, when the
+   * screen lets the user choose. Ignored when it does not cover the fee.
+   */
+  preferredToken?: Address,
 ): OnboardingFeePayment => {
   const { user, safeAA } = useUser();
   const safeAddress = user?.safeAddress as Address | undefined;
@@ -131,33 +160,36 @@ export const useOnboardingFeePayment = (
   const owes = Boolean(quote && !quote.satisfied && quote.feeUsd > 0);
   const canRead = Boolean(safeAddress) && enabled;
 
+  const canReadSoUsd = canRead && Boolean(FEE_RAIL.soUsd);
+
   const { data: soUsdBalance, isLoading: isLoadingSoUsd } = useReadContract({
     abi: erc20Abi,
-    address: ADDRESSES.fuse.vault,
+    address: FEE_RAIL.soUsd?.vault,
     functionName: 'balanceOf',
     args: [safeAddress as Address],
     chainId: FEE_CHAIN.id,
-    query: { enabled: canRead },
+    query: { enabled: canReadSoUsd },
   });
 
   const { data: usdcBalance, isLoading: isLoadingUsdc } = useReadContract({
     abi: erc20Abi,
-    address: USDC_STARGATE,
+    address: FEE_RAIL.usdc,
     functionName: 'balanceOf',
     args: [safeAddress as Address],
     chainId: FEE_CHAIN.id,
     query: { enabled: canRead },
   });
 
-  // soUSD is a vault share, so a dollar of it is not a share of it. The
-  // accountant is the same source the savings screen and the balance list
-  // price it from, so the sheet cannot disagree with the rest of the app.
+  // soUSD is a vault share, so a dollar of it is not a share of it. Priced
+  // from the accountant on the chain the share is paid on: the balance list
+  // prices a Base share the same way, and the server values the transfer from
+  // this same contract, so what the sheet sends is what the server counts.
   const { data: soUsdRateRaw, isLoading: isLoadingRate } = useReadContract({
     abi: AccountantAbi,
-    address: ADDRESSES.ethereum.accountant,
+    address: FEE_RAIL.soUsd?.accountant,
     functionName: 'getRate',
-    chainId: mainnet.id,
-    query: { enabled: canRead },
+    chainId: FEE_CHAIN.id,
+    query: { enabled: canReadSoUsd },
   });
 
   const soUsdRate = useMemo(() => {
@@ -178,9 +210,9 @@ export const useOnboardingFeePayment = (
   const assets = useMemo<FeePaymentAsset[]>(() => {
     const list: FeePaymentAsset[] = [];
 
-    if (typeof soUsdBalance === 'bigint' && soUsdRate) {
+    if (FEE_RAIL.soUsd && typeof soUsdBalance === 'bigint' && soUsdRate) {
       list.push({
-        tokenAddress: ADDRESSES.fuse.vault,
+        tokenAddress: FEE_RAIL.soUsd.vault,
         symbol: 'soUSD',
         decimals: 6,
         balance: soUsdBalance,
@@ -190,7 +222,7 @@ export const useOnboardingFeePayment = (
 
     if (typeof usdcBalance === 'bigint') {
       list.push({
-        tokenAddress: USDC_STARGATE,
+        tokenAddress: FEE_RAIL.usdc,
         symbol: 'USDC',
         decimals: 6,
         balance: usdcBalance,
@@ -206,13 +238,17 @@ export const useOnboardingFeePayment = (
     [assets],
   );
 
-  const payment = useMemo(
-    () => (quote ? selectFeePayment(quote.feeUsd, assets) : undefined),
-    [assets, quote],
-  );
+  const payment = useMemo(() => {
+    if (!quote) return undefined;
+    const preferred = preferredToken
+      ? assets.filter(asset => asset.tokenAddress === preferredToken)
+      : [];
+    return selectFeePayment(quote.feeUsd, preferred) ?? selectFeePayment(quote.feeUsd, assets);
+  }, [assets, preferredToken, quote]);
 
   const isLoading =
-    isLoadingQuote || (canRead && owes && (isLoadingSoUsd || isLoadingUsdc || isLoadingRate));
+    isLoadingQuote ||
+    (canRead && owes && (isLoadingUsdc || (canReadSoUsd && (isLoadingSoUsd || isLoadingRate))));
 
   /**
    * Credit a payment that is already on chain.
@@ -222,7 +258,7 @@ export const useOnboardingFeePayment = (
    * re-confirms this payment instead of making another one.
    */
   const settle = useCallback(
-    async (attempt: PendingPayment): Promise<boolean> => {
+    async (account: string, attempt: PendingPayment): Promise<boolean> => {
       setPhase('confirming');
       try {
         const confirmed = await confirm({
@@ -237,7 +273,7 @@ export const useOnboardingFeePayment = (
           return false;
         }
 
-        clearPendingPayment(product);
+        clearPendingPayment(account, product);
         setPhase('paid');
         return true;
       } catch (caught) {
@@ -248,7 +284,7 @@ export const useOnboardingFeePayment = (
         // record is dropped and the user can choose to pay again. Deliberately
         // their choice: we do not spend their money a second time on their
         // behalf after telling them the first one failed.
-        if (!retryable) clearPendingPayment(product);
+        if (!retryable) clearPendingPayment(account, product);
 
         setPhase('idle');
         setError(message);
@@ -281,9 +317,9 @@ export const useOnboardingFeePayment = (
     // of a user with a pending payment is usually no longer enough to cover it.
     // Asking "can you afford this?" first would answer "add funds" to someone
     // who has already paid.
-    const pending = getPendingPayment(product);
+    const pending = getPendingPayment(safeAddress, product);
     if (pending) {
-      return await settle(pending);
+      return await settle(safeAddress, pending);
     }
 
     const transfer =
@@ -338,9 +374,9 @@ export const useOnboardingFeePayment = (
       // Recorded BEFORE the confirmation is attempted, so a failure anywhere
       // below leaves a record of money that has already moved.
       const attempt: PendingPayment = { transactionHash, chainId: FEE_CHAIN.id };
-      setPendingPayment(product, attempt);
+      setPendingPayment(safeAddress, product, attempt);
 
-      return await settle(attempt);
+      return await settle(safeAddress, attempt);
     } catch (caught) {
       setPhase('idle');
       setError(await describePaymentError(caught));
@@ -348,12 +384,19 @@ export const useOnboardingFeePayment = (
     }
   }, [payment, product, quote, safeAA, safeAddress, settle, user]);
 
+  // Read on every render: it changes only inside `pay`, which also sets state.
+  // Scoped to this account's Safe, so after an account switch the next account
+  // is never offered — or sent to confirm — a payment it did not make.
+  const pendingConfirmation = Boolean(safeAddress && getPendingPayment(safeAddress, product));
+
   return {
     feeUsd: quote?.feeUsd,
     satisfied: Boolean(quote?.satisfied),
     payment,
+    assets,
     availableUsd,
-    insufficientFunds: Boolean(quote) && owes && !payment && !isLoading,
+    insufficientFunds: Boolean(quote) && owes && !payment && !isLoading && !pendingConfirmation,
+    pendingConfirmation,
     isLoading,
     phase,
     error,

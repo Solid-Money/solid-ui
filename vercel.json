@@ -1,4 +1,5 @@
 {
+    "installCommand": "npm ci",
     "buildCommand": "npm run build:web",
     "outputDirectory": "dist",
     "devCommand": "expo",
@@ -8,6 +9,10 @@
         {
             "source": "/invite/:code",
             "destination": "/invite/[code]"
+        },
+        {
+            "source": "/gift/:index",
+            "destination": "/gift/[index]"
         }
     ],
     "headers": [

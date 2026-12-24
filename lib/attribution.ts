@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 
+import { stripGiftSecret } from '@/lib/gifts/incomingLink';
 import { referralCodeFromParams } from '@/lib/referral/inviteCode';
 
 import type { AttributionData } from '@/store/useAttributionStore';
@@ -105,7 +106,7 @@ export const getCurrentURL = (): string | null => {
 
   try {
     if (typeof window !== 'undefined' && window.location) {
-      return window.location.href;
+      return stripGiftSecret(window.location.href);
     }
   } catch (error) {
     console.warn('Failed to get current URL:', error);
@@ -283,6 +284,7 @@ export type AttributionChannel =
   | 'paid_social'
   | 'social'
   | 'email'
+  | 'push'
   | 'referral'
   | 'direct'
   | 'other';
@@ -290,6 +292,11 @@ export type AttributionChannel =
 export const getAttributionChannel = (data: Partial<AttributionData>): AttributionChannel => {
   // Referral code takes precedence
   if (data.referral_code) return 'referral';
+
+  // Our own pushes stamp utm_medium=push (backend push-attribution.constants).
+  // Checked before click IDs: a push open merges into a record that may still
+  // carry the gclid/fbclid of an earlier ad click, and the open is the push's.
+  if (data.utm_medium?.toLowerCase() === 'push') return 'push';
 
   // Click IDs indicate paid advertising
   if (data.gclid || data.msclkid) return 'paid_search';

@@ -1,3 +1,4 @@
+import { resolveCashbackBands } from '@/lib/cashbackBands';
 import { IS_TIER_CASHBACK_HARDCODED } from '@/lib/config';
 import { RewardsTier, RewardsUserData } from '@/lib/types';
 
@@ -67,16 +68,24 @@ export const resolveTierCashbackRate = (
  * together on one response, and passing them one at a time is how a screen ends
  * up quoting a tier rate to somebody support has put on a different one.
  *
+ * A user on cashback bands is quoted their band's full rate, from the bands
+ * block: that is what their tier pays now, and neither the launch table nor a
+ * pre-launch API rate is allowed to contradict the bands the same screens draw.
+ *
  * @param tier Overrides the tier on `rewardsData`, for a screen that has already
  * resolved one (defaulting to Core while the request is in flight, say).
  */
 export const resolveUserCashbackRate = (
   rewardsData: RewardsUserData | undefined,
   tier: RewardsTier | undefined = rewardsData?.currentTier,
-): number =>
-  resolveTierCashbackRate(
+): number => {
+  const bands = resolveCashbackBands(rewardsData);
+  if (bands) return bands.fullRate;
+
+  return resolveTierCashbackRate(
     tier,
     rewardsData?.cashbackRate,
     IS_TIER_CASHBACK_HARDCODED,
     rewardsData?.hasCustomCashbackRate,
   );
+};

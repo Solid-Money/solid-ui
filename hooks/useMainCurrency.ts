@@ -30,7 +30,7 @@ const useCardDetailsRead = () => {
  * carries `main_currency`.
  */
 export const useMainCurrency = () => {
-  const { userId, data, isLoading } = useCardDetailsRead();
+  const { userId, data, isLoading, isError } = useCardDetailsRead();
   const queryClient = useQueryClient();
 
   const mainCurrency: MainCurrency = data?.main_currency ?? 'USD';
@@ -53,6 +53,7 @@ export const useMainCurrency = () => {
     mainCurrency,
     usdPerEur,
     isLoading: !!userId && isLoading,
+    isError: !!userId && isError,
     save: mutation.mutateAsync,
     isSaving: mutation.isPending,
   };

@@ -14,6 +14,7 @@ const CashbackDetailsSheet = ({
   ...cashbackData
 }: CashbackDetailsSheetProps) => {
   const insets = useSafeAreaInsets();
+  const hasBands = Boolean(cashbackData.bands);
   const sheetRef = useRef<BottomSheetModal>(null);
   const [animationSession, setAnimationSession] = useState(0);
 
@@ -49,23 +50,28 @@ const CashbackDetailsSheet = ({
         topInset={insets.top}
         enablePanDownToClose
         backdropComponent={renderBackdrop}
-        backgroundStyle={{
-          backgroundColor: '#1c1c1c',
-          borderTopLeftRadius: 40,
-          borderTopRightRadius: 40,
-        }}
-        handleStyle={{ paddingBottom: 0, paddingTop: 16 }}
+        backgroundStyle={[
+          { backgroundColor: '#1c1c1c', borderTopLeftRadius: 40, borderTopRightRadius: 40 },
+          hasBands && {
+            borderBottomLeftRadius: 0,
+            borderBottomRightRadius: 0,
+          },
+        ]}
+        handleStyle={{ paddingBottom: 0, paddingTop: hasBands ? 19 : 16 }}
         handleIndicatorStyle={{
           backgroundColor: 'rgba(255,255,255,0.2)',
           width: 73,
           height: 5,
         }}
       >
-        <BottomSheetScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 7 }}>
+        <BottomSheetScrollView
+          contentContainerStyle={{ paddingBottom: Math.max(hasBands ? 40 : 0, insets.bottom + 7) }}
+        >
           <CashbackDetailsContent
             {...cashbackData}
             animationSession={animationSession}
             onGetMoreCashback={handleGetMoreCashback}
+            onClose={dismiss}
           />
         </BottomSheetScrollView>
       </BottomSheetModal>

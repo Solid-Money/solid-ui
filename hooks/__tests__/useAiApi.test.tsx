@@ -1,10 +1,12 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { useAllowAiApiCharges } from '@/hooks/useAiApi';
-import { confirmAiApiBilling } from '@/lib/api/ai-api';
+import { useAllowAiApiCharges, useCreateAiApiKey } from '@/hooks/useAiApi';
+import { confirmAiApiBilling, createAiApiKey } from '@/lib/api/ai-api';
 import { executeTransactions } from '@/lib/execute';
+import { pushApiKeyCreated } from '@/lib/gtm';
 import { publicClient } from '@/lib/wagmi';
+import { useUserStore } from '@/store/useUserStore';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 
@@ -17,7 +19,11 @@ jest.mock('react-native-toast-message', () => ({ show: jest.fn() }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
 jest.mock('@/lib/errors', () => ({ showErrorToast: jest.fn() }));
 jest.mock('@/lib/utils', () => ({ withRefreshToken: (fn: () => unknown) => fn() }));
-jest.mock('@/lib/api/ai-api', () => ({ confirmAiApiBilling: jest.fn() }));
+jest.mock('@/lib/api/ai-api', () => ({
+  confirmAiApiBilling: jest.fn(),
+  createAiApiKey: jest.fn(),
+}));
+jest.mock('@/lib/gtm', () => ({ pushApiKeyCreated: jest.fn() }));
 jest.mock('@/lib/execute', () => ({
   executeTransactions: jest.fn(),
   USER_CANCELLED_TRANSACTION: Symbol('cancel'),
@@ -31,7 +37,7 @@ jest.mock('@/hooks/useUser', () => ({
   }),
 }));
 jest.mock('@/store/useUserStore', () => {
-  const state = { users: [{ userId: 'user-1', selected: true }] };
+  const state = { users: [{ userId: 'user-1', email: 'ada@example.com', selected: true }] };
   const useUserStore = (selector: (value: typeof state) => unknown) => selector(state);
   useUserStore.getState = () => state;
   return { useUserStore };
@@ -44,11 +50,14 @@ const execute = jest.mocked(executeTransactions);
 let client: QueryClient;
 let root: any;
 let hook: ReturnType<typeof useAllowAiApiCharges>;
+let creator: ReturnType<typeof useCreateAiApiKey>;
 
 function Probe() {
   const value = useAllowAiApiCharges();
+  const create = useCreateAiApiKey();
   React.useEffect(() => {
     hook = value;
+    creator = create;
   });
   return null;
 }
@@ -118,4 +127,50 @@ it('stops when the Safe can’t be read', async () => {
   });
 
   expect(execute).not.toHaveBeenCalled();
+});
+
+it('pushes the Google Ads conversion once the backend returns the new key', async () => {
+  jest.mocked(createAiApiKey).mockResolvedValue({ key: { id: 'key-1' }, secret: 'sk' } as any);
+
+  await act(async () => {
+    await creator.createKey({ name: 'Agent', monthlyLimitUsd: 20 });
+  });
+
+  expect(pushApiKeyCreated).toHaveBeenCalledTimes(1);
+  expect(pushApiKeyCreated).toHaveBeenCalledWith('key-1', 'ada@example.com');
+});
+
+it('pushes no conversion when the key isn’t created', async () => {
+  jest.mocked(createAiApiKey).mockRejectedValue(new Error('boom'));
+
+  await act(async () => {
+    await expect(creator.createKey({ name: 'Agent', monthlyLimitUsd: 20 })).rejects.toThrow('boom');
+  });
+
+  expect(pushApiKeyCreated).not.toHaveBeenCalled();
+});
+
+it('sends the email of the account that asked, even if another is selected by the time the key exists', async () => {
+  let respond: (value: unknown) => void = () => {};
+  jest.mocked(createAiApiKey).mockReturnValue(new Promise(resolve => (respond = resolve)) as any);
+  const state = useUserStore.getState();
+  const before = state.users;
+
+  try {
+    await act(async () => {
+      const pending = creator.createKey({ name: 'Agent', monthlyLimitUsd: 20 });
+      // Let the request go out as Ada, then switch to Bob before it returns.
+      await Promise.resolve();
+      state.users = [
+        { ...before[0], selected: false },
+        { userId: 'user-2', email: 'bob@example.com', selected: true } as any,
+      ];
+      respond({ key: { id: 'key-1' }, secret: 'sk' });
+      await pending;
+    });
+  } finally {
+    state.users = before;
+  }
+
+  expect(pushApiKeyCreated).toHaveBeenCalledWith('key-1', 'ada@example.com');
 });

@@ -24,6 +24,11 @@ export const ERROR_ACTIONS = {
     money: true,
   },
   card_repay: { title: 'Couldn’t repay your card', label: 'Card repayment', money: true },
+  card_unlock: {
+    title: 'Couldn’t unlock your collateral',
+    label: 'Collateral unlock',
+    money: true,
+  },
   credit_line: { title: 'Couldn’t update your credit line', label: 'Credit line', money: true },
   deposit: { title: 'Couldn’t complete your deposit', label: 'Deposit', money: true },
   savings_deposit: { title: 'Couldn’t add to your savings', label: 'Savings deposit', money: true },
@@ -34,6 +39,7 @@ export const ERROR_ACTIONS = {
   claim: { title: 'Couldn’t claim', label: 'Claim', money: true },
   agent_fund: { title: 'Couldn’t fund your agent', label: 'Agent funding', money: true },
   rescue_token: { title: 'Couldn’t recover your tokens', label: 'Token recovery', money: true },
+  qr_pay: { title: 'Couldn’t pay the merchant', label: 'Scan to Pay', money: true },
 
   // Everything else — toast or inline.
   card_order: { title: 'Couldn’t order your card', label: 'Card order', money: false },

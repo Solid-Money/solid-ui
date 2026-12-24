@@ -9,7 +9,12 @@ import { cn, formatNumber } from '@/lib/utils';
 
 import CashbackDetailsSheet from './CashbackDetailsSheet';
 import SubscriptionCashbackSheet from './SubscriptionCashbackSheet';
-import { chunkIntoRows, resolveTierBenefitKeys, type TierBenefitKey } from './tierBenefitCards';
+import {
+  cashbackBenefitDescription,
+  chunkIntoRows,
+  resolveTierBenefitKeys,
+  type TierBenefitKey,
+} from './tierBenefitCards';
 import { CashbackIcon, ReferralsIcon, SubscriptionIcon, YieldBoostIcon } from './tierBenefitIcons';
 import YieldBoostSheet from './YieldBoostSheet';
 
@@ -27,7 +32,7 @@ interface BenefitCardProps {
  * One tier benefit: icon, what the benefit is, and what it applies to. Cards
  * that open a details sheet get their `onPress` from the sheet wrapper.
  */
-const BenefitCard = ({ title, description, icon, onPress }: BenefitCardProps) => {
+export const BenefitCard = ({ title, description, icon, onPress }: BenefitCardProps) => {
   const isSidebarShell = useIsSidebarShell();
   const useDesktopSpacing = Platform.OS === 'web' && isSidebarShell;
 
@@ -111,7 +116,7 @@ const TierBenefitsGrid = ({
         trigger={
           <BenefitCard
             title={`${formatNumber(cashbackData.cashbackRate || 0, 2, 0)}% Cashback`}
-            description="On every purchase"
+            description={cashbackBenefitDescription(cashbackData)}
             icon={<CashbackIcon />}
           />
         }
@@ -135,7 +140,7 @@ const TierBenefitsGrid = ({
         trigger={
           <BenefitCard
             title={`+${formatNumber(yieldBoostPercentage || 0, 2, 0)}% Yield Boost`}
-            description="On your savings"
+            description="On your Earn balance"
             icon={<YieldBoostIcon />}
           />
         }

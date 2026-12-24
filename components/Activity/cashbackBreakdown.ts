@@ -7,6 +7,19 @@ import {
   TIER_LABELS,
   tierPresentationContent,
 } from '@/components/Rewards/NewRewards/tierBenefitsPresentation';
+import {
+  bandedRateForTier,
+  cashbackBandForTier,
+  type CashbackRowBandBreakdown,
+  describeCashbackRowBand,
+  resolveCashbackBands,
+  utcBandMonth,
+} from '@/lib/cashbackBands';
+import {
+  earningRateOf,
+  type LimitedPurchase,
+  limitedPurchaseOf,
+} from '@/lib/cashbackPurchaseLimit';
 import { IS_TIER_CASHBACK_HARDCODED } from '@/lib/config';
 import {
   resolveTierCashbackRate,
@@ -70,10 +83,21 @@ export interface CashbackBreakdown {
   isSubscription: boolean;
   /** "Standard" / "AI subscription". */
   typeLabel: string;
-  /** "3%" — omitted when no rate can be named honestly. */
+  /** "3%" — omitted when no rate can be named honestly. "3% + 1%" across a cashback band. */
   rateLabel?: string;
   /** "Core" / "Prime perk". */
   tierLabel?: string;
+  /**
+   * For a purchase a cashback band priced: the month's spend once it was added,
+   * and why it earned the rate it did (Figma 31621:17452 / 31621:17568).
+   */
+  band?: Pick<CashbackRowBandBreakdown, 'spentRowLabel' | 'spentLabel' | 'note'>;
+  /**
+   * For a purchase a per-purchase limit cut: "$500.00 of $2,000.00", and that
+   * only that first part earned. The amount and the rate above are already
+   * the limited ones.
+   */
+  purchaseLimit?: { valueLabel: string; note: string };
   timing?: CashbackTiming;
   footer?: CashbackFooter;
 }
@@ -89,6 +113,8 @@ export interface CashbackBreakdownInput {
   purchaseUsd: number | null;
   rewardsData?: RewardsUserData;
   tierBenefits?: TierBenefits[];
+  /** Now, for which month a banded purchase counts as this one. */
+  now?: Date;
 }
 
 const isUsableNumber = (value: unknown): value is number =>
@@ -106,7 +132,11 @@ const resolvePurchaseAmount = (
   cashback: Cashback | undefined,
   currency: CashbackCurrency,
   purchaseUsd: number | null,
+  limited: LimitedPurchase | null,
 ): number | null => {
+  // A limited purchase earned on its first part only, and would have on the
+  // next tier too: the upsell is priced on that part, in the row's currency.
+  if (limited) return limited.eligible;
   if (currency !== 'EUR') return purchaseUsd;
   const euros = Math.abs(parseFloat(cashback?.fiatAmount ?? ''));
   return Number.isFinite(euros) ? euros : null;
@@ -119,17 +149,54 @@ const joinLabels = (labels: string[]): string =>
     : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
 
 /**
- * The tier whose launch rate a stored tier-sourced rate matches.
+ * The tier a purchase was priced at.
  *
- * The row does not record the tier itself, and the user's tier today can differ
- * from the one they held at purchase — an upgrade during escrow would otherwise
- * label a 3% purchase "Prime".
+ * A row a cashback band priced names its tier, and its stored rate is a blend
+ * (or the base rate) that matches no tier, so only the band can answer for it.
+ *
+ * Any other row does not record the tier itself, and the user's tier today can
+ * differ from the one they held at purchase — an upgrade during escrow would
+ * otherwise label a 3% purchase "Prime" — so a tier-sourced rate is matched
+ * against the launch rates.
  */
 const tierForStoredRate = (cashback: Cashback | undefined, percentage: number | undefined) => {
+  if (cashback?.cashbackBand?.priced) return cashback.cashbackBand.tier;
   if (percentage === undefined || cashback?.cashbackPercentageSource !== 'Tier') return undefined;
   return (Object.keys(TIER_CASHBACK_RATES) as RewardsTier[]).find(
     tier => Math.abs(TIER_CASHBACK_RATES[tier] - percentage) < 0.001,
   );
+};
+
+/**
+ * The rate, in percentage points, `tier` would have paid on this purchase, or
+ * undefined when that cannot be priced honestly.
+ *
+ * A purchase a cashback band priced is priced on the next tier's band too —
+ * its full rate only on what still fit under that tier's limit given the
+ * month's spend so far — never on the flat rate, which would overstate it once
+ * the month is past both bands. Without the bands to read that from, or before
+ * the band has split the purchase, there is no figure.
+ */
+const nextTierRate = (
+  tier: RewardsTier,
+  cashback: Cashback | undefined,
+  rewardsData: RewardsUserData | undefined,
+  tierBenefits: TierBenefits[] | undefined,
+): number | undefined => {
+  const band = cashback?.cashbackBand;
+  if (band?.priced) {
+    if (band.pending) return undefined;
+    const bands = resolveCashbackBands(rewardsData);
+    const tierBand = cashbackBandForTier(bands, tier);
+    return bands && tierBand ? bandedRateForTier(band, tierBand, bands.baseRate) : undefined;
+  }
+  // A category, campaign or custom-rate row only counts toward the band: its
+  // rate is its own, and a higher tier would not have changed it.
+  if (band) return undefined;
+
+  const live = tierBenefits?.find(benefits => benefits.tier === tier);
+  const liveRate = live ? parseFloat(live.cardCashback.title) : undefined;
+  return resolveTierCashbackRate(tier, liveRate, IS_TIER_CASHBACK_HARDCODED);
 };
 
 const resolveTiming = (info: CashbackInfo, cashback?: Cashback): CashbackTiming | undefined => {
@@ -158,14 +225,16 @@ const resolveUpsell = (
   tier: RewardsTier,
   earned: { value: number; currency: CashbackCurrency; rate?: number },
   purchaseAmount: number | null,
+  cashback: Cashback | undefined,
+  rewardsData: RewardsUserData | undefined,
   tierBenefits: TierBenefits[] | undefined,
 ): CashbackFooter | undefined => {
   const next = NEXT_TIER[tier];
   if (!next || !purchaseAmount) return undefined;
 
+  const nextRate = nextTierRate(next, cashback, rewardsData, tierBenefits);
+  if (nextRate === undefined) return undefined;
   const live = tierBenefits?.find(benefits => benefits.tier === next);
-  const liveRate = live ? parseFloat(live.cardCashback.title) : undefined;
-  const nextRate = resolveTierCashbackRate(next, liveRate, IS_TIER_CASHBACK_HARDCODED);
   const wouldHavePaid = Math.round(purchaseAmount * nextRate) / 100;
 
   // Nothing to sell when the next tier would not have paid more — a cardholder
@@ -239,6 +308,7 @@ export const buildCashbackBreakdown = ({
   purchaseUsd,
   rewardsData,
   tierBenefits,
+  now = new Date(),
 }: CashbackBreakdownInput): CashbackBreakdown => {
   const isSubscription = !!info.isSubscriptionDiscount;
   const amountLabel = info.isIneligible
@@ -254,6 +324,25 @@ export const buildCashbackBreakdown = ({
   let rate: number | undefined;
   let rateLabel: string | undefined;
   let tierLabel: string | undefined;
+  let band: CashbackBreakdown['band'];
+
+  // A purchase a per-purchase limit cut stores its rate scaled to the whole
+  // purchase (3% on the first $500 of $2,000 is stored as 0.75%), so the rate
+  // quoted, the tier matched and the upsell are all read off the earning part.
+  const limited = info.isIneligible ? null : limitedPurchaseOf(cashback);
+  const limitCurrency: CashbackCurrency = cashback?.currency ?? 'USD';
+  const purchaseLimit: CashbackBreakdown['purchaseLimit'] = limited
+    ? {
+        valueLabel: `${formatAmount(limited.eligible, limitCurrency)} of ${formatAmount(
+          limited.purchase,
+          limitCurrency,
+        )}`,
+        note: `Cashback is earned on the first part of each purchase. Only the first ${formatAmount(
+          limited.eligible,
+          limitCurrency,
+        )} of this one earned it.`,
+      }
+    : undefined;
 
   if (isSubscription) {
     const categoryKey = info.subscriptionCategory;
@@ -283,10 +372,23 @@ export const buildCashbackBreakdown = ({
   } else {
     typeLabel = 'Standard';
     const storedRate = isUsableNumber(cashback?.cashbackPercentage)
-      ? cashback.cashbackPercentage * 100
+      ? earningRateOf(cashback.cashbackPercentage * 100, limited)
       : undefined;
     rate = storedRate ?? (rewardsData ? resolveUserCashbackRate(rewardsData) : undefined);
     if (rate !== undefined && rate > 0) rateLabel = formatCashbackRate(rate);
+    // A banded purchase's stored rate is the blend of its parts: the band says
+    // which rate each part earned — "3%", "1%" or "3% + 1%" — and why. "This
+    // month" is the actual UTC month now, not the month of a rewards response
+    // that may have been cached before the month turned over.
+    const rowBand = describeCashbackRowBand(cashback?.cashbackBand, utcBandMonth(now));
+    if (rowBand) {
+      rateLabel = rowBand.rateLabel;
+      band = {
+        spentRowLabel: rowBand.spentRowLabel,
+        spentLabel: rowBand.spentLabel,
+        note: rowBand.note,
+      };
+    }
     const tier = tierForStoredRate(cashback, storedRate) ?? currentTier;
     if (tier) tierLabel = TIER_LABELS[tier];
   }
@@ -299,10 +401,10 @@ export const buildCashbackBreakdown = ({
         : { value: 0, currency: 'USD' as CashbackCurrency }),
       rate,
     };
-    const purchaseAmount = resolvePurchaseAmount(cashback, earned.currency, purchaseUsd);
+    const purchaseAmount = resolvePurchaseAmount(cashback, earned.currency, purchaseUsd, limited);
     footer =
       (!isSubscription
-        ? resolveUpsell(currentTier, earned, purchaseAmount, tierBenefits)
+        ? resolveUpsell(currentTier, earned, purchaseAmount, cashback, rewardsData, tierBenefits)
         : undefined) ??
       resolveCategories(
         currentTier,
@@ -319,6 +421,8 @@ export const buildCashbackBreakdown = ({
     typeLabel,
     rateLabel,
     tierLabel,
+    band,
+    purchaseLimit,
     timing: resolveTiming(info, cashback),
     footer,
   };

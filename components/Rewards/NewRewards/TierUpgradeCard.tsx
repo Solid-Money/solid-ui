@@ -10,12 +10,13 @@ import { cn, compactNumberFormat } from '@/lib/utils';
 
 import type { FuseSkipLine, RewardsTier } from '@/lib/types';
 
-const clampProgress = (currentPoints: number, targetPoints: number) => {
+export const getPointsProgressPercent = (currentPoints: number, targetPoints: number) => {
   if (targetPoints <= 0) return 0;
   return Math.min(100, Math.max(0, (currentPoints / targetPoints) * 100));
 };
 
-const PointsProgress = ({ percent }: { percent: number }) => {
+/** The tier progress bar, shared with the "Hold in Earn" route's progress. */
+export const PointsProgress = ({ percent }: { percent: number }) => {
   const animatedProgress = useAnimatedStyle(
     () => ({ width: withTiming(`${percent}%`, { duration: 500 }) }),
     [percent],
@@ -61,7 +62,7 @@ const TierUpgradeCard = ({
 
   const tierName = getTierDisplayName(nextTier);
   const pointsRemaining = Math.max(0, targetPoints - currentPoints);
-  const progress = clampProgress(currentPoints, targetPoints);
+  const progress = getPointsProgressPercent(currentPoints, targetPoints);
 
   return (
     <View

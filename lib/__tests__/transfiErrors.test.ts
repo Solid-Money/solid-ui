@@ -8,6 +8,7 @@ import {
   TRANSFI_ERROR_CODE,
   TransfiError,
   transfiErrorTitle,
+  unsupportedCountryError,
 } from '@/lib/transfiErrors';
 
 /** A failed fetch carrying the backend's structured error body. */
@@ -178,6 +179,29 @@ describe('canCompleteProfile', () => {
     expect(canCompleteProfile(incomplete([]))).toBe(false);
     expect(canCompleteProfile(new TransfiError('KYC_EXPIRED', 'complete_kyc', '', 400))).toBe(
       false,
+    );
+  });
+});
+
+describe('unsupportedCountryError', () => {
+  it('names the country and offers no way forward', () => {
+    const error = unsupportedCountryError('RU', false);
+
+    expect(error.code).toBe(TRANSFI_ERROR_CODE.COUNTRY_NOT_ALLOWED);
+    expect(error.action).toBe('none');
+    expect(error.message).toBe('Buying crypto with local currency isn’t available in Russia yet.');
+    expect(transfiErrorTitle(error)).toBe('Not available in your country');
+  });
+
+  it('speaks of cashing out in the cash-out flow', () => {
+    expect(unsupportedCountryError('by', true).message).toBe(
+      'Cashing out to local currency isn’t available in Belarus yet.',
+    );
+  });
+
+  it('falls back to “your country” for a code it has no name for', () => {
+    expect(unsupportedCountryError('ZZ', false).message).toBe(
+      'Buying crypto with local currency isn’t available in your country yet.',
     );
   });
 });

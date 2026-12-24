@@ -1,5 +1,6 @@
 import {
   formatSwapAmount,
+  formatSwapTokenAmount,
   formatSwapUsd,
   groupAmountInput,
   sanitizeAmountInput,
@@ -65,5 +66,22 @@ describe('swap number formatting', () => {
     ['1,2,345', '12,345', '1.2345'],
   ])('reads %p, typed over %p, as %p', (text, shown, expected) => {
     expect(ungroupAmountInput(text, shown)).toBe(expected);
+  });
+});
+
+describe('formatSwapTokenAmount', () => {
+  const units = (value: string, decimals = 8) => ({
+    raw: BigInt(value.replace('.', '').replace(/^0+(?=\d)/, '')),
+    decimals,
+  });
+
+  it('writes amounts of 1 or more to two decimals by default', () => {
+    expect(formatSwapTokenAmount(units('1.23456789'))).toBe('1.23');
+  });
+
+  it('takes more decimals above 1 for a coin whose fractions matter', () => {
+    // A stock token: 0.0046 AAPLc is a dollar and more.
+    expect(formatSwapTokenAmount(units('1.23456789'), 0, 4)).toBe('1.2346');
+    expect(formatSwapTokenAmount(units('0.28283774'), 0, 4)).toBe('0.2828');
   });
 });

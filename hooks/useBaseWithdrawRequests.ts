@@ -4,15 +4,22 @@ import { type Address, formatUnits, Hex, isAddressEqual } from 'viem';
 import { base, mainnet } from 'viem/chains';
 import { useShallow } from 'zustand/react/shallow';
 
+import { getStockVaultByShareSymbol, STOCK_VAULTS } from '@/constants/stockVaults';
 import { getVaultKey, type VaultKey } from '@/constants/withdraw';
+import { hasInfoClientStocks } from '@/graphql/clients';
 import { useBtcPriceQuery } from '@/hooks/useBtcPriceUsd';
 import { useNativePriceQuery } from '@/hooks/useNativePriceUsd';
 import useUser from '@/hooks/useUser';
 import { ADDRESSES } from '@/lib/config';
 import { isSoBtcConfigured, SOBTC_ADDRESSES, SOBTC_DECIMALS } from '@/lib/soBtc';
 import { isSoEthBaseConfigured } from '@/lib/soEthWithdraw';
+import { isSoFuseBaseConfigured } from '@/lib/soFuseBase';
 import { isSoUsdBaseConfigured } from '@/lib/soUsdWithdraw';
-import { BaseWithdrawRequest, readBaseWithdrawRequest } from '@/lib/soUsdWithdrawStatus';
+import {
+  BaseWithdrawRequest,
+  isBaseWithdrawRequestSettled,
+  readBaseWithdrawRequest,
+} from '@/lib/soUsdWithdrawStatus';
 import { ActivityEvent, TransactionStatus, TransactionType } from '@/lib/types';
 import { useActivityStore } from '@/store/useActivityStore';
 
@@ -24,10 +31,13 @@ const PENDING_REFETCH_MS = 60_000;
 const PENDING_STALE_MS = 30_000;
 
 /**
- * A soUSD or soETH withdraw request made on its Base queue, or a soBTC one on its Ethereum queue
+ * A soUSD, soETH or soFUSE withdraw request made on its Base queue, or a soBTC one on its Ethereum queue
  * (soBTC has no Base queue; every request is for WBTC on Ethereum): its transaction confirmed, so
  * it is in the queue or has left it. The soBTC queue tracks requests on-chain, so it needs no
  * subgraph.
+ *
+ * A stock vault's request is read from its own Base queue too, where this build has
+ * no stocks subgraph; with one, its status comes from there (see useActivity).
  *
  * soEURC withdraws on Base too, but its status comes from the EUR subgraph (see
  * useActivity). An activity naming no vault is soUSD, as every withdraw was
@@ -48,13 +58,23 @@ export const isBaseWithdrawRequest = (
   const vault = getVaultKey(activity.symbol) ?? 'USD';
   if (activity.chainId === mainnet.id) return vault === 'BTC' && isSoBtcConfigured;
   if (activity.chainId !== base.id) return false;
-  return (vault === 'USD' && isSoUsdBaseConfigured) || (vault === 'ETH' && isSoEthBaseConfigured);
+  if (getStockVaultByShareSymbol(activity.symbol)) return !hasInfoClientStocks();
+  return (
+    (vault === 'USD' && isSoUsdBaseConfigured) ||
+    (vault === 'ETH' && isSoEthBaseConfigured) ||
+    // soFUSE on Base has no subgraph for its queue: read the queue itself. soFUSE on Fuse keeps
+    // its own subgraph (see useActivity).
+    (vault === 'FUSE' && isSoFuseBaseConfigured)
+  );
 };
 
 /** The queue a request from {@link isBaseWithdrawRequest} was made on. */
 const baseWithdrawQueueOf = (activity: ActivityEvent) => {
+  const stock = getStockVaultByShareSymbol(activity.symbol);
+  if (stock) return stock.boringQueue;
   const vault = getVaultKey(activity.symbol);
   if (vault === 'ETH') return ADDRESSES.base.soEthBoringQueue;
+  if (vault === 'FUSE') return ADDRESSES.base.soFuseBoringQueue;
   if (vault === 'BTC') return SOBTC_ADDRESSES.ethereum.boringQueue;
   return ADDRESSES.base.boringQueue;
 };
@@ -65,6 +85,19 @@ const baseWithdrawQueueOf = (activity: ActivityEvent) => {
  */
 export const baseWithdrawRequestKey = (activity: ActivityEvent & { hash: string }) =>
   `${activity.hash.toLowerCase()}@${baseWithdrawQueueOf(activity).toLowerCase()}`;
+
+/** Whether `queue` is one of the stock vaults' Base queues. */
+const isStockVaultQueue = (queue: Address) =>
+  STOCK_VAULTS.some(stock => isAddressEqual(stock.boringQueue, queue));
+
+/**
+ * Whether a finished request on `queue` is told apart (solved or cancelled) from the queue's
+ * events: the stock vaults' queues and soFUSE's Base queue. None has a subgraph, and soFUSE's
+ * Base requests can be cancelled by the solver at their deadline, with no cancel activity.
+ */
+const readsQueueOutcome = (queue: Address) =>
+  isStockVaultQueue(queue) ||
+  (isSoFuseBaseConfigured && isAddressEqual(ADDRESSES.base.soFuseBoringQueue, queue));
 
 /**
  * The on-chain status of every Base withdraw request among `activities`, keyed
@@ -118,11 +151,20 @@ export function useBaseWithdrawRequests(
             isAddressEqual(queue as Address, SOBTC_ADDRESSES.ethereum.boringQueue)
               ? mainnet.id
               : base.id,
+            // A stock vault's or a Base soFUSE request may have no cancel activity to tell a
+            // cancel from a solve: read how it ended from its queue's events.
+            { readOutcome: readsQueueOutcome(queue as Address) },
           ),
+        // Read again until final: a request still queued, or a stock vault's whose ending
+        // could not be read yet, is polled like a pending one.
         staleTime: (query: { state: { data?: BaseWithdrawRequest | null } }) =>
-          query.state.data && query.state.data.status !== 'pending' ? Infinity : PENDING_STALE_MS,
+          query.state.data && isBaseWithdrawRequestSettled(query.state.data.status)
+            ? Infinity
+            : PENDING_STALE_MS,
         refetchInterval: (query: { state: { data?: BaseWithdrawRequest | null } }) =>
-          query.state.data && query.state.data.status !== 'pending' ? false : PENDING_REFETCH_MS,
+          query.state.data && isBaseWithdrawRequestSettled(query.state.data.status)
+            ? false
+            : PENDING_REFETCH_MS,
         retry: 2,
       };
     }),
@@ -196,7 +238,12 @@ export function usePendingBaseWithdrawals(): {
     const seen = new Set<string>();
     for (const activity of activities ?? []) {
       if (!activity || !isBaseWithdrawRequest(activity)) continue;
+      // What a stock vault's request pays out is a stock, not a dollar asset.
+      if (getStockVaultByShareSymbol(activity.symbol)) continue;
       const key = getVaultKey(activity.symbol);
+      // A Base soFUSE request pays Base FUSE. Left out, as soFUSE requests on Fuse are: this
+      // list is the dollar-asset withdrawals, and reading it as soUSD would show a USD row.
+      if (key === 'FUSE') continue;
       const vault = key === 'ETH' || key === 'BTC' ? key : 'USD';
       const requestKey = baseWithdrawRequestKey(activity);
       if (seen.has(requestKey)) continue;

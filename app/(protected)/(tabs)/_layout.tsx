@@ -13,12 +13,14 @@ import { TabBarBlurProvider } from '@/components/tabBar/TabBarBlurContext';
 import TabBarBackground from '@/components/ui/TabBarBackground';
 import { path } from '@/constants/path';
 import { useDimension } from '@/hooks/useDimension';
+import { useUiRefresh } from '@/hooks/useFeatureAccess';
 import { isDevFeatureEnabled } from '@/lib/config';
 
 export default function TabLayout() {
   // The desktop sidebar replaces the bottom bar from `isScreenMedium` up (the
   // sidebar shell in `(protected)/_layout.tsx` renders it).
   const { isScreenMedium } = useDimension();
+  const uiRefresh = useUiRefresh();
 
   const tabs = (
     <Tabs
@@ -95,17 +97,16 @@ export default function TabLayout() {
       <Tabs.Screen
         name="card"
         options={{
-          lazy: Platform.OS !== 'web' ? false : undefined,
+          lazy: uiRefresh || Platform.OS === 'web' ? undefined : false,
           title: 'Card',
           headerShown: false,
-
-          tabBarIcon: ({ focused, size }) => (
-            <LottieTabIcon source={cardAnimation} focused={focused} size={size} />
-          ),
-          // The card is part of the wallet page in the redesign, so this tab is
-          // filtered out of NewCustomTabBar. The route stays registered because
-          // `/card` is the redirect shim old links resolve through.
-          href: path.CARD,
+          tabBarIcon: ({ focused, size }) =>
+            uiRefresh ? (
+              <AnimatedTabIcon name="card" focused={focused} size={size} />
+            ) : (
+              <LottieTabIcon source={cardAnimation} focused={focused} size={size} />
+            ),
+          href: uiRefresh ? path.CARD : null,
         }}
       />
 
@@ -173,10 +174,7 @@ export default function TabLayout() {
           lazy: Platform.OS !== 'web' ? false : undefined,
           title: 'Rewards',
           headerShown: false,
-          // Pops once when a reward is credited that the user hasn't seen yet.
           tabBarIcon: ({ focused, size }) => <RewardsTabIcon focused={focused} size={size} />,
-          // Only surface the Rewards tab (and its route) on qa/preview builds;
-          // the redesigned NewCustomTabBar renders Wallet/Savings/Rewards.
           href: path.REWARDS,
         }}
       />

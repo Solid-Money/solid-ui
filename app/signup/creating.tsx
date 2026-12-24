@@ -25,6 +25,7 @@ import { track, trackIdentity } from '@/lib/analytics';
 import { emailSignUp, initSignupOtp } from '@/lib/api';
 import { getAttributionChannel } from '@/lib/attribution';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
+import { pushSignUp } from '@/lib/gtm';
 import { isSharedReviewAccessEmail } from '@/lib/reviewerAccess';
 import { User } from '@/lib/types';
 import {
@@ -352,6 +353,7 @@ export default function SignupCreating() {
         },
         { amplitude: false },
       );
+      pushSignUp();
 
       // The code has done its job: the account carries it now. Forget it so
       // the next signup on this device doesn't inherit someone else's invite.

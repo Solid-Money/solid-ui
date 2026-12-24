@@ -12,6 +12,7 @@ jest.mock('@react-native-firebase/messaging', () => () => ({ onTokenRefresh: jes
 jest.mock('@/lib/api', () => ({ registerPushToken: jest.fn() }));
 jest.mock('@/lib/registerForPushNotifications', () => ({
   registerForPushNotificationsAsync: jest.fn(),
+  pushDeviceInfo: jest.fn(() => ({})),
 }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
 // Both zustand stores the hook imports persist through MMKV, whose native
@@ -144,10 +145,35 @@ describe('routeForLink', () => {
     );
   });
 
-  it('returns nothing for a link it cannot place, rather than guessing', () => {
-    expect(routeForLink(link('/some/unknown/screen'))).toBeUndefined();
+  it('opens any other in-app path the way a Universal Link would', () => {
+    // An admin can point an automated nudge at a screen this map does not
+    // list; it opens without an app release, keeping its own params but not
+    // the campaign's.
+    expect(routeForLink(link('/coins'))).toEqual('/coins');
+    expect(routeForLink(link('/deposit?method=bank&utm_source=deposit_sepa'))).toEqual({
+      pathname: '/deposit',
+      params: { method: 'bank' },
+    });
+  });
+
+  it('refuses the screens a push must never open by path', () => {
+    expect(routeForLink(link('/settings/delete-account'))).toBeUndefined();
+    expect(routeForLink(link('/signup'))).toBeUndefined();
+    expect(routeForLink(link('/recovery'))).toBeUndefined();
+    expect(routeForLink(link('/card/3ds/abc'))).toBeUndefined();
+  });
+
+  it('returns nothing for a link it cannot read, rather than guessing', () => {
+    expect(routeForLink(link('/a b'))).toBeUndefined();
     expect(routeForLink('not a url')).toBeUndefined();
     expect(routeForLink(undefined)).toBeUndefined();
+  });
+
+  it('refuses a long path with a bad character at once, without backtracking', () => {
+    const started = Date.now();
+    expect(routeForLink(link(`/${'a'.repeat(5000)} b`))).toBeUndefined();
+    expect(routeForLink(link(`/x/${'a'.repeat(5000)}/`))).toEqual(`/x/${'a'.repeat(5000)}`);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 
   describe('host allowlist', () => {
@@ -221,6 +247,41 @@ describe('getNotificationRoute', () => {
           link: link('/card?utm_source=eurc_arrived_euro_spending_off&utm_medium=push'),
         }),
       ).toEqual(path.CARD_MAIN_CURRENCY);
+    });
+
+    it('opens the bank deposit the push is about, ahead of its Activity link', () => {
+      expect(
+        getNotificationRoute({
+          type: 'deposit-completed',
+          nudge_key: 'deposit-completed-bank',
+          clientTxId: 'wirex_bank_deposit_ea6fbc2c-b8da-4a7b-99d1-6a2220352d02',
+          link: link('/activity?utm_source=deposit_completed_bank&utm_medium=push'),
+        }),
+      ).toEqual('/activity/wirex_bank_deposit_ea6fbc2c-b8da-4a7b-99d1-6a2220352d02');
+    });
+
+    it('sends the EURC-arrived variant of a bank deposit push to Main currency', () => {
+      expect(
+        getNotificationRoute({
+          type: 'deposit-completed',
+          fix: 'turn_on_euro',
+          clientTxId: 'wirex_bank_deposit_ea6fbc2c-b8da-4a7b-99d1-6a2220352d02',
+          link: link('/card?utm_source=eurc_arrived_euro_spending_off&utm_medium=push'),
+        }),
+      ).toEqual(path.CARD_MAIN_CURRENCY);
+    });
+
+    it.each([
+      ['an on-chain receive', 'blockscout_8453_0xabc_incoming'],
+      ['a malformed bank deposit id', 'wirex_bank_deposit_../settings'],
+    ])('follows the link for a deposit push on %s', (_label, clientTxId) => {
+      expect(
+        getNotificationRoute({
+          type: 'deposit-completed',
+          clientTxId,
+          link: link('/activity?utm_source=deposit_completed_wallet&utm_medium=push'),
+        }),
+      ).toEqual(path.ACTIVITY);
     });
 
     it('keeps a decline push with the same fix on its receipt', () => {
@@ -310,8 +371,35 @@ describe('getNotificationRoute', () => {
       ['rewards-tier-reached', path.REWARDS],
       ['ai_api_limit_reached', path.AI_API],
       ['ai_api_paused', path.AI_API],
+      ['tier_balance_unlocked', path.REWARDS_BENEFITS],
+      ['tier_balance_grace_started', path.REWARDS_BENEFITS],
+      ['tier_balance_grace_cleared', path.REWARDS_BENEFITS],
+      ['tier_balance_ended', path.REWARDS_BENEFITS],
+      ['tier_refund', path.ACTIVITY],
     ])('still routes %s on its type', (type, expected) => {
       expect(getNotificationRoute({ type })).toEqual(expected);
+    });
+
+    it('opens the tier benefits for a Hold in Earn push, whatever form its link takes', () => {
+      expect(
+        getNotificationRoute({
+          type: 'tier_balance_grace_started',
+          link: link('/rewards/benefits'),
+        }),
+      ).toEqual(path.REWARDS_BENEFITS);
+      // The bare path the backend may send: unreadable as a URL, so the type decides.
+      expect(
+        getNotificationRoute({ type: 'tier_balance_grace_started', link: '/rewards/benefits' }),
+      ).toEqual(path.REWARDS_BENEFITS);
+    });
+
+    it('opens Activity for a membership refund, whatever form its link takes', () => {
+      expect(getNotificationRoute({ type: 'tier_refund', link: link('/activity') })).toEqual(
+        path.ACTIVITY,
+      );
+      expect(getNotificationRoute({ type: 'tier_refund', link: '/activity' })).toEqual(
+        path.ACTIVITY,
+      );
     });
 
     it('opens the support chat for a support reply, whatever its link', () => {
@@ -408,6 +496,31 @@ describe('handleNotificationResponse', () => {
       );
 
       expect(navigate).toHaveBeenCalledWith(path.CARD_INFO);
+    });
+
+    it('records the automated nudge and version the push came from', () => {
+      handleNotificationResponse(
+        iosResponseFor('n-nudge', {
+          type: 'no-deposit-reminder',
+          stage: '1',
+          nudge_key: 'no-deposit-reminder-1',
+          nudge_version: '3',
+          utm_source: 'reminder_1',
+          utm_medium: 'push',
+          utm_campaign: 'solid_engagement',
+          link: link('/?utm_source=reminder_1'),
+        }),
+        jest.fn(),
+      );
+
+      expect(track).toHaveBeenCalledWith(
+        TRACKING_EVENTS.PUSH_NOTIFICATION_OPENED,
+        expect.objectContaining({
+          notification_type: 'no-deposit-reminder',
+          nudge_key: 'no-deposit-reminder-1',
+          nudge_version: '3',
+        }),
+      );
     });
 
     it('records the open with its type and campaign', () => {

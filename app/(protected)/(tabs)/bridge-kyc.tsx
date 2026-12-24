@@ -8,7 +8,12 @@ import { Text } from '@/components/ui/text';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
 import { getAttributionChannel } from '@/lib/attribution';
-import { EXPO_PUBLIC_PERSONA_SANDBOX_ENVIRONMENT_ID, isProduction } from '@/lib/config';
+import {
+  EXPO_PUBLIC_BASE_URL,
+  EXPO_PUBLIC_PERSONA_SANDBOX_ENVIRONMENT_ID,
+  isProduction,
+} from '@/lib/config';
+import { safeKycRedirect } from '@/lib/utils/kyc/safeRedirect';
 import { useAttributionStore } from '@/store/useAttributionStore';
 
 import type { ClientOptions } from 'persona';
@@ -181,7 +186,12 @@ export default function BridgeKyc({ onSuccess }: BridgeKycParams = {}) {
             });
             onSuccess?.();
 
-            const targetUri = redirectUri ?? paramRedirectUri;
+            // The address comes from the link, which anyone can write: only
+            // go to a page of the app itself, never a script or another site.
+            const targetUri = safeKycRedirect(redirectUri ?? paramRedirectUri, [
+              window.location.origin,
+              EXPO_PUBLIC_BASE_URL,
+            ]);
             if (targetUri) {
               try {
                 window.location.replace(targetUri);

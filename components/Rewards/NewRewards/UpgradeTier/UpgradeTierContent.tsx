@@ -11,10 +11,11 @@ import { CHAIN_NAMES } from '@/constants/chains';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useMaxAPY } from '@/hooks/useAnalytics';
 import { useNativePriceUsd } from '@/hooks/useNativePriceUsd';
-import { useTierBenefits } from '@/hooks/useRewards';
+import { useRewardsUserData, useTierBenefits } from '@/hooks/useRewards';
 import { useTierMembership, useTierUpgradeChainState } from '@/hooks/useTierMembership';
 import { useCashPayment } from '@/hooks/useTierUpgradeFunding';
 import { track } from '@/lib/analytics';
+import { cashbackBandForTier, resolveCashbackBands } from '@/lib/cashbackBands';
 import { openHelpLink } from '@/lib/help/links';
 import { lockTokenRow } from '@/lib/lockTokenRows';
 import {
@@ -32,6 +33,7 @@ import {
   formatFuseHeld,
   formatFuseShortfall,
   formatLockDuration,
+  formatLockInviteDiscount,
   formatMembershipDate,
   formatPriceUsd,
   formatUsd,
@@ -41,6 +43,8 @@ import {
   membershipDateLabel,
   nextPurchasableTier,
   offerFirstYearFeeUsd,
+  offerInviteDiscount,
+  offerLockInviteDiscount,
   offerPaymentMode,
   remainingFuseForTier,
 } from '@/lib/tierUpgrade';
@@ -86,6 +90,8 @@ export const MEMBERSHIP_HELP_URL =
 const UpgradeTierContent = ({ onRouteSelected, onTopUp }: UpgradeTierContentProps) => {
   const { data: membership, isLoading } = useTierMembership();
   const { data: tierBenefits } = useTierBenefits();
+  // Only whether this user is on cashback bands, so the cached copy is enough.
+  const { data: rewardsData } = useRewardsUserData({ enabled: false });
   const { data: chain } = useTierUpgradeChainState(membership?.contracts);
   const { maxAPY: fuseSavingsApy } = useMaxAPY(VaultType.FUSE);
   const requestedTier = useTierUpgradeStore(state => state.tier);
@@ -189,9 +195,13 @@ const UpgradeTierContent = ({ onRouteSelected, onTopUp }: UpgradeTierContentProp
 
   // A tier a trial is lending is being kept, not gained — see `isTierOnTrial`.
   const keeping = isTierOnTrial(membership, tier);
-  const benefits = resolveTierUpgradeBenefits(findTierBenefits(tierBenefits, tier));
+  const benefits = resolveTierUpgradeBenefits(
+    findTierBenefits(tierBenefits, tier),
+    cashbackBandForTier(resolveCashbackBands(rewardsData), tier),
+  );
   const dateLabel = membershipDateLabel(membership);
   const remainingFuse = remainingFuseForTier(offer, membership.lock.lockedFuse);
+  const lockInviteDiscount = offerLockInviteDiscount(offer);
   const availableUsdc = chain?.usdcAmount ?? 0;
 
   /**
@@ -321,7 +331,9 @@ const UpgradeTierContent = ({ onRouteSelected, onTopUp }: UpgradeTierContentProp
                 listPriceUsd={offer.annualFeeUsd}
                 secondaryValue={
                   isOfferOnSale(offer) && offer.annualFeeUsd !== null
-                    ? `First year, then ${formatPriceUsd(offer.annualFeeUsd)}/year`
+                    ? offerInviteDiscount(offer)
+                      ? `First year with ${offerInviteDiscount(offer)?.pct}% invite discount, then ${formatPriceUsd(offer.annualFeeUsd)}/year`
+                      : `First year, then ${formatPriceUsd(offer.annualFeeUsd)}/year`
                     : undefined
                 }
               />
@@ -365,14 +377,27 @@ const UpgradeTierContent = ({ onRouteSelected, onTopUp }: UpgradeTierContentProp
                 tickerFontSize={16}
               />
             </TierDetailRow>
-            <TierDetailRow
-              label="Amount"
-              value={`${formatFuse(remainingFuse)} FUSE`}
-              secondaryValue={
-                fusePriceUsd > 0 ? formatUsd(remainingFuse * fusePriceUsd) : undefined
-              }
-              withDivider
-            />
+            {/* With an invite discount the full lock is struck through
+                beside it, as the annual fee is on the cash route. */}
+            <TierDetailRow label="Amount" withDivider>
+              <TierPrice
+                priceUsd={remainingFuse}
+                listPriceUsd={
+                  lockInviteDiscount && remainingFuse === offer.lockFuse
+                    ? lockInviteDiscount.fullLockFuse
+                    : undefined
+                }
+                format={amount => `${formatFuse(amount)} FUSE`}
+                secondaryValue={
+                  [
+                    formatLockInviteDiscount(offer),
+                    fusePriceUsd > 0 ? formatUsd(remainingFuse * fusePriceUsd) : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || undefined
+                }
+              />
+            </TierDetailRow>
             <TierDetailRow
               label="FUSE APY"
               value={fuseSavingsApy > 0 ? `${fuseSavingsApy.toFixed(1)}%` : '—'}

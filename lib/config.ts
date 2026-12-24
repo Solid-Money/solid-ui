@@ -10,6 +10,13 @@ export const EXPO_PUBLIC_BASE_URL = process.env.EXPO_PUBLIC_BASE_URL ?? '';
 export const EXPO_PUBLIC_CARD_ISSUER = process.env.EXPO_PUBLIC_CARD_ISSUER as
   | CardProvider
   | undefined;
+/**
+ * Fallback only, while the Alchemy JWT rolls out: Alchemy requests carry the
+ * signed-in user's short-lived token (lib/alchemyAuth.ts) and use this key
+ * only when there is no token to be had (signed out, or the backend has no
+ * signing key for this platform yet). Leave it unset once tokens work, so no
+ * Alchemy key ships in the app.
+ */
 export const EXPO_PUBLIC_ALCHEMY_API_KEY = process.env.EXPO_PUBLIC_ALCHEMY_API_KEY ?? '';
 export const EXPO_PUBLIC_PIMLICO_API_KEY = process.env.EXPO_PUBLIC_PIMLICO_API_KEY ?? '';
 // Pimlico sponsorship policy attached to every userop. Empty means no policy is sent.
@@ -313,6 +320,22 @@ type Addresses = {
     soEurcTeller: Address;
     soEurcAccountant: Address;
     soEurcBoringQueue: Address;
+    /**
+     * FUSE on Base: the ERC-20 (18 decimals, never native) bridged from Fuse over Fuse's
+     * LayerZero token bridge. The Base soFUSE vault's base asset, what a Base soFUSE deposit
+     * takes and what a Base soFUSE withdrawal pays.
+     */
+    fuse: Address;
+    /**
+     * soFUSE on Base: share token, LayerZero teller (peered with the Fuse soFUSE teller, public
+     * `deposit` takes Base FUSE and mints to the caller), accountant and withdraw queue. Zero in a
+     * build without a Base soFUSE deployment, which keeps every Base soFUSE path off (see
+     * `isSoFuseBaseConfigured`).
+     */
+    soFuseVault: Address;
+    soFuseTeller: Address;
+    soFuseAccountant: Address;
+    soFuseBoringQueue: Address;
   };
 };
 
@@ -334,6 +357,7 @@ export const PRODUCTION_VAULT_ADDRESSES = {
     vault: '0x3c0c8f95D7f4265B2dc5575eBc37a6945c7a7A31',
     soEurcVault: '0x4f4B212aF8B5020399dde325e1Bc5B33b53DB70B',
     soEthVault: '0x9b0e0EFA48C00eBEeA845AeA197F0bB71529D235',
+    soFuseVault: '0x3fcd0406ea6996d7218aA1301313Cc16E4747835',
   },
 } as const;
 
@@ -467,8 +491,33 @@ export const ADDRESSES: Addresses = {
     soEurcBoringQueue: isProduction
       ? '0x2bb79C2f37Ec9A4d907832Bf0607dCAE0651d147'
       : '0x60fCf867453aE1D2C3F8F400E44A0d5F9698B693',
+    fuse: '0x01facC69EC7360640AA5898E852326752801674A',
+    // soFUSE on Base is production only (deployed 2026-12-15, start block 70834948). A QA build is
+    // off unless the env overrides name a deployment.
+    soFuseVault: isProduction
+      ? PRODUCTION_VAULT_ADDRESSES.base.soFuseVault
+      : ((process.env.EXPO_PUBLIC_BASE_SOFUSE_VAULT_ADDRESS || ZERO_ADDRESS) as Address),
+    soFuseTeller: isProduction
+      ? '0x8DF1F39cf82525969689c5da0Ea8E9CB36e93238'
+      : ((process.env.EXPO_PUBLIC_BASE_SOFUSE_TELLER_ADDRESS || ZERO_ADDRESS) as Address),
+    soFuseAccountant: isProduction
+      ? '0x67C1c935B456bFE21A0412D81C84182c94e93b26'
+      : ((process.env.EXPO_PUBLIC_BASE_SOFUSE_ACCOUNTANT_ADDRESS || ZERO_ADDRESS) as Address),
+    soFuseBoringQueue: isProduction
+      ? '0x379831B28995f0AfbCD336Aaa1aCf7Af0ABc1e5d'
+      : ((process.env.EXPO_PUBLIC_BASE_SOFUSE_QUEUE_ADDRESS || ZERO_ADDRESS) as Address),
   },
 };
+
+/**
+ * Whether this build has a Base soFUSE deployment: share, teller, accountant and queue all set.
+ * Without one, soFUSE is read, deposited and withdrawn on Fuse only.
+ */
+export const isSoFuseBaseConfigured =
+  ADDRESSES.base.soFuseVault !== ZERO_ADDRESS &&
+  ADDRESSES.base.soFuseTeller !== ZERO_ADDRESS &&
+  ADDRESSES.base.soFuseAccountant !== ZERO_ADDRESS &&
+  ADDRESSES.base.soFuseBoringQueue !== ZERO_ADDRESS;
 
 export const USER = {
   storageKey: 'flash_user',

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View } from 'react-native';
+import { Image } from 'expo-image';
 import { Check } from 'lucide-react-native';
 
 import DepositScanningIndicator from '@/components/Card/CardFund/DepositScanningIndicator';
@@ -7,7 +8,7 @@ import { Text } from '@/components/ui/text';
 import { getBridgeChain } from '@/constants/bridge';
 import { useOfferedRhinoDepositAssets } from '@/hooks/useRhinoDepositAssets';
 import { useRhinoDeposits } from '@/hooks/useRhinoDeposits';
-import { getRhinoDepositStatusView } from '@/lib/rhinoDeposit';
+import { getRhinoDepositStatusView, isRhinoDepositComplete } from '@/lib/rhinoDeposit';
 
 import type { RhinoDepositAssetsResponse, RhinoDestinationType } from '@/lib/types';
 
@@ -22,6 +23,9 @@ type RhinoDepositStatusProps = {
   addressType?: string;
   /** The destination the address is for: only its deposits show. */
   destinationType: RhinoDestinationType;
+  compact?: boolean;
+  /** Called when Rhino's payout completes the deposit (see `isRhinoDepositComplete`). */
+  onComplete?: () => void;
 };
 
 /**
@@ -63,6 +67,8 @@ const RhinoDepositStatus = ({
   chainName,
   addressType,
   destinationType,
+  compact = false,
+  onComplete,
 }: RhinoDepositStatusProps) => {
   const { deposit } = useRhinoDeposits({
     enabled,
@@ -71,6 +77,11 @@ const RhinoDepositStatus = ({
     destinationType,
   });
   const { assets } = useOfferedRhinoDepositAssets();
+
+  const isComplete = enabled && !!depositAddress && !!deposit && isRhinoDepositComplete(deposit);
+  useEffect(() => {
+    if (isComplete) onComplete?.();
+  }, [isComplete, onComplete]);
 
   if (!enabled || !depositAddress) return null;
 
@@ -82,6 +93,25 @@ const RhinoDepositStatus = ({
     deposit,
     depositChainName(deposit.chain, { chain, chainName }, assets),
   );
+
+  if (compact && isComplete) {
+    return (
+      <View className="max-w-full flex-row items-center gap-x-1.5 self-center rounded-[18px] bg-[#282828] px-3.5 py-2">
+        <Image
+          accessible={false}
+          source={require('@/assets/images/deposit-confirmed-check.svg')}
+          style={{ width: 14, height: 14 }}
+          contentFit="contain"
+        />
+        <Text className="min-w-0 shrink text-[14px] font-medium leading-5 text-white">
+          {view.title}
+          <Text className="text-[14px] font-medium leading-5 text-white/70">
+            {` · ${deposit.receiveSymbol} in your wallet`}
+          </Text>
+        </Text>
+      </View>
+    );
+  }
 
   if (view.tone === 'error' || view.tone === 'neutral') {
     const isError = view.tone === 'error';

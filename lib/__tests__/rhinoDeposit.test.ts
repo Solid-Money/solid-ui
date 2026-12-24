@@ -28,6 +28,7 @@ import {
   isOwnPayoutChain,
   isOwnPipelineChain,
   isOwnPipelineToken,
+  isRhinoDepositComplete,
   isRhinoDepositOffered,
   isRhinoPayoutFinal,
   isSameDepositAddress,
@@ -509,6 +510,44 @@ describe('isRhinoPayoutFinal', () => {
     expect(isRhinoPayoutFinal({ destinationType: 'WALLET', receiveSymbol: 'ETH' })).toBe(false);
     expect(isRhinoPayoutFinal({ destinationType: 'RAIN_CARD', receiveSymbol: 'USDC' })).toBe(false);
     expect(isRhinoPayoutFinal({ destinationType: 'PROTOCOL', receiveSymbol: 'USDC' })).toBe(false);
+  });
+});
+
+describe('isRhinoDepositComplete', () => {
+  it('is a payout into the Safe that rhino.fi has made', () => {
+    expect(
+      isRhinoDepositComplete({
+        status: 'EXECUTED',
+        destinationType: 'WALLET',
+        receiveSymbol: 'USDC',
+      }),
+    ).toBe(true);
+  });
+
+  it('is not one still on its way, nor one that ended any other way', () => {
+    (['DETECTED', 'ACCEPTED', 'DELAYED', 'REJECTED', 'REFUNDED'] as const).forEach(status => {
+      expect(
+        isRhinoDepositComplete({ status, destinationType: 'WALLET', receiveSymbol: 'USDC' }),
+      ).toBe(false);
+    });
+  });
+
+  // Our pipeline still has these to deliver after rhino.fi's leg.
+  it('is not a payout that goes on through our pipeline', () => {
+    expect(
+      isRhinoDepositComplete({
+        status: 'EXECUTED',
+        destinationType: 'WALLET',
+        receiveSymbol: 'ETH',
+      }),
+    ).toBe(false);
+    expect(
+      isRhinoDepositComplete({
+        status: 'EXECUTED',
+        destinationType: 'RAIN_CARD',
+        receiveSymbol: 'USDC',
+      }),
+    ).toBe(false);
   });
 });
 
@@ -1199,11 +1238,24 @@ describe('native BTC on Bitcoin', () => {
     ).toBe('Converted to USDC for your card');
   });
 
-  it('warns that Bitcoin takes longer, and nothing else does', () => {
+  it('warns that Bitcoin takes longer, and no other chain does', () => {
     expect(getRhinoChainNote('BITCOIN')).toBe(
+      'Arrives after 1 Bitcoin confirmation, usually 5–20 min',
+    );
+    expect(getRhinoChainNote('BITCOIN', 'BTC')).toBe(
       'Arrives after 1 Bitcoin confirmation, usually 5–20 min',
     );
     expect(getRhinoChainNote('TRON')).toBeUndefined();
     expect(getRhinoChainNote(undefined)).toBeUndefined();
+  });
+
+  it('tells a Polygon USDC sender to send native USDC, not USDC.e', () => {
+    const note = 'Native USDC only, not USDC.e (bridged USDC), which won’t arrive';
+    expect(getRhinoChainNote('MATIC_POS', 'USDC')).toBe(note);
+    // Only USDC on Polygon has two look-alikes; other tokens there, and USDC
+    // elsewhere, get no note.
+    expect(getRhinoChainNote('MATIC_POS', 'USDT')).toBeUndefined();
+    expect(getRhinoChainNote('MATIC_POS')).toBeUndefined();
+    expect(getRhinoChainNote('BASE', 'USDC')).toBeUndefined();
   });
 });

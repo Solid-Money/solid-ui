@@ -1,6 +1,7 @@
 /// <reference types="jest" />
 import { ActivityEvent, TransactionStatus, TransactionType } from '@/lib/types';
 import {
+  buildContactNames,
   getTransferCategory,
   getTransferContext,
   getTransferSummary,
@@ -111,6 +112,73 @@ describe('getTransferTitle', () => {
   });
 });
 
+describe('getTransferTitle for a mint', () => {
+  it('says what arrived rather than "Received from 0x0000...0000"', () => {
+    expect(
+      getTransferTitle(
+        activity({
+          type: TransactionType.RECEIVE,
+          title: 'Receive USDC.E',
+          symbol: 'USDC.E',
+          fromAddress: '0x0000000000000000000000000000000000000000',
+          toAddress: SAFE,
+        }),
+      ),
+    ).toBe('Received USDC.e');
+  });
+});
+
+describe('buildContactNames', () => {
+  const OWN_WALLET = '0x63a61a31f087295a2b3fbe6f546913ccbe8127e8';
+
+  it("names the user's own wallet and Solid's wallets without a contact", () => {
+    const names = buildContactNames(
+      [],
+      [
+        { address: OWN_WALLET, name: 'your wallet' },
+        { address: PAYOUT_WALLET, name: 'Solid Cashback' },
+      ],
+    );
+
+    expect(
+      getTransferTitle(
+        activity({
+          type: TransactionType.RECEIVE,
+          title: 'Receive USDC',
+          fromAddress: OWN_WALLET,
+          toAddress: SAFE,
+        }),
+        names,
+      ),
+    ).toBe('Received from your wallet');
+    expect(getTransferTitle(activity({ toAddress: PAYOUT_WALLET }), names)).toBe(
+      'Sent to Solid Cashback',
+    );
+  });
+
+  it('lets a saved contact win over a known address, whatever the case', () => {
+    const names = buildContactNames(
+      [{ name: 'Mine', walletAddress: OWN_WALLET.toUpperCase().replace('0X', '0x') }],
+      [{ address: OWN_WALLET, name: 'your wallet' }],
+    );
+
+    expect(names.get(OWN_WALLET)).toBe('Mine');
+  });
+
+  it('skips nameless and malformed entries instead of rendering them', () => {
+    const names = buildContactNames(
+      [{ name: '  ', walletAddress: FRIEND }, { name: 'Alice' }],
+      [{ address: PAYOUT_WALLET }, { name: 'Ghost' }, null as never],
+    );
+
+    expect(names.size).toBe(0);
+  });
+
+  it('copes with a response that is not a list', () => {
+    expect(buildContactNames([], { oops: true } as never).size).toBe(0);
+  });
+});
+
 describe('getTransferCategory', () => {
   it('reads "Card refund" for a refund rather than "Receive"', () => {
     expect(getTransferCategory(refund())).toBe('Card refund');
@@ -153,10 +221,10 @@ describe('getTransferSummary', () => {
     );
   });
 
-  it('shows the amount’s own digits, cut rather than rounded through a float', () => {
-    expect(getTransferSummary(activity({ amount: '1.2345678' }))).toBe(
-      'You sent 1.234567 USDC.e from your wallet to 0xcD07...0271.',
-    );
+  it('keeps all digits of the recorded amount and uses the token’s display casing', () => {
+    expect(
+      getTransferSummary(activity({ amount: '302271.650000000000000001', symbol: 'SOFUSE' })),
+    ).toBe('You sent 302,271.650000000000000001 soFUSE from your wallet to 0xcD07...0271.');
   });
 
   it('has nothing to say about other types', () => {

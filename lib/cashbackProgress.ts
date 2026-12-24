@@ -111,9 +111,10 @@ export type CashbackMonth = MonthlyCapFields &
  */
 export const resolveCashbackMonth = (
   rewards: RewardsUserData | undefined,
+  currency: CashbackCurrency = rewards?.cashbackCurrency ?? 'USD',
 ): CashbackMonth | undefined => {
   if (!rewards) return undefined;
-  if (rewards.cashbackCurrency === 'EUR' && rewards.cashbackEur) {
+  if (currency === 'EUR' && rewards.cashbackEur) {
     return { ...rewards.cashbackEur, currency: 'EUR' };
   }
   return {
@@ -150,6 +151,38 @@ export const cashbackFiguresByCurrency = (
   return [ownFigure, otherFigure];
 };
 
+/** Monthly earnings include the capped pending payout in each currency. */
+export const resolveMonthlyCashback = (rewards: RewardsUserData | undefined): CashbackFigure[] =>
+  cashbackFiguresByCurrency(
+    {
+      USD: monthlyCashbackTotal(rewards?.cashbackThisMonth, rewards?.cashbackPendingThisMonth),
+      EUR: monthlyCashbackTotal(
+        rewards?.cashbackEur?.cashbackThisMonth,
+        rewards?.cashbackEur?.cashbackPendingThisMonth,
+      ),
+    },
+    rewards?.cashbackCurrency ?? 'USD',
+  );
+
+/** Convert at full precision so the combined display total is rounded only once. */
+export const sumCashbackInCurrency = (
+  figures: CashbackFigure[],
+  currency: CashbackCurrency,
+  usdPerEur: number,
+): number | undefined => {
+  let total = 0;
+  for (const figure of figures) {
+    if (figure.value === 0) continue;
+    if (figure.currency === currency) {
+      total += figure.value;
+    } else {
+      if (!Number.isFinite(usdPerEur) || usdPerEur <= 0) return undefined;
+      total += currency === 'USD' ? figure.value * usdPerEur : figure.value / usdPerEur;
+    }
+  }
+  return total;
+};
+
 /**
  * One currency's lifetime cashback: everything paid plus what is still in
  * escrow.
@@ -183,19 +216,21 @@ const laneLifetime = (
 /**
  * Lifetime cashback, per currency — the rewards card's headline and the
  * cashback sheet's "Lifetime cashback" row: one figure per currency the
- * cardholder has cashback in, the month's currency first, printed side by side
- * and never added together (see `cashbackFiguresByCurrency`). See
- * `laneLifetime` for what each figure counts.
+ * cardholder has cashback in, the month's currency first (see
+ * `cashbackFiguresByCurrency`), which `useCashbackDetails` shows as one total
+ * in the card's currency. See `laneLifetime` for what each figure counts.
  *
  * `lifetimeCashbackIsPartial` says a figure on show is the fallback rather
  * than the backend's complete one: it can still be missing escrow from last
  * month, or cashback from a card the cardholder no longer holds, so the sheet
  * says so rather than presenting it as the whole lifetime. Never set while the
- * rewards data is still loading.
+ * rewards data is still loading; set once it has loaded, or `rewardsFailed`
+ * says it never will.
  */
 export const resolveLifetimeCashback = (
   rewards: RewardsUserData | undefined,
   cardCashback: CashbackData | undefined,
+  rewardsFailed = false,
 ): { lifetimeCashback: CashbackFigure[]; lifetimeCashbackIsPartial?: boolean } => {
   const currency = resolveCashbackMonth(rewards)?.currency ?? 'USD';
   const fromBackend: Record<CashbackCurrency, number | undefined> = {
@@ -210,7 +245,7 @@ export const resolveLifetimeCashback = (
     currency,
   );
   const isPartial =
-    rewards !== undefined &&
+    (rewards !== undefined || rewardsFailed) &&
     lifetimeCashback.some(figure => typeof fromBackend[figure.currency] !== 'number');
   return { lifetimeCashback, ...(isPartial && { lifetimeCashbackIsPartial: true }) };
 };

@@ -169,6 +169,13 @@ describe('redactSecretsDeep', () => {
   });
 });
 
+it('cuts the secret out of a gift link wherever it turns up', () => {
+  const secret = 'ab'.repeat(32);
+  const out = redactSecretsDeep({ url: `https://app.solid.xyz/gift/285#${secret}` });
+  expect(out.url).toContain('/gift/285#');
+  expect(out.url).not.toContain(secret);
+});
+
 describe('isNetworkError', () => {
   it("recognises Chrome's, Safari's and React Native's wording, through a cause chain", () => {
     expect(isNetworkError(new TypeError('Failed to fetch'))).toBe(true);

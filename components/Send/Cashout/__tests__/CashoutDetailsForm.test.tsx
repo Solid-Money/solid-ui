@@ -1,7 +1,8 @@
 import React from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
 
 import { CashoutDetailsForm } from '@/components/Send/Cashout/CashoutDetailsForm';
+import { DialogEntranceContext } from '@/components/ui/dialog-entrance';
 import { SEND_MODAL } from '@/constants/modals';
 import { asTransfiError } from '@/lib/transfiErrors';
 import { useCashoutStore } from '@/store/useCashoutStore';
@@ -11,6 +12,7 @@ import type { TransfiCashoutPaymentMethod } from '@/lib/types';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');
 
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('lucide-react-native', () => ({
   Check: 'Check',
   ChevronDown: 'ChevronDown',
@@ -151,6 +153,60 @@ describe('CashoutDetailsForm', () => {
     expect(texts(root)).toContain('Phone number');
     expect(texts(root)).not.toContain('Couldn’t load your payout details');
     expect(button(root, 'Continue')).toBeDefined();
+  });
+
+  it('keeps an open field selector when the pilot layout becomes available', () => {
+    query({
+      data: [
+        {
+          ...PALMPAY,
+          fields: [
+            {
+              key: 'institution',
+              label: 'Institution',
+              type: 'select',
+              required: true,
+              options: [{ value: 'example', label: 'Example institution' }],
+            },
+          ],
+        },
+      ],
+    });
+    const root = render();
+    const selector = root
+      .findAllByProps({ accessibilityLabel: 'Institution: not chosen' })
+      .find((node: any) => typeof node.props.onPress === 'function');
+
+    act(() => selector.props.onPress());
+    expect(texts(root)).toContain('Example institution');
+
+    act(() => mounted.update(<CashoutDetailsForm fillAvailableHeight />));
+    expect(texts(root)).toContain('Example institution');
+  });
+
+  it('measures the form again once the native dialog has entered', () => {
+    query({ data: [PALMPAY] });
+    const platform = jest.replaceProperty(Platform, 'OS', 'ios');
+    const measureInWindow = jest.mocked(View.prototype.measureInWindow);
+    const tree = (entered: boolean) => (
+      <DialogEntranceContext.Provider value={entered}>
+        <CashoutDetailsForm fillAvailableHeight />
+      </DialogEntranceContext.Provider>
+    );
+
+    try {
+      act(() => {
+        mounted = create(tree(false));
+      });
+      measureInWindow.mockClear();
+
+      act(() => mounted.update(tree(true)));
+
+      expect(measureInWindow).toHaveBeenCalledTimes(1);
+    } finally {
+      measureInWindow.mockClear();
+      platform.restore();
+    }
   });
 
   describe('starting from the verified profile', () => {

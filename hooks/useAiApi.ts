@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Address, type Chain, encodeFunctionData } from 'viem';
 import { base } from 'viem/chains';
 
+import { fundingShortfall } from '@/components/AiApi/aiApiPage';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import useUser from '@/hooks/useUser';
 import { Safe_ABI } from '@/lib/abis/Safe';
@@ -12,12 +13,14 @@ import {
   confirmAiApiBilling,
   createAiApiKey,
   deleteAiApiKey,
+  fetchAiApiFirstRequest,
   fetchAiApiOverview,
   retryAiApiBilling,
   updateAiApiKey,
 } from '@/lib/api/ai-api';
 import { showErrorToast } from '@/lib/errors';
 import { executeTransactions, USER_CANCELLED_TRANSACTION } from '@/lib/execute';
+import { pushApiKeyCreated } from '@/lib/gtm';
 import { withRefreshToken } from '@/lib/utils';
 import { publicClient } from '@/lib/wagmi';
 import { useUserStore } from '@/store/useUserStore';
@@ -41,7 +44,8 @@ const BILLING_CHAINS: Record<number, Chain> = { [base.id]: base };
 export const aiApiQueryKey = (userId?: string) => ['ai-api', userId] as const;
 
 /** The account the app is signed in as right now. */
-const selectedUserId = () => useUserStore.getState().users.find(user => user.selected)?.userId;
+const selectedUser = () => useUserStore.getState().users.find(user => user.selected);
+const selectedUserId = () => selectedUser()?.userId;
 
 /**
  * `send`, for the account selected now and only while it stays selected:
@@ -56,14 +60,58 @@ const asSelectedAccount = <T>(send: () => Promise<T>) => {
       : Promise.reject(new Error('Your account changed. Please try again.'));
 };
 
+/**
+ * How often the dashboard asks again while its agents wait for money, so the
+ * banner moves on by itself once a deposit or a swap lands. The backend holds a
+ * Wallet's balance for about as long, so asking more often reads the same one.
+ */
+const AI_API_FUNDS_POLL_MS = 30 * 1000;
+
+/** Whether the agents are stopped for want of money in the Wallet. */
+export const isAiApiWaitingForFunds = (overview: AiApiOverview | undefined): boolean =>
+  !!overview &&
+  (overview.billing.walletShort ||
+    (!!overview.account?.paused && overview.account.pausedReason === 'wallet_empty'));
+
 /** The AI API dashboard: keys, this month's spend and cashback, billing state. */
-export const useAiApiOverview = ({ enabled = true }: { enabled?: boolean } = {}) => {
+export const useAiApiOverview = ({
+  enabled = true,
+  waitingForDeposit = false,
+}: { enabled?: boolean; waitingForDeposit?: boolean } = {}) => {
   const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
   return useQuery<AiApiOverview>({
     queryKey: aiApiQueryKey(userId),
     queryFn: () => withRefreshToken(() => fetchAiApiOverview()),
     enabled: enabled && !!userId,
     staleTime: 30 * 1000,
+    refetchInterval: query =>
+      isAiApiWaitingForFunds(query.state.data) ||
+      (waitingForDeposit &&
+        query.state.data &&
+        (fundingShortfall(query.state.data.billing, query.state.data.walletMinimumUsd) ?? 1) > 0)
+        ? AI_API_FUNDS_POLL_MS
+        : false,
+  });
+};
+
+/** Only poll the newly issued key. A dashboard refresh would also read the chain. */
+export const useAiApiFirstRequest = (keyId: string | null, owner: string | null) => {
+  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: ['ai-api-first-request', userId, keyId],
+    enabled: !!keyId && !!owner && owner === userId,
+    queryFn: async () => {
+      if (!keyId || owner !== selectedUserId()) throw new Error('Your account changed.');
+      const result = await withRefreshToken(asSelectedAccount(() => fetchAiApiFirstRequest(keyId)));
+      if (result.firstRequest)
+        void queryClient.invalidateQueries({ queryKey: aiApiQueryKey(userId) });
+      return result;
+    },
+    refetchInterval: query =>
+      query.state.data?.firstRequest ? false : query.state.status === 'error' ? 30000 : 5000,
+    retry: false,
+    gcTime: 0,
   });
 };
 
@@ -232,6 +280,7 @@ export const useCreateAiApiKey = () => {
   const { allow, isAllowing } = useAllowAiApiCharges();
 
   const mutation = useMutation({
+    gcTime: 0,
     mutationFn: async (input: {
       name: string;
       monthlyLimitUsd: number;
@@ -255,11 +304,16 @@ export const useCreateAiApiKey = () => {
         return withRefreshToken(create);
       }
     },
-    onSuccess: result => {
+    // The email of the account the key is made for, read as the request
+    // starts: by the time it resolves, another account may be selected.
+    onMutate: () => ({ email: selectedUser()?.email }),
+    onSuccess: (result, _input, started) => {
       if (!result) return;
       invalidate();
       // No `ai_api_key_created` from here: the backend sends it once the key
-      // exists, with the key's id, limit and the user's key count.
+      // exists, with the key's id, limit and the user's key count. This is the
+      // Google Ads conversion, which needs the browser's ad click.
+      pushApiKeyCreated(result.key.id, started?.email);
     },
     onError: error => {
       track(TRACKING_EVENTS.AI_API_KEY_CREATE_FAILED, {

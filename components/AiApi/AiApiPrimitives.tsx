@@ -1,10 +1,12 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { Image } from 'expo-image';
 import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react-native';
 
 import { CheckIcon, CopyIcon } from '@/components/Card/NewCardDetails/icons';
 import { Text } from '@/components/ui/text';
+import { getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
 
 /** The design's brand green and the amber the paused / limit states use. */
@@ -15,9 +17,16 @@ export const AI_API_DANGER = '#FF6B6B';
 /** Lucide at the stroke the design's new icons were drawn with. */
 export const AI_API_ICON_STROKE = 1.75;
 
-export const AiApiIntroChevron = ({ expanded }: { expanded: boolean }) => {
+export const AiApiIntroChevron = ({
+  expanded,
+  size = 24,
+}: {
+  expanded: boolean;
+  /** 24 on the intro's sections, 20 on the Models card's companies and models. */
+  size?: number;
+}) => {
   const Icon = expanded ? ChevronUp : ChevronDown;
-  return <Icon size={24} color="rgba(255, 255, 255, 0.5)" strokeWidth={AI_API_ICON_STROKE} />;
+  return <Icon size={size} color="rgba(255, 255, 255, 0.5)" strokeWidth={AI_API_ICON_STROKE} />;
 };
 
 const COPIED_FEEDBACK_MS = 1600;
@@ -155,14 +164,18 @@ export const AiApiCopyPill = ({
   text,
   accessibilityLabel,
   compact = false,
+  modelId = false,
   onCopied,
 }: {
   text: string;
   accessibilityLabel: string;
   compact?: boolean;
+  modelId?: boolean;
   onCopied?: () => void;
 }) => {
-  const [copied, setCopied] = useState(false);
+  const [feedback, setFeedback] = useState<'copied' | 'failed' | null>(null);
+  const copied = feedback === 'copied';
+  const copyLabel = copied ? 'Copied' : feedback === 'failed' ? 'Retry copy' : 'Copy';
   const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -173,17 +186,36 @@ export const AiApiCopyPill = ({
   );
 
   const handlePress = useCallback(async () => {
-    await Clipboard.setStringAsync(text);
-    setCopied(true);
-    onCopied?.();
+    const success = await Clipboard.setStringAsync(text).catch(() => false);
+    setFeedback(success ? 'copied' : 'failed');
+    if (success) onCopied?.();
     if (reset.current) clearTimeout(reset.current);
-    reset.current = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
+    reset.current = setTimeout(() => setFeedback(null), COPIED_FEEDBACK_MS);
   }, [onCopied, text]);
 
+  if (modelId)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={feedback ? copyLabel : accessibilityLabel}
+        onPress={handlePress}
+        className="max-w-full flex-row items-center gap-3 self-start rounded-[10px] bg-[#343434] px-3 py-2 active:opacity-70"
+      >
+        <Text className="shrink text-[14px] font-medium text-white">{text}</Text>
+        {copied ? (
+          <CheckIcon size={18} />
+        ) : (
+          <Image
+            source={getAsset('images/ai-api/page/price-copy.svg')}
+            style={{ width: 18, height: 18 }}
+          />
+        )}
+      </Pressable>
+    );
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={copied ? 'Copied' : accessibilityLabel}
+      accessibilityLabel={feedback ? copyLabel : accessibilityLabel}
       onPress={handlePress}
       hitSlop={8}
       className={cn(
@@ -193,7 +225,7 @@ export const AiApiCopyPill = ({
     >
       {copied ? <CheckIcon size={compact ? 13 : 14} /> : <CopyIcon size={compact ? 13 : 14} />}
       <Text className={cn('font-medium text-white', compact ? 'text-[12px]' : 'text-[13px]')}>
-        {copied ? 'Copied' : 'Copy'}
+        {copyLabel}
       </Text>
     </Pressable>
   );
@@ -291,10 +323,8 @@ export const AiApiLimitOptions = ({
           )}
         >
           <Text
-            className={cn(
-              'text-[15px]',
-              item.selected ? 'font-semibold text-black' : 'font-medium text-white',
-            )}
+            className="text-[15px]"
+            style={item.selected ? SELECTED_LIMIT_LABEL : LIMIT_LABEL}
             numberOfLines={1}
           >
             {item.label}
@@ -304,6 +334,15 @@ export const AiApiLimitOptions = ({
     </View>
   );
 };
+
+/**
+ * A limit pill's label colour and weight, as inline styles and not classes. On
+ * the web a Text's classes pile up across renders, so toggling `text-black` /
+ * `text-white` left the newly picked pill white on white (same as the setup
+ * guide's tabs, see AiApiSetupGuide.tsx).
+ */
+const LIMIT_LABEL = { color: '#FFFFFF', fontFamily: 'MonaSans_500Medium' };
+const SELECTED_LIMIT_LABEL = { color: '#000000', fontFamily: 'MonaSans_600SemiBold' };
 
 /** A thin bar for how much of a limit is used. */
 export const AiApiProgress = ({ progress }: { progress: number }) => (

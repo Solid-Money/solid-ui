@@ -1,10 +1,16 @@
+import { z } from 'zod';
+
 import { getJWTToken, getPlatformHeaders } from '@/lib/api';
 import { EXPO_PUBLIC_FLASH_API_BASE_URL } from '@/lib/config';
+import { AI_API_MODEL_CAPABILITIES } from '@/lib/types/ai-api';
 
 import type {
   AiApiBilling,
+  AiApiFirstRequest,
   AiApiKey,
+  AiApiModelCapability,
   AiApiOverview,
+  AiApiPublicPricing,
   CreateAiApiKeyResponse,
 } from '@/lib/types/ai-api';
 
@@ -31,7 +37,74 @@ const request = async <T>(method: string, path: string, body?: unknown): Promise
   return response.json();
 };
 
-export const fetchAiApiOverview = (): Promise<AiApiOverview> => request('GET', '');
+const amount = z.number().nonnegative();
+const modelCapability = z.enum(AI_API_MODEL_CAPABILITIES);
+const unitPrice = z.object({
+  unit: z.enum(['video_generations', 'video_seconds', 'output_images', 'input_characters']),
+  priceUsd: amount,
+  match: z.record(z.string(), z.string()).optional(),
+});
+const publicPricing = z.object({
+  available: z.boolean(),
+  baseUrl: z.string().nullable(),
+  cashbackTiers: z.array(
+    z.object({ tier: z.string(), rate: amount.max(1), monthlyCapUsd: amount }),
+  ),
+  cashbackSettlementDays: amount,
+  walletMinimumUsd: amount.optional(),
+  freeRequestsPerDay: amount.optional(),
+  maxConcurrentRequestsPerKey: amount.optional(),
+  models: z.array(
+    z.object({
+      id: z.string().min(1),
+      name: z.string().min(1),
+      provider: z.string().nullable(),
+      logoUrl: z.string().nullable(),
+      inputUsdPerMTok: amount,
+      outputUsdPerMTok: amount,
+      cachedInputUsdPerMTok: amount.nullish(),
+      openRouterInputUsdPerMTok: amount.optional(),
+      openRouterOutputUsdPerMTok: amount.optional(),
+      openRouterMinPromptTokens: amount.int().positive().optional().catch(undefined),
+      veniceInputUsdPerMTok: amount.optional(),
+      veniceOutputUsdPerMTok: amount.optional(),
+      veniceUnitPrice: unitPrice.optional().catch(undefined),
+      officialInputUsdPerMTok: amount.nullable(),
+      officialOutputUsdPerMTok: amount.nullable(),
+      networkPricing: z.boolean().optional(),
+      sellerName: z.string().optional(),
+      serviceKind: z.enum(['video', 'image', 'audio', 'decision']).optional().catch(undefined),
+      unitPrices: z.array(unitPrice).optional().catch(undefined),
+      capabilities: z
+        .array(z.unknown())
+        .transform(tags =>
+          tags.filter((tag): tag is AiApiModelCapability => modelCapability.safeParse(tag).success),
+        )
+        .optional()
+        .catch(undefined),
+      free: z.boolean().optional(),
+      tokensPerSecond: amount.nullish(),
+      timeToFirstTokenMs: amount.nullish(),
+    }),
+  ),
+});
+
+/** Cacheable catalog, deliberately sent without an account, cookies or JWT. */
+export const fetchAiApiPricing = async (): Promise<AiApiPublicPricing> => {
+  const response = await fetch(endpoint('/public/pricing?video=1&media=1'), {
+    credentials: 'omit',
+  });
+  if (!response.ok) throw response;
+  return publicPricing.parse(await response.json());
+};
+
+export const fetchAiApiFirstRequest = (id: string) =>
+  request<{ firstRequest: AiApiFirstRequest | null }>(
+    'GET',
+    `/keys/${encodeURIComponent(id)}/first-request`,
+  );
+
+export const fetchAiApiOverview = (): Promise<AiApiOverview> => request('GET', '?video=1&media=1');
 
 export const createAiApiKey = (input: {
   name: string;

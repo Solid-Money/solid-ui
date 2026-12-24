@@ -50,6 +50,10 @@ import SavingsFundScreen from '@/components/Savings/SavingsFund/SavingsFundScree
 import TransactionStatus from '@/components/TransactionStatus';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
+import { WalletTopUpAmount } from '@/components/WalletTopUp/WalletTopUpAmount';
+import { WalletTopUpRegionUnavailable } from '@/components/WalletTopUp/WalletTopUpRegionUnavailable';
+import { WalletTopUpReview } from '@/components/WalletTopUp/WalletTopUpReview';
+import { WalletTopUpStatus } from '@/components/WalletTopUp/WalletTopUpStatus';
 import { WirexBankAccountPane } from '@/components/WirexBankAccount/WirexBankAccountPane';
 import { DEPOSIT_MODAL } from '@/constants/modals';
 import { path } from '@/constants/path';
@@ -68,9 +72,17 @@ import {
   getVaultDepositConfig,
 } from '@/lib/vaults';
 import { getDepositTokenBackTarget } from '@/lib/walletDepositFlow';
+import {
+  canGoBackFromWalletTopUp,
+  getWalletTopUpBackTarget,
+  getWalletTopUpTitle,
+  isWalletTopUpModal,
+  isWalletTopUpRegionModal,
+} from '@/lib/walletTopUp';
 import { useDepositStore } from '@/store/useDepositStore';
 import { useOrchestraStore } from '@/store/useOrchestraStore';
 import { useSavingStore } from '@/store/useSavingStore';
+import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
 
 import useResponsiveModal from './useResponsiveModal';
 
@@ -187,6 +199,15 @@ const useDepositOption = ({
   const isOrchestraInvoice = currentModal.name === DEPOSIT_MODAL.OPEN_ORCHESTRA_INVOICE.name;
   const isOrchestraStatus = currentModal.name === DEPOSIT_MODAL.OPEN_ORCHESTRA_STATUS.name;
   const isOrchestraError = currentModal.name === DEPOSIT_MODAL.OPEN_ORCHESTRA_ERROR.name;
+  // Apple Pay / Google Pay through Wirex: amount, review with the checkout, status.
+  const isWalletTopUp = isWalletTopUpModal(currentModal);
+  const isWalletTopUpAmount = currentModal.name === DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT.name;
+  const isWalletTopUpReview = currentModal.name === DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REVIEW.name;
+  const isWalletTopUpStatus = currentModal.name === DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS.name;
+  // "Not in your region" for a country Wirex does not serve: full-bleed, like
+  // the virtual account's own region screen.
+  const isWalletTopUpRegion = isWalletTopUpRegionModal(currentModal);
+  const walletTopUpMethod = useWalletTopUpStore(state => state.method);
   const isPublicAddress = currentModal.name === DEPOSIT_MODAL.OPEN_PUBLIC_ADDRESS.name;
   const isDepositDirectly = currentModal.name === DEPOSIT_MODAL.OPEN_DEPOSIT_DIRECTLY.name;
   const isDepositDirectlyAddress =
@@ -388,6 +409,22 @@ const useDepositOption = ({
       return <OrchestraErrorScreen />;
     }
 
+    if (isWalletTopUpAmount) {
+      return <WalletTopUpAmount />;
+    }
+
+    if (isWalletTopUpReview) {
+      return <WalletTopUpReview />;
+    }
+
+    if (isWalletTopUpStatus) {
+      return <WalletTopUpStatus />;
+    }
+
+    if (isWalletTopUpRegion) {
+      return <WalletTopUpRegionUnavailable onBack={handleBackPress} />;
+    }
+
     if (isPublicAddress) {
       return <WalletDepositAddress />;
     }
@@ -505,6 +542,10 @@ const useDepositOption = ({
     if (isOrchestraInvoice) return 'orchestra-invoice';
     if (isOrchestraStatus) return 'orchestra-status';
     if (isOrchestraError) return 'orchestra-error';
+    if (isWalletTopUpAmount) return 'wallet-topup-amount';
+    if (isWalletTopUpReview) return 'wallet-topup-review';
+    if (isWalletTopUpStatus) return 'wallet-topup-status';
+    if (isWalletTopUpRegion) return 'wallet-topup-region';
     if (isPublicAddress) return 'public-address';
     if (isSavingsFund) return 'savings-fund-options';
     if (isSavingsFundNetworks) return 'savings-fund-networks';
@@ -559,6 +600,9 @@ const useDepositOption = ({
     if (isOrchestraStatus) return 'Deposit status';
     // Same reasoning as the TransFi error screen above.
     if (isOrchestraError) return undefined;
+    // The wallet's name on the amount step, "Review" over the checkout; the
+    // status step carries its own headline.
+    if (isWalletTopUp) return getWalletTopUpTitle(currentModal, walletTopUpMethod);
     if (isPublicAddress) return 'Deposit address';
     if (isDepositDirectly) return 'Choose network';
     if (isDepositDirectlyTokens) return 'Choose token';
@@ -580,11 +624,15 @@ const useDepositOption = ({
   };
 
   const getContentClassName = () => {
-    if (isVirtualAccountApply) {
+    if (isVirtualAccountApply || isWalletTopUpRegion) {
       return 'mt-0 overflow-hidden bg-[#111] px-0 pb-0 pt-0 md:h-[90vh] md:w-screen md:max-w-lg md:!px-0 md:!pt-0';
     }
 
-    // The chooser, its two branches and the deposit address are designed at phone
+    if (isPublicAddress) {
+      return 'md:max-w-[480px]';
+    }
+
+    // The chooser and its two branches are designed at phone
     // width. 480px keeps the desktop card in proportion without squeezing it: at
     // the 420px the card flow uses, the 40px desktop inset left less room for
     // content than a phone has, and rows wrapped tighter on the wider screen.
@@ -596,8 +644,7 @@ const useDepositOption = ({
       isDepositCash ||
       isDepositToken ||
       isDepositCoin ||
-      isDepositUsdMethod ||
-      isPublicAddress
+      isDepositUsdMethod
     ) {
       return 'md:max-w-[480px] md:pb-6';
     }
@@ -620,7 +667,8 @@ const useDepositOption = ({
       isOrchestraAmount ||
       isOrchestraInvoice ||
       isOrchestraStatus ||
-      isOrchestraError
+      isOrchestraError ||
+      isWalletTopUp
     ) {
       return 'w-[470px] max-h-[90vh]';
     }
@@ -644,7 +692,7 @@ const useDepositOption = ({
   };
 
   const getContainerClassName = () => {
-    if (isVirtualAccountApply) {
+    if (isVirtualAccountApply || isWalletTopUpRegion) {
       return 'gap-0';
     }
 
@@ -715,6 +763,11 @@ const useDepositOption = ({
     // Credit card method
     if (modalName === DEPOSIT_MODAL.OPEN_BUY_CRYPTO.name) {
       return 'credit_card';
+    }
+
+    // Apple Pay / Google Pay through Wirex
+    if (isWalletTopUpModal(modal)) {
+      return 'wallet_topup';
     }
 
     // Bank transfer method
@@ -843,6 +896,8 @@ const useDepositOption = ({
 
       const { onDismiss } = useDepositStore.getState();
       resetDepositFlow();
+      // Drops a quote's checkout token along with everything else of the top-up.
+      useWalletTopUpStore.getState().reset();
       onDismiss?.();
     }
   };
@@ -917,6 +972,21 @@ const useDepositOption = ({
       // The invoice is already allocated, but going back only abandons it — the
       // amount screen mints a new order rather than reusing this one.
       setModal(DEPOSIT_MODAL.OPEN_ORCHESTRA_AMOUNT);
+    } else if (isWalletTopUp) {
+      const target = getWalletTopUpBackTarget(currentModal);
+      if (target === 'entry') {
+        setModal(DEPOSIT_MODAL.OPEN_DEPOSIT_TYPE);
+      } else if (target === 'close') {
+        // The card may already be charged; the activity feed follows it from here.
+        useWalletTopUpStore.getState().reset();
+        setModal(DEPOSIT_MODAL.CLOSE);
+        resetDepositFlow();
+        clearSessionStartTime();
+      } else {
+        // Back to the amount: this quote and its checkout token are done with.
+        useWalletTopUpStore.getState().clearQuote();
+        setModal(target);
+      }
     } else if (isOrchestraStatus || isOrchestraError) {
       // An invoice may already be paid, and the failure is what sent them to the
       // error screen — neither has a step worth returning to.
@@ -1090,22 +1160,26 @@ const useDepositOption = ({
     isDepositDirectlyAddress ||
     isDepositDirectlyTokens ||
     isTokenSelector ||
-    isVirtualAccountApply;
+    isVirtualAccountApply ||
+    (isWalletTopUp && canGoBackFromWalletTopUp(currentModal));
 
   const needsWalletProvider =
     isWalletConnector || isNetworks || (isFormAndAddress && !depositFromSolid) || isTokenSelector;
 
-  // The virtual account details screen owns its ScrollView so it can overlay the
-  // top/bottom fade gradients; fillViewportHeight gives it a bounded height on web.
+  // These screens own their scroll areas so controls and fades can stay fixed.
   const disableScroll =
     (Platform.OS !== 'web' && isDepositDirectlyAddress && !isDepositDirectlyRhinoAddress) ||
     isWalletConnector ||
+    isPublicAddress ||
     isVirtualAccountDetails ||
-    isVirtualAccountApply;
-  const fillViewportHeight = isVirtualAccountDetails || isVirtualAccountApply;
+    isVirtualAccountApply ||
+    isWalletTopUpRegion;
+  const fillViewportHeight =
+    isPublicAddress || isVirtualAccountDetails || isVirtualAccountApply || isWalletTopUpRegion;
   // The chooser draws its own grab handle and centred title, and offers "Close"
-  // as a button, so it needs none of the modal's back/close chrome.
-  const hideHeader = isVirtualAccountApply || isDepositTypeSelection;
+  // as a button, so it needs none of the modal's back/close chrome. The region
+  // screens draw their own back button and headline.
+  const hideHeader = isVirtualAccountApply || isWalletTopUpRegion || isDepositTypeSelection;
 
   return {
     shouldOpen,
@@ -1118,6 +1192,7 @@ const useDepositOption = ({
     needsWalletProvider,
     disableScroll,
     fillViewportHeight,
+    wideScreenHeight: isPublicAddress ? 720 : undefined,
     hideHeader,
     actionButton,
     shouldAnimate,

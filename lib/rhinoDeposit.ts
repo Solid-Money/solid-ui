@@ -92,6 +92,29 @@ const PAYOUT_CHAIN_BY_DESTINATION: Readonly<Partial<Record<RhinoDestinationType,
 export const isOwnPayoutChain = (destinationType: RhinoDestinationType, chainId: number): boolean =>
   PAYOUT_CHAIN_BY_DESTINATION[destinationType] === chainId;
 
+/**
+ * Where a route that pays out a single token does, as that token: the AI API's,
+ * USDC on Base. A USDC deposit sent on Base is already what pays for it, so our
+ * own address (the Safe) takes it, known without rhino.fi's routes like the
+ * wallet's and card's Base rows. Its other Base rows (ETH) are not: rhino.fi
+ * converts those to USDC on the way.
+ */
+const PAYOUT_TOKEN_BY_DESTINATION: Readonly<
+  Partial<Record<RhinoDestinationType, { chainId: number; symbol: string }>>
+> = {
+  AI_API: { chainId: base.id, symbol: 'USDC' },
+};
+
+/** Whether a row is the very token, on the very chain, its route pays out. */
+export const isOwnPayoutToken = (
+  destinationType: RhinoDestinationType,
+  chainId: number,
+  symbol: string,
+): boolean => {
+  const payout = PAYOUT_TOKEN_BY_DESTINATION[destinationType];
+  return payout?.chainId === chainId && payout.symbol === symbol;
+};
+
 /** The destinations `OWN_PIPELINE_TOKEN_CHAINS` applies to: the wallet's and the card's. */
 const OWN_PIPELINE_DESTINATIONS: ReadonlySet<RhinoDestinationType> = new Set<RhinoDestinationType>([
   'WALLET',
@@ -409,6 +432,7 @@ export const resolveRhinoRow = (state: RhinoAssetsState, row: RhinoRowFilter): R
     isOwnPipelineChain(row.chainId) ||
     isOwnPipelineToken(row.symbol, row.destinationType, row.chainId) ||
     isOwnPayoutChain(row.destinationType, row.chainId) ||
+    isOwnPayoutToken(row.destinationType, row.chainId, row.symbol) ||
     // rhino.fi is off: our own pipeline serves every row, as before rhino.fi.
     state.status === 'disabled'
   ) {
@@ -569,9 +593,31 @@ const RHINO_CHAIN_NOTES: Record<string, string> = {
   BITCOIN: 'Arrives after 1 Bitcoin confirmation, usually 5–20 min',
 };
 
-/** The note for a rhino.fi chain (`BITCOIN`), if it has one. */
-export const getRhinoChainNote = (chain?: string): string | undefined =>
-  chain ? RHINO_CHAIN_NOTES[chain] : undefined;
+/**
+ * What a sender should know about one token on a chain. Polygon has two tokens
+ * that wallets and exchanges both call "USDC": native USDC, the one rhino.fi
+ * takes there, and the older bridged USDC.e, which it ignores. USDC.e sent to
+ * the address is never bridged and just sits there, so "Send only USDC on
+ * Polygon" alone does not tell the sender which one to pick.
+ */
+const RHINO_TOKEN_NOTES: Record<string, Record<string, string>> = {
+  MATIC_POS: {
+    USDC: 'Native USDC only, not USDC.e (bridged USDC), which won’t arrive',
+  },
+};
+
+/**
+ * The note for a rhino.fi chain (`BITCOIN`) and for the token sent on it (USDC
+ * on `MATIC_POS`), if either has one.
+ */
+export const getRhinoChainNote = (chain?: string, tokenSymbol?: string): string | undefined => {
+  if (!chain) return undefined;
+  const notes = [
+    RHINO_CHAIN_NOTES[chain],
+    tokenSymbol ? RHINO_TOKEN_NOTES[chain]?.[tokenSymbol] : undefined,
+  ].filter(Boolean);
+  return notes.length > 0 ? notes.join(' · ') : undefined;
+};
 
 const RECEIVE_CHAIN_NAMES: Record<number, string> = {
   [mainnet.id]: 'Ethereum',
@@ -606,6 +652,10 @@ export const describeRhinoArrival = ({
     case 'PROTOCOL': {
       const lead = isConverted ? `Converted to ${receiveSymbol}` : `Arrives as ${receiveSymbol}`;
       return `${lead} in your savings${vault ? ` (${vault})` : ''}`;
+    }
+    case 'AI_API': {
+      const lead = isConverted ? `Converted to ${receiveSymbol}` : `Arrives as ${receiveSymbol}`;
+      return `${lead} in your wallet${chainName ? ` on ${chainName}` : ''}, which pays for your AI agents`;
     }
     case 'WALLET':
     default: {
@@ -650,7 +700,8 @@ export type RhinoDepositStatusView = {
 
 /**
  * Whether rhino.fi's payout is the end of the deposit: a wallet deposit paid
- * into the Safe itself (USDC, EURC, WBTC; USDT as USDC; BTC as WBTC). The
+ * into the Safe itself (USDC, EURC, WBTC; USDT as USDC; BTC as WBTC), and
+ * everything sent for the AI API, which is paid into the Safe as USDC. The
  * wallet's ETH is paid to the user's wallet deposit address instead, where our
  * pipeline wraps it for the Safe, and the card's and savings' payouts go on
  * through our pipeline too, so for those an executed payout is only rhino.fi's
@@ -658,7 +709,18 @@ export type RhinoDepositStatusView = {
  */
 export const isRhinoPayoutFinal = (
   deposit: Pick<RhinoDeposit, 'destinationType' | 'receiveSymbol'>,
-): boolean => deposit.destinationType === 'WALLET' && deposit.receiveSymbol !== 'ETH';
+): boolean =>
+  deposit.destinationType === 'AI_API' ||
+  (deposit.destinationType === 'WALLET' && deposit.receiveSymbol !== 'ETH');
+
+/**
+ * Whether the deposit is done for good: rhino.fi has paid out, and its payout is
+ * the end of it (see `isRhinoPayoutFinal`). The wallet deposit screen uses
+ * this status to close and open Activity.
+ */
+export const isRhinoDepositComplete = (
+  deposit: Pick<RhinoDeposit, 'status' | 'destinationType' | 'receiveSymbol'>,
+): boolean => deposit.status === 'EXECUTED' && isRhinoPayoutFinal(deposit);
 
 /**
  * How a deposit seen by rhino.fi is shown on the address screen. It covers
@@ -686,7 +748,7 @@ export const getRhinoDepositStatusView = (
         body: 'This is taking longer than usual.',
       };
     case 'EXECUTED':
-      return isRhinoPayoutFinal(deposit)
+      return isRhinoDepositComplete(deposit)
         ? {
             tone: 'success',
             title: 'Deposit complete',

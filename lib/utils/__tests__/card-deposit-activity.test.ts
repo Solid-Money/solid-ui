@@ -57,7 +57,7 @@ describe('deduplicateTransactions — connect-wallet card deposit', () => {
     expect(result[0].hash).toBe(frontend.hash);
   });
 
-  it('still keeps a savings deposit and its _savings step separate', () => {
+  it('shows a savings deposit once, as its deposit row, like a card deposit', () => {
     const base = makeActivity({
       clientTxId: 'dep-1',
       type: TransactionType.DEPOSIT,
@@ -70,7 +70,7 @@ describe('deduplicateTransactions — connect-wallet card deposit', () => {
       title: 'Deposit soUSD to Savings',
     });
     const result = deduplicateTransactions([base, savings]);
-    expect(result).toHaveLength(2);
+    expect(result.map(tx => tx.clientTxId)).toEqual(['dep-1']);
   });
 });
 
@@ -119,6 +119,11 @@ describe('isSourceReceiptFinalizable', () => {
     expect(isSourceReceiptFinalizable(TransactionType.BRIDGE_DEPOSIT)).toBe(false);
     expect(isSourceReceiptFinalizable(TransactionType.BORROW_AND_DEPOSIT_TO_CARD)).toBe(false);
     expect(isSourceReceiptFinalizable(TransactionType.CARD_DEPOSIT)).toBe(false);
+  });
+
+  // Shares moved over a vault's teller land minutes later, through LayerZero.
+  it('is false for vault shares moved over a teller', () => {
+    expect(isSourceReceiptFinalizable(TransactionType.BRIDGE)).toBe(false);
   });
 
   it('is true for same-chain types resolved by a source-chain receipt', () => {

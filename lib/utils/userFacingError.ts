@@ -40,6 +40,8 @@ const SECRET_PATTERNS: [RegExp, string][] = [
     `$1=${REDACTED}`,
   ],
   [/\bpim_[A-Za-z0-9]{6,}/g, REDACTED],
+  // A gift link carries the money after its `#`: see lib/gifts/incomingLink.
+  [/(\/gift\/\d+\/?(?:\?[^#\s]*)?)#[^\s"'<>]+/g, `$1#${REDACTED}`],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${REDACTED}`],
 ];
 

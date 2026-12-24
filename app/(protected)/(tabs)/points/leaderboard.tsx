@@ -5,8 +5,11 @@ import { FlashList } from '@shopify/flash-list';
 import { useInfiniteQuery } from '@tanstack/react-query';
 
 import PageLayout from '@/components/PageLayout';
+import { formatSeasonDate } from '@/components/Rewards/NewRewards/pointsProgram';
+import { BackButton } from '@/components/ui/back-button';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
+import { path } from '@/constants/path';
 import { useDimension } from '@/hooks/useDimension';
 import { usePoints } from '@/hooks/usePoints';
 import useUser from '@/hooks/useUser';
@@ -70,7 +73,7 @@ const Row = ({ leaderboardUser, position, isStar, skipAnimation }: RowProps) => 
             className={cn(
               isStar
                 ? 'absolute top-[53%] -translate-y-1/2'
-                : 'mx-auto h-full rounded-twice bg-white/10 px-2',
+                : 'mx-auto rounded-twice bg-white/10 px-2',
             )}
           >
             <Text className="text-lg font-semibold">{formatNumber(position, 0, 0)}</Text>
@@ -109,18 +112,27 @@ const Leaderboard = () => {
     initialPageParam: 1,
   });
 
+  // Set while the board ranks only the points earned since the current rates
+  // started: its `points` are those points then.
+  const season = leaderboardData?.pages[0]?.season ?? null;
+  const rankedSince = formatSeasonDate(season?.startAt);
+  const allUsers = leaderboardData?.pages.flatMap(page => page.users) ?? [];
   // Filter out the current user since they're already shown in "Your Ranking" section
-  const leaderboardUsers =
-    leaderboardData?.pages.flatMap(page => page.users).filter(u => u.id !== user?.userId) || [];
+  const leaderboardUsers = allUsers.filter(u => u.id !== user?.userId);
 
   if (!user) {
     return null;
   }
 
+  // The board's own figure when the user is on a loaded page, so their row
+  // matches it; otherwise the same kind of points the board ranks.
+  const ownEntry = allUsers.find(u => u.id === user.userId);
   const constructedUser: LeaderboardUser = {
     id: user.userId,
     walletAddress: user.walletAddress || user.safeAddress,
-    points: points.userRewardsSummary.totalPoints || 0,
+    points:
+      ownEntry?.points ??
+      ((season ? points.seasonPoints : points.userRewardsSummary.totalPoints) || 0),
     leaderboardPosition: points.leaderboardPosition || 0,
   };
 
@@ -144,7 +156,17 @@ const Leaderboard = () => {
 
   const renderHeader = () => (
     <View className="mx-auto w-full max-w-7xl gap-8 px-4 md:gap-16">
-      <Text className="text-xl font-semibold text-white md:text-3xl">Points Leaderboard</Text>
+      <View className="flex-row items-center gap-4">
+        <BackButton variant="header" fallbackHref={path.REWARDS as string} />
+        <View className="flex-1 gap-1">
+          <Text className="text-xl font-semibold text-white md:text-3xl">Points Leaderboard</Text>
+          {rankedSince ? (
+            <Text className="text-base text-white/70">
+              Ranked by points earned since {rankedSince}
+            </Text>
+          ) : null}
+        </View>
+      </View>
       <View className="gap-10">
         <View className="gap-4">
           <Text className="text-lg font-semibold">Your Ranking</Text>
@@ -158,7 +180,9 @@ const Leaderboard = () => {
           />
         </View>
         <View className="mb-4">
-          <Text className="text-lg font-semibold">Top users of all-time</Text>
+          <Text className="text-lg font-semibold">
+            {season ? 'Top users' : 'Top users of all-time'}
+          </Text>
         </View>
       </View>
     </View>

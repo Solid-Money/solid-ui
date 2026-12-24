@@ -1,6 +1,7 @@
 import React from 'react';
 
 import EarnView, { type EarnProduct } from '@/components/Earn/EarnView';
+import GreenStatsCard from '@/components/GreenStatsCard';
 import { VaultType } from '@/lib/types';
 
 const { act, create } = jest.requireActual('react-test-renderer');
@@ -74,6 +75,38 @@ const textContent = () =>
 afterEach(() => {
   act(() => root?.unmount());
   jest.clearAllMocks();
+});
+
+it('shows the two balances and Yield boost in one card above the tier banner', () => {
+  render({
+    uiRefresh: true,
+    total: 5.17,
+    totalEarned: 0,
+    past30: 0.02,
+    boost: React.createElement('Text', null, 'Yield boost'),
+    tierBanner: React.createElement('Text', null, 'Hold $35,000 to unlock Ultra'),
+  });
+
+  const summaryCard = root.root.findByType(GreenStatsCard);
+  expect(summaryCard.findByProps({ children: 'Yield boost' })).toBeDefined();
+  expect(summaryCard.findAllByProps({ children: 'Hold $35,000 to unlock Ultra' })).toHaveLength(0);
+  expect(textContent()).toContain(
+    'Total earned | $0.00 | Last 30 days | +$0.02 | Yield boost | Hold $35,000 to unlock Ultra | Yields',
+  );
+  expect(textContent()).not.toContain('Balances');
+  expect(textContent()).not.toContain('Interest added');
+  expect(root.root.findAllByType('FundedActions')).toHaveLength(0);
+});
+
+it('lists stock products in the Stocks section, not under Yields (Figma 30349:14250)', () => {
+  render({
+    products: [...funded, product(VaultType.AAPL)],
+    stocks: React.createElement('Text', null, 'Stocks section'),
+  });
+  const text = textContent();
+  expect(text).not.toContain('AAPL Yield');
+  expect(text).toContain('Stocks section');
+  expect(text).toContain('Stock prices can go up or down.');
 });
 
 it('shows what is in Earn, what it earned and each product (5d)', () => {
