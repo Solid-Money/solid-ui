@@ -76,21 +76,35 @@ export function priceReference(model: AiApiModel) {
   }
   if (model.serviceKind) {
     const unit = model.veniceUnitPrice;
-    const solid = model.unitPrices?.[0];
+    const prices = model.unitPrices;
+    if (!unit || !prices?.length || prices.some(price => price.unit !== unit.unit)) return;
+    if (model.serviceKind === 'audio' && unit.unit === 'input_characters' && prices.length === 1) {
+      return {
+        source: 'Venice',
+        input: unit.priceUsd,
+        output: undefined,
+        unit,
+        walletPrice: prices[0].priceUsd,
+      };
+    }
+    if (model.serviceKind !== 'image' || unit.unit !== 'output_images') return;
+    // Image charges add the base price and every matching size and quality surcharge.
+    const settings = unit.match ?? {};
     if (
-      !unit ||
-      !solid ||
-      model.unitPrices?.length !== 1 ||
-      solid.unit !== unit.unit ||
-      (model.serviceKind === 'image'
-        ? unit.unit !== 'output_images'
-        : model.serviceKind !== 'audio' || unit.unit !== 'input_characters') ||
-      Object.entries(solid.match ?? {}).some(
-        ([key, value]) => key !== 'model' && unit.match?.[key] !== value,
+      prices.some(price =>
+        Object.keys(price.match ?? {}).some(key => key !== 'model' && settings[key] == null),
       )
     )
       return;
-    return { source: 'Venice', input: unit.priceUsd, output: undefined, unit };
+    const walletPrice = prices
+      .filter(price =>
+        Object.entries(price.match ?? {}).every(
+          ([key, value]) => key === 'model' || settings[key] === value,
+        ),
+      )
+      .reduce((total, price) => total + price.priceUsd, 0);
+    if (walletPrice <= 0) return;
+    return { source: 'Venice', input: unit.priceUsd, output: undefined, unit, walletPrice };
   }
   if (model.openRouterInputUsdPerMTok != null) {
     return {
@@ -124,9 +138,7 @@ export function referenceLabel(model: AiApiModel) {
 export function savingsLabel(model: AiApiModel, rate: number) {
   const reference = priceReference(model);
   if (!reference || reference.input <= 0 || aiApiModelIsFree(model)) return 'No comparison';
-  const solid =
-    reference.video?.walletPrice ??
-    (reference.unit ? model.unitPrices![0].priceUsd : model.inputUsdPerMTok);
+  const solid = reference.video?.walletPrice ?? reference.walletPrice ?? model.inputUsdPerMTok;
   const difference = 1 - (solid * (1 - rate)) / reference.input;
   if (Math.abs(difference) < 1e-10) return 'Same price';
   if (difference < 0) return 'Higher';
@@ -187,6 +199,13 @@ function lowestUnitPrice(prices: AiApiUnitPrice[], rate: number) {
 export function chargedPair(model: AiApiModel, rate = 0) {
   if (model.serviceKind && model.serviceKind !== 'decision') {
     if (!model.unitPrices?.length) return 'Pricing unavailable';
+    const reference = priceReference(model);
+    if (reference?.unit)
+      return (
+        unitAmount(reference.unit.unit, reference.walletPrice, rate) +
+        ' / ' +
+        unitNames[reference.unit.unit]
+      );
     return lowestUnitPrice(model.unitPrices, rate);
   }
   return [model.inputUsdPerMTok, model.outputUsdPerMTok]
