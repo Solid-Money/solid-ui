@@ -7,7 +7,13 @@ import { getAsset } from '@/lib/assets';
 
 import { aiApiModelIsFree, formatAiApiRate } from './aiApiFormat';
 import { getAntseedModelUrl } from './aiApiLinks';
-import { chargedPair, tokenPrice, unitPriceLabel } from './aiApiPage';
+import {
+  benchmarkPair,
+  chargedPair,
+  priceReference,
+  tokenPrice,
+  unitPriceLabel,
+} from './aiApiPage';
 import { AiApiCopyPill } from './AiApiPrimitives';
 
 import type { AiApiModel } from '@/lib/types/ai-api';
@@ -22,15 +28,6 @@ export function PriceChevron({ open }: { open: boolean }) {
     />
   );
 }
-
-export const benchmarkPair = (model: AiApiModel) =>
-  !model.serviceKind &&
-  model.openRouterInputUsdPerMTok != null &&
-  model.openRouterOutputUsdPerMTok != null
-    ? tokenPrice(model.openRouterInputUsdPerMTok) +
-      ' / ' +
-      tokenPrice(model.openRouterOutputUsdPerMTok)
-    : '—';
 
 function Field({
   label,
@@ -169,7 +166,12 @@ export default function AiApiModelDetails({
     <View className="gap-5 pb-5">
       {!aiApiModelIsFree(model) ? (
         <View className="gap-2">
-          {!isVideo ? <Field label="OpenRouter" value={benchmarkPair(model)} /> : null}
+          {!isVideo ? (
+            <Field
+              label={priceReference(model)?.source ?? 'Reference price'}
+              value={benchmarkPair(model)}
+            />
+          ) : null}
           <Field
             label={rate ? `Solid after ${formatAiApiRate(rate)} back` : 'Solid'}
             value={chargedPair(model, rate)}

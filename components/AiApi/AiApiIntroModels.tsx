@@ -27,7 +27,7 @@ import {
 } from './aiApiModelList';
 import AiApiModelLogo from './AiApiModelLogo';
 import AiApiModelSearch from './AiApiModelSearch';
-import { chargedPair, savingsPercent, searchModels } from './aiApiPage';
+import { chargedPair, priceReference, savingsPercent, searchModels } from './aiApiPage';
 import { AiApiCopyPill, AiApiIntroChevron } from './AiApiPrimitives';
 import { useAntseedPopularModels } from './useAntseedPopularModels';
 
@@ -540,7 +540,7 @@ function NetworkModels({
       {list.length ? (
         <Text className="text-[12px] text-white/60">
           {tab === 'paid'
-            ? 'Badges show input savings vs OpenRouter before cashback'
+            ? 'Badges show input savings vs OpenRouter or Venice before cashback'
             : freeRequestsPerDay
               ? 'Up to ' + freeRequestsPerDay + ' free requests per account each day.'
               : 'No charge for input or output.'}
@@ -549,6 +549,7 @@ function NetworkModels({
       {shown.map(model => {
         const open = expanded === model.id,
           saving = savingsPercent(model);
+        const source = priceReference(model)?.source;
         return (
           <View
             key={model.id}
@@ -573,9 +574,14 @@ function NetworkModels({
               </View>
               {tab === 'free' ? (
                 <Pill label="Free" />
-              ) : saving ? (
-                <Pill label={formatAiApiDiscount(saving)} />
-              ) : null}
+              ) : (
+                <View className="items-end gap-1">
+                  {saving ? <Pill label={formatAiApiDiscount(saving)} /> : null}
+                  {!open && source ? (
+                    <Text className="text-[12px] text-white/60">{source}</Text>
+                  ) : null}
+                </View>
+              )}
               <PriceChevron open={open} />
             </Pressable>
             {open ? <AiApiModelDetails model={model} rate={rate} /> : null}
@@ -605,7 +611,7 @@ function NetworkModels({
 
 // Keep the configured company list for older Accounts deployments.
 export default function AiApiIntroModels(props: ComponentProps<typeof CompanyModels>) {
-  return props.models.some(m => m.networkPricing || m.openRouterInputUsdPerMTok != null) ? (
+  return props.models.some(m => m.networkPricing || priceReference(m) != null) ? (
     <NetworkModels {...props} />
   ) : (
     <CompanyModels {...props} />

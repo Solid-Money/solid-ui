@@ -7,10 +7,17 @@ import { cn } from '@/lib/utils';
 import { EMPTY_AI_API_FILTERS, filterAiApiModels } from './aiApiFilters';
 import { aiApiModelIsFree, formatAiApiDiscount, formatAiApiRate } from './aiApiFormat';
 import { AiApiModelTabs } from './AiApiIntroModels';
-import AiApiModelDetails, { benchmarkPair, PriceChevron } from './AiApiModelDetails';
+import AiApiModelDetails, { PriceChevron } from './AiApiModelDetails';
 import AiApiModelLogo from './AiApiModelLogo';
 import AiApiModelSearch from './AiApiModelSearch';
-import { catalogForPage, chargedPair, savingsPercent, searchModels } from './aiApiPage';
+import {
+  benchmarkPair,
+  catalogForPage,
+  chargedPair,
+  priceReference,
+  savingsPercent,
+  searchModels,
+} from './aiApiPage';
 
 import type { AiApiModelTab } from './aiApiModelList';
 import type { AiApiModel } from '@/lib/types/ai-api';
@@ -149,7 +156,7 @@ export default function AiApiPriceTable({
           <View className="h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
             <Text className="flex-[3] text-[14px] text-white/65">Model</Text>
             <Text className="flex-[2] text-right text-[14px] text-white/65">
-              {isFree ? 'Input' : 'OpenRouter'}
+              {isFree ? 'Input' : 'Reference price'}
             </Text>
             <Text className="flex-[2.4] text-right text-[14px] text-white/65">
               {isFree ? 'Output' : rate ? `Solid after ${percent} back` : 'You pay'}
@@ -161,6 +168,7 @@ export default function AiApiPriceTable({
           </View>
           {rows.map(model => {
             const open = expanded === model.id;
+            const source = priceReference(model)?.source;
             return (
               <View
                 key={model.id}
@@ -175,9 +183,14 @@ export default function AiApiPriceTable({
                   <View className="flex-[3] flex-row">
                     <ModelLabel model={model} caption={model.provider || model.id} />
                   </View>
-                  <Text className="flex-[2] text-right text-[15px] font-medium text-white xl:text-[16px]">
-                    {isFree ? '$0' : benchmarkPair(model)}
-                  </Text>
+                  <View className="flex-[2] items-end gap-0.5">
+                    <Text className="text-right text-[15px] font-medium text-white xl:text-[16px]">
+                      {isFree ? '$0' : benchmarkPair(model)}
+                    </Text>
+                    {!isFree && source ? (
+                      <Text className="text-[13px] text-white/60">{source}</Text>
+                    ) : null}
+                  </View>
                   <Text className="flex-[2.4] text-right text-[15px] font-semibold text-brand xl:text-[16px]">
                     {isFree ? '$0' : chargedPair(model, rate)}
                   </Text>

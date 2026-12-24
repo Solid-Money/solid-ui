@@ -1,6 +1,7 @@
 import { countAiApiLabs, filterAiApiModels } from '@/components/AiApi/aiApiFilters';
 import {
   type AiApiOffer,
+  benchmarkPair,
   capLine,
   catalogForPage,
   chargedPair,
@@ -8,6 +9,7 @@ import {
   fundingShortfall,
   heroCopy,
   orderByAntseedPopularity,
+  priceReference,
   remainingDiscountedSpend,
   savingsPercent,
   searchModels,
@@ -18,6 +20,22 @@ import {
 } from '@/components/AiApi/aiApiPage';
 
 import type { AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
+
+it('uses the displayed reference for input savings before cashback', () => {
+  const offer = {
+    ...model('DeepSeek', 0.08, 0.33),
+    veniceInputUsdPerMTok: 0.165,
+    veniceOutputUsdPerMTok: 0.66,
+  };
+  expect(priceReference(offer)?.source).toBe('Venice');
+  expect(benchmarkPair(offer)).toBe('$0.165 / $0.66');
+  expect(savingsPercent(offer)).toBe(52);
+  const both = { ...offer, openRouterInputUsdPerMTok: 0.06, openRouterOutputUsdPerMTok: 0.2 };
+  expect(priceReference(both)?.source).toBe('OpenRouter');
+  expect(benchmarkPair(both)).toBe('$0.06 / $0.20');
+  expect(savingsPercent(both)).toBeNull();
+  expect(priceReference({ ...offer, serviceKind: 'video' })).toBeUndefined();
+});
 
 it('labels paid video by unit and leaves it out of text comparisons', () => {
   const rate = { unit: 'video_seconds', priceUsd: 0.068 } as const;
