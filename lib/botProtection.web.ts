@@ -10,9 +10,11 @@
  * double-check someone, a centred card says so ("Confirm you're a person"),
  * holds the checkbox and offers Cancel, and the wait grows from 30 seconds to
  * two minutes, as on the native device-check sheet (DeviceCheckHost). The card
- * is a modal dialog: keyboard focus moves into it, Tab stays inside, and focus
- * goes back where it was when it closes. Between challenges nothing of the
- * widget shows or takes clicks.
+ * is a modal dialog: keyboard focus moves into it, Tab stays inside, Escape
+ * cancels, and focus goes back where it was when it closes. It sits above any
+ * dialog the request came from (the change-email dialog) without that dialog
+ * pulling focus back or closing underneath it. Between challenges nothing of
+ * the widget shows or takes clicks.
  * Each token is single-use, so every protected request gets a fresh one;
  * requests are queued because one widget solves one challenge at a time.
  *
@@ -137,6 +139,9 @@ function createPrompt(): Prompt {
   cancel.setAttribute('type', 'button');
   cancel.textContent = 'Cancel';
   cancel.onclick = () => inFlight?.settle(null);
+  // Presses on the card stay with the card: a dialog beneath that closes on a
+  // press outside itself (Radix's listens on the document) never sees them.
+  overlay.addEventListener('pointerdown', event => event.stopPropagation());
 
   card.appendChild(title);
   card.appendChild(text);
@@ -197,23 +202,62 @@ function createPrompt(): Prompt {
   return created;
 }
 
-/**
- * While the card asks, focus that leaves it goes back to its last control:
- * Shift+Tab out of the checkbox's frame (whose keys this page never sees)
- * lands on the page behind, and wraps to Cancel from there.
+/*
+ * While the card asks it is the top-most modal, above any dialog the request
+ * came from. On the web the change-email form is a Radix dialog: it pulls focus
+ * back into itself, closes on Escape and closes on a press outside it, all
+ * through listeners on the document. Left alone, it and the card would pass
+ * focus back and forth without end. The card's listeners run first (on the
+ * window, capturing; focusout on the body, after React's own onBlur) and keep
+ * the card's focus and keys from reaching that dialog, whose trap is left as
+ * it is for when the card closes.
  */
-function keepFocusInPrompt(event: FocusEvent) {
-  const current = prompt;
-  if (current?.state !== 'asking') return;
-  const target = event.target as Node | null;
-  if (target && current.overlay.contains(target)) return;
-  current.cancel.focus();
+
+/** Whether `node` is the card's overlay or inside it (never the window or document). */
+function inPrompt(current: Prompt, node: EventTarget | null): boolean {
+  return (
+    !!node && typeof (node as Node).nodeType === 'number' && current.overlay.contains(node as Node)
+  );
 }
 
-/** Tab past Cancel wraps to the card, so the checkbox is next; Shift+Tab from the card wraps to Cancel. */
-function wrapTabInPrompt(event: KeyboardEvent) {
+/**
+ * Focus belongs to the card: none of it reaches a dialog beneath. Focus that
+ * strays (Shift+Tab out of the checkbox's frame, whose keys this page never
+ * sees, lands on the page behind) goes back to Cancel.
+ */
+function holdFocus(event: FocusEvent) {
   const current = prompt;
-  if (event.key !== 'Tab' || current?.state !== 'asking') return;
+  if (current?.state !== 'asking' || event.target === window || event.target === document) return;
+  event.stopPropagation();
+  if (inPrompt(current, event.target)) return;
+  if (event.type === 'focusin' && document.activeElement === event.target) current.cancel.focus();
+}
+
+/** Focus leaving for, or moving within, the card: a dialog beneath doesn't pull it back. */
+function holdFocusOut(event: FocusEvent) {
+  const current = prompt;
+  if (current?.state !== 'asking') return;
+  if (inPrompt(current, event.target) || inPrompt(current, event.relatedTarget)) {
+    event.stopPropagation();
+  }
+}
+
+/**
+ * Escape cancels the check, as Cancel does, and leaves a dialog beneath open.
+ * Tab is the card's: past Cancel it wraps to the card, so the checkbox is
+ * next, and Shift+Tab from the card wraps to Cancel.
+ */
+function holdKeys(event: KeyboardEvent) {
+  const current = prompt;
+  if (current?.state !== 'asking') return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    inFlight?.settle(null);
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  event.stopPropagation();
   const active = document.activeElement;
   if (!event.shiftKey && active === current.cancel) {
     event.preventDefault();
@@ -270,12 +314,19 @@ function showPrompt(target: Prompt, state: PromptState) {
     const active = document.activeElement as HTMLElement | null;
     target.returnFocus =
       active && active !== document.body && !overlay.contains(active) ? active : null;
-    document.addEventListener('focusin', keepFocusInPrompt);
-    document.addEventListener('keydown', wrapTabInPrompt, true);
+    // A dialog opened after the card was built hides the page's other nodes
+    // from screen readers (Radix sets aria-hidden), the card's overlay too.
+    overlay.removeAttribute('aria-hidden');
+    window.addEventListener('focus', holdFocus, true);
+    window.addEventListener('focusin', holdFocus, true);
+    window.addEventListener('keydown', holdKeys, true);
+    document.body.addEventListener('focusout', holdFocusOut);
     card.focus();
   } else if (wasAsking && !asking) {
-    document.removeEventListener('focusin', keepFocusInPrompt);
-    document.removeEventListener('keydown', wrapTabInPrompt, true);
+    window.removeEventListener('focus', holdFocus, true);
+    window.removeEventListener('focusin', holdFocus, true);
+    window.removeEventListener('keydown', holdKeys, true);
+    document.body.removeEventListener('focusout', holdFocusOut);
     // After a tick, Cancel or the timeout, back to what the person was on
     // (the button that sent the request), not the page's body.
     const back = target.returnFocus;

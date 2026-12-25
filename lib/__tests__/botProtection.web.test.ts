@@ -22,9 +22,12 @@ type Callbacks = {
   'before-interactive-callback': () => void;
 };
 
+type Listener = (event: unknown) => void;
+
 /** Just enough of an element for the widget's container and its prompt. */
 type FakeElement = {
   tag: string;
+  nodeType: number;
   style: Record<string, string>;
   attributes: Record<string, string>;
   children: FakeElement[];
@@ -36,9 +39,12 @@ type FakeElement = {
   appendChild: (child: FakeElement) => void;
   contains: (other: unknown) => boolean;
   focus: () => void;
+  handlers: Record<string, Listener[]>;
+  addEventListener: (type: string, listener: Listener) => void;
 };
 
-type Listener = (event: unknown) => void;
+/** Elements a browser focuses without a tabindex; any other needs one. */
+const NATIVELY_FOCUSABLE = new Set(['button', 'input', 'a', 'select', 'textarea']);
 
 describe('getBotProtectionHeaders (web, Turnstile)', () => {
   let callbacks: Callbacks;
@@ -49,6 +55,7 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
   let nextOutcome: { token?: string; error?: boolean } | null;
   let elements: FakeElement[];
   let element: (tag: string) => FakeElement;
+  /** Listeners on the window and the body, by `window:keydown`, `body:focusout`, ... */
   let listeners: Map<string, Set<Listener>>;
   /** The page's own button the person pressed to send the request. */
   let pageButton: FakeElement;
@@ -69,13 +76,28 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
     byTestId('turnstile-widget').style.visibility !== 'hidden' &&
     byTestId('turnstile-prompt-card').style.pointerEvents !== 'none';
   const activeElement = () => (globals.document as { activeElement: unknown }).activeElement;
-  const dispatch = (type: string, event: unknown) =>
-    listeners.get(type)?.forEach(listener => listener(event));
-  const pressTab = (shiftKey = false) => {
-    const event = { key: 'Tab', shiftKey, preventDefault: jest.fn() };
-    dispatch('keydown', event);
+  const fakeEvent = (fields: Record<string, unknown>) => ({
+    preventDefault: jest.fn(),
+    stopPropagation: jest.fn(),
+    ...fields,
+  });
+  /** An event reaching the window (capturing) or the body (bubbling). */
+  const fire = (where: 'window' | 'body', type: string, fields: Record<string, unknown> = {}) => {
+    const event = fakeEvent({ type, ...fields });
+    listeners.get(`${where}:${type}`)?.forEach(listener => listener(event));
     return event;
   };
+  const pressKey = (key: string, shiftKey = false) => fire('window', 'keydown', { key, shiftKey });
+  const listening = (where: string) => ({
+    addEventListener: jest.fn((type: string, listener: Listener) => {
+      const key = `${where}:${type}`;
+      if (!listeners.has(key)) listeners.set(key, new Set());
+      listeners.get(key)?.add(listener);
+    }),
+    removeEventListener: jest.fn((type: string, listener: Listener) => {
+      listeners.get(`${where}:${type}`)?.delete(listener);
+    }),
+  });
 
   beforeEach(() => {
     jest.useRealTimers();
@@ -98,6 +120,7 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
     element = (tag: string): FakeElement => {
       const node: FakeElement = {
         tag,
+        nodeType: 1,
         style: {},
         attributes: {},
         children: [],
@@ -115,29 +138,28 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
         },
         contains: other => other === node || node.children.some(child => child.contains(other)),
         focus: () => {
+          // As in a browser: a plain element takes focus only with a tabindex.
+          if (!NATIVELY_FOCUSABLE.has(tag) && !('tabindex' in node.attributes)) return;
           (globals.document as { activeElement: unknown }).activeElement = node;
+        },
+        handlers: {},
+        addEventListener: (type, listener) => {
+          (node.handlers[type] ??= []).push(listener);
         },
       };
       elements.push(node);
       return node;
     };
     listeners = new Map();
-    const body = { appendChild: jest.fn() };
-    globals.window = { turnstile: { render, execute, reset } };
+    const body = { appendChild: jest.fn(), ...listening('body') };
+    globals.window = { turnstile: { render, execute, reset }, ...listening('window') };
     globals.document = {
       createElement: jest.fn(element),
       body,
       head: { appendChild: jest.fn() },
       activeElement: body,
-      addEventListener: jest.fn((type: string, listener: Listener) => {
-        if (!listeners.has(type)) listeners.set(type, new Set());
-        listeners.get(type)?.add(listener);
-      }),
-      removeEventListener: jest.fn((type: string, listener: Listener) => {
-        listeners.get(type)?.delete(listener);
-      }),
     };
-    pageButton = element('div');
+    pageButton = element('button');
     pageButton.focus();
   });
 
@@ -207,25 +229,82 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
 
       // Tab past Cancel wraps to the card, so the checkbox is next.
       cancel.focus();
-      expect(pressTab().preventDefault).toHaveBeenCalled();
+      expect(pressKey('Tab').preventDefault).toHaveBeenCalled();
       expect(activeElement()).toBe(card);
       // Shift+Tab from the card wraps to Cancel.
-      expect(pressTab(true).preventDefault).toHaveBeenCalled();
+      expect(pressKey('Tab', true).preventDefault).toHaveBeenCalled();
       expect(activeElement()).toBe(cancel);
-      // Tab from Cancel to the checkbox is the browser's own.
+      // Tab from the card to the checkbox is the browser's own, and the card's.
       card.focus();
-      expect(pressTab().preventDefault).not.toHaveBeenCalled();
+      const next = pressKey('Tab');
+      expect(next.preventDefault).not.toHaveBeenCalled();
+      expect(next.stopPropagation).toHaveBeenCalled();
 
       // Shift+Tab out of the checkbox's frame lands on the page: back to Cancel.
       pageButton.focus();
-      dispatch('focusin', { target: pageButton });
+      expect(fire('window', 'focusin', { target: pageButton }).stopPropagation).toHaveBeenCalled();
       expect(activeElement()).toBe(cancel);
 
       callbacks.callback('ticked');
       await headers;
-      // Closed: the page's Tab and focus are its own again.
-      expect(listeners.get('keydown')?.size ?? 0).toBe(0);
-      expect(listeners.get('focusin')?.size ?? 0).toBe(0);
+      // Closed: the page's keys and focus are its own again.
+      expect([...listeners.values()].every(set => set.size === 0)).toBe(true);
+    });
+
+    it('sits above the dialog the request came from, which neither takes focus back nor closes', async () => {
+      // The change-email dialog is open, its field focused. Like Radix's, its
+      // focus trap, Escape and press-outside listeners are on the document.
+      const field = element('input');
+      field.focus();
+      const headers = getBotProtectionHeaders();
+      await jest.advanceTimersByTimeAsync(0);
+      const overlay = byTestId('turnstile-prompt');
+      const card = byTestId('turnstile-prompt-card');
+      expect(activeElement()).toBe(card);
+
+      // Focus leaving the field for the card, and arriving there, stops short
+      // of the document (focusout on the body, after React's own onBlur).
+      expect(
+        fire('body', 'focusout', { target: field, relatedTarget: card }).stopPropagation,
+      ).toHaveBeenCalled();
+      expect(fire('window', 'focus', { target: card }).stopPropagation).toHaveBeenCalled();
+      expect(fire('window', 'focusin', { target: card }).stopPropagation).toHaveBeenCalled();
+      // The window regaining focus (back from another tab) is left alone.
+      expect(
+        fire('window', 'focus', { target: globals.window }).stopPropagation,
+      ).not.toHaveBeenCalled();
+      expect(activeElement()).toBe(card);
+
+      // A press on the card isn't a press outside the dialog.
+      const press = fakeEvent({ type: 'pointerdown' });
+      overlay.handlers.pointerdown?.forEach(handler => handler(press));
+      expect(press.stopPropagation).toHaveBeenCalled();
+
+      // Escape cancels the check, and only the check.
+      const escape = pressKey('Escape');
+      expect(escape.preventDefault).toHaveBeenCalled();
+      expect(escape.stopPropagation).toHaveBeenCalled();
+      await expect(headers).resolves.toEqual({});
+      expect(asking()).toBe(false);
+      expect(activeElement()).toBe(field);
+    });
+
+    it('stays visible to screen readers under a dialog that hid the rest of the page', async () => {
+      // A first check builds the card, and is cancelled.
+      const first = getBotProtectionHeaders();
+      await jest.advanceTimersByTimeAsync(0);
+      byTestId('turnstile-prompt-cancel').onclick?.();
+      await first;
+      // A dialog opens and hides the page's other nodes, the card's overlay too.
+      byTestId('turnstile-prompt').setAttribute('aria-hidden', 'true');
+
+      const headers = getBotProtectionHeaders();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(asking()).toBe(true);
+      expect(byTestId('turnstile-prompt').attributes['aria-hidden']).toBeUndefined();
+
+      callbacks.callback('ticked');
+      await expect(headers).resolves.toEqual({ [TURNSTILE_HEADER]: 'ticked' });
     });
 
     it('gives up after the longer wait when the box is never ticked', async () => {
