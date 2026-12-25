@@ -154,6 +154,30 @@ export function savingsLabel(model: AiApiModel, rate: number) {
   const percent = Math.round(100 * difference + 1e-9);
   return percent ? formatAiApiDiscount(percent) : '<1% less';
 }
+/** A paid model whose price, after cashback, is below its reference price. */
+export function modelHasSaving(model: AiApiModel, rate: number) {
+  const label = savingsLabel(model, rate);
+  return label.startsWith('−') || label === '<1% less';
+}
+
+/**
+ * The models the price lists show: every free model, and the paid ones that
+ * save against their reference. Models that cost the same or more, or have no
+ * reference to compare with, stay on the API but off the page. When no paid
+ * model was sent a reference price at all, the list is left whole.
+ */
+export function modelsWithSavings(models: AiApiModel[], rate: number) {
+  const compared = models.some(model => !aiApiModelIsFree(model) && priceReference(model) != null);
+  if (!compared) return models;
+  return models.filter(model => aiApiModelIsFree(model) || modelHasSaving(model, rate));
+}
+
+/** Input, cached input and output per 1M tokens after cashback; `—` where a model has none. */
+export function tokenPriceColumns(model: AiApiModel, rate = 0) {
+  return [model.inputUsdPerMTok, model.cachedInputUsdPerMTok, model.outputUsdPerMTok].map(price =>
+    price == null ? '—' : tokenPrice(price * (1 - rate)),
+  );
+}
 export function tokenPrice(amount: number | undefined) {
   if (amount == null || !Number.isFinite(amount) || amount < 0) return '—';
   if (amount === 0) return '$0';

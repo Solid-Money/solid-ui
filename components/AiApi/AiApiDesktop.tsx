@@ -20,6 +20,7 @@ import {
   formatAiApiAmount,
   heroCopy,
   minimumNotice,
+  modelsWithSavings,
   pricePair,
   priceReference,
   referenceLabel,
@@ -157,7 +158,9 @@ export default function AiApiDesktop({
   } = offer;
   const models = useAntseedPopularModels(offer.models);
   const rate = capReached ? 0 : tierRate;
-  const { popular, example, free } = catalogForPage(models);
+  const { example, free } = catalogForPage(models);
+  // The comparison cards only show models that save against their reference.
+  const { popular } = catalogForPage(modelsWithSavings(models, rate));
   const copy = heroCopy({ ...offer, cashbackRate: rate });
   const percent = formatAiApiRate(rate);
   const tiers = offer.cashbackTiers ?? [];
