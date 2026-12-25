@@ -8,6 +8,7 @@ import {
   formatAiApiAmount,
   fundingShortfall,
   heroCopy,
+  modelsWithSavings,
   orderByAntseedPopularity,
   priceReference,
   referenceLabel,
@@ -16,6 +17,7 @@ import {
   searchModels,
   tokenPair,
   tokenPrice,
+  tokenPriceColumns,
   unitPriceLabel,
   usageLimitsCopy,
 } from '@/components/AiApi/aiApiPage';
@@ -411,4 +413,30 @@ it('states the usage limits the backend sends, and nothing for an older backend'
     'Each key can run up to 1 request at the same time. You can also set a monthly spending limit on each key.',
   );
   expect(usageLimitsCopy({})).toBeNull();
+});
+
+it('lists free models and the paid models that save, and keeps the list whole when none does', () => {
+  const saves = { ...model('Saves', 2, 10), openRouterInputUsdPerMTok: 4 };
+  const higher = { ...model('Higher', 5, 10), openRouterInputUsdPerMTok: 4 };
+  const same = { ...model('Same', 4, 10), openRouterInputUsdPerMTok: 4 };
+  const unlisted = model('Unlisted', 1, 5);
+  const free = { ...model('Free', 0, 0), free: true };
+  expect(modelsWithSavings([higher, saves, same, unlisted, free], 0)).toEqual([saves, free]);
+  // Cashback turns the same price into a saving.
+  expect(modelsWithSavings([higher, saves, same, unlisted, free], 0.1)).toEqual([
+    saves,
+    same,
+    free,
+  ]);
+  expect(modelsWithSavings([higher, unlisted, free], 0.1)).toEqual([higher, unlisted, free]);
+});
+
+it('prices input, cached input and output after cashback', () => {
+  const offer = { ...model('Opus', 2, 10), cachedInputUsdPerMTok: 0.2 };
+  expect(tokenPriceColumns(offer, 0.1)).toEqual(['$1.80', '$0.18', '$9.00']);
+  expect(tokenPriceColumns({ ...offer, cachedInputUsdPerMTok: null })).toEqual([
+    '$2.00',
+    '—',
+    '$10.00',
+  ]);
 });

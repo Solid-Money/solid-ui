@@ -161,13 +161,13 @@ test('public prices, free tab, and mobile CTA use the existing signup', async ({
   await expect(page.getByText('−33%').first()).toBeVisible();
   await page.getByText('See all prices', { exact: true }).first().click();
   const table = page.locator('#ai-models');
-  await expect(table.getByRole('button', { name: /Claude Opus.*OpenRouter/ })).toBeVisible();
-  await expect(table.getByRole('button', { name: /GPT.*Venice.*55%/ })).toBeVisible();
-  await expect(
-    table.getByRole('button', { name: /Gemini.*OpenRouter.*200K input tokens.*78%/ }),
-  ).toBeVisible();
-  await expect(table.getByRole('button', { name: /Z Image Turbo.*Venice.*55%/ })).toBeVisible();
-  await expect(table.getByRole('button', { name: /Unlisted Model.*No comparison/ })).toBeVisible();
+  await expect(table.getByRole('button', { name: /Claude Opus.*33%/ })).toBeVisible();
+  await expect(table.getByRole('button', { name: /GPT.*55%/ })).toBeVisible();
+  await expect(table.getByRole('button', { name: /Gemini.*78%/ })).toBeVisible();
+  await expect(table.getByRole('button', { name: /Z Image Turbo.*55%/ })).toBeVisible();
+  // A model with no reference price to save against stays off the table.
+  await expect(table.getByText('Unlisted Model')).toHaveCount(0);
+  await expect(table.getByText('Reference price')).toHaveCount(0);
   const opus = page.locator('#ai-models').getByText('Claude Opus', { exact: true });
   await opus.click();
   await expect(page.getByText('QA seller', { exact: true })).toBeVisible();

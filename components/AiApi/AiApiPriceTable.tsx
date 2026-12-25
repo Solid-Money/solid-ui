@@ -11,12 +11,12 @@ import AiApiModelDetails, { PriceChevron } from './AiApiModelDetails';
 import AiApiModelLogo from './AiApiModelLogo';
 import AiApiModelSearch from './AiApiModelSearch';
 import {
-  benchmarkPair,
   catalogForPage,
   chargedPair,
-  referenceLabel,
+  modelsWithSavings,
   savingsLabel,
   searchModels,
+  tokenPriceColumns,
 } from './aiApiPage';
 
 import type { AiApiModelTab } from './aiApiModelList';
@@ -109,9 +109,9 @@ function SavingsHelp({ text }: { text: string }) {
   );
 }
 
-/** Keep popularity order and compare the displayed Solid price with the reference. */
+/** Keep popularity order and list only the paid models that save against their reference. */
 export default function AiApiPriceTable({
-  models,
+  models: allModels,
   rate,
   freeRequestsPerDay,
   capReached,
@@ -125,6 +125,7 @@ export default function AiApiPriceTable({
 }) {
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState(EMPTY_AI_API_FILTERS);
+  const models = modelsWithSavings(allModels, rate);
   const searched = searchModels(models, query);
   const { paid, free } = catalogForPage(filterAiApiModels(searched, filters));
   const [selected, setSelected] = useState<AiApiModelTab>('paid');
@@ -138,7 +139,7 @@ export default function AiApiPriceTable({
   const percent = formatAiApiRate(rate);
   const comparison =
     (rate ? 'Your Solid price after cashback' : 'Your Solid price') +
-    ' is compared with the reference price in the same row. For text, only input tokens count. For video, we compare the lowest seller quote with fal for the settings shown. For images and audio, we compare the same unit. “No comparison” means there’s no matching reference price.';
+    ' is compared with the same model on OpenRouter, Venice or fal. For text, only input tokens count. For video, we compare the lowest seller quote with fal for the same settings. For images and audio, we compare the same unit. Models that don’t save aren’t listed.';
   if (!models.length) return null;
   return (
     <View nativeID="ai-models" className="gap-8">
@@ -156,6 +157,7 @@ export default function AiApiPriceTable({
                 ? `No charge. Each account gets ${freeRequestsPerDay} free requests per day.`
                 : 'No charge for input or output on the same API key.'
               : (capReached ? 'You reached this month’s cashback cap. ' : '') +
+                (rate ? `Prices are after your ${percent} cashback. ` : '') +
                 'Savings compare ' +
                 (rate ? 'your price after cashback' : 'your price') +
                 (videosOnly
@@ -207,21 +209,21 @@ export default function AiApiPriceTable({
         <View className="overflow-hidden rounded-3xl bg-card">
           <View className="z-10 h-[54px] flex-row items-center bg-white/[0.03] px-5 xl:px-7">
             <Text className="flex-[3] text-[14px] text-white/65">Model</Text>
-            <Text className="flex-[2] text-right text-[14px] text-white/65">
-              {isFree ? 'Input' : 'Reference price'}
-            </Text>
-            <Text className="flex-[2.4] text-right text-[14px] text-white/65">
-              {isFree ? 'Output' : rate ? `Solid after ${percent} back` : 'You pay'}
-            </Text>
-            <View className="flex-[1.5] flex-row items-center justify-end gap-1.5">
-              <Text className="text-[14px] text-white/65">{isFree ? 'Cost' : 'Savings'}</Text>
+            {['Input $/M', 'Cached $/M', 'Output $/M'].map(heading => (
+              <Text key={heading} className="flex-[1.5] text-right text-[14px] text-white/65">
+                {heading}
+              </Text>
+            ))}
+            <View className="flex-[1.4] flex-row items-center justify-end gap-1.5">
+              <Text className="text-[14px] text-white/65">{isFree ? 'Cost' : 'Save'}</Text>
               {!isFree && <SavingsHelp text={comparison} />}
             </View>
             <View className="w-12" />
           </View>
           {rows.map(model => {
             const open = expanded === model.id;
-            const source = referenceLabel(model);
+            // Images, video and audio are billed per unit, not per token.
+            const perUnit = !!model.serviceKind && model.serviceKind !== 'decision';
             return (
               <View
                 key={model.id}
@@ -236,25 +238,35 @@ export default function AiApiPriceTable({
                   <View className="flex-[3] flex-row">
                     <ModelLabel model={model} caption={model.provider || model.id} />
                   </View>
-                  <View className="flex-[2] items-end gap-0.5">
-                    <Text className="text-right text-[15px] font-medium text-white xl:text-[16px]">
-                      {isFree ? '$0' : benchmarkPair(model)}
-                    </Text>
-                    {!isFree && source ? (
-                      <Text className="text-right text-[13px] text-white/60">{source}</Text>
-                    ) : null}
-                  </View>
-                  <View className="flex-[2.4] items-end gap-0.5 pl-3">
-                    <Text className="text-right text-[15px] font-semibold text-brand xl:text-[16px]">
-                      {isFree ? '$0' : chargedPair(model, rate)}
-                    </Text>
-                    {model.serviceKind === 'video' && rate > 0 && (
-                      <Text className="text-right text-[13px] text-white/60">
-                        Wallet · {chargedPair(model)}
+                  {perUnit && !isFree ? (
+                    <View className="flex-[4.5] items-end gap-0.5 pl-3">
+                      <Text className="text-right text-[15px] font-semibold text-brand xl:text-[16px]">
+                        {chargedPair(model, rate)}
                       </Text>
-                    )}
-                  </View>
-                  <View className="flex-[1.5] items-end">
+                      {model.serviceKind === 'video' && rate > 0 && (
+                        <Text className="text-right text-[13px] text-white/60">
+                          Wallet · {chargedPair(model)}
+                        </Text>
+                      )}
+                    </View>
+                  ) : (
+                    (isFree ? ['Free', 'Free', 'Free'] : tokenPriceColumns(model, rate)).map(
+                      (price, column) => (
+                        <Text
+                          key={column}
+                          className={cn(
+                            'flex-[1.5] text-right text-[15px] xl:text-[16px]',
+                            isFree || column === 0
+                              ? 'font-semibold text-brand'
+                              : 'font-medium text-white',
+                          )}
+                        >
+                          {price}
+                        </Text>
+                      ),
+                    )
+                  )}
+                  <View className="flex-[1.4] items-end">
                     {isFree ? (
                       <Text className="rounded-full bg-brand/[0.12] px-3 py-1 text-[13px] font-semibold text-brand">
                         Free

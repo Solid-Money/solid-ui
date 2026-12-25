@@ -30,6 +30,7 @@ import AiApiModelSearch from './AiApiModelSearch';
 import {
   benchmarkPair,
   chargedPair,
+  modelsWithSavings,
   priceReference,
   referenceLabel,
   savingsLabel,
@@ -492,7 +493,8 @@ function NetworkModels({
   const [all, setAll] = useState(false);
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState(EMPTY_AI_API_FILTERS);
-  const rankedModels = useAntseedPopularModels(models);
+  // Paid models that don't save against their reference stay off the list.
+  const rankedModels = modelsWithSavings(useAntseedPopularModels(models), cashbackRate);
   const searched = searchModels(rankedModels, query);
   const results = filterAiApiModels(searched, filters);
   const paid = results.filter(m => !aiApiModelIsFree(m)),
@@ -528,7 +530,7 @@ function NetworkModels({
         />
       ) : null}
       <AiApiModelSearch
-        models={models}
+        models={rankedModels}
         labScope={searched.filter(model => aiApiModelIsFree(model) === (tab === 'free'))}
         filters={filters}
         onFiltersChange={next => {
