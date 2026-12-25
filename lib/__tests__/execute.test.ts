@@ -18,9 +18,9 @@ jest.mock('permissionless', () => ({
 }));
 const mockGetNonce = jest.fn(async () => 7n);
 jest.mock('permissionless/actions', () => ({ getAccountNonce: () => mockGetNonce() }));
-jest.mock('@/lib/config', () => ({ USER: { pimlicoUrl: () => 'https://bundler.test' } }));
 jest.mock('@/lib/pimlico', () => ({
   pimlicoClient: () => ({ getUserOperationGasPrice: jest.fn() }),
+  pimlicoTransport: (chainId: number) => ({ proxyFor: chainId }),
 }));
 jest.mock('@/lib/wagmi', () => ({
   publicClient: () => ({
@@ -148,6 +148,8 @@ describe('a transaction over the sponsorship cap', () => {
 
     expect(mockUnsponsoredConfig).toMatchObject({ account: sponsored.account, chain });
     expect(mockUnsponsoredConfig.paymaster).toBeUndefined();
+    // Through the backend's proxy, like the sponsored client: no Pimlico key in the app.
+    expect(mockUnsponsoredConfig.bundlerTransport).toEqual({ proxyFor: 1 });
     expect(mockUnsponsored.prepareUserOperation).toHaveBeenCalledWith({ calls, nonce: 7n });
     expect(mockAsk).toHaveBeenCalledWith({
       chainId: 1,
