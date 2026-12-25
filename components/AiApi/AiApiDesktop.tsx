@@ -18,7 +18,7 @@ import {
   formatAiApiAmount,
   heroCopy,
   minimumNotice,
-  modelsWithSavings,
+  modelHasSaving,
   pricePair,
   priceReference,
   referenceLabel,
@@ -148,7 +148,7 @@ export default function AiApiDesktop({
   // charged: every price and saving here is before cashback.
   const { example, free } = catalogForPage(models);
   // The comparison cards only show models that save against their reference.
-  const { popular } = catalogForPage(modelsWithSavings(models, 0));
+  const { popular } = catalogForPage(models.filter(model => modelHasSaving(model, 0)));
   const copy = heroCopy(offer);
   const network = models.some(m => m.networkPricing);
   const scroll = useRef<ScrollView>(null);
@@ -438,6 +438,7 @@ export default function AiApiDesktop({
                     desktop
                     networkPricing={network}
                     cashbackRate={0}
+                    hideCashback
                     cashbackMonthlyCapUsd={offer.cashbackMonthlyCapUsd}
                     settlementDays={offer.cashbackSettlementDays}
                     billingTokens={billingTokens}

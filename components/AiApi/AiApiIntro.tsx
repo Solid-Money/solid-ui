@@ -139,6 +139,7 @@ const AiApiIntro = ({
       <AiApiIntroFaq
         networkPricing={models.some(m => m.networkPricing)}
         cashbackRate={0}
+        hideCashback
         cashbackMonthlyCapUsd={cashbackMonthlyCapUsd}
         settlementDays={settlementDays}
         billingTokens={billingTokens}
