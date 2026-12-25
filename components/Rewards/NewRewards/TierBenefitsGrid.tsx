@@ -78,7 +78,8 @@ interface TierBenefitsGridProps extends CashbackDetailsData, YieldBoostData {
    * The AI API card, full width below the grid. Left out for anyone the AI
    * API is not open to.
    */
-  aiApi?: { cashbackRate: number; isNew: boolean; onPress: () => void };
+  /** The AI API banner above the grid, when the user can use the AI API. */
+  aiApi?: { onPress: () => void };
 }
 
 /**
@@ -177,6 +178,11 @@ const TierBenefitsGrid = ({
 
   return (
     <View className="gap-[15px] px-4">
+      {aiApi ? (
+        <View className="pb-[5px]">
+          <AiApiBenefitCard {...aiApi} />
+        </View>
+      ) : null}
       <Text className="text-base text-white/50">Your tier benefits</Text>
       {rows.map((row, index) => (
         <View key={index} className="flex-row gap-[15px]">
@@ -184,7 +190,6 @@ const TierBenefitsGrid = ({
           {row.length === 1 ? <View className="flex-1" /> : null}
         </View>
       ))}
-      {aiApi ? <AiApiBenefitCard {...aiApi} /> : null}
     </View>
   );
 };
