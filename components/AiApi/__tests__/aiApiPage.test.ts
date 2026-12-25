@@ -441,3 +441,24 @@ it('prices input, cached input and output after cashback', () => {
     '$10.00',
   ]);
 });
+
+it('shows one comparison card per lab before repeating a lab', () => {
+  const flash = model('DeepSeek V4.1 Flash', 1, 2);
+  const flash1017 = model('DeepSeek V4.1 Flash 1017', 1, 2);
+  const uncensored = model('DeepSeek V4 1 Flash Uncensored', 1, 2);
+  const opus = model('Claude Opus 5.5', 1, 2);
+  const gpt = model('GPT 6.1 Sol', 1, 2);
+  expect(catalogForPage([flash, flash1017, uncensored, opus, gpt]).popular).toEqual([
+    flash,
+    opus,
+    gpt,
+    flash1017,
+  ]);
+  const glm = model('GLM 5.3', 1, 2);
+  expect(catalogForPage([flash, flash1017, uncensored, opus, gpt, glm]).popular).toEqual([
+    flash,
+    opus,
+    gpt,
+    glm,
+  ]);
+});

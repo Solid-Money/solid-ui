@@ -289,7 +289,16 @@ export function catalogForPage(models: AiApiModel[]) {
   const paid = models.filter(model => !aiApiModelIsFree(model));
   const free = models.filter(aiApiModelIsFree);
   const text = paid.filter(model => !model.serviceKind);
-  const popular = text.slice(0, 4);
+  // The cards show one model per lab, most used first, so one lab's variants
+  // can't fill every card. With fewer than four labs, the next most used fill in.
+  const labs = new Set<string>();
+  const leaders = text.filter(model => {
+    const lab = (modelMaker(model) || model.id).toLowerCase();
+    if (labs.has(lab)) return false;
+    labs.add(lab);
+    return true;
+  });
+  const popular = [...leaders, ...text.filter(model => !leaders.includes(model))].slice(0, 4);
   const example = text.find(model => /claude opus/i.test(model.name)) ?? text[0];
   return { popular, example, free, paid };
 }
