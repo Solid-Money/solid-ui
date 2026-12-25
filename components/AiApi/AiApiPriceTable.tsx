@@ -5,8 +5,7 @@ import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
 import { EMPTY_AI_API_FILTERS, filterAiApiModels } from './aiApiFilters';
-import { aiApiModelIsFree, formatAiApiRate } from './aiApiFormat';
-import { AiApiModelTabs } from './AiApiIntroModels';
+import { aiApiModelIsFree } from './aiApiFormat';
 import AiApiModelDetails, { PriceChevron } from './AiApiModelDetails';
 import AiApiModelLogo from './AiApiModelLogo';
 import AiApiModelSearch from './AiApiModelSearch';
@@ -19,7 +18,6 @@ import {
   tokenPriceColumns,
 } from './aiApiPage';
 
-import type { AiApiModelTab } from './aiApiModelList';
 import type { AiApiModel } from '@/lib/types/ai-api';
 
 export function ModelLabel({
@@ -109,88 +107,56 @@ function SavingsHelp({ text }: { text: string }) {
   );
 }
 
-/** Keep popularity order and list only the paid models that save against their reference. */
+/**
+ * One list: free models first, then the paid models that save against their
+ * reference, in popularity order. Prices are what the Wallet is charged;
+ * cashback is not applied here.
+ */
 export default function AiApiPriceTable({
   models: allModels,
-  rate,
   freeRequestsPerDay,
-  capReached,
   capped,
 }: {
   models: AiApiModel[];
-  rate: number;
   freeRequestsPerDay?: number;
-  capReached?: boolean;
   capped: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState(EMPTY_AI_API_FILTERS);
-  const models = modelsWithSavings(allModels, rate);
+  const models = modelsWithSavings(allModels, 0);
   const searched = searchModels(models, query);
   const { paid, free } = catalogForPage(filterAiApiModels(searched, filters));
-  const [selected, setSelected] = useState<AiApiModelTab>('paid');
   const [all, setAll] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const isFree = (!paid.length && !!free.length) || (selected === 'free' && free.length > 0);
-  const list = isFree ? free : paid;
-  const hasVideos = list.some(model => model.serviceKind === 'video');
-  const videosOnly = hasVideos && list.every(model => model.serviceKind === 'video');
+  const list = [...free, ...paid];
+  const videosOnly = paid.length > 0 && paid.every(model => model.serviceKind === 'video');
   const rows = all ? list : list.slice(0, PREVIEW_ROWS);
-  const percent = formatAiApiRate(rate);
   const comparison =
-    (rate ? 'Your Solid price after cashback' : 'Your Solid price') +
-    ' is compared with the same model on OpenRouter, Venice or fal. For text, only input tokens count. For video, we compare the lowest seller quote with fal for the same settings. For images and audio, we compare the same unit. Models that don’t save aren’t listed.';
+    'Your Solid price is compared with the same model on OpenRouter, Venice or fal. For text, only input tokens count. For video, we compare the lowest seller quote with fal for the same settings. For images and audio, we compare the same unit. Models that don’t save aren’t listed.';
   if (!models.length) return null;
   return (
     <View nativeID="ai-models" className="gap-8">
-      <View className="flex-row flex-wrap items-center justify-between gap-5">
-        <View className="gap-2.5">
-          <Text
-            accessibilityRole="header"
-            className="text-[36px] font-semibold leading-[48px] tracking-[-0.8px] text-[#faf6f0] xl:text-[40px]"
-          >
-            {isFree ? `${free.length} models, free` : 'Compare model prices'}
-          </Text>
-          <Text className="text-[16px] leading-[23px] text-white/60">
-            {isFree
+      <View className="gap-2.5">
+        <Text
+          accessibilityRole="header"
+          className="text-[36px] font-semibold leading-[48px] tracking-[-0.8px] text-[#faf6f0] xl:text-[40px]"
+        >
+          Compare model prices
+        </Text>
+        <Text className="text-[16px] leading-[23px] text-white/60">
+          {(videosOnly
+            ? 'Savings compare your price with fal’s list price. Video prices use the lowest seller quote.'
+            : 'Prices per 1M tokens. Savings compare input prices with OpenRouter, Venice or fal.') +
+            (free.length
               ? freeRequestsPerDay
-                ? `No charge. Each account gets ${freeRequestsPerDay} free requests per day.`
-                : 'No charge for input or output on the same API key.'
-              : (capReached ? 'You reached this month’s cashback cap. ' : '') +
-                (rate ? `Prices are after your ${percent} cashback. ` : '') +
-                'Savings compare ' +
-                (rate ? 'your price after cashback' : 'your price') +
-                (videosOnly
-                  ? ' with fal’s list price. Video prices use the lowest seller quote.'
-                  : ' with OpenRouter, Venice or fal. For text, we compare input prices per 1M tokens.')}
-          </Text>
-          {hasVideos && rate > 0 && (
-            <Text className="text-[16px] leading-[23px] text-white/60">
-              Your wallet pays the quoted price first. Expand a video to see all rates.
-            </Text>
-          )}
-        </View>
-        {query.length ||
-        filters.maker ||
-        filters.capabilities.length ||
-        (paid.length && free.length) ? (
-          <View className="w-[332px] rounded-full bg-card">
-            <AiApiModelTabs
-              showFreeDot={false}
-              tab={isFree ? 'free' : 'paid'}
-              counts={{ paid: paid.length, free: free.length }}
-              onSelect={tab => {
-                setSelected(tab);
-                setAll(false);
-                setExpanded(null);
-              }}
-            />
-          </View>
-        ) : null}
+                ? ` Free models are at the top, with ${freeRequestsPerDay} free requests per account each day.`
+                : ' Free models are at the top.'
+              : '')}
+        </Text>
       </View>
       <AiApiModelSearch
         models={models}
-        labScope={searched.filter(model => aiApiModelIsFree(model) === isFree)}
+        labScope={searched}
         filters={filters}
         onFiltersChange={next => {
           setFilters(next);
@@ -215,13 +181,14 @@ export default function AiApiPriceTable({
               </Text>
             ))}
             <View className="flex-[1.4] flex-row items-center justify-end gap-1.5">
-              <Text className="text-[14px] text-white/65">{isFree ? 'Cost' : 'Save'}</Text>
-              {!isFree && <SavingsHelp text={comparison} />}
+              <Text className="text-[14px] text-white/65">Save</Text>
+              <SavingsHelp text={comparison} />
             </View>
             <View className="w-12" />
           </View>
           {rows.map(model => {
             const open = expanded === model.id;
+            const isFree = aiApiModelIsFree(model);
             // Images, video and audio are billed per unit, not per token.
             const perUnit = !!model.serviceKind && model.serviceKind !== 'decision';
             return (
@@ -241,16 +208,11 @@ export default function AiApiPriceTable({
                   {perUnit && !isFree ? (
                     <View className="flex-[4.5] items-end gap-0.5 pl-3">
                       <Text className="text-right text-[15px] font-semibold text-brand xl:text-[16px]">
-                        {chargedPair(model, rate)}
+                        {chargedPair(model)}
                       </Text>
-                      {model.serviceKind === 'video' && rate > 0 && (
-                        <Text className="text-right text-[13px] text-white/60">
-                          Wallet · {chargedPair(model)}
-                        </Text>
-                      )}
                     </View>
                   ) : (
-                    (isFree ? ['Free', 'Free', 'Free'] : tokenPriceColumns(model, rate)).map(
+                    (isFree ? ['Free', 'Free', 'Free'] : tokenPriceColumns(model)).map(
                       (price, column) => (
                         <Text
                           key={column}
@@ -272,7 +234,7 @@ export default function AiApiPriceTable({
                         Free
                       </Text>
                     ) : (
-                      <Saving model={model} rate={rate} />
+                      <Saving model={model} />
                     )}
                   </View>
                   <View className="w-12 items-end">
@@ -285,7 +247,7 @@ export default function AiApiPriceTable({
                     capped={capped}
                     dailyLimit={freeRequestsPerDay}
                     model={model}
-                    rate={isFree ? 0 : rate}
+                    rate={0}
                   />
                 ) : null}
               </View>
@@ -303,9 +265,7 @@ export default function AiApiPriceTable({
                 className="rounded-full bg-white/[0.08] px-6 py-3 web:hover:bg-white/15"
               >
                 <Text className="text-[15px] font-medium text-white">
-                  {all
-                    ? 'Show fewer models'
-                    : `Show all ${list.length} ${isFree ? 'free' : 'paid'} models`}
+                  {all ? 'Show fewer models' : `Show all ${list.length} models`}
                 </Text>
               </Pressable>
             </View>

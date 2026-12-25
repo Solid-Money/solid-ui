@@ -219,9 +219,6 @@ export default function AiApiScreen() {
   } else {
     body = showsIntro ? (
       <AiApiIntro
-        cashbackRate={remainingDiscountedSpend(overview) === 0 ? 0 : overview.cashbackRate}
-        cashbackTier={overview.cashbackTier}
-        cashbackTiers={overview.cashbackTiers}
         cashbackMonthlyCapUsd={overview.cashbackMonthlyCapUsd}
         settlementDays={overview.cashbackSettlementDays}
         models={overview.models}

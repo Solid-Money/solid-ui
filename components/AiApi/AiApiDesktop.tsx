@@ -8,26 +8,24 @@ import { path } from '@/constants/path';
 import { type AssetPath, getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
 
-import { formatAiApiRate, formatAiApiTierCaps } from './aiApiFormat';
 import AiApiHeroOrbit from './AiApiHeroOrbit';
 import { AiApiIntroFaq } from './AiApiIntroDetails';
+import { ANTSEED_DOCS_URL } from './aiApiLinks';
 import {
   type AiApiOffer,
-  benchmarkPair,
   billingAsset,
   catalogForPage,
-  chargedPair,
   formatAiApiAmount,
   heroCopy,
   minimumNotice,
-  modelsWithSavings,
+  modelHasSaving,
   pricePair,
   priceReference,
   referenceLabel,
-  tokenPair,
+  savingsLabel,
   tokenPrice,
 } from './aiApiPage';
-import AiApiPriceTable, { ModelLabel, Saving } from './AiApiPriceTable';
+import AiApiPriceTable, { ModelLabel } from './AiApiPriceTable';
 import { useAntseedPopularModels } from './useAntseedPopularModels';
 
 import type { AiApiModel } from '@/lib/types/ai-api';
@@ -91,7 +89,7 @@ function Action({
   );
 }
 
-function Receipt({ model, rate }: { model: AiApiModel; rate: number }) {
+function Receipt({ model }: { model: AiApiModel }) {
   const billed = pricePair(model);
   const reference = priceReference(model);
   const list = reference?.output != null ? reference.input + reference.output : null;
@@ -109,16 +107,11 @@ function Receipt({ model, rate }: { model: AiApiModel; rate: number }) {
       {reference && list != null
         ? row(referenceLabel(model) ?? reference.source, tokenPrice(list))
         : null}
-      {row('Solid charge', tokenPrice(billed))}
-      {list != null && list > billed * (1 - rate)
-        ? row('Savings' + (rate ? ' after cashback' : ''), tokenPrice(list - billed * (1 - rate)))
-        : null}
-      {rate > 0 ? (
-        <View className="flex-row items-center justify-between rounded-2xl bg-brand/10 p-4">
-          <Text className="font-medium text-brand">{formatAiApiRate(rate)} cashback later</Text>
-          <Text className="text-[24px] font-semibold text-brand">+{tokenPrice(billed * rate)}</Text>
-        </View>
-      ) : null}
+      {list != null && list > billed ? row('You save', tokenPrice(list - billed)) : null}
+      <View className="flex-row items-center justify-between rounded-2xl bg-brand/10 p-4">
+        <Text className="font-medium text-brand">You pay on Solid</Text>
+        <Text className="text-[24px] font-semibold text-brand">{tokenPrice(billed)}</Text>
+      </View>
     </View>
   );
 }
@@ -146,25 +139,18 @@ export default function AiApiDesktop({
   onLogin,
   username,
   dashboard,
-  capReached,
   onShowIntro,
   onReturn,
 }: Props) {
-  const {
-    cashbackRate: tierRate,
-    cashbackSettlementDays: days,
-    freeRequestsPerDay: limit,
-    walletMinimumUsd: minimum = 1,
-  } = offer;
+  const { freeRequestsPerDay: limit, walletMinimumUsd: minimum = 1 } = offer;
   const models = useAntseedPopularModels(offer.models);
-  const rate = capReached ? 0 : tierRate;
+  // Cashback is still earned, but this page shows the price the Wallet is
+  // charged: every price and saving here is before cashback.
   const { example, free } = catalogForPage(models);
   // The comparison cards only show models that save against their reference.
-  const { popular } = catalogForPage(modelsWithSavings(models, rate));
-  const copy = heroCopy({ ...offer, cashbackRate: rate });
-  const percent = formatAiApiRate(rate);
-  const tiers = offer.cashbackTiers ?? [];
-  const caps = formatAiApiTierCaps(tiers.filter(tier => tier.rate === rate));
+  const { popular } = catalogForPage(models.filter(model => modelHasSaving(model, 0)));
+  const copy = heroCopy(offer);
+  const network = models.some(m => m.networkPricing);
   const scroll = useRef<ScrollView>(null);
   const offsets = useRef<Partial<Record<Section, number>>>({ top: 0 });
   const [pending, setPending] = useState<Section | null>(null);
@@ -304,73 +290,58 @@ export default function AiApiDesktop({
             {popular.length ? (
               <View className="gap-8 pb-[120px]">
                 <View className="gap-2.5">
-                  <View className="flex-row items-center justify-between">
-                    <Text accessibilityRole="header" className={title}>
-                      Solid vs OpenRouter and Venice
-                    </Text>
+                  <Text accessibilityRole="header" className={title}>
+                    Get solid discounts on top models
+                  </Text>
+                  <View className="flex-row flex-wrap items-center justify-between gap-3">
+                    <Text className={description}>Savings compare input prices per 1M tokens.</Text>
                     <Pressable
                       accessibilityRole="link"
-                      onPress={() => Linking.openURL('https://antseedstats.com/network')}
+                      accessibilityLabel="Powered by AntSeed. Learn more"
+                      onPress={() => void Linking.openURL(ANTSEED_DOCS_URL).catch(() => undefined)}
+                      className="flex-row items-center gap-2"
                     >
-                      <Text className="text-[16px] text-white/60 web:hover:text-white">
-                        Powered by AntSeed
+                      <Image
+                        source={getAsset('images/ai-api/antseed-ant.svg')}
+                        style={{ width: 24, height: 24 }}
+                        contentFit="contain"
+                      />
+                      <Text className="text-[16px] text-white/60">Powered by AntSeed</Text>
+                      <Text className="text-[16px] text-white/60">·</Text>
+                      <Text className="text-[16px] font-semibold text-brand web:hover:underline">
+                        Learn more →
                       </Text>
                     </Pressable>
                   </View>
-                  <Text className={description}>
-                    {rate
-                      ? 'Solid prices include ' +
-                        percent +
-                        (offer.cashbackMonthlyCapUsd > 0
-                          ? ' cashback up to your cap. '
-                          : ' cashback. ')
-                      : ''}
-                    {rate
-                      ? 'Savings compare input prices after cashback.'
-                      : 'Savings compare input prices.'}
-                  </Text>
                 </View>
                 <View className="flex-row flex-wrap gap-5">
-                  {popular.map(model => (
-                    <View
-                      key={model.id}
-                      className="min-w-[230px] grow basis-[40%] gap-4 rounded-3xl bg-card p-5 xl:basis-0 xl:p-6"
-                    >
-                      <View className="flex-row">
-                        <ModelLabel model={model} large />
-                      </View>
-                      <View className="flex-row flex-wrap justify-between gap-1">
-                        <Text className="text-[13px] text-white/60">
-                          {referenceLabel(model) ?? 'Reference price'}
-                        </Text>
-                        <Text className="text-[13px] font-medium text-white">
-                          {benchmarkPair(model, true)}
-                        </Text>
-                      </View>
-                      <View className="flex-row flex-wrap items-center justify-between gap-1 rounded-xl bg-brand/10 p-3">
-                        <View className="gap-0.5">
-                          <Text className="text-[12px] text-brand">
-                            {rate ? 'Solid after ' + percent + ' back' : 'Solid'}
-                          </Text>
-                          <Text className="text-[14px] font-semibold text-brand">
-                            {tokenPair(model, rate)}
-                          </Text>
-                          {rate > 0 ? (
-                            <Text className="text-[12px] text-white/65">
-                              Charged {chargedPair(model)}
-                            </Text>
-                          ) : null}
+                  {popular.map(model => {
+                    const saving = savingsLabel(model, 0);
+                    const source = priceReference(model)?.source ?? 'the reference price';
+                    return (
+                      <View
+                        key={model.id}
+                        className="min-w-[230px] grow basis-[40%] gap-4 rounded-3xl bg-card p-5 xl:basis-0 xl:p-6"
+                      >
+                        <View className="flex-row">
+                          <ModelLabel model={model} large />
                         </View>
-                        <Saving model={model} rate={rate} />
+                        <View
+                          accessibilityLabel={`${saving.replace('−', '')} cheaper than ${source}`}
+                          className="gap-0.5 rounded-xl bg-brand/10 px-4 pb-4 pt-3.5"
+                        >
+                          <Text className="text-[44px] font-semibold leading-[50px] tracking-[-0.9px] text-brand">
+                            {saving === '<1% less' ? '<1%' : saving}
+                          </Text>
+                          <Text className="text-[15px] text-white/70">cheaper than {source}</Text>
+                        </View>
                       </View>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </View>
                 <View className="flex-row items-center justify-between gap-5 rounded-3xl bg-brand/10 p-4 pl-8">
                   <Text className="flex-1 text-[20px] font-medium text-brand">
-                    {rate
-                      ? percent + ' cashback arrives in USD Yield after ' + days + ' days.'
-                      : 'Pay only for what you use.'}
+                    No subscription. Pay only for what you use.
                   </Text>
                   {cta}
                 </View>
@@ -382,8 +353,6 @@ export default function AiApiDesktop({
           'models',
           <AiApiPriceTable
             models={models}
-            rate={capReached ? 0 : rate}
-            capReached={capReached}
             capped={offer.cashbackMonthlyCapUsd > 0}
             freeRequestsPerDay={limit}
           />,
@@ -419,14 +388,14 @@ export default function AiApiDesktop({
               <View className="flex-row items-center gap-10 pt-[120px] xl:gap-16">
                 <View className="flex-1 gap-6">
                   <Text accessibilityRole="header" className={title}>
-                    {rate ? 'Get ' + percent + ' cashback' : 'Pay as you go'}
+                    Pay as you go.
                   </Text>
                   {[
                     'Paid models are charged to your Solid Wallet a few dollars at a time.',
-                    rate
-                      ? `${percent} of each eligible charge comes back ${days} days later.`
+                    network
+                      ? 'Each model comes from the lowest-priced reliable seller. No markup.'
                       : null,
-                    caps ? caps[0].toUpperCase() + caps.slice(1) + '.' : null,
+                    free.length ? 'Free models are included, with a daily limit.' : null,
                     'No subscription. Set a monthly limit on each key.',
                   ].map(line =>
                     line ? (
@@ -440,7 +409,7 @@ export default function AiApiDesktop({
                   )}
                 </View>
                 <View className="w-[44%] max-w-[520px]">
-                  <Receipt model={example} rate={rate} />
+                  <Receipt model={example} />
                 </View>
               </View>
             ) : null}
@@ -467,10 +436,11 @@ export default function AiApiDesktop({
                 <View className="flex-1">
                   <AiApiIntroFaq
                     desktop
-                    networkPricing={models.some(m => m.networkPricing)}
-                    cashbackRate={rate}
+                    networkPricing={network}
+                    cashbackRate={0}
+                    hideCashback
                     cashbackMonthlyCapUsd={offer.cashbackMonthlyCapUsd}
-                    settlementDays={days}
+                    settlementDays={offer.cashbackSettlementDays}
                     billingTokens={billingTokens}
                     freeRequestsPerDay={limit}
                     maxConcurrentRequestsPerKey={offer.maxConcurrentRequestsPerKey}
@@ -484,12 +454,7 @@ export default function AiApiDesktop({
                 Spend less on AI with Solid.
               </Text>
               <Text className={description}>
-                {free.length} free models.{' '}
-                {rate
-                  ? percent +
-                    ' back on paid usage' +
-                    (offer.cashbackMonthlyCapUsd > 0 ? ' up to your monthly cap.' : '.')
-                  : 'No subscription.'}
+                {free.length ? 'Free models included. ' : ''}No subscription.
               </Text>
               {cta}
             </View>
@@ -504,7 +469,7 @@ export default function AiApiDesktop({
             ))}
           </View>
           <Text className="text-[14px] text-white/50">
-            {dashboard ? 'Powered by AntSeed · ' : ''}Solid is not a bank.
+            Powered by AntSeed · Solid is not a bank.
           </Text>
         </View>
       </View>

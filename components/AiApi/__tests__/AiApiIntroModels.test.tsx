@@ -110,6 +110,31 @@ const pressable = (tree: any, label: string) =>
   );
 
 describe('AiApiIntroModels', () => {
+  it('lists free and paid network models in one list, free first, with no tabs', () => {
+    const paid = model({
+      id: 'opus',
+      name: 'Opus',
+      networkPricing: true,
+      inputUsdPerMTok: 2,
+      outputUsdPerMTok: 10,
+      openRouterInputUsdPerMTok: 4,
+      openRouterOutputUsdPerMTok: 20,
+    });
+    const free = model({
+      id: 'gemma',
+      name: 'Gemma',
+      networkPricing: true,
+      inputUsdPerMTok: 0,
+      outputUsdPerMTok: 0,
+      free: true,
+    });
+    const seen = texts(render({ models: [paid, free], cashbackRate: 0, freeRequestsPerDay: 30 }));
+    expect(seen).toEqual(expect.arrayContaining(['Gemma', 'Opus', 'Free', '−50%']));
+    expect(seen.indexOf('Gemma')).toBeLessThan(seen.indexOf('Opus'));
+    expect(seen.some(text => /^(Paid|Free) models/.test(text))).toBe(false);
+    expect(seen.some(text => text.includes('30 requests per account each day'))).toBe(true);
+  });
+
   it('shows the lowest video price without a reference when none is available', () => {
     const video = model({
       id: 'wan',

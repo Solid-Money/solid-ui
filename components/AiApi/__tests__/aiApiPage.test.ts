@@ -290,14 +290,13 @@ describe('AI API page', () => {
     expect(orderByAntseedPopularity(original, [])).toBe(original);
   });
   it('derives the headline, spending thresholds and tier coverage from current terms', () => {
-    const { headline } = heroCopy(offer);
+    const { headline, description, cap: heroCap } = heroCopy(offer);
     const cap = capLine(0.5, offer.cashbackTiers!);
-    expect(headline).toContain('Get 50% back.');
+    expect(headline).toBe('Top AI agents at 70% off');
+    // The landing page sells the price: cashback is still earned but not mentioned.
+    expect(headline + description + heroCap).not.toMatch(/cashback|% back/i);
     expect(cap).toContain('$100 on Core, $200 on Prime, $400 on Ultra');
-    expect(heroCopy({ ...offer, cashbackRate: 0.25 }).headline).not.toContain('half price');
-    expect(heroCopy({ ...offer, models: offer.models.slice(0, 1) }).headline).not.toContain(
-      'Claude',
-    );
+    expect(heroCopy({ models: offer.models.slice(0, 1) }).description).not.toContain('Claude');
     expect(
       capLine(0.25, [
         { tier: 'Core', rate: 0.25, monthlyCapUsd: 20 },

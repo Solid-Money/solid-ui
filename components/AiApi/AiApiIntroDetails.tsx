@@ -150,9 +150,12 @@ export const AiApiIntroFaq = ({
   billingTokens,
   freeRequestsPerDay,
   maxConcurrentRequestsPerKey,
+  hideCashback = false,
   onOpenSetup,
 }: {
   cashbackRate: number;
+  /** Leave the cashback questions out: the landing page doesn't mention cashback. */
+  hideCashback?: boolean;
   desktop?: boolean;
   networkPricing?: boolean;
   cashbackMonthlyCapUsd: number;
@@ -190,19 +193,23 @@ export const AiApiIntroFaq = ({
       question: 'How do I pay for it?',
       answer: `Only ${billingAsset(billingTokens)} counts toward your API balance. ETH doesn’t count. Free models require the minimum balance but don’t spend it. You can set a monthly limit for each key.`,
     },
-    {
-      question: cashbackRate
-        ? `When do I get my ${formatAiApiRate(cashbackRate)} back?`
-        : 'When do I get my cashback?',
-      answer: `Cashback is credited ${settlementDays} ${settlementDays === 1 ? 'day' : 'days'} after each charge.`,
-    },
-    {
-      question: 'Is there a cap on the cashback?',
-      answer:
-        cashbackMonthlyCapUsd > 0
-          ? `Your tier gets up to ${formatAiApiLimit(cashbackMonthlyCapUsd)} in AI cashback per month.`
-          : 'There’s no monthly AI cashback cap on your tier.',
-    },
+    ...(hideCashback
+      ? []
+      : [
+          {
+            question: cashbackRate
+              ? `When do I get my ${formatAiApiRate(cashbackRate)} back?`
+              : 'When do I get my cashback?',
+            answer: `Cashback is credited ${settlementDays} ${settlementDays === 1 ? 'day' : 'days'} after each charge.`,
+          },
+          {
+            question: 'Is there a cap on the cashback?',
+            answer:
+              cashbackMonthlyCapUsd > 0
+                ? `Your tier gets up to ${formatAiApiLimit(cashbackMonthlyCapUsd)} in AI cashback per month.`
+                : 'There’s no monthly AI cashback cap on your tier.',
+          },
+        ]),
     ...(limits ? [{ question: 'Are there usage limits?', answer: limits }] : []),
     {
       question: 'Do you see my prompts?',
