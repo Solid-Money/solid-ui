@@ -163,12 +163,13 @@ export function modelHasSaving(model: AiApiModel, rate: number) {
 /**
  * The models the price lists show: every free model, and the paid ones that
  * save against their reference. Models that cost the same or more, or have no
- * reference to compare with, stay on the API but off the page. When nothing
- * saves (no reference prices were sent at all), the list is left whole.
+ * reference to compare with, stay on the API but off the page. When no paid
+ * model was sent a reference price at all, the list is left whole.
  */
 export function modelsWithSavings(models: AiApiModel[], rate: number) {
-  const kept = models.filter(model => aiApiModelIsFree(model) || modelHasSaving(model, rate));
-  return kept.some(model => !aiApiModelIsFree(model)) ? kept : models;
+  const compared = models.some(model => !aiApiModelIsFree(model) && priceReference(model) != null);
+  if (!compared) return models;
+  return models.filter(model => aiApiModelIsFree(model) || modelHasSaving(model, rate));
 }
 
 /** Input, cached input and output per 1M tokens after cashback; `—` where a model has none. */

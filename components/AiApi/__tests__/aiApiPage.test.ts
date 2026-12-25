@@ -415,7 +415,7 @@ it('states the usage limits the backend sends, and nothing for an older backend'
   expect(usageLimitsCopy({})).toBeNull();
 });
 
-it('lists free models and the paid models that save, and keeps the list whole when none does', () => {
+it('lists free models and the paid models that save, and keeps the list whole without references', () => {
   const saves = { ...model('Saves', 2, 10), openRouterInputUsdPerMTok: 4 };
   const higher = { ...model('Higher', 5, 10), openRouterInputUsdPerMTok: 4 };
   const same = { ...model('Same', 4, 10), openRouterInputUsdPerMTok: 4 };
@@ -428,7 +428,9 @@ it('lists free models and the paid models that save, and keeps the list whole wh
     same,
     free,
   ]);
-  expect(modelsWithSavings([higher, unlisted, free], 0.1)).toEqual([higher, unlisted, free]);
+  expect(modelsWithSavings([higher, unlisted, free], 0.1)).toEqual([free]);
+  // No reference prices at all: nothing to judge by, so nothing is hidden.
+  expect(modelsWithSavings([unlisted, free], 0.1)).toEqual([unlisted, free]);
 });
 
 it('prices input, cached input and output after cashback', () => {
