@@ -421,8 +421,6 @@ export default function RewardsScreenNew() {
             aiApi={
               aiApi?.available
                 ? {
-                    cashbackRate: aiApi.cashbackRate,
-                    isNew: aiApi.keys.length === 0,
                     onPress: () => {
                       track(TRACKING_EVENTS.AI_API_BENEFIT_PRESSED, {
                         has_keys: aiApi.keys.length > 0,

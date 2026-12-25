@@ -15,8 +15,7 @@ import Svg, { Defs, Ellipse, RadialGradient, Rect, Stop } from 'react-native-svg
 import { Text } from '@/components/ui/text';
 
 import AiApiAgentLogo, { AI_API_AGENT_LOGOS, type AiApiAgentLogoId } from './AiApiAgentLogo';
-import { formatAiApiRate } from './aiApiFormat';
-import { AI_API_BRAND, AiApiChip } from './AiApiPrimitives';
+import { AI_API_BRAND } from './AiApiPrimitives';
 
 // Figma node 28710:6927, "Benefit — AI agents (NEW)": a 387 × 88 card with
 // the agents' logos floating at its right edge. Positions below are in the
@@ -24,13 +23,14 @@ import { AI_API_BRAND, AiApiChip } from './AiApiPrimitives';
 const LOGOS_FRAME = { width: 150, height: 88, right: 7 };
 const GLOW = { left: 0, top: -6, width: 150, height: 100 };
 
-// The copy needs its title row (167pt in Figma) after the 18pt inset, and a
-// gap before the logos. The logos beside that row start with Claude Code, 32pt
-// into their frame. A card too narrow for both, on a 320pt phone, shrinks the
-// logos towards its right edge rather than drawing them over the copy.
-const COPY_RESERVED = 18 + 167 + 8;
-const LOGOS_FIRST_LEFT = 32;
-const MIN_LOGOS_SCALE = 0.6;
+// The copy needs its wider line (the 201pt second line, Figma node
+// 33414:22911) after the 18pt inset, and a gap before the logos. The logo
+// level with that line is OpenCode, 6pt into the logos' frame. A card too
+// narrow for both, on a small phone, shrinks the logos towards its right edge
+// rather than drawing them over the copy.
+const COPY_RESERVED = 18 + 201 + 8;
+const LOGOS_FIRST_LEFT = 6;
+const MIN_LOGOS_SCALE = 0.4;
 
 const logosScale = (cardWidth: number) => {
   if (cardWidth <= 0) return 1;
@@ -224,29 +224,18 @@ const CardGlow = ({ id }: { id: string }) => (
 );
 
 /**
- * The AI API's place in "Your tier benefits": a full-width card below the
- * grid, its "New" chip and floating agent logos setting it apart from the
- * tier's standing perks. Every tier gets it, so it is not one of the grid's
- * cards.
+ * The AI API's banner on the Rewards tab, above "Your tier benefits": a
+ * full-width card with floating agent logos. It sells the price, not a tier
+ * perk, so it carries the AI page's headline and no cashback rate.
  */
-const AiApiBenefitCard = ({
-  cashbackRate,
-  isNew,
-  onPress,
-}: {
-  cashbackRate: number;
-  /** Shown until the user has a key — it stops being news once they use it. */
-  isNew: boolean;
-  onPress: () => void;
-}) => {
+const AiApiBenefitCard = ({ onPress }: { onPress: () => void }) => {
   const id = `ai-api-benefit-${useId().replace(/:/g, '')}`;
-  const rate = formatAiApiRate(cashbackRate);
   const [width, setWidth] = useState(0);
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${rate} cashback${isNew ? ', new' : ''}. To run your AI agents.`}
+      accessibilityLabel="Top AI agents at 70% off. Claude, GPT, Gemini and more."
       onPress={onPress}
       onLayout={event => setWidth(event.nativeEvent.layout.width)}
       className="min-h-[88px] justify-center overflow-hidden rounded-twice border border-white/5 bg-card px-[18px] py-5 transition-all active:scale-95 active:opacity-80"
@@ -261,12 +250,9 @@ const AiApiBenefitCard = ({
         <CardGlow id={`${id}-card`} />
         <FloatingLogos id={id} scale={logosScale(width)} />
       </View>
-      <View className="max-w-[200px] gap-0.5">
-        <View className="flex-row items-center gap-2">
-          <Text className="text-[16px] font-medium text-white">{rate} cashback</Text>
-          {isNew ? <AiApiChip label="New" tone="brand" /> : null}
-        </View>
-        <Text className="text-[14px] text-white/70">To run your AI agents</Text>
+      <View className="max-w-[205px] gap-0.5">
+        <Text className="text-[16px] font-medium text-white">Top AI agents at 70% off</Text>
+        <Text className="text-[14px] text-white/70">Claude, GPT, Gemini and more</Text>
       </View>
     </Pressable>
   );
