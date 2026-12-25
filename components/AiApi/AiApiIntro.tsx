@@ -8,19 +8,13 @@ import { KeyRound } from 'lucide-react-native';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 
-import {
-  aiApiSharedTierRate,
-  formatAiApiLimit,
-  formatAiApiRate,
-  formatAiApiTierCaps,
-} from './aiApiFormat';
 import AiApiHeroOrbit from './AiApiHeroOrbit';
 import { AiApiIntroFaq, AiApiIntroSteps } from './AiApiIntroDetails';
 import AiApiIntroModels from './AiApiIntroModels';
 import { heroCopy, minimumNotice } from './aiApiPage';
 import { AI_API_ICON_STROKE } from './AiApiPrimitives';
 
-import type { AiApiCashbackTier, AiApiModel, AiApiModelList } from '@/lib/types/ai-api';
+import type { AiApiModel, AiApiModelList } from '@/lib/types/ai-api';
 
 const FOOTER_BACKGROUND = '#0F0F10';
 
@@ -53,42 +47,6 @@ export const AiApiIntroFooter = ({ label, onPress }: { label: string; onPress: (
   );
 };
 
-/**
- * Figma's footnote: `Every tier gets 50% back, on top of your card cashback: up
- * to $50 a month on Core, $100 on Prime and $200 on Ultra. Cashback is
- * credited 14 days after each charge.` When the tiers' rates
- * differ, or an older backend sends only the user's own, it speaks for their
- * tier alone.
- */
-const cashbackFootnote = ({
-  cashbackRate,
-  cashbackTier,
-  cashbackTiers,
-  cashbackMonthlyCapUsd,
-  settlementDays,
-}: {
-  cashbackRate: number;
-  cashbackTier: string;
-  cashbackTiers?: AiApiCashbackTier[];
-  cashbackMonthlyCapUsd: number;
-  settlementDays: number;
-}): string => {
-  if (!cashbackRate) return 'Prices show the full Wallet charge. No cashback is applied.';
-  const settles = `Cashback is credited ${settlementDays} days after each charge.`;
-  const sharedRate = cashbackTiers ? aiApiSharedTierRate(cashbackTiers) : null;
-  if (cashbackTiers && sharedRate !== null) {
-    const caps = formatAiApiTierCaps(cashbackTiers);
-    return `Every tier gets ${formatAiApiRate(sharedRate)} back, on top of your card cashback${
-      caps ? `: ${caps}` : ''
-    }. ${settles}`;
-  }
-  const cap =
-    cashbackMonthlyCapUsd > 0 ? `, up to ${formatAiApiLimit(cashbackMonthlyCapUsd)} a month` : '';
-  return `Your ${cashbackTier} tier gets ${formatAiApiRate(
-    cashbackRate,
-  )} back, on top of your card cashback${cap}. ${settles}`;
-};
-
 /** The hero's green glow, centred over the icon. */
 const HeroGlow = () => {
   const id = `ai-api-hero-${useId().replace(/:/g, '')}`;
@@ -116,9 +74,6 @@ const HeroGlow = () => {
  * dashboard's "How it works", where the button goes on to a new key.
  */
 const AiApiIntro = ({
-  cashbackRate,
-  cashbackTier,
-  cashbackTiers,
   cashbackMonthlyCapUsd,
   settlementDays,
   models,
@@ -129,11 +84,6 @@ const AiApiIntro = ({
   billingTokens,
   onOpenSetup,
 }: {
-  cashbackRate: number;
-  /** The user's tier, whose rate and cap these are: Core, Prime or Ultra. */
-  cashbackTier: string;
-  /** Every tier's terms, for the footnote's caps; missing on an older backend. */
-  cashbackTiers?: AiApiCashbackTier[];
   /** The user's tier's monthly AI cashback cap, USD. 0 means no cap. */
   cashbackMonthlyCapUsd: number;
   settlementDays: number;
@@ -148,14 +98,9 @@ const AiApiIntro = ({
   billingTokens: string[];
   onOpenSetup: () => void;
 }) => {
-  const copy = heroCopy({
-    cashbackRate,
-    cashbackTier,
-    cashbackTiers,
-    cashbackMonthlyCapUsd,
-    models,
-    cashbackSettlementDays: settlementDays,
-  });
+  // Cashback is still earned, but this page shows the price the Wallet is
+  // charged: nothing here applies or mentions it.
+  const copy = heroCopy({ models });
 
   return (
     <View className="w-full gap-5 px-4 web:[font-synthesis:none]">
@@ -187,13 +132,13 @@ const AiApiIntro = ({
         models={models}
         modelList={modelList}
         freeRequestsPerDay={freeRequestsPerDay}
-        cashbackRate={cashbackRate}
+        cashbackRate={0}
         isCapped={cashbackMonthlyCapUsd > 0}
       />
-      <AiApiIntroSteps cashbackRate={cashbackRate} onOpenSetup={onOpenSetup} />
+      <AiApiIntroSteps cashbackRate={0} onOpenSetup={onOpenSetup} />
       <AiApiIntroFaq
         networkPricing={models.some(m => m.networkPricing)}
-        cashbackRate={cashbackRate}
+        cashbackRate={0}
         cashbackMonthlyCapUsd={cashbackMonthlyCapUsd}
         settlementDays={settlementDays}
         billingTokens={billingTokens}
@@ -201,16 +146,6 @@ const AiApiIntro = ({
         maxConcurrentRequestsPerKey={maxConcurrentRequestsPerKey}
         onOpenSetup={onOpenSetup}
       />
-
-      <Text className="text-[12px] leading-[17px] text-white/45">
-        {cashbackFootnote({
-          cashbackRate,
-          cashbackTier,
-          cashbackTiers,
-          cashbackMonthlyCapUsd,
-          settlementDays,
-        })}
-      </Text>
     </View>
   );
 };

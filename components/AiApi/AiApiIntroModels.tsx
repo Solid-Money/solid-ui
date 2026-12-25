@@ -488,7 +488,6 @@ function NetworkModels({
   cashbackRate,
   isCapped,
 }: ComponentProps<typeof CompanyModels>) {
-  const [chosen, setChosen] = useState<AiApiModelTab>('paid');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [query, setQuery] = useState('');
@@ -499,9 +498,9 @@ function NetworkModels({
   const results = filterAiApiModels(searched, filters);
   const paid = results.filter(m => !aiApiModelIsFree(m)),
     free = results.filter(aiApiModelIsFree);
-  const tab = free.length && (!paid.length || chosen === 'free') ? 'free' : 'paid';
-  const list = tab === 'paid' ? paid : free;
-  const rate = tab === 'paid' ? cashbackRate : 0;
+  // One list: free models first, then the paid ones.
+  const list = [...free, ...paid];
+  const rate = cashbackRate;
   const shown = all ? list : list.slice(0, 9);
   return (
     <View className="gap-3">
@@ -514,24 +513,9 @@ function NetworkModels({
           {rate ? ' · ' + formatAiApiRate(rate) + ' cashback' : ''}
         </Text>
       </View>
-      {query.length ||
-      filters.maker ||
-      filters.capabilities.length ||
-      (paid.length && free.length) ? (
-        <AiApiModelTabs
-          showFreeDot={false}
-          tab={tab}
-          counts={{ paid: paid.length, free: free.length }}
-          onSelect={t => {
-            setChosen(t);
-            setExpanded(null);
-            setAll(false);
-          }}
-        />
-      ) : null}
       <AiApiModelSearch
         models={rankedModels}
-        labScope={searched.filter(model => aiApiModelIsFree(model) === (tab === 'free'))}
+        labScope={searched}
         filters={filters}
         onFiltersChange={next => {
           setFilters(next);
@@ -548,17 +532,19 @@ function NetworkModels({
       />
       {list.length ? (
         <Text className="text-[12px] text-white/60">
-          {tab === 'paid'
-            ? rate
-              ? 'Savings compare prices after cashback with OpenRouter, Venice or fal. Video prices use the lowest seller quote.'
-              : 'Savings compare prices with OpenRouter, Venice or fal. Video prices use the lowest seller quote.'
-            : freeRequestsPerDay
-              ? 'Up to ' + freeRequestsPerDay + ' free requests per account each day.'
-              : 'No charge for input or output.'}
+          {(paid.length
+            ? 'Savings compare prices' +
+              (rate ? ' after cashback' : '') +
+              ' with OpenRouter, Venice or fal. Video prices use the lowest seller quote.'
+            : 'No charge for input or output.') +
+            (free.length && freeRequestsPerDay
+              ? ' Free models allow up to ' + freeRequestsPerDay + ' requests per account each day.'
+              : '')}
         </Text>
       ) : null}
       {shown.map(model => {
         const open = expanded === model.id,
+          isFree = aiApiModelIsFree(model),
           saving = savingsLabel(model, rate);
         const source = referenceLabel(model);
         return (
@@ -577,13 +563,13 @@ function NetworkModels({
                 <Text className="text-[16px] font-semibold text-white">{model.name}</Text>
                 {open ? (
                   <Text className="text-[13px] text-white/65">{model.provider || model.name}</Text>
-                ) : tab === 'paid' ? (
+                ) : !isFree ? (
                   <Text className="text-[13px] font-semibold text-brand">
                     {chargedPair(model, rate)}
                   </Text>
                 ) : null}
               </View>
-              {tab === 'free' ? (
+              {isFree ? (
                 <Pill label="Free" />
               ) : (
                 <View className="items-end gap-1">
@@ -601,7 +587,7 @@ function NetworkModels({
               )}
               <PriceChevron open={open} />
             </Pressable>
-            {open ? <AiApiModelDetails model={model} rate={rate} /> : null}
+            {open ? <AiApiModelDetails model={model} rate={isFree ? 0 : rate} /> : null}
           </View>
         );
       })}

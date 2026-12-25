@@ -151,20 +151,23 @@ async function simulate(page: Page, state: 'visitor' | 'new' | 'paused') {
   return account;
 }
 
-test('public prices, free tab, and mobile CTA use the existing signup', async ({ page }) => {
+test('public prices, free models in the list, and mobile CTA use the existing signup', async ({
+  page,
+}) => {
   await simulate(page, 'visitor');
   await page.goto('/ai');
-  await expect(page.getByText(/Get 10% back/)).toBeVisible();
+  await expect(page.getByText('Top AI agents at 70% off')).toBeVisible();
+  await expect(page.getByText(/cashback|% back/i)).toHaveCount(0);
   await expect(page.getByText(/lowest-priced reliable seller/)).toBeVisible();
-  await expect(page.getByText('$2.70 in · $13.50 out').first()).toBeVisible();
-  await expect(page.getByText('Charged $3.00 / $15.00').first()).toBeVisible();
-  await expect(page.getByText('−33%').first()).toBeVisible();
+  await expect(page.getByText('cheaper than OpenRouter').first()).toBeVisible();
+  await expect(page.getByText('−25%').first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /Powered by AntSeed/ })).toBeVisible();
   await page.getByText('See all prices', { exact: true }).first().click();
   const table = page.locator('#ai-models');
-  await expect(table.getByRole('button', { name: /Claude Opus.*33%/ })).toBeVisible();
-  await expect(table.getByRole('button', { name: /GPT.*55%/ })).toBeVisible();
-  await expect(table.getByRole('button', { name: /Gemini.*78%/ })).toBeVisible();
-  await expect(table.getByRole('button', { name: /Z Image Turbo.*55%/ })).toBeVisible();
+  await expect(table.getByRole('button', { name: /Claude Opus.*25%/ })).toBeVisible();
+  await expect(table.getByRole('button', { name: /GPT.*50%/ })).toBeVisible();
+  await expect(table.getByRole('button', { name: /Gemini.*75%/ })).toBeVisible();
+  await expect(table.getByRole('button', { name: /Z Image Turbo.*50%/ })).toBeVisible();
   // A model with no reference price to save against stays off the table.
   await expect(table.getByText('Unlisted Model')).toHaveCount(0);
   await expect(table.getByText('Reference price')).toHaveCount(0);
@@ -178,24 +181,24 @@ test('public prices, free tab, and mobile CTA use the existing signup', async ({
   );
   await opus.click();
   await expect(page.getByText('Selected seller', { exact: true })).toHaveCount(0);
-  await page.getByRole('tab', { name: /Free models/ }).click();
-  await expect(page.getByText(/30 free requests per day/)).toBeVisible();
+  // Free models sit at the top of the same list: there is no Paid/Free switch.
+  await expect(page.getByRole('tab', { name: /Free models/ })).toHaveCount(0);
+  await expect(page.getByText(/30 free requests per account each day/)).toBeVisible();
+  await expect(table.getByRole('button', { name: /Free.*Free.*Free/ }).first()).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('tab', { name: /Free models/ }).click();
-  await expect(page.getByText(/30 free requests per account/)).toBeVisible();
+  await expect(page.getByRole('tab', { name: /Free models/ })).toHaveCount(0);
+  await expect(page.getByText(/30 requests per account each day/)).toBeVisible();
   await page.getByRole('button', { name: 'Get API key' }).click();
   await expect(page).toHaveURL(/\/signup\/email/);
 });
 
-test('mobile shows the effective price, Wallet charge and expandable OpenRouter quote', async ({
-  page,
-}) => {
+test('mobile shows the Wallet price and expandable OpenRouter quote', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await simulate(page, 'visitor');
   await page.goto('/ai');
-  await expect(page.getByText('$2.70 / $13.50', { exact: true })).toBeVisible();
+  await expect(page.getByText('$3.00 / $15.00', { exact: true })).toBeVisible();
   await expect(page.getByText('Venice', { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: /Z Image Turbo.*55%.*Venice/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Z Image Turbo.*50%.*Venice/ })).toBeVisible();
   await page.getByText('GPT', { exact: true }).click();
   await expect(page.getByText('$4.00 / $20.00', { exact: true })).toBeVisible();
   await page.getByText('Claude Opus', { exact: true }).click();
@@ -240,11 +243,8 @@ test('signup return, deposit handoff, one-time reveal and first request', async 
   await expect(page.getByText(secret)).toHaveCount(0);
 });
 
-test('signed-in visitors resume the paused dashboard and see full prices after the cap', async ({
-  page,
-}) => {
+test('signed-in visitors resume the paused dashboard', async ({ page }) => {
   await simulate(page, 'paused');
   await page.goto('/ai');
   await expect(page.getByText('Your agents are paused')).toBeVisible();
-  await expect(page.getByText(/You reached this month’s cashback cap/)).toBeVisible();
 });
