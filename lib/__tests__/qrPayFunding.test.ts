@@ -32,10 +32,13 @@ jest.mock('permissionless/actions', () => ({
 }));
 
 const mockGetEvents = jest.fn();
+const mockHead = jest.fn(async () => 1000n);
+const mockReadContract = jest.fn();
 jest.mock('@/lib/wagmi', () => ({
   publicClient: () => ({
     getContractEvents: (args: unknown) => mockGetEvents(args),
-    getBlockNumber: async () => 1000n,
+    getBlockNumber: () => mockHead(),
+    readContract: (args: unknown) => mockReadContract(args),
   }),
 }));
 
@@ -237,10 +240,47 @@ describe('settleQrPayFunding', () => {
       mockGetEvents.mockResolvedValue(usedBy(USER_OP_HASH, true));
       await settleQrPayFunding(record, clock);
       expect(mockGetEvents).toHaveBeenCalledWith(
-        expect.objectContaining({ args: { sender: SAFE }, fromBlock: 1000n }),
+        expect.objectContaining({ args: { sender: SAFE }, fromBlock: 1000n, toBlock: 1000n }),
       );
       expect(mockSubmit).toHaveBeenCalledWith('pay-1', TX_HASH);
       expect(stored()).toBeUndefined();
+    });
+
+    // Alchemy reads at most 10,000 blocks a call; a day of Base is 432,000.
+    describe('recorded too long ago for one log read', () => {
+      const USED_IN = 731_337n;
+
+      beforeEach(() => {
+        mockHead.mockResolvedValue(1_300_000n);
+        // The Safe's nonce for the record's key at each block: used from USED_IN on.
+        mockReadContract.mockImplementation(async ({ blockNumber }) =>
+          blockNumber >= USED_IN ? 8n : 7n,
+        );
+        mockGetNonce.mockResolvedValue(8n);
+      });
+      afterEach(() => mockHead.mockResolvedValue(1000n));
+
+      it('reads the events of the one block its nonce was used in', async () => {
+        const record = unreceipted();
+        mockGetEvents.mockResolvedValue(usedBy(USER_OP_HASH, true));
+        await settleQrPayFunding(record, clock);
+        expect(mockReadContract).toHaveBeenCalledWith(
+          expect.objectContaining({ functionName: 'getNonce', args: [SAFE, 0n] }),
+        );
+        expect(mockGetEvents).toHaveBeenCalledTimes(1);
+        expect(mockGetEvents).toHaveBeenCalledWith(
+          expect.objectContaining({ args: { sender: SAFE }, fromBlock: USED_IN, toBlock: USED_IN }),
+        );
+        expect(mockSubmit).toHaveBeenCalledWith('pay-1', TX_HASH);
+      });
+
+      it('keeps it, reading no events, while the head does not show the nonce used', async () => {
+        const record = unreceipted();
+        mockReadContract.mockResolvedValue(7n);
+        await expect(settleQrPayFunding(record, clock)).resolves.toBeUndefined();
+        expect(mockGetEvents).not.toHaveBeenCalled();
+        expect(stored()).toBeDefined();
+      });
     });
 
     it('drops it once another operation used its nonce, or it reverted', async () => {
