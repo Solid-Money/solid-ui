@@ -11,6 +11,7 @@ import {
   handleDeviceCheckMessage,
   subscribeDeviceCheck,
 } from '@/lib/deviceCheckFallback';
+import { useStoreUpdateGateStore } from '@/store/useStoreUpdateGateStore';
 
 /** Turnstile's widget is 300 × 65. */
 const WIDGET_WIDTH = 300;
@@ -34,9 +35,16 @@ const originOf = (url: string) => {
  */
 export function DeviceCheckHost() {
   const [challenge, setChallenge] = useState<DeviceCheckChallenge | null>(null);
-  useEffect(() => subscribeDeviceCheck(setChallenge), []);
+  const storeUpdateBlocking = useStoreUpdateGateStore(state => state.blocking);
+  // Under the "Update Solid" gate this Modal would cover it, and nothing can
+  // be done in the app anyway: the host lets go, which ends an open check
+  // with no token, and takes checks again once the gate is gone.
+  useEffect(
+    () => (storeUpdateBlocking ? undefined : subscribeDeviceCheck(setChallenge)),
+    [storeUpdateBlocking],
+  );
 
-  if (!challenge) return null;
+  if (!challenge || storeUpdateBlocking) return null;
   const { id, url, interactive } = challenge;
   const origin = originOf(url);
 
