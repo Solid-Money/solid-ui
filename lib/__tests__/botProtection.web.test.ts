@@ -30,10 +30,15 @@ type FakeElement = {
   children: FakeElement[];
   textContent: string;
   onclick: (() => void) | null;
+  isConnected: boolean;
   setAttribute: (name: string, value: string) => void;
   removeAttribute: (name: string) => void;
   appendChild: (child: FakeElement) => void;
+  contains: (other: unknown) => boolean;
+  focus: () => void;
 };
+
+type Listener = (event: unknown) => void;
 
 describe('getBotProtectionHeaders (web, Turnstile)', () => {
   let callbacks: Callbacks;
@@ -43,6 +48,10 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
   /** What the next execute() answers with: a token, an error, or nothing. */
   let nextOutcome: { token?: string; error?: boolean } | null;
   let elements: FakeElement[];
+  let element: (tag: string) => FakeElement;
+  let listeners: Map<string, Set<Listener>>;
+  /** The page's own button the person pressed to send the request. */
+  let pageButton: FakeElement;
 
   const globals = globalThis as unknown as Record<string, unknown>;
 
@@ -55,6 +64,18 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
   const asking = () =>
     byTestId('turnstile-prompt').attributes.role === 'dialog' &&
     byTestId('turnstile-prompt-title').style.display === 'block';
+  /** Whether any of the widget shows or takes clicks. */
+  const widgetReachable = () =>
+    byTestId('turnstile-widget').style.visibility !== 'hidden' &&
+    byTestId('turnstile-prompt-card').style.pointerEvents !== 'none';
+  const activeElement = () => (globals.document as { activeElement: unknown }).activeElement;
+  const dispatch = (type: string, event: unknown) =>
+    listeners.get(type)?.forEach(listener => listener(event));
+  const pressTab = (shiftKey = false) => {
+    const event = { key: 'Tab', shiftKey, preventDefault: jest.fn() };
+    dispatch('keydown', event);
+    return event;
+  };
 
   beforeEach(() => {
     jest.useRealTimers();
@@ -74,7 +95,7 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
     reset = jest.fn();
 
     elements = [];
-    const element = (tag: string): FakeElement => {
+    element = (tag: string): FakeElement => {
       const node: FakeElement = {
         tag,
         style: {},
@@ -82,6 +103,7 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
         children: [],
         textContent: '',
         onclick: null,
+        isConnected: true,
         setAttribute: (name, value) => {
           node.attributes[name] = value;
         },
@@ -91,16 +113,32 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
         appendChild: child => {
           node.children.push(child);
         },
+        contains: other => other === node || node.children.some(child => child.contains(other)),
+        focus: () => {
+          (globals.document as { activeElement: unknown }).activeElement = node;
+        },
       };
       elements.push(node);
       return node;
     };
+    listeners = new Map();
+    const body = { appendChild: jest.fn() };
     globals.window = { turnstile: { render, execute, reset } };
     globals.document = {
       createElement: jest.fn(element),
-      body: { appendChild: jest.fn() },
+      body,
       head: { appendChild: jest.fn() },
+      activeElement: body,
+      addEventListener: jest.fn((type: string, listener: Listener) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)?.add(listener);
+      }),
+      removeEventListener: jest.fn((type: string, listener: Listener) => {
+        listeners.get(type)?.delete(listener);
+      }),
     };
+    pageButton = element('div');
+    pageButton.focus();
   });
 
   afterEach(() => {
@@ -122,9 +160,11 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
       }),
     );
     expect(execute).toHaveBeenCalledWith('widget-1');
-    // Nothing on screen, and nothing in the way of the page.
+    // Nothing on screen, and nothing in the way of the page or its focus.
     expect(asking()).toBe(false);
     expect(byTestId('turnstile-prompt').style.pointerEvents).toBe('none');
+    expect(widgetReachable()).toBe(false);
+    expect(activeElement()).toBe(pageButton);
   });
 
   describe('when Cloudflare asks the person to tick the box', () => {
@@ -144,6 +184,9 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
       expect(overlay.style.pointerEvents).toBe('auto');
       expect(byTestId('turnstile-prompt-title').textContent).toBe(PROMPT_TITLE);
       expect(byTestId('turnstile-prompt-card').children).toContain(byTestId('turnstile-widget'));
+      expect(widgetReachable()).toBe(true);
+      // Keyboard focus moves into the dialog, just ahead of the checkbox.
+      expect(activeElement()).toBe(byTestId('turnstile-prompt-card'));
 
       // Past the invisible challenge's limit, the person still has time.
       await jest.advanceTimersByTimeAsync(TOKEN_TIMEOUT_MS + 1_000);
@@ -151,6 +194,38 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
 
       await expect(headers).resolves.toEqual({ [TURNSTILE_HEADER]: 'ticked' });
       expect(asking()).toBe(false);
+      // The tick doesn't linger, and focus is back on the page's button.
+      expect(widgetReachable()).toBe(false);
+      expect(activeElement()).toBe(pageButton);
+    });
+
+    it('keeps Tab inside the dialog while it asks', async () => {
+      const headers = getBotProtectionHeaders();
+      await jest.advanceTimersByTimeAsync(0);
+      const card = byTestId('turnstile-prompt-card');
+      const cancel = byTestId('turnstile-prompt-cancel');
+
+      // Tab past Cancel wraps to the card, so the checkbox is next.
+      cancel.focus();
+      expect(pressTab().preventDefault).toHaveBeenCalled();
+      expect(activeElement()).toBe(card);
+      // Shift+Tab from the card wraps to Cancel.
+      expect(pressTab(true).preventDefault).toHaveBeenCalled();
+      expect(activeElement()).toBe(cancel);
+      // Tab from Cancel to the checkbox is the browser's own.
+      card.focus();
+      expect(pressTab().preventDefault).not.toHaveBeenCalled();
+
+      // Shift+Tab out of the checkbox's frame lands on the page: back to Cancel.
+      pageButton.focus();
+      dispatch('focusin', { target: pageButton });
+      expect(activeElement()).toBe(cancel);
+
+      callbacks.callback('ticked');
+      await headers;
+      // Closed: the page's Tab and focus are its own again.
+      expect(listeners.get('keydown')?.size ?? 0).toBe(0);
+      expect(listeners.get('focusin')?.size ?? 0).toBe(0);
     });
 
     it('gives up after the longer wait when the box is never ticked', async () => {
@@ -159,20 +234,33 @@ describe('getBotProtectionHeaders (web, Turnstile)', () => {
 
       await expect(headers).resolves.toEqual({});
       expect(asking()).toBe(false);
+      // The unticked box neither shows nor catches clicks on the page.
+      expect(widgetReachable()).toBe(false);
+      expect(activeElement()).toBe(pageButton);
     });
 
     it('lets the person cancel, and the next request starts afresh', async () => {
       const headers = getBotProtectionHeaders();
       await jest.advanceTimersByTimeAsync(0);
-      byTestId('turnstile-prompt-cancel').onclick?.();
+      const cancel = byTestId('turnstile-prompt-cancel');
+      cancel.focus();
+      cancel.onclick?.();
 
       await expect(headers).resolves.toEqual({});
       expect(asking()).toBe(false);
+      // The unticked box is gone, and focus is back where the person was, not
+      // on the page's body.
+      expect(widgetReachable()).toBe(false);
+      expect(activeElement()).toBe(pageButton);
 
       // A late answer from the abandoned challenge settles nothing.
       callbacks.callback('late');
 
-      execute.mockImplementation(() => callbacks.callback('turnstile-2'));
+      execute.mockImplementation(() => {
+        // The same widget is shown again for the new challenge.
+        expect(widgetReachable()).toBe(true);
+        callbacks.callback('turnstile-2');
+      });
       await expect(getBotProtectionHeaders()).resolves.toEqual({
         [TURNSTILE_HEADER]: 'turnstile-2',
       });

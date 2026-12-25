@@ -9,7 +9,10 @@
  * 'interaction-only'`): most visitors never see it. When Cloudflare wants to
  * double-check someone, a centred card says so ("Confirm you're a person"),
  * holds the checkbox and offers Cancel, and the wait grows from 30 seconds to
- * two minutes, as on the native device-check sheet (DeviceCheckHost).
+ * two minutes, as on the native device-check sheet (DeviceCheckHost). The card
+ * is a modal dialog: keyboard focus moves into it, Tab stays inside, and focus
+ * goes back where it was when it closes. Between challenges nothing of the
+ * widget shows or takes clicks.
  * Each token is single-use, so every protected request gets a fresh one;
  * requests are queued because one widget solves one challenge at a time.
  *
@@ -52,9 +55,15 @@ type InFlight = {
 };
 
 /**
+ * Between challenges (idle), during one Cloudflare answers alone (invisible),
+ * or while it waits for the person to tick the box (asking).
+ */
+type PromptState = 'idle' | 'invisible' | 'asking';
+
+/**
  * One overlay, built with the widget and kept for its lifetime: moving the
  * widget's iframe to another parent would reload it and lose the challenge, so
- * only styles change between the invisible and the asking states.
+ * only styles change between states.
  */
 type Prompt = {
   overlay: HTMLElement;
@@ -63,6 +72,9 @@ type Prompt = {
   text: HTMLElement;
   slot: HTMLElement;
   cancel: HTMLElement;
+  state: PromptState;
+  /** What had keyboard focus before the card asked, to give it back after. */
+  returnFocus: HTMLElement | null;
 };
 
 let scriptLoading: Promise<TurnstileApi> | null = null;
@@ -111,6 +123,9 @@ function createPrompt(): Prompt {
   };
   const overlay = element('div', 'turnstile-prompt');
   const card = element('div', 'turnstile-prompt-card');
+  // Focusable from code only: where focus lands as the card asks, so the
+  // checkbox is the next Tab and a screen reader starts at the title.
+  card.setAttribute('tabindex', '-1');
   const title = element('div', 'turnstile-prompt-title');
   title.setAttribute('id', PROMPT_TITLE_ID);
   title.textContent = PROMPT_TITLE;
@@ -150,6 +165,7 @@ function createPrompt(): Prompt {
     textAlign: 'center',
     color: 'hsl(var(--card-foreground, 0 0% 98%))',
     fontFamily: 'inherit',
+    outline: 'none',
   });
   Object.assign(title.style, { fontSize: '18px', fontWeight: '600' });
   Object.assign(text.style, {
@@ -167,18 +183,59 @@ function createPrompt(): Prompt {
     padding: '8px 16px',
   });
 
-  const created = { overlay, card, title, text, slot, cancel };
-  showPrompt(created, false);
+  const created: Prompt = {
+    overlay,
+    card,
+    title,
+    text,
+    slot,
+    cancel,
+    state: 'idle',
+    returnFocus: null,
+  };
+  showPrompt(created, 'idle');
   return created;
 }
 
 /**
- * Invisible: only the widget's own (normally empty) frame, pinned to the bottom
- * of the page, and clicks pass through. Asking: a dimmed page and a centred
- * card with the title, the checkbox and Cancel, announced as a dialog.
+ * While the card asks, focus that leaves it goes back to its last control:
+ * Shift+Tab out of the checkbox's frame (whose keys this page never sees)
+ * lands on the page behind, and wraps to Cancel from there.
  */
-function showPrompt(target: Prompt, asking: boolean) {
-  const { overlay, card, title, text, cancel } = target;
+function keepFocusInPrompt(event: FocusEvent) {
+  const current = prompt;
+  if (current?.state !== 'asking') return;
+  const target = event.target as Node | null;
+  if (target && current.overlay.contains(target)) return;
+  current.cancel.focus();
+}
+
+/** Tab past Cancel wraps to the card, so the checkbox is next; Shift+Tab from the card wraps to Cancel. */
+function wrapTabInPrompt(event: KeyboardEvent) {
+  const current = prompt;
+  if (event.key !== 'Tab' || current?.state !== 'asking') return;
+  const active = document.activeElement;
+  if (!event.shiftKey && active === current.cancel) {
+    event.preventDefault();
+    current.card.focus();
+  } else if (event.shiftKey && active === current.card) {
+    event.preventDefault();
+    current.cancel.focus();
+  }
+}
+
+/**
+ * Idle: nothing shows and clicks pass through, though the widget may still
+ * hold an unticked box (after Cancel or a timeout) or its tick. Invisible:
+ * only the widget's own (normally empty) frame, pinned to the bottom of the
+ * page. Asking: a dimmed page and a centred card with the title, the checkbox
+ * and Cancel, announced as a modal dialog that holds keyboard focus.
+ */
+function showPrompt(target: Prompt, state: PromptState) {
+  const { overlay, card, title, text, slot, cancel } = target;
+  const asking = state === 'asking';
+  const wasAsking = target.state === 'asking';
+  target.state = state;
   Object.assign(overlay.style, {
     alignItems: asking ? 'center' : 'flex-end',
     padding: asking ? '24px' : '0 0 16px',
@@ -192,9 +249,12 @@ function showPrompt(target: Prompt, asking: boolean) {
     padding: asking ? '20px' : '0',
     borderRadius: asking ? '16px' : '0',
     background: asking ? 'hsl(var(--card, 0 0% 11%))' : 'transparent',
-    // The widget must stay clickable even if Cloudflare shows it unannounced.
-    pointerEvents: 'auto',
+    // During a challenge the widget stays clickable even if Cloudflare shows
+    // it unannounced.
+    pointerEvents: state === 'idle' ? 'none' : 'auto',
   });
+  // Hidden in place, not moved or removed, so the iframe keeps its challenge.
+  slot.style.visibility = state === 'idle' ? 'hidden' : 'visible';
   for (const node of [title, text, cancel]) node.style.display = asking ? 'block' : 'none';
   if (asking) {
     overlay.setAttribute('role', 'dialog');
@@ -204,6 +264,23 @@ function showPrompt(target: Prompt, asking: boolean) {
     overlay.removeAttribute('role');
     overlay.removeAttribute('aria-modal');
     overlay.removeAttribute('aria-labelledby');
+  }
+
+  if (asking && !wasAsking) {
+    const active = document.activeElement as HTMLElement | null;
+    target.returnFocus =
+      active && active !== document.body && !overlay.contains(active) ? active : null;
+    document.addEventListener('focusin', keepFocusInPrompt);
+    document.addEventListener('keydown', wrapTabInPrompt, true);
+    card.focus();
+  } else if (wasAsking && !asking) {
+    document.removeEventListener('focusin', keepFocusInPrompt);
+    document.removeEventListener('keydown', wrapTabInPrompt, true);
+    // After a tick, Cancel or the timeout, back to what the person was on
+    // (the button that sent the request), not the page's body.
+    const back = target.returnFocus;
+    target.returnFocus = null;
+    if (back?.isConnected) back.focus();
   }
 }
 
@@ -221,14 +298,15 @@ function solve(turnstile: TurnstileApi): Promise<string | null> {
       if (inFlight !== current) return;
       inFlight = null;
       clearTimeout(timer);
-      if (prompt) showPrompt(prompt, false);
+      if (prompt) showPrompt(prompt, 'idle');
       resolve(token);
     }
     inFlight = current;
     current.arm(TOKEN_TIMEOUT_MS);
+    prompt ??= createPrompt();
+    showPrompt(prompt, 'invisible');
 
     if (widgetId === undefined) {
-      prompt ??= createPrompt();
       widgetId = turnstile.render(prompt.slot, {
         sitekey: EXPO_PUBLIC_TURNSTILE_SITE_KEY,
         execution: 'execute',
@@ -246,7 +324,7 @@ function solve(turnstile: TurnstileApi): Promise<string | null> {
         // Cloudflare wants the person to tick the box: say so, and wait longer.
         'before-interactive-callback': () => {
           if (!inFlight) return;
-          if (prompt) showPrompt(prompt, true);
+          if (prompt) showPrompt(prompt, 'asking');
           inFlight.arm(INTERACTIVE_TIMEOUT_MS);
         },
       });
