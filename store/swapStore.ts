@@ -106,6 +106,8 @@ export type SwapEntryPoint =
   | 'not_enough_to_pay'
   /** "Add funds" on the AI API screen: anything held in Solid, into USDC on Base. */
   | 'ai_api'
+  /** "Add funds" on the business pre-order's Pay screen: the same, for the pre-order. */
+  | 'business_preorder'
   /** "Buy stocks" on a stock deposit or the Stocks page: USDC on Base into a stock token. */
   | 'stocks'
   | 'unknown';

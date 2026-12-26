@@ -28,6 +28,11 @@ interface Read {
 
 let mockBaseAddresses: Record<string, string> = {};
 const mockReads: Read[] = [];
+/** What each balance read returns: 100 soUSD shares, or 100 USDC, unless a case says. */
+let mockBalance = 100_000_000n;
+/** Each read's `refetch`, one per address so it is stable across renders like wagmi's. */
+const mockRefetches: Record<string, jest.Mock> = {};
+const refetchOf = (address: string | undefined) => (mockRefetches[String(address)] ??= jest.fn());
 const mockConfirm = jest.fn();
 const mockSafeAA = jest.fn();
 const mockExecute = jest.fn();
@@ -43,10 +48,10 @@ jest.mock('@tanstack/react-query', () => ({
 jest.mock('wagmi', () => ({
   useReadContract: (read: Read) => {
     mockReads.push(read);
-    if (!read.query.enabled) return { data: undefined, isLoading: false };
-    if (read.functionName === 'getRate') return { data: 1_094_348n, isLoading: false };
-    // 100 soUSD shares, or 100 USDC.
-    return { data: 100_000_000n, isLoading: false };
+    const refetch = refetchOf(read.address);
+    if (!read.query.enabled) return { data: undefined, isLoading: false, refetch };
+    if (read.functionName === 'getRate') return { data: 1_094_348n, isLoading: false, refetch };
+    return { data: mockBalance, isLoading: false, refetch };
   },
 }));
 jest.mock('@/hooks/useUser', () => ({
@@ -72,6 +77,12 @@ jest.mock('@/store/useUserStore', () => ({
     select({ users: [{ userId: 'user', selected: true }] }),
 }));
 
+/** Each case's tree, taken down after it so no timer of its outlives it. */
+const unmounts: (() => void)[] = [];
+afterEach(() => {
+  for (const unmount of unmounts.splice(0)) unmount();
+});
+
 /**
  * The hook decides its rail when the module loads, from the build's addresses,
  * so each case loads it afresh against the addresses it is about.
@@ -79,6 +90,7 @@ jest.mock('@/store/useUserStore', () => ({
 const mount = (base: Record<string, string>) => {
   mockBaseAddresses = base;
   mockReads.length = 0;
+  for (const address of Object.keys(mockRefetches)) delete mockRefetches[address];
 
   let result: OnboardingFeePayment | undefined;
   let retry!: typeof import('@/lib/utils/onboardingFeeRetry');
@@ -103,7 +115,8 @@ const mount = (base: Record<string, string>) => {
       return null;
     };
     renderer.act(() => {
-      renderer.create(React.createElement(Probe));
+      const tree = renderer.create(React.createElement(Probe));
+      unmounts.push(() => renderer.act(() => tree.unmount()));
     });
   });
 
@@ -122,6 +135,7 @@ const withoutSoUsd = {
 };
 
 beforeEach(() => {
+  mockBalance = 100_000_000n;
   mockConfirm.mockReset().mockResolvedValue({ satisfied: true });
   mockSafeAA.mockReset().mockResolvedValue({ client: true });
   mockExecute.mockReset().mockResolvedValue({ transactionHash: HASH });
@@ -206,5 +220,49 @@ it('confirms a payment sent on Fuse before the move on Fuse, without paying agai
     product: PRODUCT,
     transactionHash: HASH,
     chainId: FUSE,
+  });
+});
+
+/**
+ * Short of the fee, the Pay screen sends the user to add funds and waits on the
+ * same screen, so the balances have to be read again for what arrives to count.
+ */
+describe('while no balance covers the fee', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('reads the Base balances again every 15 seconds', async () => {
+    mockBalance = 10_000_000n; // 10 soUSD ($10.94) and 10 USDC: neither pays $50.
+    const { result, act } = mount(withSoUsd);
+    expect(result().insufficientFunds).toBe(true);
+    expect(refetchOf(BASE_USDC)).not.toHaveBeenCalled();
+
+    await act(() => jest.advanceTimersByTime(15_000));
+    expect(refetchOf(BASE_USDC)).toHaveBeenCalledTimes(1);
+    expect(refetchOf(BASE_SOUSD)).toHaveBeenCalledTimes(1);
+
+    await act(() => jest.advanceTimersByTime(15_000));
+    expect(refetchOf(BASE_USDC)).toHaveBeenCalledTimes(2);
+    // The rate is not a balance: nothing the user adds changes it.
+    expect(refetchOf(BASE_ACCOUNTANT)).not.toHaveBeenCalled();
+  });
+
+  it('never refetches the soUSD read a build without Base soUSD leaves disabled', async () => {
+    mockBalance = 10_000_000n;
+    const { act } = mount(withoutSoUsd);
+
+    await act(() => jest.advanceTimersByTime(15_000));
+    expect(refetchOf(BASE_USDC)).toHaveBeenCalledTimes(1);
+    // A refetch ignores `enabled`, so calling it would read a vault that is not there.
+    expect(refetchOf(undefined)).not.toHaveBeenCalled();
+  });
+
+  it('does not poll a balance that already covers the fee', async () => {
+    const { result, act } = mount(withSoUsd);
+    expect(result().insufficientFunds).toBe(false);
+
+    await act(() => jest.advanceTimersByTime(60_000));
+    expect(refetchOf(BASE_USDC)).not.toHaveBeenCalled();
+    expect(refetchOf(BASE_SOUSD)).not.toHaveBeenCalled();
   });
 });

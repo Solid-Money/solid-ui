@@ -16,6 +16,7 @@ import {
   usd,
 } from '@/components/BusinessPreorder/BusinessPreorderParts';
 import { RadioSelectedIcon, RadioUnselectedIcon } from '@/components/Card/MainCurrency/icons';
+import UsdcOnBaseFundModal from '@/components/DepositOption/UsdcOnBaseFundModal';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
@@ -39,6 +40,17 @@ const ASSET_ICONS: Partial<Record<string, AssetPath>> = {
 };
 
 const balance = (asset: FeePaymentAsset) => `$${formatNumber(assetBalanceUsd(asset), 2, 2)}`;
+
+/**
+ * How much USDC the user still has to add, to the cent and rounded up. Counted
+ * against USDC alone: one asset pays the whole fee, so soUSD short of it does
+ * not shrink what USDC has to cover, and USDC is what "Add funds" brings in.
+ */
+const usdcShortfall = (feeUsd: number, assets: FeePaymentAsset[]) => {
+  const usdc = assets.find(asset => asset.symbol === 'USDC');
+  const missing = feeUsd - (usdc ? assetBalanceUsd(usdc) : 0);
+  return missing > 0 ? Math.ceil(missing * 100) / 100 : 0;
+};
 
 const SummaryRow = ({
   label,
@@ -64,12 +76,17 @@ const SummaryRow = ({
  * through the same rail as the card and bank account setup fees. The transfer
  * is read back off the chain before it is credited, and a payment that was
  * sent but not yet credited is confirmed on the next press, never sent again.
+ *
+ * Short of the fee, "Add funds" opens the sheet that brings money in as USDC
+ * on Base, from any network or from the user's own balance on another one; the
+ * balances refresh while they are short, so what arrives can be paid with.
  */
 export default function BusinessPreorderPayScreen() {
   const queryClient = useQueryClient();
   const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
   const { data, isLoading: isLoadingOffer } = useMyBusinessPreorder();
   const [chosen, setChosen] = useState<Address | undefined>();
+  const [isFundOpen, setIsFundOpen] = useState(false);
   const available = Boolean(data?.offer.available);
   const {
     feeUsd,
@@ -123,6 +140,15 @@ export default function BusinessPreorderPayScreen() {
   const regular = Math.max(offer.regularPriceUsd, feeUsd);
   const discount = regular - feeUsd;
   const selected = payment?.asset.tokenAddress;
+  const shortfallUsd = usdcShortfall(feeUsd, assets);
+
+  const handleAddFunds = () => {
+    track(TRACKING_EVENTS.BUSINESS_PREORDER_ADD_FUNDS_PRESSED, {
+      price_usd: feeUsd,
+      shortfall_usd: shortfallUsd,
+    });
+    setIsFundOpen(true);
+  };
 
   const handlePay = async () => {
     track(TRACKING_EVENTS.BUSINESS_PREORDER_PAY_PRESSED, {
@@ -161,12 +187,14 @@ export default function BusinessPreorderPayScreen() {
             disabled={!pendingConfirmation && (insufficientFunds || !payment)}
           />
           {insufficientFunds ? (
-            <SecondaryButton label="Add funds" onPress={() => router.push(path.DEPOSIT)} />
+            <SecondaryButton label="Add funds" onPress={handleAddFunds} />
           ) : null}
           {error ? (
             <Footnote tone="error">{error}</Footnote>
           ) : insufficientFunds ? (
-            <Footnote>Add at least {usd(feeUsd)} to your Solid balance to pay.</Footnote>
+            <Footnote>
+              Add at least {usd(shortfallUsd)} in USDC to pay. Your balance updates as it arrives.
+            </Footnote>
           ) : phase === 'confirming' ? (
             <Footnote>Confirming your payment…</Footnote>
           ) : pendingConfirmation ? (
@@ -252,6 +280,14 @@ export default function BusinessPreorderPayScreen() {
           launch in {offer.launchLabel}.
         </Text>
       </ListCard>
+
+      <UsdcOnBaseFundModal
+        isOpen={isFundOpen}
+        onOpenChange={setIsFundOpen}
+        context="business_preorder"
+        description="The pre-order is paid from USDC in your wallet on Base."
+        shortfall={shortfallUsd > 0 ? `Add at least ${usd(shortfallUsd)} to pay.` : undefined}
+      />
     </BusinessPreorderLayout>
   );
 }
