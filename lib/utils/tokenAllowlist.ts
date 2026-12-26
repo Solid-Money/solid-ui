@@ -52,18 +52,28 @@ export const toListedTokens = (list: SwapTokenResponse[] | undefined): ListedTok
   return keys;
 };
 
+/**
+ * Whether the list names this activity's token: true or false for a token
+ * transfer, null when there is nothing to judge (no list, no token address, or
+ * native currency). Callers treat null as "not unlisted".
+ */
+export const isListedToken = (
+  activity: ActivityEvent,
+  listed: ListedTokens | null,
+): boolean | null => {
+  if (!listed) return null;
+  if (typeof activity.chainId !== 'number') return null;
+
+  const tokenAddress: unknown = activity.metadata?.tokenAddress;
+  if (typeof tokenAddress !== 'string' || !tokenAddress) return null;
+  if (NATIVE_TOKEN_ADDRESSES.has(tokenAddress.toLowerCase())) return null;
+
+  return listed.has(listedTokenKey(activity.chainId, tokenAddress));
+};
+
 /** Whether this activity is a token landing that the list does not name. */
 export const isUnlistedTokenReceive = (
   activity: ActivityEvent,
   listed: ListedTokens | null,
-): boolean => {
-  if (!listed) return false;
-  if (activity.type !== TransactionType.RECEIVE) return false;
-  if (typeof activity.chainId !== 'number') return false;
-
-  const tokenAddress: unknown = activity.metadata?.tokenAddress;
-  if (typeof tokenAddress !== 'string' || !tokenAddress) return false;
-  if (NATIVE_TOKEN_ADDRESSES.has(tokenAddress.toLowerCase())) return false;
-
-  return !listed.has(listedTokenKey(activity.chainId, tokenAddress));
-};
+): boolean =>
+  activity.type === TransactionType.RECEIVE && isListedToken(activity, listed) === false;

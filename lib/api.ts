@@ -5602,6 +5602,113 @@ export const fetchActivityEvent = async (clientTxId: string): Promise<ActivityEv
   return response.json();
 };
 
+/** Rows the backend hid since `since`, for the stored feed to drop. See `syncDeletedActivity`. */
+export interface DeletedActivityPage {
+  clientTxIds: string[];
+  /** The last hide this page covers (or now, once nothing is left). */
+  until: string;
+  /** More rows were hidden than one page holds; ask again from `next`. */
+  hasMore: boolean;
+  /**
+   * Where to resume: pass back as `after`. Unlike `until` it also names the
+   * last row, so a batch hidden in one millisecond is read past, not again.
+   */
+  next?: string;
+}
+
+/**
+ * A wallet refresh reads the hidden rows before it polls pending transactions,
+ * so the read gives up rather than hold the refresh; it is retried on the next.
+ */
+const DELETED_ACTIVITY_TIMEOUT_MS = 15000;
+
+/**
+ * The page as the server sent it, or an error. A page the sync cannot use must
+ * not move its cursor past hides it never applied: `clientTxIds` must be a list
+ * of strings (empty is fine), `until` a time and `hasMore` a boolean. `next`
+ * is optional (an older server sends none).
+ */
+export function parseDeletedActivityPage(raw: unknown): DeletedActivityPage {
+  const page = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const { clientTxIds, until, hasMore, next } = page;
+  if (
+    !Array.isArray(clientTxIds) ||
+    !clientTxIds.every(id => typeof id === 'string' && id.length > 0) ||
+    typeof until !== 'string' ||
+    !Number.isFinite(Date.parse(until)) ||
+    typeof hasMore !== 'boolean' ||
+    (next != null && typeof next !== 'string')
+  ) {
+    throw new Error('Unexpected deleted-activity page');
+  }
+  return { clientTxIds, until, hasMore, ...(next ? { next } : {}) };
+}
+
+/**
+ * `after`: the `next` of an earlier page (an ISO time is accepted too). Its time
+ * also goes as `since`, for a server that does not read `after` yet.
+ */
+export const fetchDeletedActivityIds = async (after?: string): Promise<DeletedActivityPage> => {
+  const jwt = getJWTToken();
+  const since = after?.split('~')[0];
+  const query = after
+    ? `?since=${encodeURIComponent(since ?? after)}&after=${encodeURIComponent(after)}`
+    : '';
+
+  return fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/activity/deleted${query}`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+    DELETED_ACTIVITY_TIMEOUT_MS,
+    // The body is read inside the timeout too: a stalled body must not hold the refresh.
+    async response => {
+      if (!response.ok) throw response;
+      return parseDeletedActivityPage(await response.json());
+    },
+  );
+};
+
+/** The paid-recipient list holds the send review's lookalike check, so it fails rather than hangs. */
+const PAID_RECIPIENTS_TIMEOUT_MS = 15000;
+
+/** The addresses in a paid-recipients response; throws on any other shape. */
+export function parsePaidRecipients(body: unknown): string[] {
+  const addresses = (body as { addresses?: unknown } | null)?.addresses;
+  if (!Array.isArray(addresses)) throw new Error('Invalid paid recipients response');
+  return addresses.filter((address): address is string => typeof address === 'string');
+}
+
+/**
+ * The addresses the user paid from the app most recently, as the server's
+ * address-poisoning check counts them (up to the dashboard's known-recipient
+ * limit). The send review checks a lookalike against these too: the app holds
+ * only the activity pages it has loaded, so someone paid on an older page
+ * would otherwise be a stranger there.
+ */
+export const fetchPaidRecipients = async (): Promise<string[]> => {
+  const jwt = getJWTToken();
+  return fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/activity/paid-recipients`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+    PAID_RECIPIENTS_TIMEOUT_MS,
+    async response => {
+      if (!response.ok) throw response;
+      return parsePaidRecipients(await response.json());
+    },
+  );
+};
+
 // Direct Deposit Session API
 
 /**
@@ -6250,6 +6357,31 @@ export const getCardDepositBonusConfig = async (): Promise<CardDepositBonusConfi
         ...getPlatformHeaders(),
       },
     },
+  );
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
+/** The defaults apply until it answers, so a slow request only delays a dashboard change. */
+const ADDRESS_POISONING_CONFIG_TIMEOUT_MS = 10_000;
+
+/**
+ * The address-poisoning protections, as set on the admin dashboard (Config →
+ * Address poisoning). Public, like the other config endpoints. Read through
+ * `parseAddressPoisoningConfig`, which keeps a default for anything missing.
+ */
+export const getAddressPoisoningConfig = async (): Promise<unknown> => {
+  const response = await fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/app-config/address-poisoning`,
+    {
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+      },
+    },
+    ADDRESS_POISONING_CONFIG_TIMEOUT_MS,
   );
 
   if (!response.ok) throw response;
