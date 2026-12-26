@@ -8,8 +8,8 @@ import PageLayout from '@/components/PageLayout';
 import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
 import { Text } from '@/components/ui/text';
 import { stockPagePath } from '@/constants/path';
+import { useActivity } from '@/hooks/useActivity';
 import { useStockPrices } from '@/hooks/useStockPrices';
-import { sumKnownValues } from '@/lib/portfolio';
 
 import EarnStockRow from './EarnStockRow';
 import { listStocks, matchesStock, type StockListing } from './stockHoldings';
@@ -45,28 +45,28 @@ const Section = ({
   );
 
 /**
- * All stocks (Figma 32894:2009), from "See all" on Earn. "Your stocks" combines
+ * All stocks (Figma 32917:2235), from "See all" on Earn. "Your stocks" combines
  * wallet and yield holdings. The remaining rows show market quotes by yield availability.
  */
 export default function StocksScreen() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [query, setQuery] = useState('');
   const { products, stockTokens, isLoading } = useStockProducts();
-  const { data: quotes } = useStockPrices();
+  const { data: quotes, isLoading: isLoadingQuotes } = useStockPrices();
+  const { activities } = useActivity();
 
-  const { held, unheld } = listStocks(products, stockTokens, quotes);
+  const { held, unheld, heldValueUsd } = listStocks(products, stockTokens, quotes, activities);
   const matchesQuery = ({ stock }: StockListing) => matchesStock(stock, query);
   const row = (listing: StockListing) => (
     <EarnStockRow
       key={listing.stock.type}
       listing={listing}
-      isLoading={isLoading && !listing.quote}
+      isLoading={isLoadingQuotes && !listing.quote}
       onPress={() => router.push(stockPagePath(listing.stock.ticker))}
     />
   );
   // The header is the whole stock portfolio, even when search narrows the rows.
-  const { total, complete } = sumKnownValues(held.map(item => item.position.valueUsd));
-  const balance = formatYieldUsd(!isLoading && complete ? total : undefined);
+  const balance = formatYieldUsd(isLoading ? undefined : heldValueUsd);
   const yours = held.filter(matchesQuery).map(row);
   const rest = unheld.filter(matchesQuery);
   const earning = rest.filter(item => item.product).map(row);
