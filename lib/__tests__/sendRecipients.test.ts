@@ -39,14 +39,22 @@ describe('recent send recipients', () => {
   });
 
   it('matches saved contacts without case sensitivity and preserves unsaved recipients', () => {
+    const dana = `0x${'ab'.repeat(20)}`;
+    const unsaved = `0x${'de'.repeat(20)}`;
     expect(
       getRecentSendRecipients(
-        [send('0xabc', '200'), send('0xdef', '100')],
-        [{ walletAddress: '0xABC', name: 'Dana Lee', chainId: 8453 }],
+        [send(dana, '200'), send(unsaved, '100')],
+        [
+          {
+            walletAddress: dana.toUpperCase().replace('0X', '0x'),
+            name: 'Dana Lee',
+            chainId: 8453,
+          },
+        ],
       ),
     ).toEqual([
-      { walletAddress: '0xabc', name: 'Dana Lee', chainId: 8453, saved: true },
-      { walletAddress: '0xdef', name: undefined, chainId: 1, saved: false },
+      { walletAddress: dana, name: 'Dana Lee', chainId: 8453, saved: true, canSave: false },
+      { walletAddress: unsaved, name: undefined, chainId: 1, saved: false, canSave: true },
     ]);
   });
 
@@ -109,5 +117,27 @@ describe('recent recipients and address poisoning', () => {
         appRecentFromAppSendsOnly: false,
       }).map(recipient => recipient.walletAddress),
     ).toEqual(['0xindexed', '0xabc']);
+  });
+
+  it('offers to save only a recipient the app has paid, with the rule off', () => {
+    const lookalike = '0xb1e1e80b3c3c1ab6fbc6e7f1256bfe776fa97a81';
+    const paidByApp = `0x${'cd'.repeat(20)}`;
+    // Paid by the app once, and also seen in an indexer row.
+    const paidTwice = `0x${'ef'.repeat(20)}`;
+    const recipients = getRecentSendRecipients(
+      [
+        poisoned,
+        send(paidByApp, '700'),
+        send(paidTwice, '600', { clientTxId: 'blockscout_0xboth_2' }),
+        send(paidTwice, '500'),
+      ],
+      [],
+      { appRecentFromAppSendsOnly: false },
+    );
+    expect(recipients.map(r => [r.walletAddress, r.canSave])).toEqual([
+      [lookalike, false],
+      [paidByApp, true],
+      [paidTwice, true],
+    ]);
   });
 });

@@ -27,9 +27,13 @@ export async function syncDeletedActivity(
       const result = await withRefreshToken(() => fetchDeletedActivityIds(after));
       if (!result || !isSelected()) return;
 
+      // `fetchDeletedActivityIds` only returns a page it could read, so the cursor below never
+      // moves past hides that were not applied. The store also keeps the ids it does not hold
+      // yet, for a copy fetched before the hide that lands after this.
       const store = useActivityStore.getState();
-      if (Array.isArray(result.clientTxIds) && result.clientTxIds.length) {
-        store.markManyDeleted(userId, result.clientTxIds, new Date());
+      if (result.clientTxIds.length) {
+        // The page's server time: each of its hides happened by then.
+        store.markManyDeleted(userId, result.clientTxIds, new Date(result.until));
       }
       const resumeAt = result.next || result.until;
       if (typeof resumeAt === 'string' && resumeAt) {

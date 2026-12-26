@@ -27,6 +27,7 @@ describe('dropping rows the backend hid while the app was closed', () => {
     useActivityStore.setState({
       events: { account: [row('webhook_poison'), row('kept')] },
       deletedSyncedUntil: {},
+      hiddenIds: {},
     });
   });
 
@@ -87,6 +88,60 @@ describe('dropping rows the backend hid while the app was closed', () => {
     (fetchDeletedActivityIds as jest.Mock).mockRejectedValue({ status: 404 });
     await expect(syncDeletedActivity('account')).resolves.toBeUndefined();
     expect(useActivityStore.getState().deletedSyncedUntil.account).toBe('2026-12-01T00:00:00.000Z');
+  });
+
+  // Hides are re-applied for a day: these happen a minute ago.
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+  it('keeps a row hidden when a copy fetched before the hide lands after the sync', async () => {
+    (fetchDeletedActivityIds as jest.Mock).mockResolvedValue({
+      clientTxIds: ['webhook_poison', 'not-stored'],
+      until: minutesAgo(1),
+      hasMore: false,
+    });
+    await syncDeletedActivity('account');
+
+    // A history page read before the server hid both rows: they were still live then.
+    const before = minutesAgo(5);
+    useActivityStore.getState().bulkUpsertEvent('account', [
+      { ...row('webhook_poison'), deleted: false, updatedAt: before },
+      { ...row('not-stored'), deleted: false, updatedAt: before },
+    ]);
+    useActivityStore
+      .getState()
+      .upsertEvent('account', { ...row('webhook_poison'), deleted: false, updatedAt: before });
+
+    const rows = useActivityStore.getState().events.account;
+    expect(rows.find(r => r.clientTxId === 'webhook_poison')?.deleted).toBe(true);
+    expect(rows.find(r => r.clientTxId === 'not-stored')?.deleted).toBe(true);
+    expect(rows.find(r => r.clientTxId === 'kept')?.deleted).toBeFalsy();
+  });
+
+  it('shows a hidden row again when the server restores it later', async () => {
+    (fetchDeletedActivityIds as jest.Mock).mockResolvedValue({
+      clientTxIds: ['webhook_poison'],
+      until: minutesAgo(10),
+      hasMore: false,
+    });
+    await syncDeletedActivity('account');
+
+    useActivityStore
+      .getState()
+      .bulkUpsertEvent('account', [
+        { ...row('webhook_poison'), deleted: false, updatedAt: minutesAgo(1) },
+      ]);
+    const rows = useActivityStore.getState().events.account;
+    expect(rows.find(r => r.clientTxId === 'webhook_poison')?.deleted).toBe(false);
+  });
+
+  it('lets a hide older than a day go', async () => {
+    (fetchDeletedActivityIds as jest.Mock).mockResolvedValue({
+      clientTxIds: ['not-stored'],
+      until: minutesAgo(25 * 60),
+      hasMore: false,
+    });
+    await syncDeletedActivity('account');
+    expect(useActivityStore.getState().hiddenIds.account).toEqual({});
   });
 
   it('stops when another account is selected meanwhile', async () => {

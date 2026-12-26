@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
@@ -21,15 +21,33 @@ export function useKnownRecipients(
   known: Set<string>;
   /** Names for known addresses, by lowercased address: contacts, then "your wallet". */
   names: ReadonlyMap<string, string>;
+  /** A list the known set comes from has not loaded yet. */
   isLoading: boolean;
+  /** The contacts or the user's own wallets could not be loaded, so `known` lacks them. */
+  isIncomplete: boolean;
+  /** Load the lists again after a failure. */
+  retry: () => void;
+  isRetrying: boolean;
 } {
-  const { data: addressBook, isLoading: isAddressBookLoading } = useQuery({
+  const {
+    data: addressBook,
+    isLoading: isAddressBookLoading,
+    isError: isAddressBookError,
+    isFetching: isAddressBookFetching,
+    refetch: refetchAddressBook,
+  } = useQuery({
     queryKey: ['address-book'],
     queryFn: () => withRefreshToken(() => fetchAddressBook()),
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
   });
-  const { data: knownAddresses } = useQuery({
+  const {
+    data: knownAddresses,
+    isLoading: isKnownAddressesLoading,
+    isError: isKnownAddressesError,
+    isFetching: isKnownAddressesFetching,
+    refetch: refetchKnownAddresses,
+  } = useQuery({
     queryKey: ['known-addresses'],
     queryFn: () => withRefreshToken(() => fetchKnownAddresses()),
     staleTime: 60 * 60 * 1000,
@@ -64,7 +82,21 @@ export function useKnownRecipients(
     return map;
   }, [addressBook, knownAddresses]);
 
-  return { known, names, isLoading: isActivityLoading || isAddressBookLoading };
+  const retry = useCallback(() => {
+    if (isAddressBookError) void refetchAddressBook();
+    if (isKnownAddressesError) void refetchKnownAddresses();
+  }, [isAddressBookError, isKnownAddressesError, refetchAddressBook, refetchKnownAddresses]);
+
+  return {
+    known,
+    names,
+    isLoading: isActivityLoading || isAddressBookLoading || isKnownAddressesLoading,
+    // A failed refetch keeps the last list it had: only a list never loaded is missing.
+    isIncomplete:
+      (isAddressBookError && !addressBook) || (isKnownAddressesError && !knownAddresses),
+    retry,
+    isRetrying: isAddressBookFetching || isKnownAddressesFetching,
+  };
 }
 
 export interface RecipientSafetyState extends RecipientSafety {
@@ -72,6 +104,22 @@ export interface RecipientSafetyState extends RecipientSafety {
   imitatesName?: string;
   /** The known recipients are still loading; hold the first-time note until they are. */
   isLoading: boolean;
+  /**
+   * The lookalike check is waiting for the known recipients: keep Send disabled.
+   * Until they load, a lookalike of a contact is not recognised as one.
+   */
+  isChecking: boolean;
+  /**
+   * The known recipients could not be loaded, so the lookalike check could not
+   * run in full. When the dashboard requires confirming a lookalike, the user
+   * confirms the full address instead (`requiresConfirmation` is set), or tries
+   * again with `retry`.
+   */
+  isUnchecked: boolean;
+  /** Saving the recipient as a contact is safe: it imitates no one and the check ran in full. */
+  canSaveContact: boolean;
+  retry: () => void;
+  isRetrying: boolean;
 }
 
 /**
@@ -85,14 +133,29 @@ export function useRecipientSafety(
   isActivityLoading = false,
 ): RecipientSafetyState {
   const config = useAddressPoisoningConfig();
-  const { known, names, isLoading } = useKnownRecipients(activities, isActivityLoading);
+  const { known, names, isLoading, isIncomplete, retry, isRetrying } = useKnownRecipients(
+    activities,
+    isActivityLoading,
+  );
 
   return useMemo(() => {
     const safety = judgeRecipient(address ?? '', known, config);
+    // A recipient already known, or already caught as a lookalike, needs nothing more.
+    const isOpen = config.appLookalikeWarning && !safety.isKnown && !safety.imitates;
+    const isChecking = isOpen && isLoading;
+    const isUnchecked = isOpen && !isLoading && isIncomplete;
     return {
       ...safety,
       imitatesName: safety.imitates ? names.get(safety.imitates) : undefined,
+      requiresConfirmation:
+        safety.requiresConfirmation || (isUnchecked && config.appLookalikeRequiresConfirmation),
+      showNewRecipientNote: safety.showNewRecipientNote && !isUnchecked,
       isLoading,
+      isChecking,
+      isUnchecked,
+      canSaveContact: !safety.imitates && !isChecking && !isUnchecked,
+      retry,
+      isRetrying,
     };
-  }, [address, known, names, config, isLoading]);
+  }, [address, known, names, config, isLoading, isIncomplete, retry, isRetrying]);
 }

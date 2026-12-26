@@ -110,6 +110,8 @@ const SendOptions: React.FC = () => {
   };
 
   const handleSave = (recipient: SendRecipient) => {
+    // Only a recipient the app has paid: see `SendRecipient.canSave`.
+    if (recipient.saved || !recipient.canSave) return;
     setAddress(recipient.walletAddress);
     setName('');
     setModal(SEND_MODAL.OPEN_ADDRESS_BOOK);
@@ -136,7 +138,7 @@ const SendOptions: React.FC = () => {
           </Text>
         </View>
       </Pressable>
-      {!recipient.saved && (
+      {!recipient.saved && recipient.canSave && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Save contact ${shortAddress(recipient.walletAddress)}`}

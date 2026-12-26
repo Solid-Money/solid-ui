@@ -70,13 +70,35 @@ const RecipientSafetyNotice = ({
     });
   }, [address, flow, safety, config]);
 
+  const toggleConfirmed = () => {
+    const next = !confirmed;
+    onConfirmedChange(next);
+    if (next) {
+      track(TRACKING_EVENTS.SEND_LOOKALIKE_WARNING_CONFIRMED, {
+        flow,
+        unchecked: safety.isUnchecked,
+      });
+    }
+  };
+
+  const confirmBox = (
+    <View className="flex-row items-start">
+      <Checkbox checked={confirmed} onCheckedChange={toggleConfirmed} className="mr-3 mt-0.5" />
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: confirmed }}
+        onPress={toggleConfirmed}
+        className="flex-1"
+      >
+        <Text className="text-sm font-medium leading-5 text-white">
+          I’ve checked every character and this is the right address
+        </Text>
+      </Pressable>
+    </View>
+  );
+
   if (safety.showLookalikeWarning && safety.imitates) {
     const imitated = safety.imitatesName ?? 'an address you’ve paid before';
-    const toggle = () => {
-      const next = !confirmed;
-      onConfirmedChange(next);
-      if (next) track(TRACKING_EVENTS.SEND_LOOKALIKE_WARNING_CONFIRMED, { flow });
-    };
 
     return (
       <View
@@ -116,21 +138,48 @@ const RecipientSafetyNotice = ({
           </View>
         </View>
 
-        {safety.requiresConfirmation ? (
-          <View className="flex-row items-start">
-            <Checkbox checked={confirmed} onCheckedChange={toggle} className="mr-3 mt-0.5" />
-            <Pressable
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: confirmed }}
-              onPress={toggle}
-              className="flex-1"
-            >
-              <Text className="text-sm font-medium leading-5 text-white">
-                I’ve checked every character and this is the right address
-              </Text>
-            </Pressable>
+        {safety.requiresConfirmation ? confirmBox : null}
+      </View>
+    );
+  }
+
+  if (safety.isUnchecked) {
+    return (
+      <View
+        accessibilityRole="alert"
+        className="gap-4 rounded-2xl border border-yellow-500/40 bg-yellow-500/10 px-5 py-4"
+      >
+        <View className="flex-row gap-3">
+          <ShieldAlert size={22} color="#facc15" />
+          <View className="flex-1 gap-1">
+            <Text className="text-base font-bold text-yellow-300">
+              We couldn’t check this address
+            </Text>
+            <Text className="text-sm font-medium leading-5 text-yellow-100/80">
+              Your contacts didn’t load, so we can’t tell whether this address only looks like
+              someone you pay. Check every character against the address you were given, or try
+              again.
+            </Text>
           </View>
-        ) : null}
+        </View>
+
+        <View className="flex-row items-center gap-3 rounded-xl bg-black/25 p-3">
+          <AddressIdenticon address={address} size={32} />
+          <FullAddress address={address} config={config} />
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          disabled={safety.isRetrying}
+          onPress={safety.retry}
+          className="self-start rounded-full bg-white/10 px-4 py-2 active:opacity-80"
+        >
+          <Text className="text-sm font-medium text-white">
+            {safety.isRetrying ? 'Checking…' : 'Try again'}
+          </Text>
+        </Pressable>
+
+        {safety.requiresConfirmation ? confirmBox : null}
       </View>
     );
   }

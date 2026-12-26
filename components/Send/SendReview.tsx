@@ -69,7 +69,9 @@ const SendReview: React.FC = () => {
   // Ticked for this address only: a new recipient asks again.
   const [lookalikeConfirmed, setLookalikeConfirmed] = useState(false);
   useEffect(() => setLookalikeConfirmed(false), [address]);
-  const isLookalikeUnconfirmed = recipientSafety.requiresConfirmation && !lookalikeConfirmed;
+  // Send waits for the lookalike check, then for the box when the check asks for it.
+  const isRecipientUnconfirmed =
+    recipientSafety.isChecking || (recipientSafety.requiresConfirmation && !lookalikeConfirmed);
 
   const { send, sendStatus, totpModal } = useSend({
     tokenAddress: selectedToken?.contractAddress as any,
@@ -112,16 +114,19 @@ const SendReview: React.FC = () => {
 
   const getButtonText = () => {
     if (isSendLoading) return 'Sending';
+    if (recipientSafety.isChecking) return 'Checking address';
     return 'Send';
   };
 
   const handleSend = async () => {
     if (!selectedToken || !amount || !address) return;
-    if (isLookalikeUnconfirmed) return;
+    if (isRecipientUnconfirmed) return;
 
+    // A name typed before the recipient was found to be a lookalike stays in the form after
+    // Save contact hides: never save one, or it would count as known and lose its warning.
     const nameValue = watchName('name');
     const skip2fa = watchName('skip2fa');
-    if ((nameValue && nameValue.trim()) || skip2fa) {
+    if (recipientSafety.canSaveContact && ((nameValue && nameValue.trim()) || skip2fa)) {
       try {
         await handleAddContact();
         setName(nameValue?.trim() || '');
@@ -292,7 +297,7 @@ const SendReview: React.FC = () => {
           />
         )}
 
-        {isContact && !recipientSafety.imitates && (
+        {isContact && recipientSafety.canSaveContact && (
           <SaveContact
             control={nameControl as Control<AddressBookFormData>}
             errors={nameErrors}
@@ -321,7 +326,7 @@ const SendReview: React.FC = () => {
         variant="brand"
         className="h-12 rounded-xl"
         onPress={handleSend}
-        disabled={isSendLoading || isBridgePaymasterRecipient || isLookalikeUnconfirmed}
+        disabled={isSendLoading || isBridgePaymasterRecipient || isRecipientUnconfirmed}
       >
         <Key />
         <Text className="text-base font-bold">{getButtonText()}</Text>

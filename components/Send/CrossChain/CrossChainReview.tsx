@@ -76,7 +76,9 @@ const CrossChainReview: React.FC = () => {
   // Ticked for this address only: a new recipient asks again.
   const [lookalikeConfirmed, setLookalikeConfirmed] = useState(false);
   useEffect(() => setLookalikeConfirmed(false), [address]);
-  const isLookalikeUnconfirmed = recipientSafety.requiresConfirmation && !lookalikeConfirmed;
+  // Send waits for the lookalike check, then for the box when the check asks for it.
+  const isRecipientUnconfirmed =
+    recipientSafety.isChecking || (recipientSafety.requiresConfirmation && !lookalikeConfirmed);
   const recipientAnalytics = useMemo(
     () => ({
       recipient_source: recipientSource,
@@ -163,6 +165,9 @@ const CrossChainReview: React.FC = () => {
   );
 
   const saveContactIfAsked = useCallback(async () => {
+    // A name typed before the recipient was found to be a lookalike stays in the form after
+    // Save contact hides: never save one, or it would count as known and lose its warning.
+    if (!recipientSafety.canSaveContact) return;
     const nameValue = watchName('name');
     const skip2fa = watchName('skip2fa');
     if ((nameValue && nameValue.trim()) || skip2fa) {
@@ -173,7 +178,7 @@ const CrossChainReview: React.FC = () => {
         console.error('Failed to add to contacts:', err);
       }
     }
-  }, [watchName, handleAddContact, setName]);
+  }, [recipientSafety.canSaveContact, watchName, handleAddContact, setName]);
 
   const handleSameChainSend = useCallback(async () => {
     if (!selectedToken || !amount || !address) return;
@@ -271,7 +276,7 @@ const CrossChainReview: React.FC = () => {
   ]);
 
   const handleSend = useCallback(async () => {
-    if (isLookalikeUnconfirmed) return;
+    if (isRecipientUnconfirmed) return;
     await saveContactIfAsked();
     if (isFuseDestination) {
       await handleSameChainSend();
@@ -279,7 +284,7 @@ const CrossChainReview: React.FC = () => {
       await handleCrossChainSend();
     }
   }, [
-    isLookalikeUnconfirmed,
+    isRecipientUnconfirmed,
     saveContactIfAsked,
     isFuseDestination,
     handleSameChainSend,
@@ -349,7 +354,7 @@ const CrossChainReview: React.FC = () => {
 
   const canSend =
     !isSendLoading &&
-    !isLookalikeUnconfirmed &&
+    !isRecipientUnconfirmed &&
     (isFuseDestination || (!!quote && !quoteError && !isQuoteLoading));
 
   return (
@@ -403,7 +408,7 @@ const CrossChainReview: React.FC = () => {
           flow="cross_chain_send"
         />
 
-        {isContact && !recipientSafety.imitates ? (
+        {isContact && recipientSafety.canSaveContact ? (
           <SaveContact
             control={nameControl as Control<AddressBookFormData>}
             errors={nameErrors}
@@ -421,7 +426,11 @@ const CrossChainReview: React.FC = () => {
         disabled={!canSend}
       >
         <Text className="text-base font-bold">
-          {isSendLoading ? 'Sending' : `Send ${formatNumber(Number(amount))} ${displayToken}`}
+          {isSendLoading
+            ? 'Sending'
+            : recipientSafety.isChecking
+              ? 'Checking address'
+              : `Send ${formatNumber(Number(amount))} ${displayToken}`}
         </Text>
         {isSendLoading ? <ActivityIndicator color="black" /> : null}
       </Button>

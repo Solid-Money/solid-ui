@@ -5302,6 +5302,34 @@ export interface DeletedActivityPage {
 }
 
 /**
+ * A wallet refresh reads the hidden rows before it polls pending transactions,
+ * so the read gives up rather than hold the refresh; it is retried on the next.
+ */
+const DELETED_ACTIVITY_TIMEOUT_MS = 15000;
+
+/**
+ * The page as the server sent it, or an error. A page the sync cannot use must
+ * not move its cursor past hides it never applied: `clientTxIds` must be a list
+ * of strings (empty is fine), `until` a time and `hasMore` a boolean. `next`
+ * is optional (an older server sends none).
+ */
+export function parseDeletedActivityPage(raw: unknown): DeletedActivityPage {
+  const page = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const { clientTxIds, until, hasMore, next } = page;
+  if (
+    !Array.isArray(clientTxIds) ||
+    !clientTxIds.every(id => typeof id === 'string' && id.length > 0) ||
+    typeof until !== 'string' ||
+    !Number.isFinite(Date.parse(until)) ||
+    typeof hasMore !== 'boolean' ||
+    (next != null && typeof next !== 'string')
+  ) {
+    throw new Error('Unexpected deleted-activity page');
+  }
+  return { clientTxIds, until, hasMore, ...(next ? { next } : {}) };
+}
+
+/**
  * `after`: the `next` of an earlier page (an ISO time is accepted too). Its time
  * also goes as `since`, for a server that does not read `after` yet.
  */
@@ -5312,7 +5340,7 @@ export const fetchDeletedActivityIds = async (after?: string): Promise<DeletedAc
     ? `?since=${encodeURIComponent(since ?? after)}&after=${encodeURIComponent(after)}`
     : '';
 
-  const response = await fetch(
+  return fetchWithTimeout(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/activity/deleted${query}`,
     {
       headers: {
@@ -5321,11 +5349,13 @@ export const fetchDeletedActivityIds = async (after?: string): Promise<DeletedAc
       },
       credentials: 'include',
     },
+    DELETED_ACTIVITY_TIMEOUT_MS,
+    // The body is read inside the timeout too: a stalled body must not hold the refresh.
+    async response => {
+      if (!response.ok) throw response;
+      return parseDeletedActivityPage(await response.json());
+    },
   );
-
-  if (!response.ok) throw response;
-
-  return response.json();
 };
 
 // Direct Deposit Session API

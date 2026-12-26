@@ -396,9 +396,15 @@ export function useActivity() {
   ]);
 
   useEffect(() => {
-    if (!activities?.length) return;
-    setCachedActivities(activities);
-  }, [activities]);
+    if (activities?.length) {
+      setCachedActivities(activities);
+      return;
+    }
+    // Nothing stored yet (still loading): keep what an open screen already shows. Rows stored
+    // but all filtered out (hidden, spam, poisoning once the token list loads) are gone, though,
+    // and an open detail screen must drop the last of them too.
+    if (userEventsFromStore?.length) setCachedActivities([]);
+  }, [activities, userEventsFromStore]);
 
   // Get pending activities
   const pendingActivities = useMemo(() => {

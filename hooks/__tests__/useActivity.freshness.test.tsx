@@ -257,6 +257,28 @@ describe('Activity withdrawal status freshness', () => {
       ).toEqual(['app_zero_4', 'webhook_real_3', 'withdrawal'].sort());
     });
 
+    it('drops the cached copy once the token list hides the only row', async () => {
+      // The fake-token send is the only row, and the token list has not loaded yet.
+      mockListedTokens = null;
+      useActivityStore.setState({ events: { account: [rows[2]] } });
+
+      await act(async () => {
+        renderer = create(<Probe />);
+      });
+      expect(results.at(-1)?.cachedActivities.map(a => a.clientTxId)).toEqual([
+        'blockscout_fake_2',
+      ]);
+
+      mockListedTokens = new Set([`8453:${USDC.toLowerCase()}`]);
+      await act(async () => {
+        renderer.update(<Probe />);
+      });
+
+      expect(results.at(-1)?.activities).toEqual([]);
+      // An open detail screen reads this copy: it must not keep the hidden row.
+      expect(results.at(-1)?.cachedActivities).toEqual([]);
+    });
+
     it('shows them again when the dashboard switches the filters off', async () => {
       mockPoisoningConfig = { filterZeroValueTransfers: false, filterUnlistedSends: false };
       useActivityStore.setState({ events: { account: rows } });

@@ -1328,13 +1328,13 @@ export default function ActivityDetail() {
           : undefined;
     // Not the zero address (a mint's sender, which names no one) nor Solid's bridge contract
     // (sending to it is always refused): neither is a contact to save.
-    // Nor, per the dashboard's address-poisoning settings, the recipient of a send the app did not
-    // make (an indexer row: a poisoner's zero-value `transferFrom` reads as the user's own send), or
-    // an address that only looks like someone the user pays: saving either would make it trusted.
+    // Nor the recipient of a send the app did not make (an indexer row: a poisoner's zero-value
+    // `transferFrom` reads as the user's own send) unless the app has also paid it, nor an address
+    // that only looks like someone the user pays: saving either would make it trusted.
     const isUnverifiedSend =
       finalActivity.type === TransactionType.SEND &&
-      poisoningConfig.appRecentFromAppSendsOnly &&
-      isIndexerActivity(finalActivity);
+      isIndexerActivity(finalActivity) &&
+      !knownRecipients.has(counterparty?.toLowerCase() ?? '');
     const canSaveContact =
       !!counterparty &&
       isEvmAddress(counterparty) &&

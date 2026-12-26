@@ -16,7 +16,7 @@ import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
 import { useCrossChainSendConfig } from '@/hooks/useCrossChainSendConfig';
 import { formatAddress } from '@/lib/addressPoisoning';
 import { fetchAddressBook } from '@/lib/api';
-import { isTrustedRecentSend } from '@/lib/sendRecipients';
+import { appPaidAddresses, isTrustedRecentSend } from '@/lib/sendRecipients';
 import { cn, withRefreshToken } from '@/lib/utils';
 import { getCrossChainSendToken } from '@/lib/utils/cross-chain-send';
 import { recipientNextModal, useSendStore } from '@/store/useSendStore';
@@ -83,6 +83,11 @@ const SendSearch: React.FC = () => {
     }));
   }, [activities, poisoningConfig]);
 
+  // Who may be saved as a contact from here: only a recipient the app has paid.
+  // With the dashboard's app-sends-only setting off, the list also shows
+  // indexer-only recipients, and one of those may be a poisoner's lookalike.
+  const appPaid = useMemo(() => appPaidAddresses(activities), [activities]);
+
   const filteredAddressBook = useMemo(() => {
     if (!searchQuery.trim()) return addressBook;
     const query = searchQuery.toLowerCase();
@@ -137,6 +142,7 @@ const SendSearch: React.FC = () => {
   };
 
   const handleAddToAddressBook = (walletAddress: string) => {
+    if (!appPaid.has(walletAddress.toLowerCase())) return;
     setAddress(walletAddress);
     setModal(SEND_MODAL.OPEN_ADDRESS_BOOK);
   };
@@ -158,6 +164,8 @@ const SendSearch: React.FC = () => {
                   entry => entry.walletAddress.toLowerCase() === walletAddress.toLowerCase(),
                 );
                 const isInAddressBook = !!addressBookEntry;
+                // The menu's only action is "Add to contacts".
+                const canSave = !isInAddressBook && appPaid.has(walletAddress.toLowerCase());
                 const displayName =
                   addressBookEntry?.name || formatAddress(walletAddress, poisoningConfig);
 
@@ -189,7 +197,7 @@ const SendSearch: React.FC = () => {
                           </Text>
                         </View>
                       </Pressable>
-                      {!isInAddressBook && (
+                      {canSave && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -211,21 +219,20 @@ const SendSearch: React.FC = () => {
                         </Button>
                       )}
                     </View>
-                    {!isInAddressBook &&
-                      openMenuAddress?.toLowerCase() === walletAddress.toLowerCase() && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Add ${displayName} to contacts`}
-                          className="h-12 flex-row items-center gap-2 border-t border-foreground/10 px-4 active:bg-popover"
-                          onPress={() => {
-                            setOpenMenuAddress(null);
-                            handleAddToAddressBook(walletAddress);
-                          }}
-                        >
-                          <Plus size={16} color="white" />
-                          <Text className="text-white">Add to contacts</Text>
-                        </Pressable>
-                      )}
+                    {canSave && openMenuAddress?.toLowerCase() === walletAddress.toLowerCase() && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Add ${displayName} to contacts`}
+                        className="h-12 flex-row items-center gap-2 border-t border-foreground/10 px-4 active:bg-popover"
+                        onPress={() => {
+                          setOpenMenuAddress(null);
+                          handleAddToAddressBook(walletAddress);
+                        }}
+                      >
+                        <Plus size={16} color="white" />
+                        <Text className="text-white">Add to contacts</Text>
+                      </Pressable>
+                    )}
                   </View>
                 );
               })}

@@ -57,6 +57,17 @@ export function isTrustedRecentSend(
     : isRecentSendActivity(activity);
 }
 
+/** The recipients of sends the app made (see `isAppMadeSend`), lower-cased. */
+export function appPaidAddresses(activities: ActivityEvent[]): Set<string> {
+  const paid = new Set<string>();
+  for (const activity of Array.isArray(activities) ? activities : []) {
+    if (!isAppMadeSend(activity)) continue;
+    const address = normalizeAddress(activity.toAddress);
+    if (address) paid.add(address);
+  }
+  return paid;
+}
+
 /**
  * Addresses the user is known to pay: saved contacts and the recipients of
  * sends the app made. What a lookalike is checked against.
@@ -65,14 +76,9 @@ export function knownRecipientAddresses(
   activities: ActivityEvent[],
   contacts: { walletAddress: string }[],
 ): Set<string> {
-  const known = new Set<string>();
+  const known = appPaidAddresses(activities);
   for (const contact of contacts) {
     const address = normalizeAddress(contact.walletAddress);
-    if (address) known.add(address);
-  }
-  for (const activity of Array.isArray(activities) ? activities : []) {
-    if (!isAppMadeSend(activity)) continue;
-    const address = normalizeAddress(activity.toAddress);
     if (address) known.add(address);
   }
   return known;
@@ -83,6 +89,14 @@ export interface SendRecipient {
   name?: string;
   chainId?: number;
   saved: boolean;
+  /**
+   * Whether to offer saving this recipient as a contact: it is not saved yet
+   * and the app has sent to it. A recipient seen only in indexer rows (Recent
+   * shows those when the dashboard turns `appRecentFromAppSendsOnly` off) may
+   * be a poisoner's lookalike, and saving it would make it trusted. A recipient
+   * the app has paid is known, so it is never a lookalike itself.
+   */
+  canSave?: boolean;
 }
 
 /**
@@ -102,6 +116,7 @@ export function getRecentSendRecipients(
   > = DEFAULT_ADDRESS_POISONING_APP_CONFIG,
 ): SendRecipient[] {
   const contacts = new Map(addressBook.map(entry => [entry.walletAddress.toLowerCase(), entry]));
+  const paid = appPaidAddresses(activities);
   const latest = new Map<string, ActivityEvent & { toAddress: string }>();
   for (const activity of activities) {
     if (!isTrustedRecentSend(activity, config)) {
@@ -125,6 +140,7 @@ export function getRecentSendRecipients(
           contact?.chainId ??
           (typeof destinationChainId === 'number' ? destinationChainId : activity.chainId),
         saved: !!contact,
+        canSave: !contact && paid.has(activity.toAddress.toLowerCase()),
       };
     });
 }

@@ -145,6 +145,35 @@ function isValidTime(value: string | undefined): boolean {
   return Number.isFinite(Date.parse(value ?? ''));
 }
 
+/** How long a hide read from the server is re-applied to late copies, and how many per user. */
+const HIDDEN_IDS_TTL_MS = 24 * 60 * 60 * 1000;
+const HIDDEN_IDS_MAX = 1000;
+
+/**
+ * The hide to re-apply to `event`, if any: the server time it was known by,
+ * when the copy was written before then. A history response fetched before
+ * the server hid a row can land after the sync read the hide; without this it
+ * would put the row back, or add it if the store did not hold it yet. A copy
+ * the server wrote at or after that time (a restore) is taken as it is, and so
+ * is one without a usable `updatedAt`: as with {@link isOlderCopy}, nothing then
+ * says it is older (REST pages always carry one).
+ */
+function staleHide(
+  hidden: Record<string, string> | undefined,
+  event: ActivityEvent,
+): string | undefined {
+  const hiddenAt = hidden?.[event.clientTxId];
+  if (!hiddenAt) return undefined;
+  const writtenAt = Date.parse(event.updatedAt ?? '');
+  return Number.isFinite(writtenAt) && writtenAt < Date.parse(hiddenAt) ? hiddenAt : undefined;
+}
+
+/** `event` with the hide it predates re-applied. */
+function withHide(hidden: Record<string, string> | undefined, event: ActivityEvent): ActivityEvent {
+  const hiddenAt = staleHide(hidden, event);
+  return hiddenAt ? { ...event, deleted: true, deletedAt: event.deletedAt ?? hiddenAt } : event;
+}
+
 interface ActivityState {
   events: Record<string, ActivityEvent[]>;
   setEvents: (userId: string, events: ActivityEvent[]) => void;
@@ -152,7 +181,11 @@ interface ActivityState {
   bulkUpsertEvent: (userId: string, events: ActivityEvent[]) => void;
   removeEvents: () => void;
   markDeleted: (userId: string, clientTxId: string, deletedAt: Date) => void;
-  /** `markDeleted` for a batch, in one write. Ids the store does not hold are ignored. */
+  /**
+   * `markDeleted` for a batch, in one write, of rows the server hid by
+   * `deletedAt` (server time). Ids the store does not hold yet are kept in
+   * `hiddenIds`, so a copy written before the hide that lands later is hidden too.
+   */
   markManyDeleted: (userId: string, clientTxIds: string[], deletedAt: Date) => void;
   removeActivity: (userId: string, clientTxId: string) => void;
   /**
@@ -162,6 +195,13 @@ interface ActivityState {
    */
   deletedSyncedUntil: Record<string, string>;
   setDeletedSyncedUntil: (userId: string, until: string) => void;
+  /**
+   * Per user, the rows `markManyDeleted` was told the server hid, by
+   * clientTxId, with the server time the hide was known by: re-applied to a
+   * copy written before it that lands later (see `staleHide`), including a row
+   * the store did not hold yet. Kept for a day, at most 1000 per user.
+   */
+  hiddenIds: Record<string, Record<string, string>>;
 }
 
 // Helper to check if two events are the same.
@@ -250,6 +290,7 @@ export const useActivityStore = create<ActivityState>()(
     set => ({
       events: {},
       deletedSyncedUntil: {},
+      hiddenIds: {},
 
       setEvents: (userId: string, events: ActivityEvent[]) => {
         set(
@@ -259,13 +300,14 @@ export const useActivityStore = create<ActivityState>()(
         );
       },
 
-      upsertEvent: (userId: string, event: ActivityEvent) => {
+      upsertEvent: (userId: string, incoming: ActivityEvent) => {
         // Guard against invalid input
-        if (!userId || !event) return;
+        if (!userId || !incoming) return;
 
         // All checks happen inside produce() to avoid TOCTOU races
         set(
           produce(state => {
+            const event = withHide(state.hiddenIds?.[userId], incoming);
             state.events[userId] = state.events[userId] || [];
             const idx = state.events[userId].findIndex((e: ActivityEvent) => isSameEvent(e, event));
 
@@ -305,8 +347,10 @@ export const useActivityStore = create<ActivityState>()(
             state.events[userId] = state.events[userId] || [];
 
             let changed = false;
-            for (const event of events) {
-              if (!event) continue;
+            const hidden = state.hiddenIds?.[userId];
+            for (const incoming of events) {
+              if (!incoming) continue;
+              const event = withHide(hidden, incoming);
 
               const existingIndex = state.events[userId].findIndex((e: ActivityEvent) =>
                 isSameEvent(e, event),
@@ -348,6 +392,7 @@ export const useActivityStore = create<ActivityState>()(
           produce(state => {
             state.events = {};
             state.deletedSyncedUntil = {};
+            state.hiddenIds = {};
           }),
         );
       },
@@ -380,9 +425,21 @@ export const useActivityStore = create<ActivityState>()(
 
         set(
           produce(state => {
+            const at = deletedAt.toISOString();
+
+            // Kept for copies that land later, held here or not (see `staleHide`).
+            const cutoff = Date.now() - HIDDEN_IDS_TTL_MS;
+            const hidden: Record<string, string> = { ...state.hiddenIds?.[userId] };
+            for (const id of ids) hidden[id] = at;
+            const kept = Object.entries(hidden)
+              .filter(([, hiddenAt]) => Date.parse(hiddenAt) >= cutoff)
+              .sort(([, a], [, b]) => Date.parse(b) - Date.parse(a))
+              .slice(0, HIDDEN_IDS_MAX);
+            state.hiddenIds = state.hiddenIds || {};
+            state.hiddenIds[userId] = Object.fromEntries(kept);
+
             const events: ActivityEvent[] | undefined = state.events[userId];
             if (!events) return;
-            const at = deletedAt.toISOString();
             for (let i = 0; i < events.length; i++) {
               const event = events[i];
               if (event && !event.deleted && ids.has(event.clientTxId)) {
