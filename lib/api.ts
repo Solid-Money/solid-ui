@@ -5301,10 +5301,16 @@ export interface DeletedActivityPage {
   next?: string;
 }
 
-/** `after`: the `next` of an earlier page (an ISO time is accepted too). */
+/**
+ * `after`: the `next` of an earlier page (an ISO time is accepted too). Its time
+ * also goes as `since`, for a server that does not read `after` yet.
+ */
 export const fetchDeletedActivityIds = async (after?: string): Promise<DeletedActivityPage> => {
   const jwt = getJWTToken();
-  const query = after ? `?after=${encodeURIComponent(after)}` : '';
+  const since = after?.split('~')[0];
+  const query = after
+    ? `?since=${encodeURIComponent(since ?? after)}&after=${encodeURIComponent(after)}`
+    : '';
 
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/activity/deleted${query}`,
