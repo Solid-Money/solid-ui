@@ -1,4 +1,4 @@
-import { fetchDeletedActivityIds } from '@/lib/api';
+import { fetchDeletedActivityIds, fetchPaidRecipients } from '@/lib/api';
 import { FetchTimeoutError } from '@/lib/fetchWithTimeout';
 
 jest.mock('@/constants/rewards', () => ({ MOCK_REWARDS_USER_DATA: {}, MOCK_TIER_BENEFITS: {} }));
@@ -91,5 +91,35 @@ describe('reading the rows the server hid', () => {
     const outcome = expect(request).rejects.toBeInstanceOf(FetchTimeoutError);
     await jest.advanceTimersByTimeAsync(15000);
     await outcome;
+  });
+});
+
+/**
+ * The send review checks a lookalike against these, so a list it cannot read
+ * must fail (the check then asks to confirm the full address), never read as
+ * "paid no one".
+ */
+describe('reading the recipients the user paid from the app', () => {
+  it('returns the addresses and asks the activity endpoint', async () => {
+    respond({ addresses: ['0xb1e1f7807d802989eae36df7d919e119c1d47a81'] });
+    await expect(fetchPaidRecipients()).resolves.toEqual([
+      '0xb1e1f7807d802989eae36df7d919e119c1d47a81',
+    ]);
+    expect(mockFetch.mock.calls[0][0]).toContain('/accounts/v1/activity/paid-recipients');
+  });
+
+  it.each([
+    ['no list', {}],
+    ['a list that is not one', { addresses: 'none' }],
+    ['no body', null],
+  ])('refuses a response with %s', async (_, body) => {
+    respond(body);
+    await expect(fetchPaidRecipients()).rejects.toThrow('Invalid paid recipients response');
+  });
+
+  it('throws the response when the server refuses', async () => {
+    const response = { ok: false, status: 404, json: async () => ({}) };
+    mockFetch.mockResolvedValue(response);
+    await expect(fetchPaidRecipients()).rejects.toBe(response);
   });
 });

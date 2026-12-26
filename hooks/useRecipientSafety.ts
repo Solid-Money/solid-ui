@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
 import { judgeRecipient, RecipientSafety } from '@/lib/addressPoisoning';
-import { fetchAddressBook, fetchKnownAddresses } from '@/lib/api';
+import { fetchAddressBook, fetchKnownAddresses, fetchPaidRecipients } from '@/lib/api';
 import { knownRecipientAddresses } from '@/lib/sendRecipients';
 import { ActivityEvent } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
@@ -12,7 +12,9 @@ import { withRefreshToken } from '@/lib/utils';
  * Who the user is known to pay: saved contacts, the user's own wallets, and
  * the recipients of sends the app made. Shares the `['address-book']` and
  * `['known-addresses']` caches with the rest of the send flow and the feed.
- * Takes the screen's own `useActivity()` rows rather than reading them again.
+ * The sends come from the server's list (`['paid-recipients']`, the one its own
+ * check uses) and from the screen's `useActivity()` rows: the rows hold only
+ * the pages loaded so far, so a recipient paid further back would be missing.
  */
 export function useKnownRecipients(
   activities: ActivityEvent[] | undefined,
@@ -23,7 +25,7 @@ export function useKnownRecipients(
   names: ReadonlyMap<string, string>;
   /** A list the known set comes from has not loaded yet. */
   isLoading: boolean;
-  /** The contacts or the user's own wallets could not be loaded, so `known` lacks them. */
+  /** The contacts, the user's own wallets or the paid recipients could not be loaded, so `known` lacks them. */
   isIncomplete: boolean;
   /** Load the lists again after a failure. */
   retry: () => void;
@@ -54,6 +56,19 @@ export function useKnownRecipients(
     gcTime: 2 * 60 * 60 * 1000,
     retry: false,
   });
+  const {
+    data: paidRecipients,
+    isLoading: isPaidRecipientsLoading,
+    isError: isPaidRecipientsError,
+    isFetching: isPaidRecipientsFetching,
+    refetch: refetchPaidRecipients,
+  } = useQuery({
+    queryKey: ['paid-recipients'],
+    queryFn: () => withRefreshToken(() => fetchPaidRecipients()),
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    retry: false,
+  });
 
   const known = useMemo(() => {
     const contacts = [
@@ -63,9 +78,10 @@ export function useKnownRecipients(
         // attempt. Solid's addresses are never a send recipient anyway.
         .filter(entry => entry?.kind === 'own' && typeof entry.address === 'string')
         .map(entry => ({ walletAddress: entry.address })),
+      ...(paidRecipients ?? []).map(address => ({ walletAddress: address })),
     ];
     return knownRecipientAddresses(activities ?? [], contacts);
-  }, [activities, addressBook, knownAddresses]);
+  }, [activities, addressBook, knownAddresses, paidRecipients]);
 
   const names = useMemo(() => {
     const map = new Map<string, string>();
@@ -85,17 +101,31 @@ export function useKnownRecipients(
   const retry = useCallback(() => {
     if (isAddressBookError) void refetchAddressBook();
     if (isKnownAddressesError) void refetchKnownAddresses();
-  }, [isAddressBookError, isKnownAddressesError, refetchAddressBook, refetchKnownAddresses]);
+    if (isPaidRecipientsError) void refetchPaidRecipients();
+  }, [
+    isAddressBookError,
+    isKnownAddressesError,
+    isPaidRecipientsError,
+    refetchAddressBook,
+    refetchKnownAddresses,
+    refetchPaidRecipients,
+  ]);
 
   return {
     known,
     names,
-    isLoading: isActivityLoading || isAddressBookLoading || isKnownAddressesLoading,
+    isLoading:
+      isActivityLoading ||
+      isAddressBookLoading ||
+      isKnownAddressesLoading ||
+      isPaidRecipientsLoading,
     // A failed refetch keeps the last list it had: only a list never loaded is missing.
     isIncomplete:
-      (isAddressBookError && !addressBook) || (isKnownAddressesError && !knownAddresses),
+      (isAddressBookError && !addressBook) ||
+      (isKnownAddressesError && !knownAddresses) ||
+      (isPaidRecipientsError && !paidRecipients),
     retry,
-    isRetrying: isAddressBookFetching || isKnownAddressesFetching,
+    isRetrying: isAddressBookFetching || isKnownAddressesFetching || isPaidRecipientsFetching,
   };
 }
 

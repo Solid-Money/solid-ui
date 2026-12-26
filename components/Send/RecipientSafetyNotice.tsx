@@ -1,15 +1,15 @@
 import React, { useEffect, useRef } from 'react';
 import { Pressable, View } from 'react-native';
-import { ShieldAlert } from 'lucide-react-native';
+import { Check, ShieldAlert } from 'lucide-react-native';
 
 import AddressIdenticon from '@/components/AddressIdenticon';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Text } from '@/components/ui/text';
 import WarningNotice from '@/components/WarningNotice';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { RecipientSafetyState } from '@/hooks/useRecipientSafety';
 import { AddressPoisoningAppConfig, splitAddressForReview } from '@/lib/addressPoisoning';
 import { track } from '@/lib/analytics';
+import { cn } from '@/lib/utils';
 
 interface RecipientSafetyNoticeProps {
   address: string;
@@ -81,20 +81,29 @@ const RecipientSafetyNotice = ({
     }
   };
 
+  const confirmLabel = 'I’ve checked every character and this is the right address';
+  // One control for the box and its words: a screen reader meets a single named
+  // checkbox, and either part toggles it. The box is drawn, not a second button.
   const confirmBox = (
-    <View className="flex-row items-start">
-      <Checkbox checked={confirmed} onCheckedChange={toggleConfirmed} className="mr-3 mt-0.5" />
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: confirmed }}
-        onPress={toggleConfirmed}
-        className="flex-1"
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={confirmLabel}
+      accessibilityState={{ checked: confirmed }}
+      onPress={toggleConfirmed}
+      className="flex-row items-start"
+    >
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        className={cn(
+          'mr-3 mt-0.5 h-[25px] w-[25px] items-center justify-center rounded-[8px]',
+          confirmed ? 'bg-primary' : 'bg-[#2F2F2F]',
+        )}
       >
-        <Text className="text-sm font-medium leading-5 text-white">
-          I’ve checked every character and this is the right address
-        </Text>
-      </Pressable>
-    </View>
+        {confirmed && <Check size={14} color="#000" strokeWidth={3} />}
+      </View>
+      <Text className="flex-1 text-sm font-medium leading-5 text-white">{confirmLabel}</Text>
+    </Pressable>
   );
 
   if (safety.showLookalikeWarning && safety.imitates) {
@@ -156,9 +165,9 @@ const RecipientSafetyNotice = ({
               We couldn’t check this address
             </Text>
             <Text className="text-sm font-medium leading-5 text-yellow-100/80">
-              Your contacts didn’t load, so we can’t tell whether this address only looks like
-              someone you pay. Check every character against the address you were given, or try
-              again.
+              Your contacts or past payments didn’t load, so we can’t tell whether this address only
+              looks like someone you pay. Check every character against the address you were given,
+              or try again.
             </Text>
           </View>
         </View>

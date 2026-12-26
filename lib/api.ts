@@ -5358,6 +5358,42 @@ export const fetchDeletedActivityIds = async (after?: string): Promise<DeletedAc
   );
 };
 
+/** The paid-recipient list holds the send review's lookalike check, so it fails rather than hangs. */
+const PAID_RECIPIENTS_TIMEOUT_MS = 15000;
+
+/** The addresses in a paid-recipients response; throws on any other shape. */
+export function parsePaidRecipients(body: unknown): string[] {
+  const addresses = (body as { addresses?: unknown } | null)?.addresses;
+  if (!Array.isArray(addresses)) throw new Error('Invalid paid recipients response');
+  return addresses.filter((address): address is string => typeof address === 'string');
+}
+
+/**
+ * The addresses the user paid from the app most recently, as the server's
+ * address-poisoning check counts them (up to the dashboard's known-recipient
+ * limit). The send review checks a lookalike against these too: the app holds
+ * only the activity pages it has loaded, so someone paid on an older page
+ * would otherwise be a stranger there.
+ */
+export const fetchPaidRecipients = async (): Promise<string[]> => {
+  const jwt = getJWTToken();
+  return fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/activity/paid-recipients`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+    PAID_RECIPIENTS_TIMEOUT_MS,
+    async response => {
+      if (!response.ok) throw response;
+      return parsePaidRecipients(await response.json());
+    },
+  );
+};
+
 // Direct Deposit Session API
 
 /**

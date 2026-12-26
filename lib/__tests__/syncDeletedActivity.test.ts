@@ -134,6 +134,34 @@ describe('dropping rows the backend hid while the app was closed', () => {
     expect(rows.find(r => r.clientTxId === 'webhook_poison')?.deleted).toBe(false);
   });
 
+  it.each([
+    ['one copy', 'upsertEvent'],
+    ['a page of copies', 'bulkUpsertEvent'],
+  ])('keeps a restored row shown when %s from before the restore lands late', async (_, method) => {
+    (fetchDeletedActivityIds as jest.Mock).mockResolvedValue({
+      clientTxIds: ['webhook_poison'],
+      until: minutesAgo(10),
+      hasMore: false,
+    });
+    await syncDeletedActivity('account');
+
+    const store = useActivityStore.getState();
+    const upsert = (event: ActivityEvent) =>
+      method === 'upsertEvent'
+        ? store.upsertEvent('account', event)
+        : store.bulkUpsertEvent('account', [event]);
+    // Restored by the server after the hide, then a copy read before the hide.
+    const restoredAt = minutesAgo(5);
+    upsert({ ...row('webhook_poison'), deleted: false, updatedAt: restoredAt });
+    upsert({ ...row('webhook_poison'), deleted: false, updatedAt: minutesAgo(15) });
+
+    const restored = useActivityStore
+      .getState()
+      .events.account.find(r => r.clientTxId === 'webhook_poison');
+    expect(restored?.deleted).toBe(false);
+    expect(restored?.updatedAt).toBe(restoredAt);
+  });
+
   it('lets a hide older than a day go', async () => {
     (fetchDeletedActivityIds as jest.Mock).mockResolvedValue({
       clientTxIds: ['not-stored'],

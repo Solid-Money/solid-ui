@@ -2,7 +2,7 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { RecipientSafetyState, useRecipientSafety } from '@/hooks/useRecipientSafety';
-import { fetchAddressBook, fetchKnownAddresses } from '@/lib/api';
+import { fetchAddressBook, fetchKnownAddresses, fetchPaidRecipients } from '@/lib/api';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');
@@ -10,6 +10,7 @@ const { act, create } = require('react-test-renderer');
 jest.mock('@/lib/api', () => ({
   fetchAddressBook: jest.fn(),
   fetchKnownAddresses: jest.fn(),
+  fetchPaidRecipients: jest.fn(),
 }));
 jest.mock('@/lib/utils', () => ({
   withRefreshToken: (call: () => Promise<unknown>) => call(),
@@ -43,6 +44,7 @@ const STRANGER = `0x${'9'.repeat(40)}`;
 
 const mockAddressBook = fetchAddressBook as jest.MockedFunction<typeof fetchAddressBook>;
 const mockKnown = fetchKnownAddresses as jest.MockedFunction<typeof fetchKnownAddresses>;
+const mockPaid = fetchPaidRecipients as jest.MockedFunction<typeof fetchPaidRecipients>;
 
 /** Resolvable from the test, to hold a query pending. `unmount` resolves any left. */
 const held: ((value: any) => void)[] = [];
@@ -98,6 +100,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockConfig = undefined;
   mockKnown.mockResolvedValue([]);
+  mockPaid.mockResolvedValue([]);
 });
 
 describe('the recipient check the review screens wait on', () => {
@@ -151,6 +154,57 @@ describe('the recipient check the review screens wait on', () => {
     const hook = await mount(CONTACT);
 
     expect(hook.latest()).toMatchObject({ isKnown: true, isChecking: false });
+    await hook.unmount();
+  });
+
+  it('catches a lookalike of someone paid on a page the app has not loaded', async () => {
+    // The screen's activity rows hold only the first page; the server lists
+    // every recipient its own check counts.
+    mockAddressBook.mockResolvedValue([]);
+    mockPaid.mockResolvedValue([CONTACT.toLowerCase()]);
+    const hook = await mount(LOOKALIKE);
+
+    expect(hook.latest()).toMatchObject({
+      isChecking: false,
+      isUnchecked: false,
+      imitates: CONTACT.toLowerCase(),
+      requiresConfirmation: true,
+      canSaveContact: false,
+    });
+    await hook.unmount();
+  });
+
+  it('waits for the paid recipients, and asks to confirm the full address when they cannot load', async () => {
+    mockAddressBook.mockResolvedValue([]);
+    const paid = deferred<any>();
+    mockPaid.mockReturnValueOnce(paid.promise);
+    const hook = await mount(STRANGER);
+
+    expect(hook.latest()).toMatchObject({ isChecking: true, canSaveContact: false });
+    await act(async () => {
+      paid.resolve(Promise.reject(new Error('offline')));
+    });
+    await settle();
+    expect(hook.latest()).toMatchObject({
+      isChecking: false,
+      isUnchecked: true,
+      requiresConfirmation: true,
+      showNewRecipientNote: false,
+      canSaveContact: false,
+    });
+
+    mockPaid.mockResolvedValue([]);
+    await act(async () => {
+      hook.latest().retry();
+    });
+    await settle();
+    expect(mockPaid).toHaveBeenCalledTimes(2);
+    expect(hook.latest()).toMatchObject({
+      isUnchecked: false,
+      requiresConfirmation: false,
+      showNewRecipientNote: true,
+      canSaveContact: true,
+    });
     await hook.unmount();
   });
 

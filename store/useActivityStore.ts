@@ -174,6 +174,22 @@ function withHide(hidden: Record<string, string> | undefined, event: ActivityEve
   return hiddenAt ? { ...event, deleted: true, deletedAt: event.deletedAt ?? hiddenAt } : event;
 }
 
+/**
+ * Whether the stored row stays shown or hidden as it is when `incoming` is an
+ * older copy of it: an older copy never changes that. Without this, a row the
+ * server restored after a hide would be hidden again by a delayed copy from
+ * before the restore, since the hide re-applied to that copy still predates it.
+ * When the stored row itself predates a recorded hide, the hide still applies.
+ */
+function keptVisibility(
+  hidden: Record<string, string> | undefined,
+  existing: ActivityEvent,
+  incoming: ActivityEvent,
+): Partial<Pick<ActivityEvent, 'deleted' | 'deletedAt'>> {
+  if (!isOlderCopy(existing, incoming) || staleHide(hidden, existing)) return {};
+  return { deleted: existing.deleted, deletedAt: existing.deletedAt };
+}
+
 interface ActivityState {
   events: Record<string, ActivityEvent[]>;
   setEvents: (userId: string, events: ActivityEvent[]) => void;
@@ -329,6 +345,7 @@ export const useActivityStore = create<ActivityState>()(
                 ...stripNullish(event),
                 status: mergedStatus,
                 ...keptFromNewerCopy(existing, event),
+                ...keptVisibility(state.hiddenIds?.[userId], existing, event),
               };
             }
           }),
@@ -374,6 +391,7 @@ export const useActivityStore = create<ActivityState>()(
                     ...stripped,
                     status: mergedStatus,
                     ...keptFromNewerCopy(existing, event),
+                    ...keptVisibility(hidden, existing, event),
                   };
                   changed = true;
                 }
