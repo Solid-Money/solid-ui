@@ -110,6 +110,7 @@ import {
   getTransferSummary,
   getTransferTitle,
 } from '@/lib/utils/transferPresentation';
+import { formatWalletTopUpMoney, readWalletTopUpActivityFee } from '@/lib/walletTopUp';
 import { openSupportDrawer, SupportDrawerRequest } from '@/store/useSupportDrawerStore';
 
 type RowProps = {
@@ -1319,6 +1320,12 @@ export default function ActivityDetail() {
       finalActivity.type === TransactionType.WIREX_BANK_DEPOSIT
         ? readBankDepositFee(metadata)
         : null;
+    // Solid's fee on an Apple Pay / Google Pay top-up: the row's amount is
+    // what arrived, so the whole top-up and the fee say where the rest went.
+    const walletTopUpFee =
+      finalActivity.type === TransactionType.WIREX_WALLET_TOPUP
+        ? readWalletTopUpActivityFee(metadata)
+        : null;
 
     // The other side of a plain send or receive, when nothing names it yet: offer to save it, so
     // this row and every other transfer with that address read "Sent to Alice" from then on.
@@ -1464,6 +1471,28 @@ export default function ActivityDetail() {
         label: <Label>Fee</Label>,
         value: (() => {
           const line = bankDepositFeeLine(wirexDepositFee);
+          return (
+            <View className="items-end">
+              <Value>{line.value}</Value>
+              {line.note ? <Text className="text-xs text-brand">{line.note}</Text> : null}
+            </View>
+          );
+        })(),
+      },
+      walletTopUpFee && {
+        key: 'topup',
+        label: <Label>Top-up</Label>,
+        value: (
+          <Value>
+            {formatWalletTopUpMoney(walletTopUpFee.topupAmount, walletTopUpFee.currency)}
+          </Value>
+        ),
+      },
+      walletTopUpFee && {
+        key: 'fee',
+        label: <Label>Fee</Label>,
+        value: (() => {
+          const line = bankDepositFeeLine(walletTopUpFee);
           return (
             <View className="items-end">
               <Value>{line.value}</Value>

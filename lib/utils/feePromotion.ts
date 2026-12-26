@@ -196,7 +196,12 @@ export function formatFiat(amount: string, currency: string): string {
  * The fee row on a bank deposit: the amount — €0.00 on a free one, so the
  * user sees the benefit — and, when nothing was taken, why.
  */
-export function bankDepositFeeLine(fee: BankDepositFeeSummary): {
+export function bankDepositFeeLine(
+  fee: Pick<
+    BankDepositFeeSummary,
+    'amount' | 'currency' | 'waiveReason' | 'waivedAmount' | 'promotion' | 'kolPerk'
+  >,
+): {
   value: string;
   note?: string;
 } {

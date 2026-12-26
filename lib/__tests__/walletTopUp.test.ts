@@ -3,6 +3,7 @@ import {
   canGoBackFromWalletTopUp,
   checkWalletTopUpAmount,
   formatWalletTopUpMoney,
+  formatWalletTopUpSolidFee,
   formatWalletTopUpTokenAmount,
   getWalletExecuteFailureAction,
   getWalletTopUpBackTarget,
@@ -20,6 +21,7 @@ import {
   isWalletTopUpQuoteResponse,
   isWalletTopUpRegionModal,
   isWalletTopUpSettled,
+  readWalletTopUpActivityFee,
   readWalletTopUpResponse,
   resolveRegionBlockedWalletTopUpEntry,
   resolveWalletTopUpEntry,
@@ -28,6 +30,7 @@ import {
   toWalletTopUpWireAmount,
   WALLET_TOPUP_INVALID_RESPONSE,
   WalletDeviceAvailability,
+  walletTopUpReceipt,
   WalletTopUpRequestError,
 } from '@/lib/walletTopUp';
 
@@ -315,6 +318,34 @@ describe('responses', () => {
     );
   });
 
+  it("accepts Solid's fee only with a payout that says what arrives after it", () => {
+    const solidFee = {
+      amount: '0.50',
+      currency: 'USD',
+      rate: 0.005,
+      tierName: 'core',
+      waiveReason: null,
+    };
+    const payout = { token: 'USDC', chainId: 8453, amount: '99.50' };
+    expect(
+      isWalletTopUpQuoteResponse({ ...QUOTE, quote: { ...QUOTE.quote, solidFee }, payout }),
+    ).toBe(true);
+    expect(
+      isWalletTopUpQuoteResponse({ ...QUOTE, quote: { ...QUOTE.quote, solidFee: null }, payout }),
+    ).toBe(true);
+    const { payout: _none, ...withoutPayout } = { ...QUOTE, payout };
+    expect(
+      isWalletTopUpQuoteResponse({ ...withoutPayout, quote: { ...QUOTE.quote, solidFee } }),
+    ).toBe(false);
+    expect(
+      isWalletTopUpQuoteResponse({
+        ...QUOTE,
+        quote: { ...QUOTE.quote, solidFee: { ...solidFee, amount: 'half' } },
+        payout,
+      }),
+    ).toBe(false);
+  });
+
   it('refuses a quote missing what the review step or the checkout reads', () => {
     const quoteWithout = (key: keyof WalletTopUpQuoteResponse['quote']) => {
       const { [key]: _dropped, ...rest } = QUOTE.quote;
@@ -531,5 +562,70 @@ describe('flow', () => {
     expect(getWalletTopUpBackTarget(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS)).toBe('close');
     expect(canGoBackFromWalletTopUp(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS)).toBe(false);
     expect(canGoBackFromWalletTopUp(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REVIEW)).toBe(true);
+  });
+});
+
+describe("Solid's fee on a top-up", () => {
+  const quote = {
+    quote: {
+      estimationId: 'est-1',
+      sourceAmount: { amount: '102.50', currency: 'USD' },
+      destinationAmount: { amount: '100.00', currency: 'USDC' },
+      fee: null,
+      rate: null,
+      expiresAtMs: 1,
+    },
+    payout: { token: 'USDC' as const, chainId: 8453, amount: '99.50' },
+  };
+
+  it('receives the payout, which is the top-up less the fee', () => {
+    expect(walletTopUpReceipt(quote)).toEqual({ amount: '99.50', currency: 'USDC' });
+    expect(walletTopUpReceipt({ ...quote, payout: undefined as any })).toEqual({
+      amount: '100.00',
+      currency: 'USDC',
+    });
+  });
+
+  it('shows the fee as money, or Free when it is waived', () => {
+    const fee = {
+      amount: '0.50',
+      currency: 'USD',
+      rate: 0.005,
+      tierName: 'core',
+      waiveReason: null,
+    };
+    expect(formatWalletTopUpSolidFee(fee)).toBe('$0.50');
+    expect(formatWalletTopUpSolidFee({ ...fee, currency: 'EUR', amount: '1.25' })).toBe('€1.25');
+    expect(formatWalletTopUpSolidFee({ ...fee, amount: '0.00', waiveReason: 'TierFree' })).toBe(
+      'Free',
+    );
+  });
+
+  it('reads the fee and the whole top-up from the activity row', () => {
+    expect(
+      readWalletTopUpActivityFee({
+        source: 'wirex_wallet_topup',
+        topupAmount: '100.00',
+        solidFeeAmount: '0.50',
+        solidFeeCurrency: 'USD',
+        solidFeeRate: 0.005,
+      }),
+    ).toEqual({ amount: '0.50', currency: 'USD', topupAmount: '100.00' });
+    expect(
+      readWalletTopUpActivityFee({
+        topupAmount: '100.00',
+        solidFeeAmount: '0.00',
+        solidFeeCurrency: 'USD',
+        solidFeeWaiveReason: 'TierFree',
+      }),
+    ).toEqual({ amount: '0.00', currency: 'USD', topupAmount: '100.00', waiveReason: 'TierFree' });
+  });
+
+  it('reads nothing from a row written before the fee, or without one', () => {
+    expect(readWalletTopUpActivityFee({ source: 'wirex_wallet_topup' })).toBeNull();
+    expect(
+      readWalletTopUpActivityFee({ topupAmount: '100.00', solidFeeAmount: '0.50' }),
+    ).toBeNull();
+    expect(readWalletTopUpActivityFee(null)).toBeNull();
   });
 });
