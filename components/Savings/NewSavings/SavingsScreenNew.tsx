@@ -40,11 +40,12 @@ const VAULT_KEY_BY_TYPE: Record<VaultType, VaultKey> = {
  * (Figma 28443:4811 funded, 28501:5004 no funds). The balance is the product's; the share
  * token it is held as (soUSD…) is shown in its own card and opens its coin page.
  */
-export default function SavingsScreenNew() {
+export default function SavingsScreenNew({ vault }: { vault?: VaultType }) {
   useRenderMonitor({ componentName: MONITORED_COMPONENTS.SAVINGS_SCREEN });
   const insets = useSafeAreaInsets();
 
-  const { vault: vaultParam } = useLocalSearchParams<{ vault?: string }>();
+  const { vault: linkedVault } = useLocalSearchParams<{ vault?: string }>();
+  const vaultParam = vault ?? linkedVault;
   const { isEnabled: isStockVaultsEnabled, isLoading: isAccessLoading } = useStockVaultsAccess();
   const { data: stockHoldings } = useStockVaultHoldings();
   const isStockParam = isStockVaultType(vaultParam);
