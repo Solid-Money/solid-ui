@@ -8,8 +8,16 @@ import { getUserErrorMessage } from '@/lib/errors';
 import { CardDetailsRevealResponse, CardProvider } from '@/lib/types';
 import { useUserStore } from '@/store/useUserStore';
 
+import type { WirexSdkRevealGrant } from '@/lib/wirexRevealSdk.types';
+
 export interface UseCardDetailsRevealReturn {
+  /** The values, when this app reads them (Rain, and Wirex without the SDK). */
   cardDetails: CardDetailsRevealResponse | null;
+  /**
+   * Set instead of `cardDetails` when Wirex's PCI SDK draws the values: the
+   * credentials it runs with, and nothing of the card itself.
+   */
+  sdkGrant: WirexSdkRevealGrant | null;
   isLoading: boolean;
   /** User copy for the failure; never the raw message. */
   error: string | null;
@@ -24,8 +32,11 @@ export interface UseCardDetailsRevealReturn {
  *
  * Neither issuer lets a plaintext card number pass through our backend:
  * - Rain: the backend fetches encrypted secrets and this client decrypts them.
- * - Wirex: the client calls Wirex directly with a short-lived user token, after
- *   the user signs a confirmation message with their wallet (a passkey prompt).
+ * - Wirex: the user signs a confirmation message with their wallet (a passkey
+ *   prompt). Where Wirex's PCI SDK is rolled out, the SDK then fetches and
+ *   draws the values itself and this hook only holds its credentials
+ *   (`sdkGrant`); elsewhere the client reads them directly from Wirex with a
+ *   short-lived user token.
  *
  * Important: The revealed card details should NOT be stored persistently
  * and must be cleared from memory after use to comply with PCI DSS.
@@ -38,6 +49,7 @@ export const useCardDetailsReveal = (
   const isDummyUser = isDummyUserId(selectedUserId);
   // Store card details in local state (not in React Query cache for PCI compliance)
   const [cardDetails, setCardDetails] = useState<CardDetailsRevealResponse | null>(null);
+  const [sdkGrant, setSdkGrant] = useState<WirexSdkRevealGrant | null>(null);
   const requestId = useRef(0);
   // Wirex requires a signature from the card's own wallet before it releases the
   // PAN; Rain ignores this.
@@ -50,9 +62,16 @@ export const useCardDetailsReveal = (
     reset,
   } = useMutation({
     mutationFn: async (id: number) => {
-      const details = await revealCardDetailsComplete(provider ?? undefined, signMessage);
+      const reveal = await revealCardDetailsComplete(provider ?? undefined, signMessage);
       // A late response after leaving the card must not restore its number.
-      if (!discardStaleReveal || id === requestId.current) setCardDetails(details);
+      if (discardStaleReveal && id !== requestId.current) return;
+      if (reveal.kind === 'sdk') {
+        setCardDetails(null);
+        setSdkGrant(reveal.grant);
+      } else {
+        setSdkGrant(null);
+        setCardDetails(reveal.details);
+      }
     },
     onError: err => {
       console.error('Card details reveal error:', err);
@@ -72,6 +91,7 @@ export const useCardDetailsReveal = (
   const clearCardDetails = useCallback(() => {
     requestId.current += 1;
     setCardDetails(null);
+    setSdkGrant(null);
     reset(); // Clear mutation error state as well
   }, [reset]);
 
@@ -90,6 +110,7 @@ export const useCardDetailsReveal = (
 
   return {
     cardDetails,
+    sdkGrant: isDummyUser ? null : sdkGrant,
     isLoading: isDummyUser ? false : isMutationLoading,
     error: isDummyUser ? null : error,
     failure: isDummyUser ? null : mutationError,
