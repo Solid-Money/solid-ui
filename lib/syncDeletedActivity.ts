@@ -23,15 +23,18 @@ export async function syncDeletedActivity(
 ): Promise<void> {
   try {
     for (let page = 0; page < MAX_PAGES; page++) {
-      const since = useActivityStore.getState().deletedSyncedUntil?.[userId];
-      const result = await withRefreshToken(() => fetchDeletedActivityIds(since));
+      const after = useActivityStore.getState().deletedSyncedUntil?.[userId];
+      const result = await withRefreshToken(() => fetchDeletedActivityIds(after));
       if (!result || !isSelected()) return;
 
       const store = useActivityStore.getState();
-      if (result.clientTxIds?.length) {
+      if (Array.isArray(result.clientTxIds) && result.clientTxIds.length) {
         store.markManyDeleted(userId, result.clientTxIds, new Date());
       }
-      if (result.until) store.setDeletedSyncedUntil(userId, result.until);
+      const resumeAt = result.next || result.until;
+      if (typeof resumeAt === 'string' && resumeAt) {
+        store.setDeletedSyncedUntil(userId, resumeAt);
+      }
       if (!result.hasMore) return;
     }
   } catch {

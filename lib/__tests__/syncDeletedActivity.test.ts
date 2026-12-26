@@ -63,6 +63,25 @@ describe('dropping rows the backend hid while the app was closed', () => {
     expect(useActivityStore.getState().deletedSyncedUntil.account).toBe('2026-12-09T00:00:00.000Z');
   });
 
+  it('resumes after the last row, not its time, when the server names it', async () => {
+    // One bulk hide: every row of the first page shares a time.
+    const tied = '2026-12-05T00:00:00.000Z';
+    const next = `${tied}~0000000000000000001001f3`;
+    (fetchDeletedActivityIds as jest.Mock)
+      .mockResolvedValueOnce({ clientTxIds: ['webhook_poison'], until: tied, hasMore: true, next })
+      .mockResolvedValueOnce({
+        clientTxIds: ['kept'],
+        until: '2026-12-09T00:00:00.000Z',
+        hasMore: false,
+        next: '2026-12-09T00:00:00.000Z',
+      });
+    await syncDeletedActivity('account');
+
+    expect(fetchDeletedActivityIds).toHaveBeenNthCalledWith(2, next);
+    expect(useActivityStore.getState().events.account.every(r => r.deleted)).toBe(true);
+    expect(useActivityStore.getState().deletedSyncedUntil.account).toBe('2026-12-09T00:00:00.000Z');
+  });
+
   it('never throws, and keeps its place, when the backend does not have the endpoint', async () => {
     useActivityStore.setState({ deletedSyncedUntil: { account: '2026-12-01T00:00:00.000Z' } });
     (fetchDeletedActivityIds as jest.Mock).mockRejectedValue({ status: 404 });

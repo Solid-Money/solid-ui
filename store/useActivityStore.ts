@@ -156,8 +156,9 @@ interface ActivityState {
   markManyDeleted: (userId: string, clientTxIds: string[], deletedAt: Date) => void;
   removeActivity: (userId: string, clientTxId: string) => void;
   /**
-   * Per user, how far the server's list of hidden rows has been read (ISO).
-   * See `syncDeletedActivity`.
+   * Per user, where the next read of the server's hidden rows resumes: the
+   * `next` the server last gave (an ISO time, possibly with the last row's
+   * id). See `syncDeletedActivity`.
    */
   deletedSyncedUntil: Record<string, string>;
   setDeletedSyncedUntil: (userId: string, until: string) => void;

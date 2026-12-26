@@ -5290,15 +5290,21 @@ export const fetchActivityEvent = async (clientTxId: string): Promise<ActivityEv
 /** Rows the backend hid since `since`, for the stored feed to drop. See `syncDeletedActivity`. */
 export interface DeletedActivityPage {
   clientTxIds: string[];
-  /** Pass back as `since` next time. */
+  /** The last hide this page covers (or now, once nothing is left). */
   until: string;
-  /** More rows were hidden than one page holds; ask again from `until`. */
+  /** More rows were hidden than one page holds; ask again from `next`. */
   hasMore: boolean;
+  /**
+   * Where to resume: pass back as `after`. Unlike `until` it also names the
+   * last row, so a batch hidden in one millisecond is read past, not again.
+   */
+  next?: string;
 }
 
-export const fetchDeletedActivityIds = async (since?: string): Promise<DeletedActivityPage> => {
+/** `after`: the `next` of an earlier page (an ISO time is accepted too). */
+export const fetchDeletedActivityIds = async (after?: string): Promise<DeletedActivityPage> => {
   const jwt = getJWTToken();
-  const query = since ? `?since=${encodeURIComponent(since)}` : '';
+  const query = after ? `?after=${encodeURIComponent(after)}` : '';
 
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/activity/deleted${query}`,
