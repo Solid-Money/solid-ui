@@ -94,11 +94,13 @@ const ToInput: React.FC<ToInputProps> = ({ placeholder = 'Address or name' }) =>
         setAddress(entry.walletAddress);
         setName(entry.name || '');
         setSearchQuery(entry.name || entry.walletAddress);
+        useSendStore.getState().setRecipientSource('contact');
         setModal(recipientNextModal());
       }
     } else if (isValidAddress) {
       const trimmedQuery = searchQuery.trim();
       setAddress(trimmedQuery);
+      useSendStore.getState().setRecipientSource('typed');
       setName('');
       setSearchQuery(trimmedQuery);
       setModal(recipientNextModal());

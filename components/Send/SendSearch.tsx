@@ -6,15 +6,18 @@ import { EllipsisVertical, Plus } from 'lucide-react-native';
 import { isAddress } from 'viem';
 import { useShallow } from 'zustand/react/shallow';
 
+import AddressIdenticon from '@/components/AddressIdenticon';
 import Avatar from '@/components/Avatar';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { SEND_MODAL } from '@/constants/modals';
 import { useActivity } from '@/hooks/useActivity';
+import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
 import { useCrossChainSendConfig } from '@/hooks/useCrossChainSendConfig';
+import { formatAddress } from '@/lib/addressPoisoning';
 import { fetchAddressBook } from '@/lib/api';
-import { isRecentSendActivity } from '@/lib/sendRecipients';
-import { cn, eclipseAddress, withRefreshToken } from '@/lib/utils';
+import { appPaidAddresses, isTrustedRecentSend } from '@/lib/sendRecipients';
+import { cn, withRefreshToken } from '@/lib/utils';
 import { getCrossChainSendToken } from '@/lib/utils/cross-chain-send';
 import { recipientNextModal, useSendStore } from '@/store/useSendStore';
 
@@ -49,6 +52,7 @@ const SendSearch: React.FC = () => {
   const { getNetwork } = useCrossChainSendConfig({ enabled: isCrossChain });
   const [openMenuAddress, setOpenMenuAddress] = useState<string | null>(null);
   const { activities } = useActivity();
+  const poisoningConfig = useAddressPoisoningConfig();
 
   const { data: addressBook = [], isLoading: isLoadingAddressBook } = useQuery({
     queryKey: ['address-book'],
@@ -58,7 +62,9 @@ const SendSearch: React.FC = () => {
   });
 
   const sendActivities = useMemo(() => {
-    const filtered = activities.filter(isRecentSendActivity);
+    // Only sends the app made, unless the dashboard says otherwise: an indexer
+    // row of a send the user never made would offer a poisoner's lookalike.
+    const filtered = activities.filter(activity => isTrustedRecentSend(activity, poisoningConfig));
 
     // Deduplicate by address - keep only the most recent transaction per address
     const addressMap = new Map<string, (typeof filtered)[0]>();
@@ -75,7 +81,12 @@ const SendSearch: React.FC = () => {
       ...activity,
       walletAddress: activity.toAddress!,
     }));
-  }, [activities]);
+  }, [activities, poisoningConfig]);
+
+  // Who may be saved as a contact from here: only a recipient the app has paid.
+  // With the dashboard's app-sends-only setting off, the list also shows
+  // indexer-only recipients, and one of those may be a poisoner's lookalike.
+  const appPaid = useMemo(() => appPaidAddresses(activities), [activities]);
 
   const filteredAddressBook = useMemo(() => {
     if (!searchQuery.trim()) return addressBook;
@@ -103,6 +114,7 @@ const SendSearch: React.FC = () => {
 
   const handleToInput = (walletAddress: string, name?: string) => {
     setAddress(walletAddress);
+    useSendStore.getState().setRecipientSource('recent');
     setName(name || '');
     setSearchQuery(name || walletAddress);
 
@@ -130,6 +142,7 @@ const SendSearch: React.FC = () => {
   };
 
   const handleAddToAddressBook = (walletAddress: string) => {
+    if (!appPaid.has(walletAddress.toLowerCase())) return;
     setAddress(walletAddress);
     setModal(SEND_MODAL.OPEN_ADDRESS_BOOK);
   };
@@ -151,7 +164,10 @@ const SendSearch: React.FC = () => {
                   entry => entry.walletAddress.toLowerCase() === walletAddress.toLowerCase(),
                 );
                 const isInAddressBook = !!addressBookEntry;
-                const displayName = addressBookEntry?.name || eclipseAddress(walletAddress);
+                // The menu's only action is "Add to contacts".
+                const canSave = !isInAddressBook && appPaid.has(walletAddress.toLowerCase());
+                const displayName =
+                  addressBookEntry?.name || formatAddress(walletAddress, poisoningConfig);
 
                 return (
                   <View
@@ -166,7 +182,11 @@ const SendSearch: React.FC = () => {
                         className="flex-1 flex-row items-center gap-3"
                         onPress={() => handleToInput(walletAddress, addressBookEntry?.name)}
                       >
-                        <Avatar name={addressBookEntry?.name || walletAddress} />
+                        {addressBookEntry?.name ? (
+                          <Avatar name={addressBookEntry.name} />
+                        ) : (
+                          <AddressIdenticon address={walletAddress} />
+                        )}
                         <View className="flex-1">
                           <Text className="text-base font-semibold">{displayName}</Text>
                           <Text className="text-sm opacity-50">
@@ -177,7 +197,7 @@ const SendSearch: React.FC = () => {
                           </Text>
                         </View>
                       </Pressable>
-                      {!isInAddressBook && (
+                      {canSave && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -199,21 +219,20 @@ const SendSearch: React.FC = () => {
                         </Button>
                       )}
                     </View>
-                    {!isInAddressBook &&
-                      openMenuAddress?.toLowerCase() === walletAddress.toLowerCase() && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Add ${displayName} to contacts`}
-                          className="h-12 flex-row items-center gap-2 border-t border-foreground/10 px-4 active:bg-popover"
-                          onPress={() => {
-                            setOpenMenuAddress(null);
-                            handleAddToAddressBook(walletAddress);
-                          }}
-                        >
-                          <Plus size={16} color="white" />
-                          <Text className="text-white">Add to contacts</Text>
-                        </Pressable>
-                      )}
+                    {canSave && openMenuAddress?.toLowerCase() === walletAddress.toLowerCase() && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Add ${displayName} to contacts`}
+                        className="h-12 flex-row items-center gap-2 border-t border-foreground/10 px-4 active:bg-popover"
+                        onPress={() => {
+                          setOpenMenuAddress(null);
+                          handleAddToAddressBook(walletAddress);
+                        }}
+                      >
+                        <Plus size={16} color="white" />
+                        <Text className="text-white">Add to contacts</Text>
+                      </Pressable>
+                    )}
                   </View>
                 );
               })}
