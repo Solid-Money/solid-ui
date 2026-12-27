@@ -8,6 +8,7 @@ import { zeroAddress } from 'viem';
 import CoinGeckoAttribution from '@/components/CoinGeckoAttribution';
 import TooltipPopover from '@/components/Tooltip';
 import { Text } from '@/components/ui/text';
+import { hasCoinGeckoPrice } from '@/lib/priceAttribution';
 import { TokenBalance, TokenType } from '@/lib/types';
 
 import { DESKTOP_COLUMNS } from './columns';
@@ -73,7 +74,7 @@ const TokenListDesktop = ({ tokens }: TokenListProps) => {
         showsVerticalScrollIndicator={false}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
-        ListFooterComponent={tokens.length > 0 ? CoinGeckoAttribution : null}
+        ListFooterComponent={hasCoinGeckoPrice(tokens) ? CoinGeckoAttribution : null}
       />
     </View>
   );
