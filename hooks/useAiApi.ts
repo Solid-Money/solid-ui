@@ -8,6 +8,7 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import useUser from '@/hooks/useUser';
 import { Safe_ABI } from '@/lib/abis/Safe';
 import { SolidUsageBillingModule_ABI } from '@/lib/abis/SolidUsageBillingModule';
+import { campaignForAiKey } from '@/lib/aiApiAttribution';
 import { track } from '@/lib/analytics';
 import {
   confirmAiApiBilling,
@@ -20,7 +21,7 @@ import {
 } from '@/lib/api/ai-api';
 import { showErrorToast } from '@/lib/errors';
 import { executeTransactions, USER_CANCELLED_TRANSACTION } from '@/lib/execute';
-import { pushApiKeyCreated } from '@/lib/gtm';
+import { pushApiKeyCreated, pushApiKeyFirstRequest } from '@/lib/gtm';
 import { withRefreshToken } from '@/lib/utils';
 import { publicClient } from '@/lib/wagmi';
 import { useUserStore } from '@/store/useUserStore';
@@ -81,7 +82,16 @@ export const useAiApiOverview = ({
   const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
   return useQuery<AiApiOverview>({
     queryKey: aiApiQueryKey(userId),
-    queryFn: () => withRefreshToken(() => fetchAiApiOverview()),
+    queryFn: async () => {
+      const overview = await withRefreshToken(asSelectedAccount(() => fetchAiApiOverview()));
+      if (userId && userId === selectedUserId()) {
+        // The owner may have closed the key dialog before using the API.
+        for (const key of overview.keys) {
+          if (key.firstUsedAt) pushApiKeyFirstRequest(key.id);
+        }
+      }
+      return overview;
+    },
     enabled: enabled && !!userId,
     staleTime: 30 * 1000,
     refetchInterval: query =>
@@ -104,8 +114,10 @@ export const useAiApiFirstRequest = (keyId: string | null, owner: string | null)
     queryFn: async () => {
       if (!keyId || owner !== selectedUserId()) throw new Error('Your account changed.');
       const result = await withRefreshToken(asSelectedAccount(() => fetchAiApiFirstRequest(keyId)));
-      if (result.firstRequest)
+      if (result.firstRequest && owner === selectedUserId()) {
+        pushApiKeyFirstRequest(keyId);
         void queryClient.invalidateQueries({ queryKey: aiApiQueryKey(userId) });
+      }
       return result;
     },
     refetchInterval: query =>
@@ -285,7 +297,8 @@ export const useCreateAiApiKey = () => {
       name: string;
       monthlyLimitUsd: number;
     }): Promise<CreateAiApiKeyResponse | null> => {
-      const create = asSelectedAccount(() => createAiApiKey(input));
+      const source = campaignForAiKey(selectedUserId());
+      const create = asSelectedAccount(() => createAiApiKey({ ...input, ...source }));
 
       try {
         return await withRefreshToken(create);

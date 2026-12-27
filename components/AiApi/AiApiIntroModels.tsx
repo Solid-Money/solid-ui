@@ -498,8 +498,7 @@ function NetworkModels({
   const results = filterAiApiModels(searched, filters);
   const paid = results.filter(m => !aiApiModelIsFree(m)),
     free = results.filter(aiApiModelIsFree);
-  // One list: free models first, then the paid ones.
-  const list = [...free, ...paid];
+  const list = [...paid, ...free];
   const rate = cashbackRate;
   const shown = all ? list : list.slice(0, 9);
   return (
@@ -537,7 +536,7 @@ function NetworkModels({
               (rate ? ' after cashback' : '') +
               ' with OpenRouter, Venice or fal. Video prices use the lowest seller quote.'
             : 'No charge for input or output.') +
-            (free.length && freeRequestsPerDay
+            (!paid.length && free.length && freeRequestsPerDay
               ? ' Free models allow up to ' + freeRequestsPerDay + ' requests per account each day.'
               : '')}
         </Text>

@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import AiApiDesktop from '@/components/AiApi/AiApiDesktop';
 import AiApiHeader from '@/components/AiApi/AiApiHeader';
 import AiApiIntro, { AiApiIntroFooter } from '@/components/AiApi/AiApiIntro';
+import { AI_API_HEADLINE } from '@/components/AiApi/aiApiPage';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
@@ -70,7 +71,7 @@ export default function AiPage() {
   return (
     <SafeAreaView className="flex-1 bg-background">
       <Head>
-        <title>Solid AI API | One key for Claude, GPT and Gemini</title>
+        <title>{`Solid AI API | ${AI_API_HEADLINE}`}</title>
       </Head>
       {liveHandoff ? (
         <Text className="bg-card px-3 py-2 text-center text-[12px] text-white/80">

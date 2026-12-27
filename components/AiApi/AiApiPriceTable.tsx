@@ -108,8 +108,8 @@ function SavingsHelp({ text }: { text: string }) {
 }
 
 /**
- * One list: free models first, then the paid models that save against their
- * reference, in popularity order. Prices are what the Wallet is charged;
+ * Show paid models with savings in popularity order, then the free models.
+ * Prices are what the Wallet is charged;
  * cashback is not applied here.
  */
 export default function AiApiPriceTable({
@@ -128,7 +128,7 @@ export default function AiApiPriceTable({
   const { paid, free } = catalogForPage(filterAiApiModels(searched, filters));
   const [all, setAll] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const list = [...free, ...paid];
+  const list = [...paid, ...free];
   const videosOnly = paid.length > 0 && paid.every(model => model.serviceKind === 'video');
   const rows = all ? list : list.slice(0, PREVIEW_ROWS);
   const comparison =
@@ -144,14 +144,11 @@ export default function AiApiPriceTable({
           Compare model prices
         </Text>
         <Text className="text-[16px] leading-[23px] text-white/60">
-          {(videosOnly
-            ? 'Savings compare your price with fal’s list price. Video prices use the lowest seller quote.'
-            : 'Prices per 1M tokens. Savings compare input prices with OpenRouter, Venice or fal.') +
-            (free.length
-              ? freeRequestsPerDay
-                ? ` Free models are at the top, with ${freeRequestsPerDay} free requests per account each day.`
-                : ' Free models are at the top.'
-              : '')}
+          {!paid.length && free.length && freeRequestsPerDay
+            ? `Up to ${freeRequestsPerDay} free requests per account each day.`
+            : videosOnly
+              ? 'Savings compare your price with fal’s list price. Video prices use the lowest seller quote.'
+              : 'Prices per 1M tokens. Savings compare input prices with OpenRouter, Venice or fal.'}
         </Text>
       </View>
       <AiApiModelSearch

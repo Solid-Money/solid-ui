@@ -36,7 +36,7 @@ export const billingAsset = (tokens: readonly string[]) =>
   (tokens.length ? tokens.join(' or ') : 'eligible stablecoins') + ' on Base';
 
 export const minimumNotice = (minimum: number, tokens: readonly string[]) =>
-  `Keep at least ${formatAiApiAmount(minimum)} in ${billingAsset(tokens)}, even for free models.`;
+  `Keep at least ${formatAiApiAmount(minimum)} in ${billingAsset(tokens)}.`;
 
 /**
  * The usage limits in a sentence or two, from the backend's settings: null
@@ -314,6 +314,8 @@ export function capLine(rate: number, tiers: AiApiCashbackTier[]) {
   return `${rate === 0.5 ? 'Half price' : formatAiApiRate(rate) + ' back'} on your first ${limits.join(', ')} each month.`;
 }
 
+export const AI_API_HEADLINE = 'Up to 70% off paid AI models';
+
 /** The landing hero. Cashback is still earned, but the page sells the price, not the cashback. */
 export function heroCopy({ models }: Pick<AiApiOffer, 'models'>) {
   const brands = ['Claude', 'GPT', 'Gemini'].every(name =>
@@ -325,11 +327,11 @@ export function heroCopy({ models }: Pick<AiApiOffer, 'models'>) {
       (models.length > 3 ? ' and ' + (models.length - 3) + ' more models' : '')
     : models.length + ' AI models';
   return {
-    headline: 'Top AI agents at 70% off',
+    headline: AI_API_HEADLINE,
     description:
-      'Stop paying full price for AI. One key runs ' +
+      'Compare live prices on select models. One API key runs ' +
       names +
-      (network ? ', each from the lowest-priced reliable seller.' : '. No subscription.'),
+      (network ? ', each from the lowest-priced reliable seller.' : '.'),
     cap: 'No subscription. Pay only for what you use.',
   };
 }

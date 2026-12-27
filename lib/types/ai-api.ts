@@ -28,6 +28,8 @@ export interface AiApiKey {
   tokensThisMonth?: AiApiTokenSplit;
   status: AiApiKeyStatus;
   lastUsedAt: string | null;
+  /** First successful generation. A failed attempt can also update lastUsedAt. */
+  firstUsedAt?: string | null;
   createdAt: string;
 }
 

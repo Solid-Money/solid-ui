@@ -244,6 +244,7 @@ const pushConversion = (data: { event: string } & Record<string, unknown>) => {
   try {
     window.dataLayer = window.dataLayer || [];
     window.dataLayer.push(data);
+    return true;
   } catch (error) {
     console.error('Error pushing to GTM dataLayer:', error);
   }
@@ -254,12 +255,58 @@ const pushConversion = (data: { event: string } & Record<string, unknown>) => {
  * Google Ads de-duplicates on `key_id`, and GTM hashes `user_email` before it
  * sends it for enhanced conversions.
  */
-export const pushApiKeyCreated = (keyId: string, userEmail?: string) =>
-  pushConversion({
-    event: 'api_key_created',
-    key_id: keyId,
-    ...(userEmail ? { user_email: userEmail } : {}),
-  });
+export const pushApiKeyCreated = (keyId: string, userEmail?: string) => {
+  if (
+    pushConversion({
+      event: 'api_key_created',
+      key_id: keyId,
+      ...(userEmail ? { user_email: userEmail } : {}),
+    })
+  ) {
+    const pending = pendingKeys();
+    pending.set(keyId, Date.now());
+    savePending(pending);
+  }
+};
+
+// Only keys created in this production browser are eligible for the follow-up.
+// Keep non-secret database IDs, never the API credentials. Google also dedupes
+// by this ID if two tabs notice the same success.
+const PENDING = 'solid.ai.pendingFirstUse';
+let fallback = new Map<string, number>();
+function pendingKeys() {
+  let pending = fallback;
+  try {
+    pending = new Map<string, number>(JSON.parse(window.localStorage.getItem(PENDING) || '[]'));
+  } catch {
+    // Storage unavailable or invalid. Still handle the open tab.
+  }
+  const now = Date.now();
+  for (const [key, at] of pending) {
+    if (!Number.isFinite(at) || at > now || now - at >= 90 * 86400000) pending.delete(key);
+  }
+  return pending;
+}
+
+function savePending(pending: Map<string, number>) {
+  fallback = pending;
+  try {
+    if (pending.size) window.localStorage.setItem(PENDING, JSON.stringify([...pending]));
+    else window.localStorage.removeItem(PENDING);
+  } catch {
+    // Keep the in-memory copy.
+  }
+}
+
+export function pushApiKeyFirstRequest(keyId: string) {
+  if (Platform.OS !== 'web' || !isProduction || typeof window === 'undefined') return;
+  const pending = pendingKeys();
+  if (!pending.has(keyId)) return;
+  if (pushConversion({ event: 'api_key_first_request', key_id: keyId })) {
+    pending.delete(keyId);
+    savePending(pending);
+  }
+}
 
 /** A new Solid account exists. */
 export const pushSignUp = () => pushConversion({ event: 'sign_up' });
