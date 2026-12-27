@@ -140,9 +140,7 @@ export default function AiApiModelSearch({
                   onPress={() =>
                     onFiltersChange({
                       ...filters,
-                      capabilities: selected
-                        ? filters.capabilities.filter(capability => capability !== key)
-                        : [...filters.capabilities, key],
+                      capabilities: selected ? [] : [key],
                     })
                   }
                 />
