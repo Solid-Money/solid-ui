@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, router } from 'expo-router';
@@ -58,7 +59,7 @@ export default function AiPage() {
       : router.push(path.AI_API_SETUP);
   const tier =
     data?.cashbackTiers.find(t => t.tier.toLowerCase() === 'core') ?? data?.cashbackTiers[0];
-  if (hydrated && signedIn) return <Redirect href={path.AI_API} />;
+
   const offer =
     data?.available && tier && data.models.length
       ? {
@@ -68,6 +69,15 @@ export default function AiPage() {
           cashbackMonthlyCapUsd: tier.monthlyCapUsd,
         }
       : null;
+  // The price table mounts after the browser has tried to follow the sitelink.
+  const showPrices = hydrated && !signedIn && !isLoading && !!offer;
+  useEffect(() => {
+    if (!showPrices || typeof document === 'undefined') return;
+    if (['#ai-models', '#pricing'].includes(window.location.hash)) {
+      document.getElementById('ai-models')?.scrollIntoView({ block: 'start' });
+    }
+  }, [showPrices]);
+  if (hydrated && signedIn) return <Redirect href={path.AI_API} />;
   return (
     <SafeAreaView className="flex-1 bg-background">
       <Head>
