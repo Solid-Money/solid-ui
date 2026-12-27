@@ -32,6 +32,7 @@ export function aiApiAdSource(url: string | null): AiApiAdSource | undefined {
 
 type Visit = { source: AiApiAdSource; at: number; owner?: string };
 let memory: Visit | undefined;
+let unsaved = false;
 
 // An anonymous arrival survives signup. Bind it to the first selected account,
 // and never attach that ad to a second account on a shared device.
@@ -41,10 +42,13 @@ export function campaignForAiKey(
 ): AiApiAdSource | undefined {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return;
   let visit = memory;
-  try {
-    visit = JSON.parse(window.localStorage.getItem(SOURCE) || 'null');
-  } catch {
-    // Private browsing can block storage. Keep the current page flow working.
+  // A failed write can leave an older, anonymous visit readable on disk.
+  if (!unsaved) {
+    try {
+      visit = JSON.parse(window.localStorage.getItem(SOURCE) || 'null');
+    } catch {
+      // Private browsing can block storage. Keep the current page flow working.
+    }
   }
   if (arrival) visit = { source: arrival, at: Date.now(), owner };
   if (!visit) return;
@@ -62,8 +66,9 @@ export function campaignForAiKey(
   try {
     if (visit) window.localStorage.setItem(SOURCE, JSON.stringify(visit));
     else window.localStorage.removeItem(SOURCE);
+    unsaved = false;
   } catch {
-    // Attribution is optional.
+    unsaved = true;
   }
   if (!owner || !visit) return;
   return {

@@ -52,6 +52,15 @@ it('binds an anonymous click at signup, survives retries, and clears on account 
   expect(campaignForAiKey('alice')).toBeUndefined();
 });
 
+it('keeps an anonymous visit bound to one account if storage is read-only', () => {
+  campaignForAiKey(undefined, source);
+  win.window!.localStorage.setItem = () => {
+    throw new Error('Quota exceeded');
+  };
+  expect(campaignForAiKey('alice')).toEqual(source);
+  expect(campaignForAiKey('bob')).toBeUndefined();
+});
+
 it('uses the latest ad, stops on logout, and expires after 90 days', () => {
   const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
   campaignForAiKey('a', source);

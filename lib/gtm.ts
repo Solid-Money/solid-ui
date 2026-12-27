@@ -263,48 +263,49 @@ export const pushApiKeyCreated = (keyId: string, userEmail?: string) => {
       ...(userEmail ? { user_email: userEmail } : {}),
     })
   ) {
-    const pending = pendingKeys();
-    pending.set(keyId, Date.now());
-    savePending(pending);
+    savePending(keyId, Date.now());
   }
 };
 
 // Only keys created in this production browser are eligible for the follow-up.
 // Keep non-secret database IDs, never the API credentials. Google also dedupes
 // by this ID if two tabs notice the same success.
-const PENDING = 'solid.ai.pendingFirstUse';
-let fallback = new Map<string, number>();
-function pendingKeys() {
-  let pending = fallback;
+// Independent entries prevent one tab from overwriting another key's marker.
+const PENDING = 'solid.ai.pendingFirstUse.';
+const unsaved = new Map<string, number | null>();
+
+function savePending(keyId: string, at: number | null) {
   try {
-    pending = new Map<string, number>(JSON.parse(window.localStorage.getItem(PENDING) || '[]'));
+    if (at === null) window.localStorage.removeItem(PENDING + keyId);
+    else window.localStorage.setItem(PENDING + keyId, String(at));
+    unsaved.delete(keyId);
   } catch {
-    // Storage unavailable or invalid. Still handle the open tab.
+    // Keep failed removals as well as writes authoritative in this tab.
+    unsaved.set(keyId, at);
   }
-  const now = Date.now();
-  for (const [key, at] of pending) {
-    if (!Number.isFinite(at) || at > now || now - at >= 90 * 86400000) pending.delete(key);
-  }
-  return pending;
 }
 
-function savePending(pending: Map<string, number>) {
-  fallback = pending;
+function pendingSince(keyId: string) {
+  if (unsaved.has(keyId)) return unsaved.get(keyId);
   try {
-    if (pending.size) window.localStorage.setItem(PENDING, JSON.stringify([...pending]));
-    else window.localStorage.removeItem(PENDING);
+    const stored = window.localStorage.getItem(PENDING + keyId);
+    return stored === null ? null : Number(stored);
   } catch {
-    // Keep the in-memory copy.
+    return null;
   }
 }
 
 export function pushApiKeyFirstRequest(keyId: string) {
   if (Platform.OS !== 'web' || !isProduction || typeof window === 'undefined') return;
-  const pending = pendingKeys();
-  if (!pending.has(keyId)) return;
+  const at = pendingSince(keyId);
+  if (at == null) return;
+  const age = Date.now() - at;
+  if (!(age >= 0 && age < 90 * 86400000)) {
+    savePending(keyId, null);
+    return;
+  }
   if (pushConversion({ event: 'api_key_first_request', key_id: keyId })) {
-    pending.delete(keyId);
-    savePending(pending);
+    savePending(keyId, null);
   }
 }
 

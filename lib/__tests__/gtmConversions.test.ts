@@ -76,6 +76,27 @@ it('recovers pending conversions after a reload without storing the email or key
   expect(values.size).toBe(0);
 });
 
+it('keeps first-use events once per key when storage rejects writes and removals', () => {
+  const values = new Map<string, string>();
+  const fail = () => {
+    throw new Error('Read only');
+  };
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: fail,
+  };
+  Object.assign(win.window!, { localStorage: storage });
+  pushApiKeyCreated('saved');
+  storage.setItem = fail;
+  pushApiKeyCreated('unsaved');
+  for (const id of ['saved', 'unsaved', 'saved', 'unsaved']) pushApiKeyFirstRequest(id);
+  expect(win.window!.dataLayer?.slice(2)).toEqual([
+    { event: 'api_key_first_request', key_id: 'saved' },
+    { event: 'api_key_first_request', key_id: 'unsaved' },
+  ]);
+});
+
 it('pushes sign_up with nothing else', () => {
   win.window!.dataLayer = [{ event: 'gtm.js' }];
 
