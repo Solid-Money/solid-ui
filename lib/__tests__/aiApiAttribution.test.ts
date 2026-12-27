@@ -61,6 +61,20 @@ it('keeps an anonymous visit bound to one account if storage is read-only', () =
   expect(campaignForAiKey('bob')).toBeUndefined();
 });
 
+it('retries clearing a logged-out visit as soon as storage becomes writable', () => {
+  const storage = win.window!.localStorage;
+  const remove = storage.removeItem;
+  campaignForAiKey('alice', source);
+  storage.removeItem = () => {
+    throw new Error('Read only');
+  };
+  campaignForAiKey();
+  storage.removeItem = remove;
+  expect(campaignForAiKey('bob')).toBeUndefined();
+  expect(storage.getItem!('solid.ai.googleAds')).toBeNull();
+  expect(campaignForAiKey('alice')).toBeUndefined();
+});
+
 it('uses the latest ad, stops on logout, and expires after 90 days', () => {
   const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
   campaignForAiKey('a', source);

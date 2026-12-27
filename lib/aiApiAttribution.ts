@@ -51,16 +51,18 @@ export function campaignForAiKey(
     }
   }
   if (arrival) visit = { source: arrival, at: Date.now(), owner };
-  if (!visit) return;
-  const age = Date.now() - visit.at;
-  if (
-    !(age >= 0 && age < WINDOW_MS) ||
-    (visit.owner && visit.owner !== owner) ||
-    !id(visit.source?.googleAdsCampaignId)
-  ) {
-    visit = undefined;
-  } else if (owner && !visit.owner) {
-    visit = { ...visit, owner };
+  if (!visit && !unsaved) return;
+  if (visit) {
+    const age = Date.now() - visit.at;
+    if (
+      !(age >= 0 && age < WINDOW_MS) ||
+      (visit.owner && visit.owner !== owner) ||
+      !id(visit.source?.googleAdsCampaignId)
+    ) {
+      visit = undefined;
+    } else if (owner && !visit.owner) {
+      visit = { ...visit, owner };
+    }
   }
   memory = visit;
   try {
