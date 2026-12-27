@@ -2,8 +2,8 @@ import { useTokenPriceUsd } from '@/hooks/useToken';
 import { resolveCashbackBands, summarizeCashbackBands } from '@/lib/cashbackBands';
 import {
   monthlyCashbackCap,
-  resolveAllTimeCashback,
   resolveCashbackMonth,
+  resolveLifetimeCashback,
   resolveMonthlyCashback,
   sumCashbackInCurrency,
 } from '@/lib/cashbackProgress';
@@ -12,11 +12,26 @@ import { formatBalance } from '@/lib/utils';
 import { formatCardCurrency } from '@/lib/utils/cardCurrency';
 import { CURRENCY_SYMBOLS } from '@/lib/utils/cardHelpers';
 
-import type { CardDetailsResponseDto, RewardsUserData } from '@/lib/types';
+import type { CardDetailsResponseDto, CashbackCurrency, RewardsUserData } from '@/lib/types';
 
+/**
+ * Cashback in cents: "$0.50", where `formatBalance` alone would print "$0.5".
+ * Its "<$0.01" for a sub-cent amount and its whole figures stay as they are.
+ */
+const formatCashback = (value: number, currency: CashbackCurrency): string =>
+  value >= 0.01 && value < 1
+    ? formatCardCurrency(value, currency)
+    : formatBalance(value, CURRENCY_SYMBOLS[currency]);
+
+/**
+ * `rewardsFailed`: the rewards request has failed, so `rewards` is missing for
+ * good rather than still loading — the lifetime figure is then the app's own
+ * fallback and is flagged as such (see `resolveLifetimeCashback`).
+ */
 export const useCashbackDetails = (
   rewards: RewardsUserData | undefined,
   cardDetails: Pick<CardDetailsResponseDto, 'main_currency' | 'balances' | 'cashback'> | undefined,
+  { rewardsFailed = false }: { rewardsFailed?: boolean } = {},
 ) => {
   const currency =
     cardDetails?.main_currency ??
@@ -25,7 +40,11 @@ export const useCashbackDetails = (
     'USD';
   const month = resolveCashbackMonth(rewards, currency);
   const monthly = resolveMonthlyCashback(rewards);
-  const lifetime = resolveAllTimeCashback(rewards, cardDetails?.cashback);
+  const { lifetimeCashback: lifetime, lifetimeCashbackIsPartial } = resolveLifetimeCashback(
+    rewards,
+    cardDetails?.cashback,
+    rewardsFailed,
+  );
   // On bands there is no cap to show, so none is converted for one either.
   const bands = summarizeCashbackBands(resolveCashbackBands(rewards));
   const cap = bands ? 0 : monthlyCashbackCap(month);
@@ -42,7 +61,6 @@ export const useCashbackDetails = (
 
   const monthlyTotal = sumCashbackInCurrency(monthly, currency, usdPerEur);
   const lifetimeTotal = sumCashbackInCurrency(lifetime, currency, usdPerEur);
-  const symbol = CURRENCY_SYMBOLS[currency];
   const formatCap = (value: number) => {
     const total = sumCashbackInCurrency([{ value, currency: capCurrency }], currency, usdPerEur);
     return total === undefined
@@ -53,11 +71,14 @@ export const useCashbackDetails = (
   return {
     currency,
     monthlyCashbackLabel:
-      monthlyTotal === undefined ? undefined : formatBalance(monthlyTotal, symbol),
+      monthlyTotal === undefined ? undefined : formatCashback(monthlyTotal, currency),
     monthlyCapLabel: formatCap(cap) ?? '—',
     tierMonthlyCapLabel:
       !bands && tierCap !== undefined && cap > tierCap ? formatCap(tierCap) : undefined,
-    allTimeCashbackLabel: lifetimeTotal === undefined ? '—' : formatBalance(lifetimeTotal, symbol),
+    allTimeCashbackLabel:
+      lifetimeTotal === undefined ? '—' : formatCashback(lifetimeTotal, currency),
+    // Nothing to qualify while the figure itself can't be shown.
+    ...(lifetimeTotal !== undefined && lifetimeCashbackIsPartial && { lifetimeCashbackIsPartial }),
     bands,
     purchaseLimit: resolvePurchaseLimit(rewards?.cashbackPurchaseLimit),
   };

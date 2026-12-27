@@ -68,3 +68,31 @@ describe('CashbackDetailsContent and the per-purchase limit', () => {
     expect(text).not.toContain('of each purchase');
   });
 });
+
+describe('CashbackDetailsContent and the lifetime row', () => {
+  it('shows lifetime cashback without a note when the figure is complete', () => {
+    const text = textOf(<CashbackDetailsContent {...base} />);
+    expect(text).toContain('"Lifetime cashback"');
+    expect(text).toContain('"$40.00"');
+    expect(text).not.toContain('may not show here yet');
+  });
+
+  it('shows it on the bands view too, with the same note', () => {
+    const bands = { limitLabel: '$1,000' } as never;
+    const complete = textOf(<CashbackDetailsContent {...base} bands={bands} />);
+    expect(complete).toContain('"Lifetime cashback"');
+    expect(complete).toContain('"$40.00"');
+    expect(complete).not.toContain('may not show here yet');
+
+    const partial = textOf(
+      <CashbackDetailsContent {...base} bands={bands} lifetimeCashbackIsPartial />,
+    );
+    expect(partial).toContain('Some recent cashback may not show here yet.');
+  });
+
+  it("notes that recent cashback may be missing from the app's own fallback", () => {
+    const text = textOf(<CashbackDetailsContent {...base} lifetimeCashbackIsPartial />);
+    expect(text).toContain('"Lifetime cashback"');
+    expect(text).toContain('Some recent cashback may not show here yet.');
+  });
+});
