@@ -67,7 +67,7 @@ describe('applyInvitePreview', () => {
 
 it('uses the AI page title, description and canonical URL on the exported HTML', () => {
   const result = applyAiPreview(EXPORTED_HEAD);
-  expect(result).toContain('<title>Solid AI API | One key for Claude, GPT and Gemini</title>');
+  expect(result).toContain('<title>Solid AI API | Up to 70% off paid AI models</title>');
   expect(result).toContain('rel="canonical" href="https://app.solid.xyz/ai"');
   expect(result).toContain('property="og:url" content="https://app.solid.xyz/ai"');
   expect(result).toContain('name="twitter:description" content="Compare AI model prices');
