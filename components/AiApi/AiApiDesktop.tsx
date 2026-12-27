@@ -146,7 +146,7 @@ export default function AiApiDesktop({
   const models = useAntseedPopularModels(offer.models);
   // Cashback is still earned, but this page shows the price the Wallet is
   // charged: every price and saving here is before cashback.
-  const { example, free } = catalogForPage(models);
+  const { example } = catalogForPage(models);
   // The comparison cards only show models that save against their reference.
   const { popular } = catalogForPage(models.filter(model => modelHasSaving(model, 0)));
   const copy = heroCopy(offer);
@@ -291,7 +291,7 @@ export default function AiApiDesktop({
               <View className="gap-8 pb-[120px]">
                 <View className="gap-2.5">
                   <Text accessibilityRole="header" className={title}>
-                    Get solid discounts on top models
+                    Compare savings on paid models
                   </Text>
                   <View className="flex-row flex-wrap items-center justify-between gap-3">
                     <Text className={description}>Savings compare input prices per 1M tokens.</Text>
@@ -395,7 +395,6 @@ export default function AiApiDesktop({
                     network
                       ? 'Each model comes from the lowest-priced reliable seller. No markup.'
                       : null,
-                    free.length ? 'Free models are included, with a daily limit.' : null,
                     'No subscription. Set a monthly limit on each key.',
                   ].map(line =>
                     line ? (
@@ -453,9 +452,7 @@ export default function AiApiDesktop({
               <Text className="text-center text-[52px] font-semibold tracking-[-1.2px] text-[#faf6f0]">
                 Spend less on AI with Solid.
               </Text>
-              <Text className={description}>
-                {free.length ? 'Free models included. ' : ''}No subscription.
-              </Text>
+              <Text className={description}>Pay for what you use. No subscription.</Text>
               {cta}
             </View>
           </>

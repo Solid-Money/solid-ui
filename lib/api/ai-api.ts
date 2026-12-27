@@ -4,6 +4,7 @@ import { getJWTToken, getPlatformHeaders } from '@/lib/api';
 import { EXPO_PUBLIC_FLASH_API_BASE_URL } from '@/lib/config';
 import { AI_API_MODEL_CAPABILITIES } from '@/lib/types/ai-api';
 
+import type { AiApiAdSource } from '@/lib/aiApiAttribution';
 import type {
   AiApiBilling,
   AiApiFirstRequest,
@@ -106,10 +107,12 @@ export const fetchAiApiFirstRequest = (id: string) =>
 
 export const fetchAiApiOverview = (): Promise<AiApiOverview> => request('GET', '?video=1&media=1');
 
-export const createAiApiKey = (input: {
-  name: string;
-  monthlyLimitUsd: number;
-}): Promise<CreateAiApiKeyResponse> => request('POST', '/keys', input);
+export const createAiApiKey = (
+  input: Partial<AiApiAdSource> & {
+    name: string;
+    monthlyLimitUsd: number;
+  },
+): Promise<CreateAiApiKeyResponse> => request('POST', '/keys', input);
 
 export const updateAiApiKey = (
   id: string,

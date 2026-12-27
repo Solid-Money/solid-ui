@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, router } from 'expo-router';
@@ -7,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import AiApiDesktop from '@/components/AiApi/AiApiDesktop';
 import AiApiHeader from '@/components/AiApi/AiApiHeader';
 import AiApiIntro, { AiApiIntroFooter } from '@/components/AiApi/AiApiIntro';
+import { AI_API_HEADLINE } from '@/components/AiApi/aiApiPage';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
@@ -57,7 +59,7 @@ export default function AiPage() {
       : router.push(path.AI_API_SETUP);
   const tier =
     data?.cashbackTiers.find(t => t.tier.toLowerCase() === 'core') ?? data?.cashbackTiers[0];
-  if (hydrated && signedIn) return <Redirect href={path.AI_API} />;
+
   const offer =
     data?.available && tier && data.models.length
       ? {
@@ -67,10 +69,19 @@ export default function AiPage() {
           cashbackMonthlyCapUsd: tier.monthlyCapUsd,
         }
       : null;
+  // The price table mounts after the browser has tried to follow the sitelink.
+  const showPrices = hydrated && !signedIn && !isLoading && !!offer;
+  useEffect(() => {
+    if (!showPrices || typeof document === 'undefined') return;
+    if (['#ai-models', '#pricing'].includes(window.location.hash)) {
+      document.getElementById('ai-models')?.scrollIntoView({ block: 'start' });
+    }
+  }, [showPrices]);
+  if (hydrated && signedIn) return <Redirect href={path.AI_API} />;
   return (
     <SafeAreaView className="flex-1 bg-background">
       <Head>
-        <title>Solid AI API | One key for Claude, GPT and Gemini</title>
+        <title>{`Solid AI API | ${AI_API_HEADLINE}`}</title>
       </Head>
       {liveHandoff ? (
         <Text className="bg-card px-3 py-2 text-center text-[12px] text-white/80">

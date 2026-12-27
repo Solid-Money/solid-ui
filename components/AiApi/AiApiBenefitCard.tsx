@@ -15,6 +15,7 @@ import Svg, { Defs, Ellipse, RadialGradient, Rect, Stop } from 'react-native-svg
 import { Text } from '@/components/ui/text';
 
 import AiApiAgentLogo, { AI_API_AGENT_LOGOS, type AiApiAgentLogoId } from './AiApiAgentLogo';
+import { AI_API_HEADLINE } from './aiApiPage';
 import { AI_API_BRAND } from './AiApiPrimitives';
 
 // Figma node 28710:6927, "Benefit — AI agents (NEW)": a 387 × 88 card with
@@ -235,7 +236,7 @@ const AiApiBenefitCard = ({ onPress }: { onPress: () => void }) => {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Top AI agents at 70% off. Claude, GPT, Gemini and more."
+      accessibilityLabel={`${AI_API_HEADLINE}. Claude, GPT, Gemini and more.`}
       onPress={onPress}
       onLayout={event => setWidth(event.nativeEvent.layout.width)}
       className="min-h-[88px] justify-center overflow-hidden rounded-twice border border-white/5 bg-card px-[18px] py-5 transition-all active:scale-95 active:opacity-80"
@@ -251,7 +252,7 @@ const AiApiBenefitCard = ({ onPress }: { onPress: () => void }) => {
         <FloatingLogos id={id} scale={logosScale(width)} />
       </View>
       <View className="max-w-[205px] gap-0.5">
-        <Text className="text-[16px] font-medium text-white">Top AI agents at 70% off</Text>
+        <Text className="text-[16px] font-medium text-white">{AI_API_HEADLINE}</Text>
         <Text className="text-[14px] text-white/70">Claude, GPT, Gemini and more</Text>
       </View>
     </Pressable>

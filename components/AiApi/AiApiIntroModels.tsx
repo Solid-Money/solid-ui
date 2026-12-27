@@ -430,7 +430,7 @@ const CompanyModels = ({
   };
 
   return (
-    <View className="gap-1 rounded-twice bg-card px-4 pb-4 pt-[18px]">
+    <View nativeID="ai-models" className="gap-1 rounded-twice bg-card px-4 pb-4 pt-[18px]">
       <View className="gap-0.5 pb-2.5">
         <Text className="text-[16px] font-semibold leading-[22px] text-white">Models</Text>
         <Text className="text-[13px] leading-[18px] text-white/50">
@@ -498,12 +498,11 @@ function NetworkModels({
   const results = filterAiApiModels(searched, filters);
   const paid = results.filter(m => !aiApiModelIsFree(m)),
     free = results.filter(aiApiModelIsFree);
-  // One list: free models first, then the paid ones.
-  const list = [...free, ...paid];
+  const list = [...paid, ...free];
   const rate = cashbackRate;
   const shown = all ? list : list.slice(0, 9);
   return (
-    <View className="gap-3">
+    <View nativeID="ai-models" className="gap-3">
       <View>
         <Text className="text-[26px] font-semibold text-white">Compare model prices</Text>
         <Text className="text-[13px] text-white/60">
@@ -537,7 +536,7 @@ function NetworkModels({
               (rate ? ' after cashback' : '') +
               ' with OpenRouter, Venice or fal. Video prices use the lowest seller quote.'
             : 'No charge for input or output.') +
-            (free.length && freeRequestsPerDay
+            (!paid.length && free.length && freeRequestsPerDay
               ? ' Free models allow up to ' + freeRequestsPerDay + ' requests per account each day.'
               : '')}
         </Text>

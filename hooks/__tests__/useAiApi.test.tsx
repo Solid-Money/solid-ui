@@ -1,10 +1,21 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { useAllowAiApiCharges, useCreateAiApiKey } from '@/hooks/useAiApi';
-import { confirmAiApiBilling, createAiApiKey } from '@/lib/api/ai-api';
+import {
+  useAiApiFirstRequest,
+  useAiApiOverview,
+  useAllowAiApiCharges,
+  useCreateAiApiKey,
+} from '@/hooks/useAiApi';
+import { campaignForAiKey } from '@/lib/aiApiAttribution';
+import {
+  confirmAiApiBilling,
+  createAiApiKey,
+  fetchAiApiFirstRequest,
+  fetchAiApiOverview,
+} from '@/lib/api/ai-api';
 import { executeTransactions } from '@/lib/execute';
-import { pushApiKeyCreated } from '@/lib/gtm';
+import { pushApiKeyCreated, pushApiKeyFirstRequest } from '@/lib/gtm';
 import { publicClient } from '@/lib/wagmi';
 import { useUserStore } from '@/store/useUserStore';
 
@@ -22,8 +33,11 @@ jest.mock('@/lib/utils', () => ({ withRefreshToken: (fn: () => unknown) => fn() 
 jest.mock('@/lib/api/ai-api', () => ({
   confirmAiApiBilling: jest.fn(),
   createAiApiKey: jest.fn(),
+  fetchAiApiFirstRequest: jest.fn(),
+  fetchAiApiOverview: jest.fn(),
 }));
-jest.mock('@/lib/gtm', () => ({ pushApiKeyCreated: jest.fn() }));
+jest.mock('@/lib/aiApiAttribution', () => ({ campaignForAiKey: jest.fn() }));
+jest.mock('@/lib/gtm', () => ({ pushApiKeyCreated: jest.fn(), pushApiKeyFirstRequest: jest.fn() }));
 jest.mock('@/lib/execute', () => ({
   executeTransactions: jest.fn(),
   USER_CANCELLED_TRANSACTION: Symbol('cancel'),
@@ -75,7 +89,12 @@ beforeEach(async () => {
   jest.mocked(publicClient).mockReturnValue({ getCode, readContract } as any);
   execute.mockResolvedValue({ transactionHash: '0xhash' } as any);
   jest.mocked(confirmAiApiBilling).mockResolvedValue({} as any);
-  client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  client = new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Infinity },
+      mutations: { retry: false, gcTime: Infinity },
+    },
+  });
   await act(async () => {
     root = create(
       <QueryClientProvider client={client}>
@@ -138,6 +157,53 @@ it('pushes the Google Ads conversion once the backend returns the new key', asyn
 
   expect(pushApiKeyCreated).toHaveBeenCalledTimes(1);
   expect(pushApiKeyCreated).toHaveBeenCalledWith('key-1', 'ada@example.com');
+});
+
+it('sends the selected owner’s campaign with key creation', async () => {
+  jest.mocked(campaignForAiKey).mockReturnValueOnce({ googleAdsCampaignId: '24672400208' });
+  jest.mocked(createAiApiKey).mockResolvedValue({ key: { id: 'abc' }, secret: 'sk' } as any);
+  await act(async () => {
+    await creator.createKey({ name: 'Agent', monthlyLimitUsd: 20 });
+  });
+  expect(campaignForAiKey).toHaveBeenCalledWith('user-1');
+  expect(createAiApiKey).toHaveBeenCalledWith({
+    name: 'Agent',
+    monthlyLimitUsd: 20,
+    googleAdsCampaignId: '24672400208',
+  });
+});
+
+it('only reports server-confirmed first successes from polling or a later dashboard visit', async () => {
+  jest.mocked(fetchAiApiFirstRequest).mockResolvedValue({ firstRequest: null });
+  jest.mocked(fetchAiApiOverview).mockResolvedValue({
+    keys: [
+      { id: 'failed', lastUsedAt: 'today' },
+      { id: 'used', firstUsedAt: 'today' },
+    ],
+    billing: {},
+  } as any);
+  function Usage() {
+    useAiApiFirstRequest('polled', 'user-1');
+    useAiApiOverview();
+    return null;
+  }
+  await act(async () => {
+    root.update(
+      <QueryClientProvider client={client}>
+        <Usage />
+      </QueryClientProvider>,
+    );
+  });
+  expect(pushApiKeyFirstRequest).toHaveBeenCalledTimes(1);
+  expect(pushApiKeyFirstRequest).toHaveBeenCalledWith('used');
+  jest
+    .mocked(fetchAiApiFirstRequest)
+    .mockResolvedValue({ firstRequest: { model: 'test', tokens: 1, billedUsd: 0 } });
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ['ai-api-first-request'] });
+  });
+  expect(pushApiKeyFirstRequest).toHaveBeenCalledWith('polled');
+  expect(pushApiKeyFirstRequest).not.toHaveBeenCalledWith('failed');
 });
 
 it('pushes no conversion when the key isn’t created', async () => {
