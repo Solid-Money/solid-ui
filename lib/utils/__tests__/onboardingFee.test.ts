@@ -4,6 +4,7 @@ import {
   assetBalanceUsd,
   buildFeeTransfer,
   FeePaymentAsset,
+  feeShortfallUsd,
   selectFeePayment,
   sizeFeeAmount,
 } from '@/lib/utils/onboardingFee';
@@ -55,6 +56,34 @@ describe('sizeFeeAmount', () => {
     expect(sizeFeeAmount(Number.NaN, usdc(0n))).toBe(0n);
     expect(sizeFeeAmount(10, { ...usdc(0n), usdPerToken: 0 })).toBe(0n);
     expect(sizeFeeAmount(10, { ...usdc(0n), usdPerToken: Number.NaN })).toBe(0n);
+  });
+});
+
+describe('feeShortfallUsd', () => {
+  it('is exact to the cent where float subtraction is not', () => {
+    // 100 - 99.99 is 0.010000000000005116 in floats, which rounds up to $0.02.
+    expect(feeShortfallUsd(100, usdc(99_990_000n))).toBe(0.01);
+    expect(feeShortfallUsd(50, usdc(37_280_000n))).toBe(12.72);
+  });
+
+  it('rounds a fraction of a cent up, so adding it is always enough', () => {
+    expect(feeShortfallUsd(50, usdc(49_999_999n))).toBe(0.01);
+    expect(feeShortfallUsd(50, usdc(12_345_678n))).toBe(37.66);
+  });
+
+  it('is the whole fee with nothing held', () => {
+    expect(feeShortfallUsd(50, usdc(0n))).toBe(50);
+  });
+
+  it('is 0 once the balance pays the fee', () => {
+    expect(feeShortfallUsd(50, usdc(50_000_000n))).toBe(0);
+    expect(feeShortfallUsd(50, usdc(80_000_000n))).toBe(0);
+  });
+
+  it('is never 0 while the amount the payment would send is still short', () => {
+    const asset = usdc(49_990_000n);
+    const short = asset.balance < sizeFeeAmount(49.99, asset);
+    expect(feeShortfallUsd(49.99, asset) > 0).toBe(short);
   });
 });
 

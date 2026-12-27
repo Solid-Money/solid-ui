@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { minutesToMilliseconds, secondsToMilliseconds } from 'date-fns';
 import { Address, erc20Abi, zeroAddress } from 'viem';
@@ -60,6 +60,14 @@ const FEE_CHAIN = FEE_RAIL.chain;
 
 /** soUSD's accountant rate is quoted to 6 decimals, like the share itself. */
 const SOUSD_RATE_DECIMALS = 6;
+
+/**
+ * How often the balances are read again while none of them covers the fee, so
+ * money the user adds meanwhile (a deposit, a swap) can be paid with as soon as
+ * it lands, without leaving the screen. Only then: a balance that covers the
+ * fee has nothing to wait for.
+ */
+const SHORT_BALANCE_REFRESH_MS = secondsToMilliseconds(15);
 
 const useSelectedUserId = () =>
   useUserStore(state => state.users.find(user => user.selected)?.userId);
@@ -162,7 +170,11 @@ export const useOnboardingFeePayment = (
 
   const canReadSoUsd = canRead && Boolean(FEE_RAIL.soUsd);
 
-  const { data: soUsdBalance, isLoading: isLoadingSoUsd } = useReadContract({
+  const {
+    data: soUsdBalance,
+    isLoading: isLoadingSoUsd,
+    refetch: refetchSoUsd,
+  } = useReadContract({
     abi: erc20Abi,
     address: FEE_RAIL.soUsd?.vault,
     functionName: 'balanceOf',
@@ -171,7 +183,11 @@ export const useOnboardingFeePayment = (
     query: { enabled: canReadSoUsd },
   });
 
-  const { data: usdcBalance, isLoading: isLoadingUsdc } = useReadContract({
+  const {
+    data: usdcBalance,
+    isLoading: isLoadingUsdc,
+    refetch: refetchUsdc,
+  } = useReadContract({
     abi: erc20Abi,
     address: FEE_RAIL.usdc,
     functionName: 'balanceOf',
@@ -249,6 +265,18 @@ export const useOnboardingFeePayment = (
   const isLoading =
     isLoadingQuote ||
     (canRead && owes && (isLoadingUsdc || (canReadSoUsd && (isLoadingSoUsd || isLoadingRate))));
+
+  // Short of the fee: read the balances again until one covers it. Each read is
+  // refetched only where it is enabled, since a refetch ignores `enabled`.
+  const short = canRead && owes && !payment && !isLoading;
+  useEffect(() => {
+    if (!short) return;
+    const timer = setInterval(() => {
+      void refetchUsdc();
+      if (canReadSoUsd) void refetchSoUsd();
+    }, SHORT_BALANCE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [short, canReadSoUsd, refetchUsdc, refetchSoUsd]);
 
   /**
    * Credit a payment that is already on chain.
