@@ -26,7 +26,12 @@ import { track } from '@/lib/analytics';
 import { type AssetPath, getAsset } from '@/lib/assets';
 import { OnboardingFeeProduct } from '@/lib/types';
 import { cn, formatNumber } from '@/lib/utils';
-import { assetBalanceUsd, type FeePaymentAsset, sizeFeeAmount } from '@/lib/utils/onboardingFee';
+import {
+  assetBalanceUsd,
+  type FeePaymentAsset,
+  feeShortfallUsd,
+  sizeFeeAmount,
+} from '@/lib/utils/onboardingFee';
 import { useUserStore } from '@/store/useUserStore';
 
 import type { Address } from 'viem';
@@ -45,11 +50,11 @@ const balance = (asset: FeePaymentAsset) => `$${formatNumber(assetBalanceUsd(ass
  * How much USDC the user still has to add, to the cent and rounded up. Counted
  * against USDC alone: one asset pays the whole fee, so soUSD short of it does
  * not shrink what USDC has to cover, and USDC is what "Add funds" brings in.
+ * The whole fee while the USDC balance is unknown.
  */
 const usdcShortfall = (feeUsd: number, assets: FeePaymentAsset[]) => {
   const usdc = assets.find(asset => asset.symbol === 'USDC');
-  const missing = feeUsd - (usdc ? assetBalanceUsd(usdc) : 0);
-  return missing > 0 ? Math.ceil(missing * 100) / 100 : 0;
+  return usdc ? feeShortfallUsd(feeUsd, usdc) : feeUsd;
 };
 
 const SummaryRow = ({
