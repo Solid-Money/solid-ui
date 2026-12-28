@@ -1,0 +1,402 @@
+import { type ReactNode, useState } from 'react';
+import { ActivityIndicator, Pressable, type TextStyle, View } from 'react-native';
+import { useMutation } from '@tanstack/react-query';
+import { z } from 'zod';
+
+import CardBottomSheet from '@/components/Card/NewCardDetails/SpendMode/CardBottomSheet';
+import {
+  type CardSheetBody,
+  sheetBodyInset,
+} from '@/components/Card/NewCardDetails/SpendMode/CardBottomSheet.types';
+import SheetTextInput from '@/components/Card/NewCardDetails/SpendMode/SheetTextInput';
+import ReplayMask from '@/components/Support/ReplayMask';
+import { Text } from '@/components/ui/text';
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { useDimension } from '@/hooks/useDimension';
+import { campaignForAiKey } from '@/lib/aiApiAttribution';
+import { keepAiKeyClaim } from '@/lib/aiKeyClaim';
+import { track } from '@/lib/analytics';
+import {
+  addAiKeyCredits,
+  aiKeyErrorMessage,
+  buyAiKey,
+  fetchAiKeyBalance,
+  sendAiKeyLink,
+} from '@/lib/api/ai-key';
+import { cn } from '@/lib/utils';
+
+import { formatAiApiLimit, formatAiApiUsd } from './aiApiFormat';
+import { AI_API_BRAND, AI_API_DANGER } from './AiApiPrimitives';
+
+const INPUT_STYLE: TextStyle = {
+  width: '100%',
+  borderRadius: 14,
+  borderWidth: 1,
+  borderColor: 'rgba(255,255,255,0.25)',
+  backgroundColor: '#262626',
+  paddingHorizontal: 16,
+  paddingVertical: 14,
+  fontSize: 16,
+  fontFamily: 'MonaSans_500Medium',
+  color: '#FFFFFF',
+};
+const PLACEHOLDER = 'rgba(255,255,255,0.35)';
+const DEFAULT_AMOUNT_USD = 25;
+
+const isEmail = (text: string) => z.email().safeParse(text.trim()).success;
+
+/** Leave for Stripe. Never settles, so the button keeps its spinner until the page goes. */
+const leaveFor = (url: string) => {
+  window.location.assign(url);
+  return new Promise<never>(() => undefined);
+};
+
+/** A mutation whose failure is shown as the backend worded it. */
+const useAction = <Input, Output>(run: (input: Input) => Promise<Output>) => {
+  const [error, setError] = useState<string | null>(null);
+  const mutation = useMutation({
+    mutationFn: run,
+    onMutate: () => setError(null),
+    onError: async failure => setError(await aiKeyErrorMessage(failure)),
+  });
+  return { ...mutation, message: error };
+};
+
+const Submit = ({
+  label,
+  busy,
+  disabled,
+  onPress,
+  secondary = false,
+}: {
+  label: string;
+  busy: boolean;
+  disabled: boolean;
+  onPress: () => void;
+  secondary?: boolean;
+}) => (
+  <Pressable
+    accessibilityRole="button"
+    accessibilityState={{ disabled: disabled || busy, busy }}
+    disabled={disabled || busy}
+    onPress={onPress}
+    className={cn(
+      'h-[52px] w-full flex-row items-center justify-center gap-2 rounded-full active:opacity-80',
+      secondary ? 'bg-[#333333]' : 'bg-brand',
+      (disabled || busy) && 'opacity-50',
+    )}
+  >
+    {busy ? <ActivityIndicator size="small" color={secondary ? 'white' : 'black'} /> : null}
+    <Text className="text-[16px] font-bold" style={{ color: secondary ? '#FFFFFF' : '#000000' }}>
+      {label}
+    </Text>
+  </Pressable>
+);
+
+const Problem = ({ children }: { children: string | null }) =>
+  children ? (
+    <Text
+      accessibilityLiveRegion="polite"
+      className="text-[13px] leading-[18px]"
+      style={{ color: AI_API_DANGER }}
+    >
+      {children}
+    </Text>
+  ) : null;
+
+const Amounts = ({
+  options,
+  value,
+  onPick,
+}: {
+  options: number[];
+  value: number;
+  onPick: (amount: number) => void;
+}) => (
+  <View className="gap-2">
+    <Text className="text-[13px] text-white/55">Credits</Text>
+    <View accessibilityRole="radiogroup" className="flex-row gap-2">
+      {options.map(option => {
+        const checked = option === value;
+        return (
+          <Pressable
+            key={option}
+            accessibilityRole="radio"
+            accessibilityState={{ checked }}
+            onPress={() => onPick(option)}
+            className="flex-1 items-center justify-center rounded-full py-2.5 active:opacity-80"
+            style={{ backgroundColor: checked ? '#FFFFFF' : '#262626' }}
+          >
+            {/* Inline, not classes: see LIMIT_LABEL in AiApiPrimitives.tsx. */}
+            <Text
+              className="text-[15px]"
+              style={{
+                color: checked ? '#000000' : '#FFFFFF',
+                fontFamily: checked ? 'MonaSans_600SemiBold' : 'MonaSans_500Medium',
+              }}
+            >
+              {formatAiApiLimit(option)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  </View>
+);
+
+const startAmount = (options: number[]) =>
+  options.includes(DEFAULT_AMOUNT_USD) ? DEFAULT_AMOUNT_USD : options[0];
+
+const Sheet = ({
+  title,
+  contentKey,
+  isOpen,
+  onOpenChange,
+  children,
+}: {
+  title: string;
+  contentKey: string;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) => {
+  const { isDesktop } = useDimension();
+  return (
+    <CardBottomSheet
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      contentKey={contentKey}
+      fullBleed={isDesktop ? { title, radius: 30, backgroundColor: '#1C1C1C' } : undefined}
+      designTop={isDesktop ? 24 : 37}
+      designBottom={34}
+      scrollable
+    >
+      {({ topPadding, presentation }: CardSheetBody) => (
+        <View
+          style={{
+            paddingTop: topPadding,
+            paddingHorizontal: presentation === 'modal' ? 17 : sheetBodyInset(presentation),
+          }}
+          className="w-full gap-5 pb-2"
+        >
+          {children}
+        </View>
+      )}
+    </CardBottomSheet>
+  );
+};
+
+type SheetProps = {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  optionsUsd: number[];
+};
+
+const BuyKeyForm = ({
+  optionsUsd,
+  inviteOnly,
+}: Pick<SheetProps, 'optionsUsd'> & { inviteOnly: boolean }) => {
+  const [email, setEmail] = useState('');
+  const [amountUsd, setAmountUsd] = useState(() => startAmount(optionsUsd));
+  const buy = useAction(async () => {
+    const checkout = await buyAiKey({
+      email: email.trim(),
+      amountUsd,
+      // No account to tie the ad to: the purchase is the owner.
+      ...campaignForAiKey('ai-key'),
+    });
+    keepAiKeyClaim(checkout.sessionId, checkout.claimToken);
+    track(TRACKING_EVENTS.AI_KEY_CHECKOUT_OPENED, { amount_usd: amountUsd, new_key: true });
+    return leaveFor(checkout.url);
+  });
+
+  return (
+    <>
+      <View className="gap-3">
+        <Text className="text-[20px] font-semibold text-white">Get your API key</Text>
+        <Text className="text-[14px] leading-5 text-white/60">
+          {inviteOnly
+            ? 'Invite-only for now. Enter the email of your invited Solid account, then pay by card.'
+            : 'Buy credits by card and your key is ready right after. No account needed.'}
+        </Text>
+      </View>
+      <View className="gap-2">
+        <Text className="text-[13px] text-white/55">Email</Text>
+        <SheetTextInput
+          value={email}
+          onChangeText={setEmail}
+          placeholder="you@example.com"
+          placeholderTextColor={PLACEHOLDER}
+          autoCapitalize="none"
+          autoComplete="email"
+          autoCorrect={false}
+          keyboardType="email-address"
+          inputMode="email"
+          selectionColor={AI_API_BRAND}
+          accessibilityLabel="Email"
+          style={INPUT_STYLE}
+        />
+        <Text className="text-[13px] leading-[18px] text-white/50">
+          We use it to send you a new key if you lose this one.
+        </Text>
+      </View>
+      <Amounts options={optionsUsd} value={amountUsd} onPick={setAmountUsd} />
+      <Problem>{buy.message}</Problem>
+      <View className="gap-3">
+        <Submit
+          label={`Pay ${formatAiApiLimit(amountUsd)}`}
+          busy={buy.isPending}
+          disabled={!isEmail(email)}
+          onPress={() => buy.mutate(undefined)}
+        />
+        <Text className="text-center text-[13px] leading-[18px] text-white/50">
+          You pay once, on Stripe’s secure page.
+        </Text>
+      </View>
+    </>
+  );
+};
+
+/** An email, an amount, and on to Stripe. */
+export const AiKeyBuySheet = ({
+  isOpen,
+  onOpenChange,
+  optionsUsd,
+  inviteOnly,
+}: SheetProps & { inviteOnly: boolean }) => (
+  <Sheet
+    title="Get your API key"
+    contentKey="ai-key-buy"
+    isOpen={isOpen}
+    onOpenChange={onOpenChange}
+  >
+    <BuyKeyForm optionsUsd={optionsUsd} inviteOnly={inviteOnly} />
+  </Sheet>
+);
+
+const ManageKeyForm = ({ optionsUsd }: Pick<SheetProps, 'optionsUsd'>) => {
+  const [key, setKey] = useState('');
+  const [amountUsd, setAmountUsd] = useState(() => startAmount(optionsUsd));
+  const [email, setEmail] = useState('');
+  const typed = key.trim();
+
+  const balance = useAction(() => fetchAiKeyBalance(typed));
+  const add = useAction(async () => {
+    const { url } = await addAiKeyCredits(typed, amountUsd);
+    track(TRACKING_EVENTS.AI_KEY_CHECKOUT_OPENED, { amount_usd: amountUsd, new_key: false });
+    return leaveFor(url);
+  });
+  const link = useAction(async () => {
+    track(TRACKING_EVENTS.AI_KEY_LINK_REQUESTED);
+    return sendAiKeyLink(email.trim());
+  });
+
+  return (
+    <>
+      <View className="gap-3">
+        <Text className="text-[20px] font-semibold text-white">Manage your key</Text>
+        <Text className="text-[14px] leading-5 text-white/60">
+          Paste your key to check its credits or add more.
+        </Text>
+      </View>
+      <View className="gap-2">
+        <Text className="text-[13px] text-white/55">API key</Text>
+        <ReplayMask>
+          <SheetTextInput
+            value={key}
+            onChangeText={text => {
+              setKey(text);
+              balance.reset();
+            }}
+            placeholder="sk_solid_ai_…"
+            placeholderTextColor={PLACEHOLDER}
+            autoCapitalize="none"
+            autoComplete="off"
+            autoCorrect={false}
+            secureTextEntry
+            selectionColor={AI_API_BRAND}
+            accessibilityLabel="API key"
+            style={INPUT_STYLE}
+          />
+        </ReplayMask>
+        {balance.data ? (
+          <Text accessibilityLiveRegion="polite" className="text-[15px] font-medium text-brand">
+            {formatAiApiUsd(Math.max(0, balance.data.balanceUsd))} left
+          </Text>
+        ) : null}
+      </View>
+      {optionsUsd.length ? (
+        <Amounts options={optionsUsd} value={amountUsd} onPick={setAmountUsd} />
+      ) : null}
+      <Problem>{balance.message ?? add.message}</Problem>
+      <View className="gap-3">
+        {optionsUsd.length ? (
+          <Submit
+            label={`Add ${formatAiApiLimit(amountUsd)}`}
+            busy={add.isPending}
+            disabled={!typed}
+            onPress={() => add.mutate(undefined)}
+          />
+        ) : null}
+        <Submit
+          secondary
+          label="Check balance"
+          busy={balance.isPending}
+          disabled={!typed}
+          onPress={() => balance.mutate(undefined)}
+        />
+      </View>
+
+      <View className="gap-3 border-t border-white/[0.08] pt-5">
+        <Text className="text-[16px] font-semibold text-white">Lost your key?</Text>
+        {link.data ? (
+          <Text accessibilityLiveRegion="polite" className="text-[14px] leading-5 text-white/70">
+            If {email.trim()} has a key, a link to replace it is on its way. It works for 30
+            minutes.
+          </Text>
+        ) : (
+          <>
+            <Text className="text-[14px] leading-5 text-white/60">
+              Enter the email you paid with. We’ll send a link to a new key with your remaining
+              credits.
+            </Text>
+            <SheetTextInput
+              value={email}
+              onChangeText={setEmail}
+              placeholder="you@example.com"
+              placeholderTextColor={PLACEHOLDER}
+              autoCapitalize="none"
+              autoComplete="email"
+              autoCorrect={false}
+              keyboardType="email-address"
+              inputMode="email"
+              selectionColor={AI_API_BRAND}
+              accessibilityLabel="Email you paid with"
+              style={INPUT_STYLE}
+            />
+            <Problem>{link.message}</Problem>
+            <Submit
+              secondary
+              label="Email me a link"
+              busy={link.isPending}
+              disabled={!isEmail(email)}
+              onPress={() => link.mutate(undefined)}
+            />
+          </>
+        )}
+      </View>
+    </>
+  );
+};
+
+/** For someone who has a key: its balance, more credits, or a new key if it is lost. */
+export const AiKeyManageSheet = ({ isOpen, onOpenChange, optionsUsd }: SheetProps) => (
+  <Sheet
+    title="Manage your key"
+    contentKey="ai-key-manage"
+    isOpen={isOpen}
+    onOpenChange={onOpenChange}
+  >
+    <ManageKeyForm optionsUsd={optionsUsd} />
+  </Sheet>
+);

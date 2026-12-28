@@ -124,6 +124,8 @@ type Props = {
   onCreate?: () => void;
   onSetup: () => void;
   onLogin?: () => void;
+  /** Sold with no Solid account: an email and a card. `onLogin` then manages a key. */
+  standalone?: boolean;
   username?: string;
   dashboard?: ReactNode;
   capReached?: boolean;
@@ -142,6 +144,7 @@ export default function AiApiDesktop({
   onCreate,
   onSetup,
   onLogin,
+  standalone = false,
   username,
   dashboard,
   pay = 'wallet',
@@ -191,8 +194,14 @@ export default function AiApiDesktop({
       <Text className="text-[16px] font-medium text-[#faf6f0cc] web:hover:text-white">{label}</Text>
     </Pressable>
   );
-  const steps = [
-    ['account', 'Create your account', 'Sign up with your email. It takes about a minute.'],
+  const steps: readonly (readonly [IconName, string, string])[] = [
+    standalone
+      ? [
+          'account',
+          'Enter your email',
+          'No account to set up. Your email is how you recover your key.',
+        ]
+      : ['account', 'Create your account', 'Sign up with your email. It takes about a minute.'],
     [
       'wallet',
       pay === 'card'
@@ -209,9 +218,11 @@ export default function AiApiDesktop({
     [
       'terminal',
       'Paste the key into your agent',
-      'Copy the setup lines into Claude Code, Codex or your own agent. We’ll show you when the first request arrives.',
+      standalone
+        ? 'Copy the setup lines into Claude Code, Codex or your own agent.'
+        : 'Copy the setup lines into Claude Code, Codex or your own agent. We’ll show you when the first request arrives.',
     ],
-  ] as const;
+  ];
   return (
     <ScrollView
       ref={scroll}
@@ -241,7 +252,7 @@ export default function AiApiDesktop({
             {nav('Questions', () => jump('questions'))}
           </View>
           <View className="flex-row items-center gap-5">
-            {onLogin ? nav('Log in', onLogin) : null}
+            {onLogin ? nav(standalone ? 'Manage your key' : 'Log in', onLogin) : null}
             {onReturn ? nav('My usage', onReturn) : null}
             {onLogin && onCreate ? <Action label="Get API key" onPress={onCreate} compact /> : null}
             {!onLogin ? (
@@ -417,7 +428,9 @@ export default function AiApiDesktop({
                     network
                       ? 'Each model comes from the lowest-priced reliable seller. No markup.'
                       : null,
-                    'No subscription. Set a monthly limit on each key.',
+                    standalone
+                      ? 'No subscription. You never spend more than the credits you buy.'
+                      : 'No subscription. Set a monthly limit on each key.',
                   ].map(line =>
                     line ? (
                       <View key={line} className="flex-row items-start gap-3">
@@ -461,6 +474,7 @@ export default function AiApiDesktop({
                     cashbackRate={0}
                     hideCashback
                     pay={pay}
+                    standalone={standalone}
                     cashbackMonthlyCapUsd={offer.cashbackMonthlyCapUsd}
                     settlementDays={offer.cashbackSettlementDays}
                     billingTokens={billingTokens}

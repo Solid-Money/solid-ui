@@ -117,10 +117,13 @@ export const minimumNotice = (
  * The usage limits in a sentence or two, from the backend's settings: null
  * when an older backend sends neither, so the question is left out.
  */
-export function usageLimitsCopy({
-  freeRequestsPerDay,
-  maxConcurrentRequestsPerKey,
-}: Pick<AiApiOverview, 'freeRequestsPerDay' | 'maxConcurrentRequestsPerKey'>) {
+export function usageLimitsCopy(
+  {
+    freeRequestsPerDay,
+    maxConcurrentRequestsPerKey,
+  }: Pick<AiApiOverview, 'freeRequestsPerDay' | 'maxConcurrentRequestsPerKey'>,
+  hasKeyLimit = true,
+) {
   if (freeRequestsPerDay == null && maxConcurrentRequestsPerKey == null) return null;
   const parts: string[] = [];
   if (maxConcurrentRequestsPerKey) {
@@ -137,8 +140,8 @@ export function usageLimitsCopy({
       } per account each day.`,
     );
   }
-  parts.push('You can also set a monthly spending limit on each key.');
-  return parts.join(' ');
+  if (hasKeyLimit) parts.push('You can also set a monthly spending limit on each key.');
+  return parts.length ? parts.join(' ') : null;
 }
 
 export const pricePair = (model: AiApiModel) => model.inputUsdPerMTok + model.outputUsdPerMTok;

@@ -83,6 +83,7 @@ const AiApiIntro = ({
   maxConcurrentRequestsPerKey,
   billingTokens,
   pay = 'wallet',
+  standalone = false,
   onOpenSetup,
 }: {
   /** The user's tier's monthly AI cashback cap, USD. 0 means no cap. */
@@ -99,6 +100,8 @@ const AiApiIntro = ({
   billingTokens: string[];
   /** What usage can be paid with; `either` offers card beside the Wallet. */
   pay?: AiApiPayWith;
+  /** Sold with no Solid account: an email and a card. */
+  standalone?: boolean;
   onOpenSetup: () => void;
 }) => {
   // Cashback is still earned, but this page shows the price the Wallet is
@@ -144,6 +147,7 @@ const AiApiIntro = ({
         cashbackRate={0}
         hideCashback
         pay={pay}
+        standalone={standalone}
         cashbackMonthlyCapUsd={cashbackMonthlyCapUsd}
         settlementDays={settlementDays}
         billingTokens={billingTokens}

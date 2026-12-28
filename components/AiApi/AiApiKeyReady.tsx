@@ -24,7 +24,7 @@ import { buildAiApiRequest, firstCallModels } from './aiApiSnippets';
 
 import type { AiApiModel } from '@/lib/types/ai-api';
 
-function FirstCall({
+export function FirstCall({
   secret,
   baseUrl,
   model,

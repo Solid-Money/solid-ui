@@ -562,6 +562,10 @@ function RootLayout() {
                           name="ai"
                           options={{ headerShown: false, animation: 'none' }}
                         />
+                        <Stack.Screen
+                          name="ai-key"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
                         {/* The public Solid Business pre-order page. */}
                         <Stack.Screen
                           name="business"

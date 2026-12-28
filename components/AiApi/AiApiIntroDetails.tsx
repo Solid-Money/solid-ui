@@ -161,12 +161,15 @@ export const AiApiIntroFaq = ({
   maxConcurrentRequestsPerKey,
   hideCashback = false,
   pay = 'wallet',
+  standalone = false,
   onOpenSetup,
 }: {
   cashbackRate: number;
   /** Leave the cashback questions out: the landing page doesn't mention cashback. */
   hideCashback?: boolean;
   desktop?: boolean;
+  /** Sold with no Solid account, where a key has no limit but its credits. */
+  standalone?: boolean;
   pay?: AiApiPayWith;
   networkPricing?: boolean;
   cashbackMonthlyCapUsd: number;
@@ -181,7 +184,7 @@ export const AiApiIntroFaq = ({
   const [expanded, setExpanded] = useState<number | null>(0);
   const funds = formatAiApiBillingFunds(billingTokens);
   const walletFunds = billingTokens.length === 1 ? funds : 'funds';
-  const limits = usageLimitsCopy({ freeRequestsPerDay, maxConcurrentRequestsPerKey });
+  const limits = usageLimitsCopy({ freeRequestsPerDay, maxConcurrentRequestsPerKey }, !standalone);
   const questions = [
     {
       question: 'How does Solid choose the price?',
@@ -209,7 +212,8 @@ export const AiApiIntroFaq = ({
         pay === 'either'
           ? 'Or buy credits by card. One of the two pays at a time, and you can switch.'
           : null,
-        'Free models require the minimum balance but don’t spend it. You can set a monthly limit for each key.',
+        'Free models require the minimum balance but don’t spend it.',
+        standalone ? null : 'You can set a monthly limit for each key.',
       ]
         .filter(Boolean)
         .join(' '),
@@ -232,6 +236,15 @@ export const AiApiIntroFaq = ({
           },
         ]),
     ...(limits ? [{ question: 'Are there usage limits?', answer: limits }] : []),
+    ...(standalone
+      ? [
+          {
+            question: 'What if I lose my key?',
+            answer:
+              'Choose “Manage your key” and enter the email you paid with. We’ll send you a link to a new key with your remaining credits.',
+          },
+        ]
+      : []),
     {
       question: 'Do you see my prompts?',
       answer: 'Solid doesn’t store your prompts or answers. We keep usage data for billing.',
