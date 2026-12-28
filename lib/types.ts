@@ -3566,6 +3566,8 @@ export enum CardFeeCategory {
   FX = 'fx',
   /** Funds moved off the card. */
   OFF_RAMP = 'offramp',
+  /** Purchase paid with Credit. Added to the debt it opened, not to its amount. */
+  CREDIT_SPEND = 'credit_spend',
 }
 
 export enum CardFeeStatus {
