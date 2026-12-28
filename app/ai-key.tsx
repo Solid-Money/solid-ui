@@ -158,7 +158,7 @@ export default function AiKeyPage() {
             <AiApiHeader
               compact
               title="AI agents"
-              onBack={() => void Linking.openURL('https://www.solid.xyz')}
+              onBack={() => void Linking.openURL('https://www.solid.xyz').catch(() => undefined)}
               right={
                 <Pressable accessibilityRole="button" onPress={manage}>
                   <Text className="font-medium text-brand">Manage</Text>

@@ -19,6 +19,7 @@ import { track } from '@/lib/analytics';
 import {
   addAiKeyCredits,
   aiKeyErrorMessage,
+  AiKeyProblem,
   buyAiKey,
   fetchAiKeyBalance,
   sendAiKeyLink,
@@ -147,6 +148,13 @@ const Amounts = ({
 const startAmount = (options: number[]) =>
   options.includes(DEFAULT_AMOUNT_USD) ? DEFAULT_AMOUNT_USD : options[0];
 
+/** The picked amount while it is on offer: the options can load after the sheet opens. */
+const useAmount = (options: number[]) => {
+  const [picked, setPicked] = useState<number | null>(null);
+  const amountUsd = picked !== null && options.includes(picked) ? picked : startAmount(options);
+  return [amountUsd, setPicked] as const;
+};
+
 const Sheet = ({
   title,
   contentKey,
@@ -197,7 +205,7 @@ const BuyKeyForm = ({
   inviteOnly,
 }: Pick<SheetProps, 'optionsUsd'> & { inviteOnly: boolean }) => {
   const [email, setEmail] = useState('');
-  const [amountUsd, setAmountUsd] = useState(() => startAmount(optionsUsd));
+  const [amountUsd, setAmountUsd] = useAmount(optionsUsd);
   const buy = useAction(async () => {
     const checkout = await buyAiKey({
       email: email.trim(),
@@ -205,7 +213,12 @@ const BuyKeyForm = ({
       // No account to tie the ad to: the purchase is the owner.
       ...campaignForAiKey('ai-key'),
     });
-    keepAiKeyClaim(checkout.sessionId, checkout.claimToken);
+    // Without it, the buyer would come back from paying to a key they can't open.
+    if (!keepAiKeyClaim(checkout.sessionId, checkout.claimToken)) {
+      throw new AiKeyProblem(
+        'Your browser is blocking storage, which we need to give you the key. You weren’t charged. Allow storage for this site or try another browser.',
+      );
+    }
     track(TRACKING_EVENTS.AI_KEY_CHECKOUT_OPENED, { amount_usd: amountUsd, new_key: true });
     return leaveFor(checkout.url);
   });
@@ -276,7 +289,7 @@ export const AiKeyBuySheet = ({
 
 const ManageKeyForm = ({ optionsUsd }: Pick<SheetProps, 'optionsUsd'>) => {
   const [key, setKey] = useState('');
-  const [amountUsd, setAmountUsd] = useState(() => startAmount(optionsUsd));
+  const [amountUsd, setAmountUsd] = useAmount(optionsUsd);
   const [email, setEmail] = useState('');
   const typed = key.trim();
 

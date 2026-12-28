@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { CircleCheck } from 'lucide-react-native';
@@ -9,7 +9,7 @@ import { Text } from '@/components/ui/text';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { forgetAiKeyClaim, readAiKeyClaim } from '@/lib/aiKeyClaim';
 import { track } from '@/lib/analytics';
-import { aiKeyErrorMessage, claimAiKey, replaceAiKey } from '@/lib/api/ai-key';
+import { aiKeyErrorMessage, canRetryAiKey, claimAiKey, replaceAiKey } from '@/lib/api/ai-key';
 import { pushApiKeyCreated } from '@/lib/gtm';
 
 import { formatAiApiUsd } from './aiApiFormat';
@@ -194,11 +194,13 @@ export const AiKeyReplaced = ({
   onManage,
   ...setup
 }: Setup & { token: string; onDone: () => void; onManage: () => void }) => {
+  const [canRetry, setCanRetry] = useState(false);
   const replace = useMutation({
     mutationFn: async () => {
       try {
         return await replaceAiKey(token);
       } catch (failure) {
+        setCanRetry(canRetryAiKey(failure));
         throw new Error(await aiKeyErrorMessage(failure));
       }
     },
@@ -207,7 +209,16 @@ export const AiKeyReplaced = ({
   });
 
   if (replace.data) return <Ready {...setup} {...replace.data} onDone={onDone} />;
-  if (replace.error) return <Failed message={replace.error.message} onManage={onManage} />;
+  if (replace.error) {
+    return (
+      <Failed
+        message={replace.error.message}
+        onManage={onManage}
+        // Back to the question. A used or expired link needs a new one instead.
+        onRetry={canRetry ? replace.reset : undefined}
+      />
+    );
+  }
   return (
     <Page>
       <Heading

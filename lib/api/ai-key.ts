@@ -44,8 +44,14 @@ export const buyAiKey = (input: { email: string; amountUsd: number } & Partial<A
 export const addAiKeyCredits = (apiKey: string, amountUsd: number) =>
   request<{ url: string }>('POST', '/checkout', { apiKey, body: { amountUsd } });
 
-export const claimAiKey = (input: { sessionId: string; claimToken: string }) =>
-  request<AiKeyClaim>('POST', '/claim', { body: input });
+export const claimAiKey = async (input: { sessionId: string; claimToken: string }) => {
+  const claim = await request<AiKeyClaim>('POST', '/claim', { body: input });
+  // Anything else would leave the buyer waiting on a page with no way out.
+  if (claim?.status !== 'pending' && claim?.status !== 'ready') {
+    throw new Error('Unexpected claim response');
+  }
+  return claim;
+};
 
 export const fetchAiKeyBalance = (apiKey: string) =>
   request<{ balanceUsd: number }>('GET', '/balance', { apiKey });
@@ -56,9 +62,17 @@ export const sendAiKeyLink = (email: string) =>
 export const replaceAiKey = (token: string) =>
   request<{ secret: string; balanceUsd: number }>('POST', '/replace-key', { body: { token } });
 
-/** What the backend said went wrong, when it is written for the user. */
+/** A problem found in the browser, worded for the user. */
+export class AiKeyProblem extends Error {}
+
+/** Whether the same request could still work: it never arrived, or the backend was busy. */
+export const canRetryAiKey = (error: unknown): boolean =>
+  !(error instanceof Response) || error.status === 429 || error.status >= 500;
+
+/** What went wrong, when it is written for the user. */
 export const aiKeyErrorMessage = async (error: unknown): Promise<string> => {
   const fallback = 'Something went wrong. Please try again.';
+  if (error instanceof AiKeyProblem) return error.message;
   if (!(error instanceof Response)) return fallback;
   if (error.status === 429) return 'Too many tries. Wait a minute, then try again.';
   if (error.status === 500) return fallback;

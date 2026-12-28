@@ -35,7 +35,7 @@ const SetupLink = ({ onPress }: { onPress: () => void }) => (
   <IntroLink label="See setup guides" onPress={onPress} />
 );
 
-const AntSeedRow = () => {
+const AntSeedRow = ({ standalone }: { standalone: boolean }) => {
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -65,7 +65,7 @@ const AntSeedRow = () => {
         <>
           <Text className="text-[14px] leading-5 text-white/70">
             AntSeed connects your agent to providers that run each model. The price list shows what
-            Solid charges before cashback.
+            Solid charges{standalone ? '' : ' before cashback'}.
           </Text>
           <View className="gap-2.5">
             {ANTSEED_POINTS.map(point => (
@@ -97,10 +97,13 @@ const PAID_FROM: Record<AiApiPayWith, string> = {
 export const AiApiIntroSteps = ({
   cashbackRate,
   pay = 'wallet',
+  standalone = false,
   onOpenSetup,
 }: {
   cashbackRate: number;
   pay?: AiApiPayWith;
+  /** Sold with no Solid account, where there is no cashback to mention. */
+  standalone?: boolean;
   onOpenSetup: () => void;
 }) => {
   const rate = formatAiApiRate(cashbackRate);
@@ -145,7 +148,7 @@ export const AiApiIntroSteps = ({
           </View>
         </View>
       ))}
-      <AntSeedRow />
+      <AntSeedRow standalone={standalone} />
     </View>
   );
 };

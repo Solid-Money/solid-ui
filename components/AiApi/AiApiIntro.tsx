@@ -141,7 +141,12 @@ const AiApiIntro = ({
         cashbackRate={0}
         isCapped={cashbackMonthlyCapUsd > 0}
       />
-      <AiApiIntroSteps cashbackRate={0} pay={pay} onOpenSetup={onOpenSetup} />
+      <AiApiIntroSteps
+        cashbackRate={0}
+        pay={pay}
+        standalone={standalone}
+        onOpenSetup={onOpenSetup}
+      />
       <AiApiIntroFaq
         networkPricing={models.some(m => m.networkPricing)}
         cashbackRate={0}
