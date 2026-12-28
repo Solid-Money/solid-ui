@@ -19,6 +19,7 @@ import { getStockVaultByStockAddress } from '@/constants/stockVaults';
 import { useCoinBreakdown, useCoinFamily } from '@/hooks/useCoinBreakdown';
 import { useCrossChainSendConfig } from '@/hooks/useCrossChainSendConfig';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
+import { hasCoinGeckoPrice } from '@/lib/priceAttribution';
 import { TokenBalance } from '@/lib/types';
 import { eclipseAddress } from '@/lib/utils';
 import { isCrossChainSendToken } from '@/lib/utils/cross-chain-send';
@@ -95,14 +96,21 @@ export default function Coin() {
 
         <CoinBalanceBreakdown breakdown={breakdown} isShare={!!shareVault} />
 
-        <CoinGeckoAttribution className="-mt-4" />
-
         {token?.contractTickerSymbol && (
           <Text className="text-[16px] leading-5 text-white/50">Recent activity</Text>
         )}
       </View>
     ),
     [token, tokens, breakdown, tokenVault, shareVault, sendToken, stock],
+  );
+
+  // CoinGecko's attribution, at the bottom of the page and only when something on it is
+  // CoinGecko's: a stock token's price chart, or a balance whose price fell back to CoinGecko.
+  // Most coins (USDT, USDC…) are priced by Alchemy and show none.
+  const showCoinGecko = !!stock || hasCoinGeckoPrice([token, ...family]);
+  const footerContent = useMemo(
+    () => (showCoinGecko ? <CoinGeckoAttribution /> : undefined),
+    [showCoinGecko],
   );
 
   return (
@@ -117,6 +125,7 @@ export default function Coin() {
             symbol={token?.contractTickerSymbol}
             showTimestamp={false}
             listHeaderComponent={headerContent}
+            listFooterComponent={footerContent}
             compactFirstHeader
           />
         </View>
