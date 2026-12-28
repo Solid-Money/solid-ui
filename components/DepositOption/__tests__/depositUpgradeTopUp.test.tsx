@@ -131,13 +131,14 @@ it('preserves the existing Savings deposit route for Crypto from a soFUSE top up
 });
 
 describe('Apple Pay / Google Pay top-up', () => {
-  it('puts the row first, and opens the top-up amount step', () => {
+  it('puts the row last, and opens the top-up amount step', () => {
     mockWalletTopUp.visible = true;
     const root = render();
     const rows = root.root.findAllByType('DepositMethodRow');
-    expect(rows.map((row: any) => row.props.title)).toEqual(['Apple Pay', 'Crypto', 'Cash']);
-    expect(rows[0].props.subtitle).toBe('Top up instantly from a card in Apple Wallet');
-    act(() => rows[0].props.onPress());
+    expect(rows.map((row: any) => row.props.title)).toEqual(['Crypto', 'Cash', 'Apple Pay']);
+    const row = rows[rows.length - 1];
+    expect(row.props.subtitle).toBe('Top up instantly from a card in Apple Wallet');
+    act(() => row.props.onPress());
     expect(mockDeposit.setModal).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT);
     act(() => root.unmount());
   });
@@ -146,9 +147,19 @@ describe('Apple Pay / Google Pay top-up', () => {
     mockWalletTopUp.visible = true;
     mockWalletTopUp.method = 'google_pay';
     const root = render();
-    const row = root.root.findAllByType('DepositMethodRow')[0];
+    const rows = root.root.findAllByType('DepositMethodRow');
+    const row = rows[rows.length - 1];
     expect(row.props.title).toBe('Google Pay');
     expect(row.props.subtitle).toBe('Top up instantly from a card in Google Wallet');
+    act(() => root.unmount());
+  });
+
+  it('keeps the row below Buy FUSE on an upgrade Top up', () => {
+    mockWalletTopUp.visible = true;
+    mockDeposit.upgradeTopUp = { tier: RewardsTier.ULTRA, depositToSavings: false };
+    const root = render();
+    const titles = root.root.findAllByType('DepositMethodRow').map((row: any) => row.props.title);
+    expect(titles).toEqual(['Crypto', 'Cash', 'Buy FUSE', 'Apple Pay']);
     act(() => root.unmount());
   });
 

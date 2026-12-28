@@ -38,8 +38,8 @@ type DepositTypeSelectionProps = {
 /**
  * "Deposit with" — the first step of the wallet deposit flow. The upgrade
  * Top up entry also offers Buy FUSE, while ordinary deposits keep the two
- * funding methods: crypto or cash. Above them, for a user the backend offers it
- * to on a device that can pay, Apple Pay or Google Pay through Wirex.
+ * funding methods: crypto or cash. Below them all, for a user the backend offers
+ * it to on a device that can pay, Apple Pay or Google Pay through Wirex.
  */
 const DepositTypeSelection = ({ onClose }: DepositTypeSelectionProps) => {
   const { isDesktop, isScreenMedium } = useDimension();
@@ -91,14 +91,6 @@ const DepositTypeSelection = ({ onClose }: DepositTypeSelectionProps) => {
       <WalletTopUpProbe />
 
       <CardFundGroup>
-        {walletTopUp.visible ? (
-          <DepositMethodRow
-            icon={<WalletTopUpIcon method={walletTopUp.method} size={WALLET_TOPUP_ICON_SIZE} />}
-            title={walletTopUpCopy.title}
-            subtitle={walletTopUpCopy.subtitle}
-            onPress={walletTopUp.onPress}
-          />
-        ) : null}
         <DepositMethodRow
           icon={<DepositIconCluster icons={DEPOSIT_CRYPTO_CLUSTER_ICONS} />}
           title="Crypto"
@@ -122,6 +114,16 @@ const DepositTypeSelection = ({ onClose }: DepositTypeSelectionProps) => {
             title="Buy FUSE"
             subtitle="Buy with USDC on Fuse"
             onPress={handleBuyFusePress}
+          />
+        ) : null}
+        {/* Last, below every other way in: a card payment through Wirex is the
+            likeliest of them to be declined. */}
+        {walletTopUp.visible ? (
+          <DepositMethodRow
+            icon={<WalletTopUpIcon method={walletTopUp.method} size={WALLET_TOPUP_ICON_SIZE} />}
+            title={walletTopUpCopy.title}
+            subtitle={walletTopUpCopy.subtitle}
+            onPress={walletTopUp.onPress}
           />
         ) : null}
       </CardFundGroup>
