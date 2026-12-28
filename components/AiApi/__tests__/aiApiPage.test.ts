@@ -22,8 +22,27 @@ import {
   usageLimitsCopy,
 } from '@/components/AiApi/aiApiPage';
 import { videoComparison } from '@/components/AiApi/aiApiVideoComparison';
+import { modelBrand, modelMaker } from '@/components/AiApi/modelBrand';
 
 import type { AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
+
+// jest-expo returns 1 for every PNG. Give each file a distinct value to detect incorrect mappings.
+it.each([
+  ['z-image-turbo', 'Alibaba', 'alibaba-color.png'],
+  ['bfl/flux-2-pro', 'Black Forest Labs', 'flux.png'],
+  ['flux-2-max', 'Black Forest Labs', 'flux.png'],
+  ['chroma', 'Lodestones', 'chroma.png'],
+  ['wai-Illustrious', 'WAI0731', 'wai.png'],
+  ['ideogram-v4', 'Ideogram', 'ideogram.png'],
+  ['krea-2-turbo', 'Krea', 'krea.png'],
+] as const)(
+  'resolves the lab and bundled logo for %s without provider metadata',
+  (id, lab, logo) => {
+    jest.doMock(`@/assets/ai-brands/${logo}`, () => logo);
+    expect(modelMaker({ id, name: id, provider: null })).toBe(lab);
+    expect(modelBrand(id)).toBe(logo);
+  },
+);
 
 it('uses the displayed reference for input savings after cashback', () => {
   const offer = {

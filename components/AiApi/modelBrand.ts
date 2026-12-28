@@ -14,6 +14,31 @@ const BRANDS = [
   [/^gemini(?=$|[- .0-9])/, 'Google', () => require('@/assets/ai-brands/gemini.png')],
   [/^(?:google|gemma)(?=$|[- .0-9])/, 'Google', () => require('@/assets/ai-brands/google.png')],
   [/^qwen(?=$|[- .0-9])/, 'Alibaba', () => require('@/assets/ai-brands/qwen.png')],
+  [
+    /^(?:alibaba|z[- ]image|wan)(?=$|[- .0-9])/,
+    'Alibaba',
+    () => require('@/assets/ai-brands/alibaba-color.png'),
+  ],
+  [
+    /^(?:flux|bfl)(?=$|[- .0-9])/,
+    'Black Forest Labs',
+    () => require('@/assets/ai-brands/flux.png'),
+  ],
+  [/^ideogram(?=$|[- .0-9])/, 'Ideogram', () => require('@/assets/ai-brands/ideogram.png')],
+  [/^krea(?=$|[- .0-9])/, 'Krea', () => require('@/assets/ai-brands/krea.png')],
+  [/^luma(?=$|[- .0-9])/, 'Luma AI', () => require('@/assets/ai-brands/luma-color.png')],
+  [/^recraft(?=$|[- .0-9])/, 'Recraft', () => require('@/assets/ai-brands/recraft.png')],
+  [
+    /^nano[- ]banana(?=$|[- .0-9])/,
+    'Google',
+    () => require('@/assets/ai-brands/nanobanana-color.png'),
+  ],
+  // ImagineArt's icon from imagine.art. Community models use their creators' profile images
+  // from huggingface.co/lodestones and civitai.com/models/827184 and /models/573152.
+  [/^imagineart(?=$|[- .0-9])/, 'ImagineArt', () => require('@/assets/ai-brands/imagineart.png')],
+  [/^chroma(?=$|[- .0-9])/, 'Lodestones', () => require('@/assets/ai-brands/chroma.png')],
+  [/^wai[- ]illustrious(?=$|[- .0-9])/, 'WAI0731', () => require('@/assets/ai-brands/wai.png')],
+  [/^lustify(?=$|[- .0-9])/, 'coyotte', () => require('@/assets/ai-brands/lustify.png')],
   [/^(?:glm|z-ai)(?=$|[- .0-9])/, 'Zhipu AI (Z.ai)', () => require('@/assets/ai-brands/zai.png')],
   [/^minimax(?=$|[- .0-9])/, 'MiniMax', () => require('@/assets/ai-brands/minimax.png')],
   [/^(?:grok|xai)(?=$|[- .0-9])/, 'xAI', () => require('@/assets/ai-brands/grok.png')],
@@ -30,7 +55,7 @@ const BRANDS = [
   [/^(?:hy4|hunyuan)(?=$|[- .0-9])/, 'Tencent', () => require('@/assets/ai-brands/hunyuan.png')],
   [/^(?:amazon|ergo)(?=$|[- .0-9])/, 'Amazon', () => require('@/assets/ai-brands/aws.png')],
   [
-    /^(?:seed|bytedance)(?=$|[- .0-9])/,
+    /^(?:seed|seedream|bytedance)(?=$|[- .0-9])/,
     'ByteDance',
     () => require('@/assets/ai-brands/bytedance.png'),
   ],
