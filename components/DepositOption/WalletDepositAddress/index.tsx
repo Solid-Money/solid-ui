@@ -20,11 +20,11 @@ import DepositAddressInstructions, {
   RhinoWalletDepositInstructions,
 } from '@/components/DepositOption/DepositAddressInstructions';
 import DepositFeeNotice from '@/components/DepositOption/DepositFeeNotice';
-import MexcDepositWarning from '@/components/DepositOption/MexcDepositWarning';
 import { getRhinoChainIcon } from '@/components/DepositOption/RhinoDeposit/RhinoChainIcon';
 import RhinoDepositDetails from '@/components/DepositOption/RhinoDeposit/RhinoDepositDetails';
 import RhinoDepositStatus from '@/components/DepositOption/RhinoDeposit/RhinoDepositStatus';
 import { useRhinoAddressAnalytics } from '@/components/DepositOption/RhinoDeposit/useRhinoAddressAnalytics';
+import UnsupportedExchangeWarning from '@/components/DepositOption/UnsupportedExchangeWarning';
 import { Button } from '@/components/ui/button';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
@@ -407,7 +407,7 @@ const WalletDepositAddress = () => {
         isLocked={!!walletDeposit.toSafe}
       />
 
-      <MexcDepositWarning />
+      <UnsupportedExchangeWarning />
 
       {/* The card's own padding sits on each section rather than the card, so the
           divider between the QR and the address runs its full width. */}

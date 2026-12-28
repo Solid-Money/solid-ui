@@ -15,7 +15,7 @@ import {
   SOUSD_ICON,
   useDepositDirectlyData,
 } from '@/components/DepositOption/DepositDirectlyAddress.shared';
-import MexcDepositWarning from '@/components/DepositOption/MexcDepositWarning';
+import UnsupportedExchangeWarning from '@/components/DepositOption/UnsupportedExchangeWarning';
 import NeedHelp from '@/components/NeedHelp';
 import ResponsiveDialog from '@/components/ResponsiveDialog';
 import TooltipPopover from '@/components/Tooltip';
@@ -346,7 +346,7 @@ const DepositDirectlyAddress = () => {
           networkName={networkName}
         />
 
-        <MexcDepositWarning className="mt-2" />
+        <UnsupportedExchangeWarning className="mt-2" />
 
         <AddressCard
           walletAddress={walletAddress}

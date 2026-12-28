@@ -10,7 +10,7 @@ import CardFundGroup from '@/components/Card/CardFund/CardFundGroup';
 import CardFundRow from '@/components/Card/CardFund/CardFundRow';
 import CopyToClipboard from '@/components/CopyToClipboard';
 import DepositFeeNotice from '@/components/DepositOption/DepositFeeNotice';
-import MexcDepositWarning from '@/components/DepositOption/MexcDepositWarning';
+import UnsupportedExchangeWarning from '@/components/DepositOption/UnsupportedExchangeWarning';
 import {
   getSavingsFundNetworks,
   getSavingsFundToken,
@@ -103,7 +103,7 @@ const SavingsFundDepositAddress = ({
 
   return (
     <View className="gap-y-4">
-      <MexcDepositWarning />
+      <UnsupportedExchangeWarning />
       <View className="items-center gap-y-3 rounded-[15px] bg-card px-4 py-6">
         <View className="flex-row items-center justify-center">
           <Text className="text-lg font-medium text-white">

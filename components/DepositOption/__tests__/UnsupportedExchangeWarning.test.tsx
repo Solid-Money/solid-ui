@@ -1,6 +1,6 @@
 import React from 'react';
 
-import MexcDepositWarning from '@/components/DepositOption/MexcDepositWarning';
+import UnsupportedExchangeWarning from '@/components/DepositOption/UnsupportedExchangeWarning';
 import { openHelpLink } from '@/lib/help/links';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -21,20 +21,20 @@ const render = (element: React.ReactElement) => {
 const texts = (tree: any) =>
   tree.root.findAllByType('Text').map((node: any) => node.props.children);
 
-const TITLE = 'Don’t deposit from MEXC';
+const TITLE = 'Don’t deposit from MEXC or KuCoin';
 const BODY =
-  'Deposits sent from MEXC are not supported. The funds can be frozen and won’t reach your Solid balance.';
+  'These deposits are not supported. The funds can be frozen and won’t reach your Solid balance.';
 
-test('warns against MEXC, with no "Learn more" until there is an article for it', () => {
-  const tree = render(<MexcDepositWarning />);
+test('warns against MEXC and KuCoin, with no "Learn more" until there is an article for it', () => {
+  const tree = render(<UnsupportedExchangeWarning />);
 
   expect(texts(tree)).toEqual([TITLE, BODY]);
   expect(tree.root.findAllByProps({ accessibilityRole: 'link' })).toHaveLength(0);
 });
 
 test('"Learn more" opens the article it is given', () => {
-  const url = 'https://support.solid.xyz/en/articles/1-mexc';
-  const tree = render(<MexcDepositWarning learnMoreUrl={url} />);
+  const url = 'https://support.solid.xyz/en/articles/1-unsupported-exchanges';
+  const tree = render(<UnsupportedExchangeWarning learnMoreUrl={url} />);
 
   expect(texts(tree)).toEqual([TITLE, BODY, 'Learn more']);
   const [link] = tree.root.findAll(
