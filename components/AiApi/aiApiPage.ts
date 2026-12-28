@@ -50,22 +50,33 @@ export const paysByCard = (
 export const canBuyCredits = (billing: Pick<Billing, 'credits'>) =>
   CAN_BUY_AI_API_CREDITS && !!billing.credits?.canBuy;
 
+/**
+ * How much more credit agents need to run on it: to start again when paying by
+ * card, or to switch to it from the Wallet. 0 when there is enough.
+ */
+export const creditsNeeded = (billing: Pick<Billing, 'credits'>, minimum = 1): number =>
+  billing.credits?.shortfallUsd ?? minimum;
+
+/**
+ * Whether buying this much leaves the user on the Wallet: a purchase moves them
+ * to card only once their credits cover what they already owe, which is what is
+ * needed less the minimum to keep.
+ */
+export const staysOnWallet = (billing: Billing, amountUsd: number, minimum = 1): boolean =>
+  !paysByCard(billing) && creditsNeeded(billing, minimum) - minimum - amountUsd > 0;
+
 /** Whether the credits the user has could pay from now on, as far as the app can tell. */
-export const creditsCover = (
-  billing: Pick<Billing, 'credits' | 'openChargeUsd'>,
-  minimum = 1,
-): boolean =>
-  !!billing.credits &&
-  billing.credits.balanceUsd > 0 &&
-  billing.credits.balanceUsd >= billing.openChargeUsd + minimum;
+export const creditsCover = (billing: Billing, minimum = 1): boolean =>
+  !!billing.credits && billing.credits.balanceUsd > 0 && creditsNeeded(billing, minimum) === 0;
 
 /**
  * Whether there is a choice between the Wallet and card to show. Where credits
- * can't be bought, only for someone who already has enough to switch to.
+ * can't be bought, only for someone who already has enough to switch to, and
+ * whether they may buy more doesn't matter.
  */
 export const offersCard = (billing: Billing, minimum = 1): boolean =>
   paysByCard(billing) ||
-  (!!billing.credits?.canBuy && (CAN_BUY_AI_API_CREDITS || creditsCover(billing, minimum)));
+  (CAN_BUY_AI_API_CREDITS ? !!billing.credits?.canBuy : creditsCover(billing, minimum));
 
 /** What the intro says usage is paid with. */
 export type AiApiPayWith = 'wallet' | 'card' | 'either';
@@ -78,13 +89,11 @@ export const payWith = (billing: Billing, minimum = 1): AiApiPayWith =>
  * run, or the largest when none is.
  */
 export function defaultCreditsAmount(billing: Billing, minimum = 1): number | null {
-  const { credits } = billing;
-  if (!credits?.optionsUsd.length) return null;
-  const needed = paysByCard(billing)
-    ? credits.shortfallUsd
-    : billing.openChargeUsd + minimum - credits.balanceUsd;
-  const enough = credits.optionsUsd.filter(option => option >= needed);
-  return enough.length ? Math.min(...enough) : Math.max(...credits.optionsUsd);
+  const options = billing.credits?.optionsUsd;
+  if (!options?.length) return null;
+  const needed = creditsNeeded(billing, minimum);
+  const enough = options.filter(option => option >= needed);
+  return enough.length ? Math.min(...enough) : Math.max(...options);
 }
 
 /** The cashback rate usage earns right now: none past the cap, or paid with credits. */

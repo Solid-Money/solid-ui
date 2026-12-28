@@ -37,7 +37,13 @@ import {
   formatAiApiTokens,
   formatAiApiUsd,
 } from './aiApiFormat';
-import { canBuyCredits, offersCard, paysByCard, remainingDiscountedSpend } from './aiApiPage';
+import {
+  canBuyCredits,
+  creditsNeeded,
+  offersCard,
+  paysByCard,
+  remainingDiscountedSpend,
+} from './aiApiPage';
 import {
   AI_API_AMBER,
   AI_API_BRAND,
@@ -228,6 +234,13 @@ const StatusBanner = ({
   // Not a pause: requests are refused while the Wallet can't pay for what is
   // already used, and start again on their own once funds arrive.
   if (!byCard && billing.walletShort) {
+    // Just bought, perhaps, and not enough to take over from the Wallet.
+    const credits = billing.credits?.balanceUsd ?? 0;
+    const needed = creditsNeeded(billing, overview.walletMinimumUsd);
+    const creditsHint =
+      credits > 0 && needed > 0
+        ? ` Your ${formatAiApiBalance(credits)} of credits needs ${formatAiApiUsd(needed)} more to pay instead.`
+        : '';
     return (
       <AiApiBanner
         icon={<CirclePause {...BANNER_ICON} />}
@@ -236,7 +249,7 @@ const StatusBanner = ({
           billing.billingTokens,
         )} on Base to pay for what they use. ${formatAiApiNotCounted(
           billing.billingTokens,
-        )} Add funds and they start again within a minute.`}
+        )} Add funds and they start again within a minute.${creditsHint}`}
         actionLabel="Add funds"
         onAction={() => {
           track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED, { source: 'banner' });
@@ -350,6 +363,9 @@ const AiApiDashboard = ({
   const { month, daily, keys, topModels, billing } = overview;
   const byCard = paysByCard(billing);
   const canChoose = offersCard(billing, overview.walletMinimumUsd);
+  /** Credits bought and not in use: shown so they never seem lost. */
+  const spareCredits = byCard ? 0 : (billing.credits?.balanceUsd ?? 0);
+  const neededCredits = creditsNeeded(billing, overview.walletMinimumUsd);
   const totalDays = daysInMonth(month.key);
   const values = Array.from({ length: totalDays }, (_, index) => daily[index]?.spentUsd ?? 0);
   const monthStart = `${month.key}-01T00:00:00Z`;
@@ -503,6 +519,21 @@ const AiApiDashboard = ({
                   }`}
                   value={formatAiApiCashback(month.cashbackUsd)}
                 />
+                {spareCredits > 0 ? (
+                  <>
+                    <AiApiDivider />
+                    <AiApiRow
+                      icon={<CreditCard {...ICON} />}
+                      title="Card credits"
+                      subtitle={
+                        neededCredits > 0
+                          ? `Needs ${formatAiApiUsd(neededCredits)} more to switch`
+                          : 'Not in use right now'
+                      }
+                      value={formatAiApiBalance(spareCredits)}
+                    />
+                  </>
+                ) : null}
                 {canChoose ? (
                   <>
                     <AiApiDivider />

@@ -6,6 +6,7 @@ import {
   capLine,
   catalogForPage,
   chargedPair,
+  creditsNeeded,
   defaultCreditsAmount,
   formatAiApiAmount,
   fundingShortfall,
@@ -18,6 +19,7 @@ import {
   remainingDiscountedSpend,
   savingsLabel,
   searchModels,
+  staysOnWallet,
   tokenPair,
   tokenPrice,
   tokenPriceColumns,
@@ -512,6 +514,32 @@ describe('paying by card in a native app', () => {
     expect(offersCard(billing({ credits: { ...billing({}).credits, balanceUsd: 5 } }))).toBe(true);
     expect(offersCard(billing({ paymentMethod: 'card' }))).toBe(true);
     expect(offersCard(billing({ paymentMethod: undefined, credits: undefined }))).toBe(false);
+  });
+
+  it('lets credits that already cover usage be used when no more can be bought', () => {
+    const closed = (balanceUsd: number, shortfallUsd: number) =>
+      billing({ credits: { canBuy: false, balanceUsd, shortfallUsd } });
+    expect(offersCard(closed(5, 0))).toBe(true);
+    expect(offersCard(closed(0.5, 0.5))).toBe(false);
+  });
+
+  it('survives credits without amounts', () => {
+    for (const optionsUsd of [undefined, null, []]) {
+      const none = billing({ credits: { ...billing({}).credits, optionsUsd } });
+      expect(defaultCreditsAmount(none)).toBeNull();
+    }
+  });
+
+  it('says how much more is needed to switch, and which amounts leave the Wallet paying', () => {
+    // $15 owed and the $1 to keep, less the $10 held.
+    const owes = billing({
+      credits: { ...billing({}).credits, balanceUsd: 10, shortfallUsd: 6 },
+    });
+    expect(creditsNeeded(owes)).toBe(6);
+    expect(staysOnWallet(owes, 4)).toBe(true);
+    // Covers what is owed, so the backend switches, short of the minimum or not.
+    expect(staysOnWallet(owes, 5)).toBe(false);
+    expect(staysOnWallet({ ...owes, paymentMethod: 'card' }, 1)).toBe(false);
   });
 
   it('starts the amounts on the smallest that is enough', () => {

@@ -49,11 +49,14 @@ export type AiApiPaymentMethod = 'wallet' | 'card';
 export interface AiApiCredits {
   /** Whether the user can buy credits right now. */
   canBuy: boolean;
-  optionsUsd: number[];
+  /** The amounts to choose from. Not relied on: without them nothing can be picked. */
+  optionsUsd?: number[] | null;
   /** May be slightly below zero after requests that ran at once. */
   balanceUsd: number;
-  /** What must be added for agents to run again; 0 when nothing is missing. */
+  /** What must be added for agents to run on credits: again, or instead of the Wallet. */
   shortfallUsd: number;
+  /** All the credits ever bought. Only goes up. Missing on an older backend. */
+  purchasedUsd?: number;
 }
 
 export interface AiApiBilling {

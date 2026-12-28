@@ -22,6 +22,12 @@ export interface PendingCreditsPurchase {
   userId: string;
   /** The balance before paying. Credits have landed once it is above this. */
   balanceUsd: number;
+  /**
+   * All credits ever bought, before paying. Better than the balance, which
+   * agents can spend back down before the page returns. Missing when the
+   * backend didn't say.
+   */
+  purchasedUsd?: number;
   /** Set when credits were bought from the new-key sheet, to pick it up again. */
   draft?: AiApiKeyDraft;
 }

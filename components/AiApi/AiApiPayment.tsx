@@ -17,8 +17,10 @@ import {
   billingAsset,
   canBuyCredits,
   creditsCover,
+  creditsNeeded,
   defaultCreditsAmount,
   paysByCard,
+  staysOnWallet,
 } from './aiApiPage';
 import { AI_API_BRAND, AI_API_ICON_STROKE } from './AiApiPrimitives';
 
@@ -30,7 +32,8 @@ import type { AiApiBilling, AiApiPaymentMethod } from '@/lib/types/ai-api';
  *
  * Tapping the other one changes it for the account at once. The exception is
  * card without enough credits, which only opens the amounts: changing first
- * would stop the agents until the payment, and the payment changes it anyway.
+ * would stop the agents until the payment, and a payment that covers what is
+ * owed changes it anyway.
  */
 export const useAiApiPaymentChoice = ({
   billing,
@@ -88,9 +91,19 @@ export const useAiApiPaymentChoice = ({
     pickAmount: setPicked,
     buy: () => {
       if (amountUsd === null) return;
-      buyCredits({ amountUsd, balanceUsd: billing.credits?.balanceUsd ?? 0, draft });
+      buyCredits({
+        amountUsd,
+        balanceUsd: billing.credits?.balanceUsd ?? 0,
+        // Unknown, not 0, when an older backend sends credits without it.
+        purchasedUsd: billing.credits ? billing.credits.purchasedUsd : 0,
+        draft,
+      });
     },
     isOpening,
+    /** What the credits are short by for card to work. */
+    neededUsd: creditsNeeded(billing, minimumUsd),
+    /** The amount picked would be added, and the Wallet would still pay. */
+    keepsWallet: amountUsd !== null && staysOnWallet(billing, amountUsd, minimumUsd),
   };
 };
 
@@ -132,7 +145,11 @@ export const AiApiPaymentMethods = ({
       detail:
         balance === 0 && !paysByCard(billing)
           ? 'Buy credits, then use them as you go'
-          : `${formatAiApiBalance(balance)} of credits left`,
+          : `${formatAiApiBalance(balance)} of credits left${
+              !paysByCard(billing) && choice.neededUsd > 0
+                ? ` · ${formatAiApiUsd(choice.neededUsd)} more needed`
+                : ''
+            }`,
       warns: short,
     },
   ];
@@ -191,8 +208,9 @@ export const AiApiCreditAmounts = ({
   earnsCashback: boolean;
 }) => {
   const byCard = paysByCard(billing);
-  const shortfall = byCard ? billing.credits.shortfallUsd : 0;
-  const notEnough = choice.amountUsd !== null && choice.amountUsd < shortfall;
+  const { neededUsd, keepsWallet } = choice;
+  const notEnough = choice.amountUsd !== null && choice.amountUsd < neededUsd;
+  const needed = formatAiApiUsd(neededUsd);
 
   return (
     <View className="gap-2">
@@ -227,13 +245,17 @@ export const AiApiCreditAmounts = ({
       {choice.reason || notEnough ? (
         <Text className="text-[13px] leading-[18px]" style={{ color: WARNING }}>
           {choice.reason ??
-            `Your agents need at least ${formatAiApiUsd(shortfall)} to start again.`}
+            (keepsWallet
+              ? `You need at least ${needed} to switch to credits. With less, you keep paying from your Wallet.`
+              : `Your agents need at least ${needed} to ${byCard ? 'start again' : 'run on credits'}.`)}
         </Text>
       ) : null}
       <Text className="text-[13px] leading-[18px] text-white/50">
         You pay on Stripe’s secure page.
-        {byCard ? '' : ' Your agents then use your credits instead of your Wallet.'}
-        {!byCard && earnsCashback ? ' Usage paid with credits doesn’t earn cashback.' : ''}
+        {byCard || keepsWallet ? '' : ' Your agents then use your credits instead of your Wallet.'}
+        {!byCard && !keepsWallet && earnsCashback
+          ? ' Usage paid with credits doesn’t earn cashback.'
+          : ''}
       </Text>
     </View>
   );

@@ -182,6 +182,24 @@ describe('AiApiDashboard: paying by card', () => {
     expect(shown).not.toContain('are paused');
   });
 
+  it('shows credits that are not enough to leave the Wallet, and what is missing', () => {
+    const wallet = (over: object) =>
+      text(render(overview({ paymentMethod: 'wallet', walletBalanceUsd: 3, ...over })));
+    const lacking = { ...credits, shortfallUsd: 7 };
+    const short = wallet({ credits: lacking });
+    expect(short).toContain('Paid from');
+    expect(short).toContain('Card credits');
+    expect(short).toContain('Needs $7.00 more to switch');
+
+    const paused = { walletShort: true, walletShortfallUsd: 16 };
+    expect(wallet({ ...paused, credits: lacking })).toContain(
+      'Your $12.00 of credits needs $7.00 more to pay instead',
+    );
+    expect(wallet({ ...paused, credits: null })).not.toContain('of credits');
+    expect(wallet({ credits })).toContain('Not in use right now');
+    expect(wallet({ credits: { ...credits, balanceUsd: 0 } })).not.toContain('Card credits');
+  });
+
   it('offers the choice only when the backend sends credits', () => {
     expect(text(render(overview({ paymentMethod: 'wallet', credits })))).toContain(
       'Payment method',

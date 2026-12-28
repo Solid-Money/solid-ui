@@ -97,6 +97,50 @@ it('lets a new user pick card and buy credits without touching the Wallet', asyn
   expect(mockCreateKey).not.toHaveBeenCalled();
 });
 
+it('keeps the total bought from before paying, unknown when the backend did not say', async () => {
+  const credits = { canBuy: true, optionsUsd: [10], balanceUsd: 0, shortfallUsd: 0 };
+  for (const [purchasedUsd, value] of [
+    [40, billing({ credits: { ...credits, purchasedUsd: 40 } })],
+    [undefined, billing({ credits })],
+  ] as const) {
+    const tree = render(value, 1);
+    await press(tree, /^Card,/);
+    await press(tree, /^Buy \$10 of credits$/);
+    expect(mockBuyCredits.mock.lastCall[0].purchasedUsd).toBe(purchasedUsd);
+  }
+});
+
+it('says when the amount picked would leave the Wallet paying', async () => {
+  const tree = render(
+    billing({
+      credits: { canBuy: true, optionsUsd: [10, 25], balanceUsd: 5, shortfallUsd: 21 },
+    }),
+    1,
+  );
+  const shown = () => JSON.stringify(tree.toJSON());
+  expect(shown()).toContain('$5.00 of credits left · $21.00 more needed');
+  await press(tree, /^Card,/);
+  expect(shown()).toContain('use your credits instead of your Wallet');
+
+  // The key's own limit has a $10 too: the amounts are the radios.
+  const amounts = tree.root.findAll(
+    (n: any) => n.props.accessibilityRole === 'radio' && typeof n.props.onPress === 'function',
+  );
+  const ten = amounts.find((n: any) => n.findAllByType('Text')[0]?.props.children === '$10');
+  act(() => ten.props.onPress());
+  expect(shown()).toContain(
+    'You need at least $21.00 to switch to credits. With less, you keep paying from your Wallet.',
+  );
+  expect(shown()).not.toContain('use your credits instead of your Wallet');
+});
+
+it('survives credits without amounts', async () => {
+  const tree = render(billing({ credits: { canBuy: true, balanceUsd: 0, shortfallUsd: 0 } }), 1);
+  await press(tree, /^Card,/);
+  await press(tree, /^Buy credits$/);
+  expect(mockBuyCredits).not.toHaveBeenCalled();
+});
+
 it('creates the key for a card user whatever the Wallet holds', async () => {
   const tree = render(
     billing({

@@ -31,7 +31,13 @@ const onResumeKey = jest.fn();
 let state: ReturnType<typeof useAiApiCreditsReturn>;
 let tree: any;
 
-function Probe({ balanceUsd }: { balanceUsd?: number }) {
+type Seen =
+  | number
+  | { balanceUsd: number; purchasedUsd?: number; shortfallUsd?: number; billing?: object };
+
+function Probe({ seen }: { seen?: Seen }) {
+  const { billing, ...credits } =
+    typeof seen === 'object' ? seen : { balanceUsd: seen, billing: undefined };
   const value = useAiApiCreditsReturn('user-1');
   React.useEffect(() => {
     state = value;
@@ -39,16 +45,21 @@ function Probe({ balanceUsd }: { balanceUsd?: number }) {
   useFinishAiApiCreditsReturn({
     userId: 'user-1',
     overview:
-      balanceUsd === undefined ? undefined : ({ billing: { credits: { balanceUsd } } } as any),
+      seen === undefined
+        ? undefined
+        : ({
+            walletMinimumUsd: 1,
+            billing: { paymentMethod: 'card', openChargeUsd: 0, credits, ...billing },
+          } as any),
     onLanded,
     onResumeKey,
   });
   return null;
 }
-const show = (balanceUsd?: number) =>
+const show = (seen?: Seen) =>
   act(() => {
-    if (tree) tree.update(<Probe balanceUsd={balanceUsd} />);
-    else tree = create(<Probe balanceUsd={balanceUsd} />);
+    if (tree) tree.update(<Probe seen={seen} />);
+    else tree = create(<Probe seen={seen} />);
   });
 
 beforeEach(() => {
@@ -96,6 +107,62 @@ it('says it is late after a minute, and still notices the credits', () => {
   expect(state).toBe('late');
   show(25);
   expect(onLanded).toHaveBeenCalledTimes(1);
+});
+
+describe('with the total ever bought', () => {
+  const pending = { userId: 'user-1', balanceUsd: 3, purchasedUsd: 10 };
+  beforeEach(() => {
+    mockParams = { credits: 'success' };
+    jest.mocked(readPendingCreditsPurchase).mockReturnValue(pending);
+  });
+
+  it('lands credits that were spent before the first read', () => {
+    show({ balanceUsd: 3, purchasedUsd: 10 });
+    expect(onLanded).not.toHaveBeenCalled();
+    show({ balanceUsd: 1.5, purchasedUsd: 35 });
+    expect(onLanded).toHaveBeenCalledTimes(1);
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ text2: 'You have $1.50 of credits left.' }),
+    );
+    expect(router.setParams).toHaveBeenCalledWith({ credits: undefined });
+  });
+
+  it('knows a first purchase from a total of 0', () => {
+    jest.mocked(readPendingCreditsPurchase).mockReturnValue({ ...pending, purchasedUsd: 0 });
+    show({ balanceUsd: 0, purchasedUsd: 10 });
+    expect(onLanded).toHaveBeenCalledTimes(1);
+  });
+
+  it('compares balances when either side has no total', () => {
+    // An older backend.
+    show({ balanceUsd: 2 });
+    expect(onLanded).not.toHaveBeenCalled();
+    show({ balanceUsd: 12 });
+    expect(onLanded).toHaveBeenCalledTimes(1);
+  });
+
+  it('compares balances for a purchase saved without a total', () => {
+    jest.mocked(readPendingCreditsPurchase).mockReturnValue({ userId: 'user-1', balanceUsd: 3 });
+    show({ balanceUsd: 2, purchasedUsd: 35 });
+    expect(onLanded).not.toHaveBeenCalled();
+    show({ balanceUsd: 12, purchasedUsd: 35 });
+    expect(onLanded).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the credits are not enough to leave the Wallet', () => {
+    show({
+      balanceUsd: 13,
+      purchasedUsd: 20,
+      shortfallUsd: 6,
+      billing: { paymentMethod: 'wallet' },
+    });
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text1: 'Credits added',
+        text2: 'You have $13.00, but still pay from your Wallet. You need $6.00 more to switch.',
+      }),
+    );
+  });
 });
 
 it('gives the form back after a cancelled payment, without waiting', () => {
