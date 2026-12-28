@@ -6,6 +6,8 @@ import { VaultType } from '@/lib/types';
 
 import type { EarnProduct } from '@/components/Earn/EarnView';
 
+jest.mock('@/lib/wagmi', () => ({}));
+
 const apple = STOCK_VAULTS[0];
 const wallet = (units: string) => ({
   stock: apple,
