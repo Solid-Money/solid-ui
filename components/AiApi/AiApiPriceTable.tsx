@@ -12,7 +12,6 @@ import AiApiModelSearch from './AiApiModelSearch';
 import {
   catalogForPage,
   chargedPair,
-  modelsWithSavings,
   savingsLabel,
   searchModels,
   tokenPriceColumns,
@@ -108,12 +107,12 @@ function SavingsHelp({ text }: { text: string }) {
 }
 
 /**
- * Show paid models with savings in popularity order, then the free models.
+ * Show all available paid models in popularity order, then the free models.
  * Prices are what the Wallet is charged;
  * cashback is not applied here.
  */
 export default function AiApiPriceTable({
-  models: allModels,
+  models,
   freeRequestsPerDay,
   capped,
 }: {
@@ -123,7 +122,6 @@ export default function AiApiPriceTable({
 }) {
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState(EMPTY_AI_API_FILTERS);
-  const models = modelsWithSavings(allModels, 0);
   const searched = searchModels(models, query);
   const { paid, free } = catalogForPage(filterAiApiModels(searched, filters));
   const [all, setAll] = useState(false);
@@ -132,7 +130,7 @@ export default function AiApiPriceTable({
   const videosOnly = paid.length > 0 && paid.every(model => model.serviceKind === 'video');
   const rows = all ? list : list.slice(0, PREVIEW_ROWS);
   const comparison =
-    'Your Solid price is compared with the same model on OpenRouter, Venice or fal. For text, only input tokens count. For video, we compare the lowest seller quote with fal for the same settings. For images and audio, we compare the same unit. Models that don’t save aren’t listed.';
+    'Your Solid price is compared with the same model on OpenRouter, Venice or fal. For text, only input tokens count. For video, we compare the lowest seller quote with fal for the same settings. For images and audio, we compare the same unit.';
   if (!models.length) return null;
   return (
     <View nativeID="ai-models" className="gap-8">
