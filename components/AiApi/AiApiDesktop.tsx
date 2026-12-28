@@ -13,6 +13,7 @@ import { AiApiIntroFaq } from './AiApiIntroDetails';
 import { ANTSEED_DOCS_URL } from './aiApiLinks';
 import {
   type AiApiOffer,
+  type AiApiPayWith,
   billingAsset,
   catalogForPage,
   formatAiApiAmount,
@@ -126,6 +127,10 @@ type Props = {
   username?: string;
   dashboard?: ReactNode;
   capReached?: boolean;
+  /** What usage can be paid with; `either` offers card beside the Wallet. */
+  pay?: AiApiPayWith;
+  /** Shown above the page, whichever part of it is open. */
+  notice?: ReactNode;
   onShowIntro?: () => void;
   onReturn?: () => void;
 };
@@ -139,6 +144,8 @@ export default function AiApiDesktop({
   onLogin,
   username,
   dashboard,
+  pay = 'wallet',
+  notice,
   onShowIntro,
   onReturn,
 }: Props) {
@@ -188,9 +195,15 @@ export default function AiApiDesktop({
     ['account', 'Create your account', 'Sign up with your email. It takes about a minute.'],
     [
       'wallet',
-      `Fund your Wallet with ${billingAsset(billingTokens)}`,
+      pay === 'card'
+        ? 'Buy credits by card'
+        : `Fund your Wallet with ${billingAsset(billingTokens)}${
+            pay === 'either' ? ', or buy credits by card' : ''
+          }`,
       minimum
-        ? `All models require a ${formatAiApiAmount(minimum)} balance. Only paid models use these funds.`
+        ? `All models require a ${formatAiApiAmount(minimum)} balance. Only paid models use ${
+            pay === 'wallet' ? 'these funds' : 'it'
+          }.`
         : 'Only paid models use these funds.',
     ],
     [
@@ -248,6 +261,7 @@ export default function AiApiDesktop({
             ) : null}
           </View>
         </View>
+        {notice ? <View className="mx-auto w-full max-w-[640px] pt-6">{notice}</View> : null}
         {dashboard ? (
           <View className="pb-[112px] pt-12">{dashboard}</View>
         ) : (
@@ -279,7 +293,9 @@ export default function AiApiDesktop({
                     {copy.cap}
                   </Text>
                   <Text className="text-[15px] leading-[22px] text-white/55">
-                    {minimum ? minimumNotice(minimum, billingTokens) : 'Ready in about a minute.'}
+                    {minimum
+                      ? minimumNotice(minimum, billingTokens, pay)
+                      : 'Ready in about a minute.'}
                   </Text>
                 </View>
               </View>
@@ -391,7 +407,13 @@ export default function AiApiDesktop({
                     Pay as you go.
                   </Text>
                   {[
-                    'Paid models are charged to your Solid Wallet a few dollars at a time.',
+                    {
+                      wallet:
+                        'Paid models are charged to your Solid Wallet a few dollars at a time.',
+                      card: 'Paid models are charged to your credits.',
+                      either:
+                        'Paid models are charged to your Solid Wallet or your card credits. You choose.',
+                    }[pay],
                     network
                       ? 'Each model comes from the lowest-priced reliable seller. No markup.'
                       : null,
@@ -438,6 +460,7 @@ export default function AiApiDesktop({
                     networkPricing={network}
                     cashbackRate={0}
                     hideCashback
+                    pay={pay}
                     cashbackMonthlyCapUsd={offer.cashbackMonthlyCapUsd}
                     settlementDays={offer.cashbackSettlementDays}
                     billingTokens={billingTokens}

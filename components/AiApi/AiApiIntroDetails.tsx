@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { formatAiApiBillingFunds, formatAiApiLimit, formatAiApiRate } from './aiApiFormat';
 import AiApiIntroDisclosure from './AiApiIntroDisclosure';
 import { ANTSEED_DOCS_URL } from './aiApiLinks';
-import { billingAsset, usageLimitsCopy } from './aiApiPage';
+import { type AiApiPayWith, billingAsset, usageLimitsCopy } from './aiApiPage';
 import { AI_API_BRAND, AI_API_ICON_STROKE, AiApiIntroChevron } from './AiApiPrimitives';
 
 const ANTSEED_POINTS = [
@@ -87,11 +87,20 @@ const AntSeedRow = () => {
   );
 };
 
+/** Where usage is taken from, to end a sentence with. */
+const PAID_FROM: Record<AiApiPayWith, string> = {
+  wallet: 'your Wallet',
+  card: 'your credits',
+  either: 'your Wallet or card credits',
+};
+
 export const AiApiIntroSteps = ({
   cashbackRate,
+  pay = 'wallet',
   onOpenSetup,
 }: {
   cashbackRate: number;
+  pay?: AiApiPayWith;
   onOpenSetup: () => void;
 }) => {
   const rate = formatAiApiRate(cashbackRate);
@@ -108,7 +117,7 @@ export const AiApiIntroSteps = ({
     {
       title: cashbackRate ? `Get ${rate} back` : 'Pay as you go',
       body: !cashbackRate
-        ? 'Paid usage comes from your Wallet.'
+        ? `Paid usage comes from ${PAID_FROM[pay]}.`
         : `What your agents use is paid from your Wallet. ${
             cashbackRate === 0.5 ? 'Half' : rate
           } of it comes back as cashback up to your monthly cap.`,
@@ -151,12 +160,14 @@ export const AiApiIntroFaq = ({
   freeRequestsPerDay,
   maxConcurrentRequestsPerKey,
   hideCashback = false,
+  pay = 'wallet',
   onOpenSetup,
 }: {
   cashbackRate: number;
   /** Leave the cashback questions out: the landing page doesn't mention cashback. */
   hideCashback?: boolean;
   desktop?: boolean;
+  pay?: AiApiPayWith;
   networkPricing?: boolean;
   cashbackMonthlyCapUsd: number;
   settlementDays: number;
@@ -191,7 +202,17 @@ export const AiApiIntroFaq = ({
     },
     {
       question: 'How do I pay for it?',
-      answer: `Only ${billingAsset(billingTokens)} counts toward your API balance. ETH doesn’t count. Free models require the minimum balance but don’t spend it. You can set a monthly limit for each key.`,
+      answer: [
+        pay === 'card'
+          ? 'With credits you buy by card. Your usage is taken from them.'
+          : `Only ${billingAsset(billingTokens)} counts toward your API balance. ETH doesn’t count.`,
+        pay === 'either'
+          ? 'Or buy credits by card. One of the two pays at a time, and you can switch.'
+          : null,
+        'Free models require the minimum balance but don’t spend it. You can set a monthly limit for each key.',
+      ]
+        .filter(Boolean)
+        .join(' '),
     },
     ...(hideCashback
       ? []
@@ -216,9 +237,14 @@ export const AiApiIntroFaq = ({
       answer: 'Solid doesn’t store your prompts or answers. We keep usage data for billing.',
     },
     {
-      question: `What if my Wallet runs out of ${walletFunds}?`,
+      question:
+        pay === 'card'
+          ? 'What if I run out of credits?'
+          : `What if my Wallet runs out of ${walletFunds}?`,
       answer:
-        'New requests stop until your Wallet has enough to cover the charges. Add funds to start using your keys again.',
+        pay === 'card'
+          ? 'New requests stop until you have enough credits to cover the charges.'
+          : 'New requests stop until your Wallet has enough to cover the charges. Add funds to start using your keys again.',
     },
   ];
 

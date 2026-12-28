@@ -3,20 +3,23 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Address, type Chain, encodeFunctionData } from 'viem';
 import { base } from 'viem/chains';
 
-import { fundingShortfall } from '@/components/AiApi/aiApiPage';
+import { fundingShortfall, paysByCard } from '@/components/AiApi/aiApiPage';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import useUser from '@/hooks/useUser';
 import { Safe_ABI } from '@/lib/abis/Safe';
 import { SolidUsageBillingModule_ABI } from '@/lib/abis/SolidUsageBillingModule';
 import { campaignForAiKey } from '@/lib/aiApiAttribution';
+import { openCreditsCheckout, type PendingCreditsPurchase } from '@/lib/aiApiCredits';
 import { track } from '@/lib/analytics';
 import {
   confirmAiApiBilling,
+  createAiApiCreditsCheckout,
   createAiApiKey,
   deleteAiApiKey,
   fetchAiApiFirstRequest,
   fetchAiApiOverview,
   retryAiApiBilling,
+  setAiApiPaymentMethod,
   updateAiApiKey,
 } from '@/lib/api/ai-api';
 import { showErrorToast } from '@/lib/errors';
@@ -27,8 +30,11 @@ import { publicClient } from '@/lib/wagmi';
 import { useUserStore } from '@/store/useUserStore';
 
 import type {
+  AiApiBilling,
+  AiApiCreditsRequired,
   AiApiMandateRequired,
   AiApiOverview,
+  AiApiPaymentMethod,
   CreateAiApiKeyResponse,
 } from '@/lib/types/ai-api';
 
@@ -68,17 +74,28 @@ const asSelectedAccount = <T>(send: () => Promise<T>) => {
  */
 const AI_API_FUNDS_POLL_MS = 30 * 1000;
 
-/** Whether the agents are stopped for want of money in the Wallet. */
-export const isAiApiWaitingForFunds = (overview: AiApiOverview | undefined): boolean =>
-  !!overview &&
-  (overview.billing.walletShort ||
-    (!!overview.account?.paused && overview.account.pausedReason === 'wallet_empty'));
+/** While a card payment made moments ago has not reached the credit balance yet. */
+const AI_API_CREDITS_POLL_MS = 3 * 1000;
+
+/** Whether the agents are stopped for want of money in the Wallet, or of credits. */
+export const isAiApiWaitingForFunds = (overview: AiApiOverview | undefined): boolean => {
+  if (!overview) return false;
+  const { account, billing } = overview;
+  if (paysByCard(billing)) return (billing.credits?.shortfallUsd ?? 0) > 0;
+  return billing.walletShort || (!!account?.paused && account.pausedReason === 'wallet_empty');
+};
 
 /** The AI API dashboard: keys, this month's spend and cashback, billing state. */
 export const useAiApiOverview = ({
   enabled = true,
   waitingForDeposit = false,
-}: { enabled?: boolean; waitingForDeposit?: boolean } = {}) => {
+  waitingForCredits = false,
+}: {
+  enabled?: boolean;
+  waitingForDeposit?: boolean;
+  /** Just back from paying: ask often. `slow` once that has taken too long. */
+  waitingForCredits?: boolean | 'slow';
+} = {}) => {
   const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
   return useQuery<AiApiOverview>({
     queryKey: aiApiQueryKey(userId),
@@ -94,13 +111,16 @@ export const useAiApiOverview = ({
     },
     enabled: enabled && !!userId,
     staleTime: 30 * 1000,
-    refetchInterval: query =>
-      isAiApiWaitingForFunds(query.state.data) ||
-      (waitingForDeposit &&
-        query.state.data &&
-        (fundingShortfall(query.state.data.billing, query.state.data.walletMinimumUsd) ?? 1) > 0)
+    refetchInterval: query => {
+      if (waitingForCredits === true) return AI_API_CREDITS_POLL_MS;
+      return waitingForCredits === 'slow' ||
+        isAiApiWaitingForFunds(query.state.data) ||
+        (waitingForDeposit &&
+          query.state.data &&
+          (fundingShortfall(query.state.data.billing, query.state.data.walletMinimumUsd) ?? 1) > 0)
         ? AI_API_FUNDS_POLL_MS
-        : false,
+        : false;
+    },
   });
 };
 
@@ -133,16 +153,23 @@ const useInvalidateAiApi = () => {
   return () => queryClient.invalidateQueries({ queryKey: aiApiQueryKey(userId) });
 };
 
-/** A 409 from the API that says the Wallet mandate has to be signed first. */
-const readMandateRequired = async (error: unknown): Promise<AiApiMandateRequired | null> => {
+/** The body of a 409 from the API that carries `code`: something has to happen first. */
+const readConflict = async <T extends { code: string }>(
+  error: unknown,
+  code: T['code'],
+): Promise<T | null> => {
   if (!(error instanceof Response) || error.status !== 409) return null;
   try {
-    const body = (await error.clone().json()) as Partial<AiApiMandateRequired>;
-    return body?.code === 'mandate_required' ? (body as AiApiMandateRequired) : null;
+    const body = (await error.clone().json()) as Partial<T>;
+    return body?.code === code ? (body as T) : null;
   } catch {
     return null;
   }
 };
+
+/** A 409 that says the Wallet mandate has to be signed first. */
+const readMandateRequired = (error: unknown) =>
+  readConflict<AiApiMandateRequired>(error, 'mandate_required');
 
 /**
  * Let Solid charge the Wallet for AI API usage, up to a daily amount.
@@ -418,4 +445,104 @@ export const useRetryAiApiBilling = () => {
     mutationFn: () => withRefreshToken(asSelectedAccount(() => retryAiApiBilling())),
     onSuccess: () => invalidate(),
   });
+};
+
+/** What came of asking to change the payment method. */
+export type AiApiMethodChange =
+  | { status: 'changed'; billing: AiApiBilling }
+  /** The user dismissed the passkey prompt. */
+  | { status: 'cancelled' }
+  /** Credits must be bought first; `message` says why. */
+  | { status: 'credits_required'; message: string };
+
+/**
+ * Change what usage is paid from. Going back to the Wallet with keys that its
+ * mandate does not cover asks for the passkey signature first, as a new key does.
+ */
+export const useSetAiApiPaymentMethod = () => {
+  const queryClient = useQueryClient();
+  const { allow, isAllowing } = useAllowAiApiCharges();
+
+  const mutation = useMutation({
+    mutationFn: async (method: AiApiPaymentMethod): Promise<AiApiMethodChange> => {
+      const change = asSelectedAccount(() => setAiApiPaymentMethod(method));
+      const send = async (): Promise<AiApiMethodChange> => {
+        try {
+          return { status: 'changed', billing: await withRefreshToken(change) };
+        } catch (error) {
+          const credits = await readConflict<AiApiCreditsRequired>(error, 'credits_required');
+          if (!credits) throw error;
+          return { status: 'credits_required', message: credits.message };
+        }
+      };
+
+      try {
+        return await send();
+      } catch (error) {
+        const required = await readMandateRequired(error);
+        if (!required?.moduleAddress) throw error;
+
+        const signed = await allow({
+          requiredMandateUsd: required.requiredMandateUsd,
+          moduleAddress: required.moduleAddress,
+          periodSeconds: required.periodSeconds,
+          chainId: required.chainId,
+        });
+        return signed ? send() : { status: 'cancelled' };
+      }
+    },
+    onMutate: () => ({ queryKey: aiApiQueryKey(selectedUserId()) }),
+    onSuccess: async (result, method, { queryKey }) => {
+      if (result.status !== 'changed') return;
+      track(TRACKING_EVENTS.AI_API_PAYMENT_METHOD_CHANGED, { method });
+      // A read already on its way would put the old method back.
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<AiApiOverview>(
+        queryKey,
+        overview => overview && { ...overview, billing: result.billing },
+      );
+      // The cashback terms and any pause change with the method too.
+      void queryClient.invalidateQueries({ queryKey });
+    },
+    onError: error => {
+      void showErrorToast(error, {
+        action: 'ai_api_billing',
+        title: 'Couldn’t change how you pay',
+      });
+    },
+  });
+
+  return {
+    setMethod: mutation.mutateAsync,
+    isChanging: mutation.isPending || isAllowing,
+    /** The method being changed to, for the spinner on its row. */
+    changingTo: mutation.isPending ? mutation.variables : undefined,
+  };
+};
+
+/** Send the user to Stripe's page to buy credits. */
+export const useBuyAiApiCredits = () => {
+  const mutation = useMutation({
+    mutationFn: async ({
+      amountUsd,
+      ...pending
+    }: { amountUsd: number } & Omit<PendingCreditsPurchase, 'userId'>) => {
+      const userId = selectedUserId();
+      const { url } = await withRefreshToken(
+        asSelectedAccount(() => createAiApiCreditsCheckout({ amountUsd })),
+      );
+      if (!userId || selectedUserId() !== userId) {
+        throw new Error('Your account changed. Please try again.');
+      }
+      track(TRACKING_EVENTS.AI_API_CREDITS_CHECKOUT_OPENED, { amount_usd: amountUsd });
+      await openCreditsCheckout(url, { ...pending, userId });
+    },
+    onError: error => {
+      void showErrorToast(error, {
+        action: 'ai_api_billing',
+        title: 'Couldn’t open the payment page',
+      });
+    },
+  });
+  return { buyCredits: mutation.mutate, isOpening: mutation.isPending };
 };

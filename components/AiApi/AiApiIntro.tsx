@@ -11,7 +11,7 @@ import { Text } from '@/components/ui/text';
 import AiApiHeroOrbit from './AiApiHeroOrbit';
 import { AiApiIntroFaq, AiApiIntroSteps } from './AiApiIntroDetails';
 import AiApiIntroModels from './AiApiIntroModels';
-import { heroCopy, minimumNotice } from './aiApiPage';
+import { type AiApiPayWith, heroCopy, minimumNotice } from './aiApiPage';
 import { AI_API_ICON_STROKE } from './AiApiPrimitives';
 
 import type { AiApiModel, AiApiModelList } from '@/lib/types/ai-api';
@@ -82,6 +82,7 @@ const AiApiIntro = ({
   freeRequestsPerDay,
   maxConcurrentRequestsPerKey,
   billingTokens,
+  pay = 'wallet',
   onOpenSetup,
 }: {
   /** The user's tier's monthly AI cashback cap, USD. 0 means no cap. */
@@ -96,6 +97,8 @@ const AiApiIntro = ({
   /** Requests one key can have running at once; missing on an older backend. */
   maxConcurrentRequestsPerKey?: number;
   billingTokens: string[];
+  /** What usage can be paid with; `either` offers card beside the Wallet. */
+  pay?: AiApiPayWith;
   onOpenSetup: () => void;
 }) => {
   // Cashback is still earned, but this page shows the price the Wallet is
@@ -122,7 +125,7 @@ const AiApiIntro = ({
           </Text>
           {walletMinimumUsd > 0 ? (
             <Text className="mt-2 text-center text-[13px] text-white/60">
-              {minimumNotice(walletMinimumUsd, billingTokens)}
+              {minimumNotice(walletMinimumUsd, billingTokens, pay)}
             </Text>
           ) : null}
         </View>
@@ -135,11 +138,12 @@ const AiApiIntro = ({
         cashbackRate={0}
         isCapped={cashbackMonthlyCapUsd > 0}
       />
-      <AiApiIntroSteps cashbackRate={0} onOpenSetup={onOpenSetup} />
+      <AiApiIntroSteps cashbackRate={0} pay={pay} onOpenSetup={onOpenSetup} />
       <AiApiIntroFaq
         networkPricing={models.some(m => m.networkPricing)}
         cashbackRate={0}
         hideCashback
+        pay={pay}
         cashbackMonthlyCapUsd={cashbackMonthlyCapUsd}
         settlementDays={settlementDays}
         billingTokens={billingTokens}

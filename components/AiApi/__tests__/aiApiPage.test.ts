@@ -2,13 +2,16 @@ import { countAiApiLabs, filterAiApiModels } from '@/components/AiApi/aiApiFilte
 import {
   type AiApiOffer,
   benchmarkPair,
+  canBuyCredits,
   capLine,
   catalogForPage,
   chargedPair,
+  defaultCreditsAmount,
   formatAiApiAmount,
   fundingShortfall,
   heroCopy,
   modelsWithSavings,
+  offersCard,
   orderByAntseedPopularity,
   priceReference,
   referenceLabel,
@@ -491,4 +494,32 @@ it('shows one comparison card per lab before repeating a lab', () => {
     gpt,
     glm,
   ]);
+});
+
+describe('paying by card in a native app', () => {
+  // jest-expo runs as iOS, where credits can't be bought.
+  const billing = (over: object) =>
+    ({
+      paymentMethod: 'wallet',
+      openChargeUsd: 0,
+      credits: { canBuy: true, optionsUsd: [10, 25, 50], balanceUsd: 0, shortfallUsd: 0 },
+      ...over,
+    }) as any;
+
+  it('never offers to buy, and offers card only to someone who can already use it', () => {
+    expect(canBuyCredits(billing({}))).toBe(false);
+    expect(offersCard(billing({}))).toBe(false);
+    expect(offersCard(billing({ credits: { ...billing({}).credits, balanceUsd: 5 } }))).toBe(true);
+    expect(offersCard(billing({ paymentMethod: 'card' }))).toBe(true);
+    expect(offersCard(billing({ paymentMethod: undefined, credits: undefined }))).toBe(false);
+  });
+
+  it('starts the amounts on the smallest that is enough', () => {
+    const short = (shortfallUsd: number) =>
+      billing({ paymentMethod: 'card', credits: { ...billing({}).credits, shortfallUsd } });
+    expect(defaultCreditsAmount(short(0))).toBe(10);
+    expect(defaultCreditsAmount(short(10.5))).toBe(25);
+    expect(defaultCreditsAmount(short(80))).toBe(50);
+    expect(fundingShortfall(short(1.12))).toBe(1.12);
+  });
 });
