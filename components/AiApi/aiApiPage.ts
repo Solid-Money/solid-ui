@@ -149,7 +149,8 @@ export function savingsLabel(model: AiApiModel, rate: number) {
   if (Math.abs(difference) < 1e-10) return 'Same price';
   if (difference < 0) return 'Higher';
   if (reference.video && difference >= 0.01) {
-    return '−' + Math.min(99.999, 100 * difference).toFixed(3) + '%';
+    const percent = 100 * difference;
+    return percent >= 99 ? '−99%' : '−' + percent.toFixed(3) + '%';
   }
   const percent = Math.round(100 * difference + 1e-9);
   return percent ? formatAiApiDiscount(percent) : '<1% less';
