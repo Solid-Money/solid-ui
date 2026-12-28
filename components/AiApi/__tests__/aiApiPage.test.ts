@@ -152,6 +152,17 @@ it('labels paid video by unit and leaves it out of text comparisons', () => {
   expect(catalogForPage([offer]).popular).toEqual([]);
 });
 
+it('caps video savings at 99% for the advertised Kling V3 Pro rate', () => {
+  const offer: AiApiModel = {
+    ...model('Kling', 0, 0),
+    id: 'fal-ai/kling-video/v3/pro/text-to-video',
+    serviceKind: 'video',
+    unitPrices: [{ unit: 'video_seconds', priceUsd: 0.000016 }],
+  };
+  expect(savingsLabel(offer, 0)).toBe('−99%');
+  expect(chargedPair(offer)).toBe('$0.000016 / second of video');
+});
+
 it('only compares a video quote with fal when its lowest rate matches the reference settings', () => {
   const offer: AiApiModel = {
     ...model('Wan', 0, 0),

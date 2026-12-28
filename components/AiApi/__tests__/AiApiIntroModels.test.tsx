@@ -166,7 +166,7 @@ describe('AiApiIntroModels', () => {
       ],
     });
     const tree = render({ models: [video], cashbackRate: 0.1 });
-    expect(texts(tree)).toContain('−99.990%');
+    expect(texts(tree)).toContain('−99%');
     expect(texts(tree)).toContain('fal · $0.157 / second');
     act(() => closedModelRow(tree).props.onPress());
     expect(texts(tree)).toContain('$0.0000269 / second of video');
