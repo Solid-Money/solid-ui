@@ -103,7 +103,6 @@ const SavingsFundDepositAddress = ({
 
   return (
     <View className="gap-y-4">
-      <UnsupportedExchangeWarning />
       <View className="items-center gap-y-3 rounded-[15px] bg-card px-4 py-6">
         <View className="flex-row items-center justify-center">
           <Text className="text-lg font-medium text-white">
@@ -212,6 +211,8 @@ const SavingsFundDepositAddress = ({
           {copied ? 'Address copied' : 'Copy address'}
         </Text>
       </Button>
+
+      <UnsupportedExchangeWarning />
     </View>
   );
 };

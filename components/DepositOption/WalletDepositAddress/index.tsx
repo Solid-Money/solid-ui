@@ -407,8 +407,6 @@ const WalletDepositAddress = () => {
         isLocked={!!walletDeposit.toSafe}
       />
 
-      <UnsupportedExchangeWarning />
-
       {/* The card's own padding sits on each section rather than the card, so the
           divider between the QR and the address runs its full width. */}
       <View
@@ -614,6 +612,7 @@ const WalletDepositAddress = () => {
             {copied ? 'Address copied' : 'Copy address'}
           </Text>
         </Button>
+        <UnsupportedExchangeWarning />
       </View>
     </View>
   );

@@ -29,7 +29,6 @@ jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('lucide-react-native', () => ({
   Check: 'Check',
   ChevronRight: 'ChevronRight',
-  CircleAlert: 'CircleAlert',
   Info: 'Info',
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));

@@ -1,8 +1,8 @@
 import { Pressable, View } from 'react-native';
 
+import TooltipPopover from '@/components/Tooltip';
 import { Text } from '@/components/ui/text';
 import { openHelpLink } from '@/lib/help/links';
-import { CircleAlert } from '@/lib/icons/CircleAlert';
 
 type UnsupportedExchangeWarningProps = {
   /**
@@ -14,12 +14,11 @@ type UnsupportedExchangeWarningProps = {
 };
 
 /**
- * Red warning card above a crypto deposit address: transfers sent from MEXC or
- * KuCoin are not supported, can be frozen, and never reach the user's Solid
- * balance.
+ * Gray line at the bottom of a crypto deposit address screen: transfers sent
+ * from MEXC or KuCoin are not supported. What happens to the funds is behind the
+ * question mark, shown on hover and on tap.
  *
- * Text is sized in px because the `text-sm` scale is larger on native, where it
- * made this card crowd the QR code below it.
+ * Text is sized in px because the `text-sm` scale is larger on native.
  */
 const UnsupportedExchangeWarning = ({
   learnMoreUrl,
@@ -27,30 +26,28 @@ const UnsupportedExchangeWarning = ({
 }: UnsupportedExchangeWarningProps) => (
   <View
     testID="unsupported-exchange-warning"
-    className={`w-full flex-row gap-x-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 ${className ?? ''}`}
+    className={`w-full flex-row flex-wrap items-center justify-center gap-x-1.5 ${className ?? ''}`}
   >
-    <CircleAlert size={16} className="mt-px text-destructive" />
-    <View className="min-w-0 flex-1 items-start gap-y-0.5">
-      <Text className="text-[14px] font-semibold leading-[18px] text-white">
-        Don’t deposit from MEXC or KuCoin
-      </Text>
-      <Text className="text-[12px] leading-4 text-muted-foreground">
-        These deposits are not supported. The funds can be frozen and won’t reach your Solid
-        balance.
-      </Text>
-      {learnMoreUrl ? (
-        <Pressable
-          accessibilityRole="link"
-          onPress={() => openHelpLink(learnMoreUrl)}
-          hitSlop={8}
-          className="web:hover:opacity-70"
-        >
-          <Text className="text-[12px] font-medium leading-4 text-destructive underline">
-            Learn more
-          </Text>
-        </Pressable>
-      ) : null}
-    </View>
+    <Text className="min-w-0 shrink text-center text-[14px] leading-[18px] text-muted-foreground">
+      Don’t deposit from MEXC or KuCoin
+    </Text>
+    <TooltipPopover
+      text="These deposits are not supported. The funds can be frozen and won’t reach your Solid balance."
+      analyticsContext="unsupported_exchange_warning"
+      side="top"
+    />
+    {learnMoreUrl ? (
+      <Pressable
+        accessibilityRole="link"
+        onPress={() => openHelpLink(learnMoreUrl)}
+        hitSlop={8}
+        className="web:hover:opacity-70"
+      >
+        <Text className="text-[14px] leading-[18px] text-muted-foreground underline">
+          Learn more
+        </Text>
+      </Pressable>
+    ) : null}
   </View>
 );
 

@@ -157,9 +157,7 @@ const DepositDirectlyAddress = () => {
         </View>
       </View>
 
-      <UnsupportedExchangeWarning className="mt-2" />
-
-      <View className="w-full rounded-[20px] bg-card p-4 md:px-6 md:py-4">
+      <View className="mt-2 w-full rounded-[20px] bg-card p-4 md:px-6 md:py-4">
         <View className="flex flex-col gap-4">
           <View className="flex flex-row items-center justify-center">
             <Text className="text-center text-lg font-semibold tracking-wide text-foreground">
@@ -284,6 +282,8 @@ const DepositDirectlyAddress = () => {
       <Button variant="brand" onPress={handleDone} className="mt-2 w-full">
         <Text className="text-base font-bold text-black">Done</Text>
       </Button>
+
+      <UnsupportedExchangeWarning />
 
       <View className="flex items-center justify-center pb-4">
         <NeedHelp />

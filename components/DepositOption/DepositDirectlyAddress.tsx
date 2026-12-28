@@ -140,7 +140,7 @@ const AddressCard = React.memo(function AddressCard({
   shareError,
 }: AddressCardProps) {
   return (
-    <View className="w-full rounded-[20px] bg-card p-4">
+    <View className="mt-2 w-full rounded-[20px] bg-card p-4">
       <View className="gap-4">
         <View className="flex-row items-center justify-center">
           <Text className="text-center text-lg tracking-wide text-foreground">
@@ -346,8 +346,6 @@ const DepositDirectlyAddress = () => {
           networkName={networkName}
         />
 
-        <UnsupportedExchangeWarning className="mt-2" />
-
         <AddressCard
           walletAddress={walletAddress}
           handleCopy={handleCopy}
@@ -395,6 +393,8 @@ const DepositDirectlyAddress = () => {
         <Button variant="brand" onPress={handleDone} className="mt-2 w-full">
           <Text className="text-base font-bold text-black">Done</Text>
         </Button>
+
+        <UnsupportedExchangeWarning />
 
         <View className="items-center pb-4">
           <NeedHelp />
