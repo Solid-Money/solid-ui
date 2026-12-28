@@ -33,10 +33,12 @@ export const useStockPrices = () => {
   });
 
   const quotes: Partial<Record<StockVaultType, StockQuote>> = {};
+  let hasCoinGeckoQuote = false;
   for (const stock of STOCK_VAULTS) {
     const market = markets.data?.[stock.ticker];
     const priceUsd = market?.priceUsd ?? alchemy.data?.[stock.type];
     if (!priceUsd) continue;
+    if (market) hasCoinGeckoQuote = true;
     quotes[stock.type] = {
       priceUsd,
       changePercent: market?.change24hPercent ?? undefined,
@@ -46,6 +48,8 @@ export const useStockPrices = () => {
 
   return {
     data: markets.data || alchemy.data ? quotes : undefined,
+    /** Whether any quote is CoinGecko's, so the screen listing them owes its attribution. */
+    hasCoinGeckoQuote,
     isLoading: markets.isLoading && alchemy.isLoading,
   };
 };

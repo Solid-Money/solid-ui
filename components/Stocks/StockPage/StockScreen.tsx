@@ -4,6 +4,7 @@ import { Href, router } from 'expo-router';
 import { Address, formatUnits } from 'viem';
 import { base } from 'viem/chains';
 
+import CoinGeckoAttribution from '@/components/CoinGeckoAttribution';
 import { useStockProducts } from '@/components/Earn/useStockProducts';
 import { yieldManagementPath } from '@/components/Earn/yieldProducts';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
@@ -323,6 +324,9 @@ function StockScreenContent({ stock }: { stock: StockVault }) {
             ? 'APY is after fees and changes with the market. It is not guaranteed. Stock prices can go up or down.'
             : 'Stock prices can go up or down.'}
         </Text>
+
+        {/* The price, the day's figures and the chart on this page are CoinGecko's. */}
+        <CoinGeckoAttribution className="-mt-2 py-0" />
       </View>
     </PageLayout>
   );

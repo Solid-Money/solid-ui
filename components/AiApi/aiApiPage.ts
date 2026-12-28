@@ -236,18 +236,6 @@ export function modelHasSaving(model: AiApiModel, rate: number) {
   return label.startsWith('−') || label === '<1% less';
 }
 
-/**
- * The models the price lists show: every free model, and the paid ones that
- * save against their reference. Models that cost the same or more, or have no
- * reference to compare with, stay on the API but off the page. When no paid
- * model was sent a reference price at all, the list is left whole.
- */
-export function modelsWithSavings(models: AiApiModel[], rate: number) {
-  const compared = models.some(model => !aiApiModelIsFree(model) && priceReference(model) != null);
-  if (!compared) return models;
-  return models.filter(model => aiApiModelIsFree(model) || modelHasSaving(model, rate));
-}
-
 /** Input, cached input and output per 1M tokens after cashback; `—` where a model has none. */
 export function tokenPriceColumns(model: AiApiModel, rate = 0) {
   return [model.inputUsdPerMTok, model.cachedInputUsdPerMTok, model.outputUsdPerMTok].map(price =>
@@ -405,7 +393,7 @@ export function heroCopy({ models }: Pick<AiApiOffer, 'models'>) {
   return {
     headline: AI_API_HEADLINE,
     description:
-      'Compare live prices on select models. One API key runs ' +
+      'Compare live prices on all models. One API key runs ' +
       names +
       (network ? ', each from the lowest-priced reliable seller.' : '.'),
     cap: 'No subscription. Pay only for what you use.',

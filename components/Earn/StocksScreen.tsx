@@ -3,6 +3,7 @@ import { TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Search } from 'lucide-react-native';
 
+import CoinGeckoAttribution from '@/components/CoinGeckoAttribution';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
 import PageLayout from '@/components/PageLayout';
 import SavingsHelpModal from '@/components/Savings/NewSavings/SavingsHelpModal';
@@ -52,7 +53,7 @@ export default function StocksScreen() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [query, setQuery] = useState('');
   const { products, stockTokens, isLoading } = useStockProducts();
-  const { data: quotes } = useStockPrices();
+  const { data: quotes, hasCoinGeckoQuote } = useStockPrices();
 
   const { held, unheld } = listStocks(products, stockTokens, quotes);
   const matchesQuery = ({ stock }: StockListing) => matchesStock(stock, query);
@@ -130,6 +131,8 @@ export default function StocksScreen() {
           APY is after fees and changes with the market. It is not guaranteed. Stock prices can go
           up or down.
         </Text>
+
+        {hasCoinGeckoQuote ? <CoinGeckoAttribution className="-mt-4 py-0" /> : null}
       </View>
     </PageLayout>
   );
