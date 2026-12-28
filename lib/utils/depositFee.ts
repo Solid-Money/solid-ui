@@ -163,28 +163,67 @@ export const getDepositFeeDestinationType = (
 ): DepositFeeDestinationType =>
   product === 'savings' ? 'PROTOCOL' : product === 'card' ? 'RAIN_CARD' : walletAddress;
 
+/** What a deposit pays: a rate, a flat fee in USD, or both. */
+export interface ResolvedDepositFee {
+  ratePpm: number;
+  flatFeeUsd: number;
+}
+
+const FREE: ResolvedDepositFee = { ratePpm: 0, flatFeeUsd: 0 };
+
 /**
- * The rate the notice quotes, or undefined while it is still being asked for.
+ * The fee the notice quotes, or undefined while it is still being asked for.
  *
  * Free by rule stays free without asking. Otherwise the backend decides, since
- * it is what charges: its rate for the route and chain, or 0 when it would not
- * charge this deposit (a route set to 0%, the fee switched off). If it cannot
- * be asked, the notice falls back to the default rate rather than to nothing:
- * saying a deposit is free when it is charged is the worse mistake.
+ * it is what charges: its rate for the route and chain and the flat fee the
+ * user's tier pays, or nothing when it would not charge this deposit (a route
+ * set to 0%, a tier that pays no deposit fee, the fee switched off). If it
+ * cannot be asked, the notice falls back to the default rate rather than to
+ * nothing: saying a deposit is free when it is charged is the worse mistake.
  */
-export function resolveDepositFeeRatePpm({
+export function resolveDepositFee({
   rulePpm,
   quote,
   quoteFailed,
 }: {
   /** What `getDepositFeeRatePpm` says. */
   rulePpm: number;
-  quote: Pick<DepositFeeQuote, 'applies' | 'ratePpm'> | undefined;
+  quote: Pick<DepositFeeQuote, 'applies' | 'ratePpm' | 'flatFeeUsd'> | undefined;
   quoteFailed: boolean;
-}): number | undefined {
-  if (!rulePpm) return 0;
-  if (quote) return quote.applies ? quote.ratePpm : 0;
-  return quoteFailed ? rulePpm : undefined;
+}): ResolvedDepositFee | undefined {
+  if (!rulePpm) return FREE;
+  if (quote) {
+    return quote.applies
+      ? { ratePpm: quote.ratePpm, flatFeeUsd: Math.max(quote.flatFeeUsd ?? 0, 0) }
+      : FREE;
+  }
+  return quoteFailed ? { ratePpm: rulePpm, flatFeeUsd: 0 } : undefined;
+}
+
+/** {@link resolveDepositFee}'s rate alone. */
+export function resolveDepositFeeRatePpm(
+  params: Parameters<typeof resolveDepositFee>[0],
+): number | undefined {
+  return resolveDepositFee(params)?.ratePpm;
+}
+
+/** A flat fee as the notice quotes it: 1 -> "$1.00", 0.5 -> "$0.50". */
+export function formatDepositFeeUsd(usd: number): string {
+  return `$${usd.toFixed(2)}`;
+}
+
+/**
+ * The fee line under a deposit address, or null when the deposit is free:
+ * "$1.00 + 0.03% fee ...", "$1.00 fee ..." for a tier that pays only the flat
+ * fee, or "0.03% fee ..." with no flat fee.
+ */
+export function formatDepositFeeNotice(fee: ResolvedDepositFee): string | null {
+  const parts = [
+    fee.flatFeeUsd > 0 ? formatDepositFeeUsd(fee.flatFeeUsd) : null,
+    fee.ratePpm > 0 ? formatDepositFeePercent(fee.ratePpm) : null,
+  ].filter(Boolean);
+  if (parts.length === 0) return null;
+  return `${parts.join(' + ')} fee will be charged for deposits on this network`;
 }
 
 /**

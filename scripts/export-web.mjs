@@ -4,6 +4,11 @@
  * Metro only inlines `EXPO_PUBLIC_*` variables, and Vercel's own
  * VERCEL_GIT_COMMIT_SHA is not one of them, so the value has to be resolved
  * here and put on the child process's environment before the export runs.
+ *
+ * Then writes the apps' device-check page (scripts/device-check-page.js). It
+ * runs from here rather than from a package.json script because the native
+ * fingerprint hashes package.json scripts: a new one there would make the next
+ * master push build and submit new store binaries instead of an OTA update.
  */
 import { spawnSync } from 'node:child_process';
 
@@ -17,4 +22,7 @@ const result = spawnSync('npx', ['expo', 'export', '-p', 'web', '--source-maps']
   env: { ...process.env, EXPO_PUBLIC_SENTRY_RELEASE: release },
 });
 
-process.exit(result.status ?? 1);
+if (result.status !== 0) process.exit(result.status ?? 1);
+
+const page = spawnSync('node', ['scripts/device-check-page.js'], { stdio: 'inherit' });
+process.exit(page.status ?? 1);

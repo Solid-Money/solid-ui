@@ -1,3 +1,5 @@
+import { format } from 'date-fns';
+
 import type { CardActivationFailure } from '@/lib/types';
 
 /**
@@ -49,4 +51,26 @@ export function isActivationFailureRetryable(
 export function blocksCardActivation(failure: CardActivationFailure | null | undefined): boolean {
   if (!failure) return false;
   return !isActivationFailureRetryable(failure);
+}
+
+/**
+ * The line telling the user when card activation reopens by itself, or null
+ * when the server named no time (or one this client cannot read).
+ *
+ * Only for a failure the screen otherwise offers no retry for: a name error
+ * the issuer's card system raised is reopened by the server on a schedule set
+ * by support, and without this line the user reads "retrying will not fix it"
+ * with no idea that it will be tried again for them.
+ */
+export function describeAutomaticRetry(
+  failure: CardActivationFailure | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  if (!failure?.retryAt || isActivationFailureRetryable(failure)) return null;
+  const at = new Date(failure.retryAt);
+  if (Number.isNaN(at.getTime())) return null;
+  if (at.getTime() <= now.getTime()) {
+    return 'We’re checking this again now — this page updates itself.';
+  }
+  return `We’ll reopen card activation automatically on ${format(at, "MMM d 'at' h:mm a")} so you can try again.`;
 }

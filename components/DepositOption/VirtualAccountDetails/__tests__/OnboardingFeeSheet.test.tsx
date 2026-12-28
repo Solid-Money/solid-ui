@@ -36,6 +36,7 @@ const defaultPayment = () => ({
   payment: { asset: { symbol: 'soUSD' } } as { asset: { symbol: string } } | undefined,
   availableUsd: 1284.5,
   insufficientFunds: false,
+  pendingConfirmation: false,
   isLoading: false,
   phase: 'idle' as const,
   error: null as string | null,

@@ -29,6 +29,7 @@ import { getAsset } from '@/lib/assets';
 import { canReplaceClosedCard } from '@/lib/utils/cardStatusRouting';
 import { isKycAwaitingDecision } from '@/lib/utils/kyc/verificationProgress';
 import { routesToNewCard } from '@/lib/utils/rainSunset';
+import { hasBlockingWirexActivationFailure } from '@/lib/utils/wirexOnboarding';
 import { useCardHeroStore } from '@/store/useCardHeroStore';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
 
@@ -135,6 +136,7 @@ const HomeWalletCard = ({
   const awaitingKycDecision = isKycAwaitingDecision(cardStatus);
   // The card was closed and its holder can order the next one themselves.
   const replacingClosedCard = canReplaceClosedCard(cardStatus);
+  const activationFailed = hasBlockingWirexActivationFailure(cardStatus);
   // Rain sunset: the sunset closed their card. Its screens (the new card, or why
   // it closed) are where a tap goes, not the "Your card is waiting" prompt.
   const closedBySunset = Boolean(cardStatus?.rainSunset?.cardClosed);
@@ -149,7 +151,9 @@ const HomeWalletCard = ({
       ? 'Get a new card'
       : awaitingKycDecision
         ? 'Your card is on its way'
-        : 'Get your card';
+        : activationFailed
+          ? 'View card status'
+          : 'Get your card';
 
   const card = <NewCardArt last4={last4} tier={tier} />;
 
@@ -169,7 +173,7 @@ const HomeWalletCard = ({
       router.push(routesToNewCard(cardStatus) ? path.CARD_NEW_CARD : path.CARD_CLOSED);
       return;
     }
-    if (awaitingKycDecision || replacingClosedCard) {
+    if (awaitingKycDecision || replacingClosedCard || activationFailed) {
       track(TRACKING_EVENTS.CARD_GET_CARD_PRESSED, {
         source: 'home_wallet_card',
         kycStatus: cardStatus?.kycStatus,

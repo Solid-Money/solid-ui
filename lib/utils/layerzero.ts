@@ -81,3 +81,23 @@ export const waitForLayerzeroTransaction = async (
     }, pollInterval);
   });
 };
+
+/**
+ * Where a source transaction's LayerZero messages stand, from LayerZero Scan's answer for it:
+ * `delivered` once every message is, `failed` when one failed or is blocked, and `pending` while
+ * any is in flight or the transaction isn't indexed yet. Every message, not any: one transaction
+ * can carry several (a Fuse-to-Base migration bridges each vault), so a row is never called done
+ * while one of them is still on its way.
+ */
+export const layerzeroDeliveryStatus = (
+  response: Pick<LayerzeroTransactionResponse, 'data'> | null | undefined,
+): 'delivered' | 'failed' | 'pending' => {
+  const messages = response?.data ?? [];
+  if (messages.some(message => ['FAILED', 'BLOCKED'].includes(message.status?.name))) {
+    return 'failed';
+  }
+  if (messages.length > 0 && messages.every(message => message.status?.name === 'DELIVERED')) {
+    return 'delivered';
+  }
+  return 'pending';
+};

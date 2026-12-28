@@ -5,6 +5,7 @@ import { Image } from 'expo-image';
 import { ChevronRight } from 'lucide-react-native';
 
 import CopyToClipboard from '@/components/CopyToClipboard';
+import MexcDepositWarning from '@/components/DepositOption/MexcDepositWarning';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { BRIDGE_TOKENS } from '@/constants/bridge';
@@ -66,6 +67,7 @@ const DepositPublicAddress = ({
 
   return (
     <View className="flex items-center justify-center">
+      <MexcDepositWarning className="mb-4 max-w-md" />
       <View className="w-full max-w-md rounded-xl bg-card">
         <View className="flex-row items-center justify-center gap-1 pt-4">
           <Text className="text-lg font-medium text-white">

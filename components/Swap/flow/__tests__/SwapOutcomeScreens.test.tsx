@@ -16,6 +16,10 @@ jest.mock('@/components/Send/CrossChain/shared', () => ({
 }));
 jest.mock('@/constants/chains', () => ({ CHAIN_NAMES: { 1: 'Ethereum', 122: 'Fuse' } }));
 jest.mock('@/lib/api/cross-chain-send', () => ({ fetchCrossChainSend: jest.fn() }));
+jest.mock('@/lib/utils/layerzero', () => ({ getLayerZeroTransaction: jest.fn() }));
+jest.mock('@/hooks/useActivityActions', () => ({
+  useActivityActions: () => ({ updateActivity: jest.fn() }),
+}));
 jest.mock('@/lib/utils', () => ({ withRefreshToken: (fn: () => unknown) => fn() }));
 jest.mock('@/lib/wagmi', () => ({ getChain: () => undefined }));
 jest.mock('@/store/lifiSwapStore', () => ({

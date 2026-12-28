@@ -18,6 +18,9 @@ export const TRACKING_EVENTS = {
   SEND_PAGE_TRANSACTION_INITIATED: 'send_page_transaction_initiated',
   SEND_PAGE_TRANSACTION_COMPLETED: 'send_page_transaction_completed',
   SEND_PAGE_TRANSACTION_FAILED: 'send_page_transaction_failed',
+  // The review screen's address-poisoning check (thresholds set on the dashboard).
+  SEND_LOOKALIKE_WARNING_SHOWN: 'send_lookalike_warning_shown',
+  SEND_LOOKALIKE_WARNING_CONFIRMED: 'send_lookalike_warning_confirmed',
 
   // Transaction Flow Events - Withdraw
   WITHDRAW_TRANSACTION_INITIATED: 'withdraw_transaction_initiated',
@@ -51,6 +54,12 @@ export const TRACKING_EVENTS = {
   BRIDGE_TO_MAINNET_COMPLETED: 'bridge_to_mainnet_completed',
   BRIDGE_TO_MAINNET_CANCELLED: 'bridge_to_mainnet_cancelled',
   BRIDGE_TO_MAINNET_ERROR: 'bridge_to_mainnet_error',
+  // Moving soFUSE shares between Fuse and Base (the user pays the LayerZero fee).
+  SOFUSE_BRIDGE_OPENED: 'sofuse_bridge_opened',
+  SOFUSE_BRIDGE_INITIATED: 'sofuse_bridge_initiated',
+  SOFUSE_BRIDGE_COMPLETED: 'sofuse_bridge_completed',
+  SOFUSE_BRIDGE_DELIVERED: 'sofuse_bridge_delivered',
+  SOFUSE_BRIDGE_ERROR: 'sofuse_bridge_error',
 
   // Transaction Flow Events - Bridge to Arbitrum
   BRIDGE_TO_ARBITRUM_INITIATED: 'bridge_to_arbitrum_initiated',
@@ -190,6 +199,16 @@ export const TRACKING_EVENTS = {
   ONBOARDING_FEE_PAID: 'onboarding_fee_paid',
   ONBOARDING_FEE_DISMISSED: 'onboarding_fee_dismissed',
 
+  // Solid Business pre-order
+  BUSINESS_PREORDER_VIEWED: 'business_preorder_viewed',
+  BUSINESS_PREORDER_STARTED: 'business_preorder_started',
+  BUSINESS_PREORDER_PAY_PRESSED: 'business_preorder_pay_pressed',
+  BUSINESS_PREORDER_PAID: 'business_preorder_paid',
+  BUSINESS_PREORDER_PAY_FAILED: 'business_preorder_pay_failed',
+  BUSINESS_PREORDER_ADD_FUNDS_PRESSED: 'business_preorder_add_funds_pressed',
+  BUSINESS_PREORDER_DETAILS_SUBMITTED: 'business_preorder_details_submitted',
+  BUSINESS_PREORDER_ENTRY_PRESSED: 'business_preorder_entry_pressed',
+
   // Deposit Method: Buy Crypto (Onramper widget) — upstream KYC. _VIEWED when
   // the consent step is shown, _ACCEPTED/_DECLINED on the user's answer, and
   // _RESULT with `shared` once the session says whether the share went through.
@@ -309,6 +328,18 @@ export const TRACKING_EVENTS = {
   // checkout token.
   /** The row was offered: the backend and the device both said yes. */
   WALLET_TOPUP_ROW_VIEWED: 'wallet_topup_row_viewed',
+  /**
+   * What the device's wallet check answered on a screen that offers the row, for a
+   * user the backend offers it to: `apple_pay`, `google_pay` (and on the web
+   * `google_pay_handoff`, `google_pay_needs_card`), and `row_shown`. Once per
+   * distinct answer per app session — the one place a hidden row says why.
+   */
+  WALLET_TOPUP_DEVICE_CHECKED: 'wallet_topup_device_checked',
+  /**
+   * The device's wallet check had not answered 15 s after the screen opened;
+   * `check` is `not_started` (never ran), `checking` (no answer) or `failed`.
+   */
+  WALLET_TOPUP_DEVICE_CHECK_NO_ANSWER: 'wallet_topup_device_check_no_answer',
   WALLET_TOPUP_AMOUNT_SUBMITTED: 'wallet_topup_amount_submitted',
   /** `during`: `amount` (Continue) or `refresh` (re-arming an expired quote). */
   WALLET_TOPUP_QUOTE_FAILED: 'wallet_topup_quote_failed',
@@ -322,6 +353,13 @@ export const TRACKING_EVENTS = {
   WALLET_TOPUP_ATTEMPT_FAILED: 'wallet_topup_attempt_failed',
   /** Desktop web: the QR handed the payment to a phone. */
   WALLET_TOPUP_HANDOFF_STARTED: 'wallet_topup_handoff_started',
+  /** Android: the checkout opened in a Chrome Custom Tab, where Google Pay can run. */
+  WALLET_TOPUP_LAUNCH_OPENED: 'wallet_topup_launch_opened',
+  /**
+   * Android: the Custom Tab is gone. `via`: `return_link` (Wirex's page sent the
+   * user back; `outcome` is what it said) or `closed` (closed without it).
+   */
+  WALLET_TOPUP_LAUNCH_RETURNED: 'wallet_topup_launch_returned',
   WALLET_TOPUP_EXECUTED: 'wallet_topup_executed',
   /** `reason` is Wirex's slug; `action` is what the app did about it. */
   WALLET_TOPUP_EXECUTE_FAILED: 'wallet_topup_execute_failed',
@@ -736,6 +774,7 @@ export const TRACKING_EVENTS = {
   AI_API_MANDATE_SIGNED: 'ai_api_mandate_signed',
   AI_API_KEY_CREATE_FAILED: 'ai_api_key_create_failed',
   AI_API_KEY_COPIED: 'ai_api_key_copied',
+  AI_API_FIRST_CALL_COPIED: 'ai_api_first_call_copied',
   AI_API_SETUP_SNIPPET_COPIED: 'ai_api_setup_snippet_copied',
   AI_API_KEY_LIMIT_CHANGED: 'ai_api_key_limit_changed',
   AI_API_KEY_RENAMED: 'ai_api_key_renamed',
@@ -782,6 +821,20 @@ export const TRACKING_EVENTS = {
   WHATS_NEW_CLICKED: 'whats_new_clicked',
   WHATS_NEW_DISMISSED: 'whats_new_dismissed',
   WHATS_NEW_SOUND_ON: 'whats_new_sound_on',
+
+  // Christmas gift links. The link's secret is never a property.
+  GIFT_BANNER_TAPPED: 'gift_banner_tapped',
+  GIFT_BANNER_DISMISSED: 'gift_banner_dismissed',
+  GIFT_TILE_TAPPED: 'gift_tile_tapped',
+  GIFT_SCREEN_VIEWED: 'gift_screen_viewed',
+  GIFT_CREATED: 'gift_created',
+  GIFT_CREATE_FAILED: 'gift_create_failed',
+  GIFT_LINK_SHARED: 'gift_link_shared',
+  GIFT_PAGE_VIEWED: 'gift_page_viewed',
+  GIFT_OPENED: 'gift_opened',
+  GIFT_CLAIMED: 'gift_claimed',
+  GIFT_CLAIM_FAILED: 'gift_claim_failed',
+  GIFT_TAKEN_BACK: 'gift_taken_back',
 
   // "Follow us" in Settings (`network`: x / telegram)
   SOCIAL_LINK_OPENED: 'social_link_opened',

@@ -14,6 +14,12 @@ import type {
  */
 export type WalletTopUpStatusEntry = 'executed' | 'reconcile' | 'handoff';
 
+/** A top-up the status step can be pointed at, and what it gets. */
+export interface WalletTopUpWatched {
+  estimationId: string;
+  receipt: WalletTopUpMoney;
+}
+
 /** Which row opened the flow — for analytics, and nothing else. */
 export type WalletTopUpSource = 'deposit' | 'card_fund';
 
@@ -40,12 +46,24 @@ interface WalletTopUpState {
   /** What the user gets, for the status step until its first read lands. */
   receipt: WalletTopUpMoney | null;
   statusEntry: WalletTopUpStatusEntry;
-  start: (method: WalletTopUpMethod, source: WalletTopUpSource) => void;
+  /**
+   * Set when the row opened the region step instead of the amount: the country
+   * Wirex does not serve, as the backend named it, for that screen to show.
+   */
+  regionCountry: string | null;
+  start: (
+    method: WalletTopUpMethod,
+    source: WalletTopUpSource,
+    regionCountry?: string | null,
+  ) => void;
   setCurrency: (currency: WalletTopUpCurrency) => void;
   setAmount: (amount: string) => void;
   setQuote: (quote: WalletTopUpQuoteResponse) => void;
-  /** Drops the quote (and its token) and keeps the top-up to read. */
-  endCheckout: (entry: WalletTopUpStatusEntry) => void;
+  /**
+   * Drops the quote (and its token) and keeps the top-up to read: the quote's,
+   * or the one given — a payment launched before the quote on screen was re-priced.
+   */
+  endCheckout: (entry: WalletTopUpStatusEntry, topUp?: WalletTopUpWatched) => void;
   /** Leaving the review step: that quote and its token are done with. */
   clearQuote: () => void;
   /** Back to the amount step: the same amount, a quote yet to fetch. */
@@ -62,12 +80,14 @@ const INITIAL = {
   estimationId: null,
   receipt: null,
   statusEntry: 'executed' as WalletTopUpStatusEntry,
+  regionCountry: null,
 };
 
 export const useWalletTopUpStore = create<WalletTopUpState>(set => ({
   ...INITIAL,
   // A new top-up starts from nothing but the wallet it pays with.
-  start: (method, source) => set({ ...INITIAL, method, source }),
+  start: (method, source, regionCountry = null) =>
+    set({ ...INITIAL, method, source, regionCountry }),
   setCurrency: currency => set({ currency }),
   setAmount: amount => set({ amount }),
   setQuote: quote =>
@@ -76,7 +96,17 @@ export const useWalletTopUpStore = create<WalletTopUpState>(set => ({
       estimationId: quote.estimationId,
       receipt: quote.quote.destinationAmount,
     }),
-  endCheckout: entry => set({ quote: null, statusEntry: entry }),
+  endCheckout: (entry, topUp) =>
+    set(
+      topUp
+        ? {
+            quote: null,
+            statusEntry: entry,
+            estimationId: topUp.estimationId,
+            receipt: topUp.receipt,
+          }
+        : { quote: null, statusEntry: entry },
+    ),
   clearQuote: () => set({ quote: null }),
   restart: () => set({ quote: null, estimationId: null, receipt: null, statusEntry: 'executed' }),
   reset: () => set(INITIAL),

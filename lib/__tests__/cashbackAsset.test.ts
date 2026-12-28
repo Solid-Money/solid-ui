@@ -12,6 +12,7 @@ import {
   formatResetDate,
   formatRewardUsd,
   formatTokenAmount,
+  fusePayoutToken,
   groupCashbackHistory,
   initialCashbackAssetIndex,
   isCashbackAssetClaimResult,
@@ -467,6 +468,23 @@ describe('cashback rewards', () => {
   });
 });
 
+describe('fusePayoutToken', () => {
+  it('names what FUSE pays, soFUSE once it pays its yield version', () => {
+    expect(
+      fusePayoutToken([
+        { key: 'USD', payoutToken: 'soUSD' },
+        { key: 'FUSE', payoutToken: 'soFUSE' },
+      ]),
+    ).toBe('soFUSE');
+    expect(fusePayoutToken([{ key: 'FUSE', payoutToken: 'FUSE' }])).toBe('FUSE');
+  });
+
+  it('is FUSE when FUSE is not offered', () => {
+    expect(fusePayoutToken([{ key: 'USD', payoutToken: 'soUSD' }])).toBe('FUSE');
+    expect(fusePayoutToken([])).toBe('FUSE');
+  });
+});
+
 describe('cashback formatting', () => {
   it('fills copy and drops a placeholder with no value', () => {
     expect(fillCashbackAssetCopy('{asset} cashback — {asset}', { asset: 'FUSE' })).toBe(
@@ -586,6 +604,25 @@ describe('cashback responses', () => {
 
   it('refuses an answer missing what the screens read', () => {
     expect(isCashbackAssetState(null)).toBe(false);
+    // Rewards always paid in FUSE: optional, and a list of sources when sent.
+    expect(
+      isCashbackAssetState({
+        ...state(),
+        rules: { fuseShare: 0.1, exampleUsd: 10, fuseOnlySources: ['referral', 'ai_api_cashback'] },
+      }),
+    ).toBe(true);
+    expect(
+      isCashbackAssetState({
+        ...state(),
+        rules: { fuseShare: 0.1, exampleUsd: 10, fuseOnlySources: [] },
+      }),
+    ).toBe(true);
+    expect(
+      isCashbackAssetState({
+        ...state(),
+        rules: { fuseShare: 0.1, exampleUsd: 10, fuseOnlySources: 'referral' },
+      }),
+    ).toBe(false);
     expect(isCashbackAssetState({ ...state(), assets: undefined })).toBe(false);
     expect(isCashbackAssetState({ ...state(), copy: { pickerTitle: 3 } })).toBe(false);
     expect(isCashbackAssetRewardsView({ ...rewards(), readyUsd: '47.32' })).toBe(false);

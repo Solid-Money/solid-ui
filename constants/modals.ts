@@ -248,6 +248,15 @@ export const DEPOSIT_MODAL = {
     name: 'open_wallet_topup_status',
     number: 35,
   },
+  /**
+   * "No Apple Pay top-ups in your region yet", for a user the backend refuses
+   * because Wirex does not serve the country it verified them in. The row's
+   * tap opens it instead of the amount step.
+   */
+  OPEN_WALLET_TOPUP_REGION: {
+    name: 'open_wallet_topup_region',
+    number: 36,
+  },
 };
 
 export const SEND_MODAL = {

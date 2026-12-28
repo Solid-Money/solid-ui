@@ -4,6 +4,7 @@ import { minutesToMilliseconds, secondsToMilliseconds } from 'date-fns';
 import {
   activateTierTrial,
   claimYieldBoost,
+  fetchPointsProgram,
   fetchReferralSummary,
   fetchReferralV4Summary,
   fetchRewardsConfig,
@@ -77,6 +78,48 @@ export const useReferralV4Summary = (options?: { enabled?: boolean }) => {
     queryFn: () => withRefreshToken(() => fetchReferralV4Summary()),
     enabled: !!userId && options?.enabled !== false,
     staleTime: secondsToMilliseconds(30),
+    gcTime: secondsToMilliseconds(300),
+    retry: retryUnlessClientError,
+    meta: { errorToast: false },
+  });
+};
+
+/**
+ * The points program for the account a query key names. The request carries
+ * whichever account is selected when it runs, so it is refused when that is
+ * not the key's account, before and after: a reply for another account is
+ * never cached under this one's key.
+ */
+export const fetchPointsProgramFor = async (userId: string | undefined) => {
+  if (!userId || selectedRewardsUserId() !== userId) throw new AccountChangedError();
+  const program = await withRefreshToken(() => fetchPointsProgram());
+  if (selectedRewardsUserId() !== userId) throw new AccountChangedError();
+  return program;
+};
+
+/** The selected account changed while a per-account request was out. */
+export class AccountChangedError extends Error {
+  constructor() {
+    super('Account changed');
+    this.name = 'AccountChangedError';
+  }
+}
+
+/**
+ * How the signed-in user earns points: the points season (if any) and its
+ * rates, or the Season 1 rates while no season is live.
+ *
+ * A failure — a 404 from a backend without seasons, a network error — reads as
+ * "no season info", so callers fall back to what they showed before. That is
+ * also why it never toasts and gives up on a 4xx straight away.
+ */
+export const usePointsProgram = (options?: { enabled?: boolean }) => {
+  const userId = useSelectedUserId();
+  return useQuery({
+    queryKey: [REWARDS, 'pointsProgram', userId],
+    queryFn: () => fetchPointsProgramFor(userId),
+    enabled: !!userId && options?.enabled !== false,
+    staleTime: secondsToMilliseconds(60),
     gcTime: secondsToMilliseconds(300),
     retry: retryUnlessClientError,
     meta: { errorToast: false },

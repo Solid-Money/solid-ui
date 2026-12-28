@@ -9,6 +9,10 @@
         {
             "source": "/invite/:code",
             "destination": "/invite/[code]"
+        },
+        {
+            "source": "/gift/:index",
+            "destination": "/gift/[index]"
         }
     ],
     "headers": [

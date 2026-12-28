@@ -20,13 +20,23 @@ import { ADDRESSES } from '@/lib/config';
 import { fetchTokenBalancesWithFallback } from '@/lib/data-source';
 import { ReadBudgetExceededError, withBudget, withinBudgetOr } from '@/lib/readBudget';
 import { isSoBtcConfigured, SOBTC_ADDRESSES, SOBTC_DECIMALS } from '@/lib/soBtc';
+import { isSoFuseBaseConfigured } from '@/lib/soFuseBase';
 import { fetchStockTokenPrices, fetchStockVaultRates } from '@/lib/stockVaults';
 import { noteTokenFetchTiming } from '@/lib/telemetry/tokenFetchTiming';
-import { PromiseStatus, SwapTokenResponse, TokenBalance, TokenType } from '@/lib/types';
 import {
+  type PriceSource,
+  PromiseStatus,
+  SwapTokenResponse,
+  TokenBalance,
+  TokenType,
+} from '@/lib/types';
+import {
+  isBaseFuseToken,
   isSoETHBase,
   isSoETHToken,
   isSoEURCToken,
+  isSoFUSEBase,
+  isSoFUSEFuse,
   isSoFUSEToken,
   isSoUSDToken,
   isWalletCardExcludedToken,
@@ -34,8 +44,8 @@ import {
 import { publicClient } from '@/lib/wagmi';
 import { selectIsRealtimeLive, useRealtimeStore } from '@/store/useRealtimeStore';
 
-import { fetchBtcPriceUsd } from './useBtcPriceUsd';
-import { makeNativePriceFetcher } from './useNativePriceUsd';
+import { fetchBtcPrice } from './useBtcPriceUsd';
+import { fetchNativePrice } from './useNativePriceUsd';
 import useUser from './useUser';
 
 // Blockscout response structure for both Ethereum and Fuse
@@ -139,24 +149,6 @@ const symbols = {
   'USDC.E': 'USDC',
 };
 
-/**
- * Native-token USD price per chain. Uses the shared fetcher (Alchemy by symbol,
- * then CoinGecko through the backend) rather than a bare Alchemy call, so a
- * chain still gets a price while Alchemy has none or is rate-limiting us. The
- * five lookups start in the same tick, so they ride one Prices API request —
- * ETH is asked for once, not once per chain — and are served from cache for the
- * next minute.
- */
-const NATIVE_PRICE_FETCHERS: Record<number, () => Promise<string | undefined>> = {
-  [mainnet.id]: makeNativePriceFetcher(mainnet.id),
-  [fuse.id]: makeNativePriceFetcher(fuse.id),
-  [base.id]: makeNativePriceFetcher(base.id),
-  [arbitrum.id]: makeNativePriceFetcher(arbitrum.id),
-  [bsc.id]: makeNativePriceFetcher(bsc.id),
-  [polygon.id]: makeNativePriceFetcher(polygon.id),
-  [optimism.id]: makeNativePriceFetcher(optimism.id),
-};
-
 const isZeroRate = (r: number | null | undefined) =>
   r == null || r === 0 || (typeof r === 'number' && Number.isNaN(r));
 
@@ -220,14 +212,17 @@ const soEURCQuoteRate = 0;
 
 /**
  * Whether a Base token is kept although the curated token list does not name it.
- * soEURC, Base soETH and Base soBTC are kept in every build, so whoever holds them can find,
- * spend and withdraw the position before the backend adds the share to its list. So are the
- * stock vault shares, and the stock tokens they take, which the deposit form reads from here.
+ * soEURC, Base soETH, Base soFUSE and Base soBTC are kept in every build, so whoever holds them
+ * can find, spend and withdraw the position before the backend adds the share to its list. So are
+ * the stock vault shares, and the stock tokens they take, which the deposit form reads from here,
+ * and Base FUSE in a build with Base soFUSE, which takes it and pays it out.
  */
 const isKeptUnlisted = (chainId: number, address: string) =>
   chainId === BASE_CHAIN_ID &&
   (isSoEURCToken(address) ||
     isSoETHBase(address) ||
+    isSoFUSEBase(address) ||
+    (isSoFuseBaseConfigured && isBaseFuseToken(address)) ||
     isSoBTCToken(address) ||
     !!getStockVaultByShareAddress(address) ||
     !!getStockVaultByStockAddress(address));
@@ -296,6 +291,27 @@ const elapsed = (since: number) => Math.round(Date.now() - since);
 // Fetch function for token balances. `previous` is the result already in the cache, used
 // only to stand in for a read that failed this time — see `lastKnownTokens`.
 const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalances) => {
+  // Which of this poll's native and BTC prices are CoinGecko's, so the rows valued at them
+  // (and the shares priced off them) say so: see `TokenBalance.priceSource`.
+  const nativePriceSource: Record<number, PriceSource | undefined> = {};
+  let btcPriceSource: PriceSource | undefined;
+  /**
+   * A chain's native-token USD price, from the shared fetcher (Alchemy by symbol, then
+   * CoinGecko through the backend) rather than a bare Alchemy call, so a chain still gets a
+   * price while Alchemy has none or is rate-limiting us. The seven lookups start in the same
+   * tick, so they ride one Prices API request — ETH is asked for once, not once per chain —
+   * and are served from cache for the next minute.
+   */
+  const nativePrice = async (chainId: number): Promise<string> => {
+    const { price, source } = await fetchNativePrice(chainId);
+    nativePriceSource[chainId] = source;
+    return price;
+  };
+  const btcPriceUsd = async (): Promise<string> => {
+    const { price, source } = await fetchBtcPrice();
+    btcPriceSource = source;
+    return price;
+  };
   const startedAt = Date.now();
   // How long each chain's token list took, to name the slowest one in the timing report.
   const chainReadMs: Record<number, number> = {};
@@ -395,13 +411,13 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
     budget(getBalance(publicClient(bsc.id), { address: safeAddress as `0x${string}` })),
     budget(getBalance(publicClient(polygon.id), { address: safeAddress as `0x${string}` })),
     budget(getBalance(publicClient(optimism.id), { address: safeAddress as `0x${string}` })),
-    budget(NATIVE_PRICE_FETCHERS[mainnet.id]()),
-    budget(NATIVE_PRICE_FETCHERS[fuse.id]()),
-    budget(NATIVE_PRICE_FETCHERS[base.id]()),
-    budget(NATIVE_PRICE_FETCHERS[arbitrum.id]()),
-    budget(NATIVE_PRICE_FETCHERS[bsc.id]()),
-    budget(NATIVE_PRICE_FETCHERS[polygon.id]()),
-    budget(NATIVE_PRICE_FETCHERS[optimism.id]()),
+    budget(nativePrice(mainnet.id)),
+    budget(nativePrice(fuse.id)),
+    budget(nativePrice(base.id)),
+    budget(nativePrice(arbitrum.id)),
+    budget(nativePrice(bsc.id)),
+    budget(nativePrice(polygon.id)),
+    budget(nativePrice(optimism.id)),
     budget(
       fetchTokenList({
         isActive: true,
@@ -419,7 +435,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
         )
       : Promise.reject(new Error('soBTC is not configured in this build')),
     isSoBtcConfigured
-      ? budget(fetchBtcPriceUsd())
+      ? budget(btcPriceUsd())
       : Promise.reject(new Error('soBTC is not configured in this build')),
   ]);
 
@@ -468,7 +484,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
           return token;
         }
         // Its price is too old to show: price it again this poll, like a row just read.
-        return { ...token, quoteRate: 0 };
+        return { ...token, quoteRate: 0, priceSource: undefined };
       });
   };
   const lastKnownTokens = (chainId: number) =>
@@ -536,8 +552,12 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
     const address = getAddress(item);
     const isSoUSD = isSoUSDToken(address);
     const isSoETH = isSoETHToken(address);
-    // soUSD and soETH on Base are not in the curated list. Each takes another
-    // chain's entry for the same share, so it links to the same coin.
+    const isSoFUSE = isSoFUSEToken(address);
+    // FUSE on Base, the ERC-20 Base soFUSE takes and pays.
+    const isBaseFuse = chainId === BASE_CHAIN_ID && isBaseFuseToken(address);
+    // soUSD, soETH and soFUSE on Base are not in the curated list. Each takes another
+    // chain's entry for the same share, so it links to the same coin; Base FUSE
+    // takes native FUSE's, so it reads as the same coin.
     const tokenFromList =
       tokenListData.find(
         token =>
@@ -547,8 +567,13 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
         ? tokenListData.find(token => isSoUSDToken(token.address ?? ''))
         : isSoETH
           ? tokenListData.find(token => isSoETHToken(token.address ?? ''))
-          : undefined);
-    const isSoFUSE = isSoFUSEToken(address);
+          : isSoFUSE
+            ? tokenListData.find(token => isSoFUSEFuse(token.address ?? ''))
+            : isBaseFuse
+              ? tokenListData.find(
+                  token => token.chainId === FUSE_CHAIN_ID && token.symbol === 'FUSE',
+                )
+              : undefined);
     const isSoEURC = isSoEURCToken(address);
     const isStockShare = chainId === BASE_CHAIN_ID && !!getStockVaultByShareAddress(address);
     // Vault shares are priced off their accountant rate, not off a market quote
@@ -571,7 +596,24 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
                 ? 0
                 : item.token.exchange_rate
                   ? parseFloat(item.token.exchange_rate)
-                  : 0;
+                  : // Base FUSE is FUSE: priced at FUSE's own price when the source has none.
+                    isBaseFuse
+                    ? (fusePriceNum ?? 0)
+                    : 0;
+    // A share priced off FUSE, ETH or BTC carries that price's source, as does Base FUSE
+    // when it is valued at FUSE's own price.
+    const priceSource =
+      isSoUSD || !quoteRate
+        ? undefined
+        : isSoFUSE
+          ? nativePriceSource[FUSE_CHAIN_ID]
+          : isSoETH
+            ? nativePriceSource[ETHEREUM_CHAIN_ID]
+            : isSoBTCToken(address)
+              ? btcPriceSource
+              : isBaseFuse && !item.token.exchange_rate
+                ? nativePriceSource[FUSE_CHAIN_ID]
+                : undefined;
     return {
       contractTickerSymbol: String(
         symbols[item.token.symbol as keyof typeof symbols] ?? item.token.symbol,
@@ -580,6 +622,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
       contractAddress: address,
       balance: item.value,
       quoteRate,
+      priceSource,
       // Prefer the curated swaptokens logo (e.g. Voltage's G$ logo) over
       // Blockscout's CoinGecko icon, which can be dark/low-quality.
       logoUrl: isSoUSD ? undefined : (tokenFromList?.logoURI ?? item.token.icon_url),
@@ -718,6 +761,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
       contractAddress: zeroAddress,
       balance: ethBalance.value.toString(),
       quoteRate: ethPriceValue,
+      priceSource: ethPriceValue ? nativePriceSource[ETHEREUM_CHAIN_ID] : undefined,
       contractDecimals: 18,
       type: TokenType.NATIVE,
       verified: true,
@@ -741,6 +785,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
       contractAddress: zeroAddress,
       balance: fuseBalance.value.toString(),
       quoteRate: fuseQuoteRate,
+      priceSource: fuseQuoteRate ? nativePriceSource[FUSE_CHAIN_ID] : undefined,
       contractDecimals: 18,
       type: TokenType.NATIVE,
       verified: true,
@@ -762,6 +807,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
       contractAddress: zeroAddress,
       balance: baseBalance.value.toString(),
       quoteRate: basePriceValue,
+      priceSource: basePriceValue ? nativePriceSource[BASE_CHAIN_ID] : undefined,
       contractDecimals: 18,
       type: TokenType.NATIVE,
       verified: true,
@@ -783,6 +829,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
       contractAddress: zeroAddress,
       balance: arbitrumBalance.value.toString(),
       quoteRate: arbitrumPriceValue,
+      priceSource: arbitrumPriceValue ? nativePriceSource[ARBITRUM_CHAIN_ID] : undefined,
       contractDecimals: 18,
       type: TokenType.NATIVE,
       verified: true,
@@ -803,6 +850,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
       contractAddress: zeroAddress,
       balance: bscBalance.value.toString(),
       quoteRate: bscPriceValue,
+      priceSource: bscPriceValue ? nativePriceSource[BSC_CHAIN_ID] : undefined,
       contractDecimals: 18,
       type: TokenType.NATIVE,
       verified: true,
@@ -824,6 +872,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
       contractAddress: zeroAddress,
       balance: polygonBalance.value.toString(),
       quoteRate: polygonPriceValue,
+      priceSource: polygonPriceValue ? nativePriceSource[POLYGON_CHAIN_ID] : undefined,
       contractDecimals: 18,
       type: TokenType.NATIVE,
       verified: true,
@@ -845,6 +894,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
       contractAddress: zeroAddress,
       balance: optimismBalance.value.toString(),
       quoteRate: optimismPriceValue,
+      priceSource: optimismPriceValue ? nativePriceSource[OPTIMISM_CHAIN_ID] : undefined,
       contractDecimals: 18,
       type: TokenType.NATIVE,
       verified: true,
@@ -949,7 +999,7 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
     if (!isZeroRate(t.quoteRate) || isUnderlyingPricedShare(t.contractAddress)) return t;
     const id = t.type === TokenType.NATIVE ? NATIVE_COINGECKO_TOKENS[t.chainId] : t.tokenId;
     const usd = id ? priceById[id] : undefined;
-    if (usd != null && usd > 0) return { ...t, quoteRate: usd };
+    if (usd != null && usd > 0) return { ...t, quoteRate: usd, priceSource: 'coingecko' };
     return t;
   });
 
@@ -992,18 +1042,16 @@ const fetchTokenBalances = async (safeAddress: string, previous?: PreviousBalanc
   // for that poll and the card's spendable figure dropped to the dollar balance alone. Shares
   // priced off their own rate are left alone, as above.
   const previousRate = new Map(
-    (previous?.tokens ?? [])
-      .filter(t => !isZeroRate(t.quoteRate))
-      .map(t => [priceKey(t), t.quoteRate]),
+    (previous?.tokens ?? []).filter(t => !isZeroRate(t.quoteRate)).map(t => [priceKey(t), t]),
   );
   allTokens = allTokens.map(t => {
     if (!isZeroRate(t.quoteRate) || isUnderlyingPricedShare(t.contractAddress)) return t;
     const key = priceKey(t);
     const readAt = previous?.priceReadAt?.[key];
-    const rate = previousRate.get(key);
-    if (!rate || !isFresh(readAt)) return t;
+    const last = previousRate.get(key);
+    if (!last?.quoteRate || !isFresh(readAt)) return t;
     priceReadAt[key] = readAt;
-    return { ...t, quoteRate: rate };
+    return { ...t, quoteRate: last.quoteRate, priceSource: last.priceSource };
   });
 
   // Helper function to calculate token value

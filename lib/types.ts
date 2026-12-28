@@ -33,9 +33,16 @@ export interface CountryInfo {
 /** Products gated on where the user is. */
 export type GatedProduct = 'card' | 'virtual_account';
 
+/**
+ * Products the "not in your region yet" screen is shown for. The wallet top-up
+ * is gated by the backend on the country Wirex verified, not by a country the
+ * app picks, so it is not a `GatedProduct`.
+ */
+export type RegionInterestProduct = GatedProduct | 'wallet_topup';
+
 /** Body of `POST /accounts/v1/region-interest`. */
 export interface RegionInterestPayload {
-  product: GatedProduct;
+  product: RegionInterestProduct;
   countryCode: string;
   countryName?: string;
   state?: string;
@@ -113,8 +120,16 @@ export interface DepositFeeQuote {
   applies: boolean;
   /** Why it is or is not (a backend `DepositFeeReason`). */
   reason: string;
-  /** The rate, in parts per million (0.03% = 300). 0 when free. */
+  /**
+   * The rate, in parts per million (0.03% = 300). 0 when free, and 0 for a
+   * tier that pays only the flat fee.
+   */
   ratePpm: number;
+  /**
+   * The flat fee the user's tier pays on top of the rate, in USD. 0 (or absent,
+   * from a backend that predates it) when there is none.
+   */
+  flatFeeUsd?: number;
   /** Chain the deposit is delivered on; deposits sent from it are free. */
   deliveryChainId: number;
 }
@@ -1002,6 +1017,12 @@ export interface CardActivationFailure {
   /** False when retrying is genuinely worth a try; true when it cannot help. */
   terminal: boolean;
   occurredAt?: string | null;
+  /**
+   * When the server reopens card activation by itself, for a card name error
+   * the issuer's card system raised. Missing when nothing will reopen it, and
+   * from servers that predate it.
+   */
+  retryAt?: string | null;
 }
 
 /**
@@ -2093,6 +2114,15 @@ export enum TransactionType {
    * the row is written server-side once the transfer is confirmed.
    */
   REWARD_CLAIM = 'reward_claim',
+  /** soFUSE for a new friend's first card purchase, paid to either side of a gift link. */
+  GIFT_BONUS = 'gift_bonus',
+  /**
+   * A gift link's money leaving the sender, reaching whoever opened it, or
+   * coming back. Written server-side once the chain confirms each step.
+   */
+  GIFT_SENT = 'gift_sent',
+  GIFT_RECEIVED = 'gift_received',
+  GIFT_RETURNED = 'gift_returned',
   CARD_WELCOME_BONUS = 'card_welcome_bonus',
   DEPOSIT_BONUS = 'deposit_bonus',
   FUND = 'fund',
@@ -2124,6 +2154,15 @@ export enum TransactionType {
    * billing module. Every key's usage that day is one row.
    */
   AI_API_CHARGE = 'ai_api_charge',
+  /**
+   * A one-time fee paid from the Wallet: the card setup fee, the bank account
+   * setup fee, or a Solid Business pre-order. Written by the server once the
+   * payment is credited. Not SEND: Solid's treasury is not a recipient to
+   * offer among recent contacts.
+   */
+  FEE_PAYMENT = 'fee_payment',
+  /** A fee paid back, e.g. a refunded Solid Business pre-order. Incoming money. */
+  FEE_REFUND = 'fee_refund',
   /**
    * Cash-out to a bank account or mobile wallet: the USDC sent from the Safe to
    * a TransFi deposit address. Not SEND — a deposit address is not a contact,
@@ -2169,6 +2208,7 @@ export enum TransactionCategory {
   RECEIVE = 'Receive',
   AI_API = 'AI API',
   SCAN_TO_PAY = 'Scan to pay',
+  FEE = 'One-time fee',
 }
 
 export enum TransactionStatus {
@@ -2663,7 +2703,15 @@ export interface TokenBalance {
   tokenIcon?: TokenIcon;
   commonId?: string;
   tokenId?: string;
+  /**
+   * Set when `quoteRate` is CoinGecko's price (or is worked out from one), so the
+   * screen showing it can carry CoinGecko's attribution. Unset for every other source.
+   */
+  priceSource?: PriceSource;
 }
+
+/** A price provider whose licence asks for attribution where its price is shown. */
+export type PriceSource = 'coingecko';
 
 export enum RewardsType {
   DEPOSIT = 'holding_deposited_funds',
@@ -2678,6 +2726,12 @@ export enum RewardsType {
   RECURRING_REFERRAL = 'recurring_referral',
   BOOST = 'boost',
   DAILY_LOGIN = 'daily_login',
+  /** Points Season 2: the daily points on every balance (Earn, card, Credit). */
+  SEASON_BALANCE = 'season_balance',
+  AI_API_SPEND = 'ai_api_spend',
+  MEMBERSHIP = 'membership',
+  /** Points Season 2: a first-time bonus. */
+  BONUS = 'bonus',
 }
 
 export enum FromCurrency {
@@ -2713,6 +2767,11 @@ export interface Points {
   };
   userRefferer: string;
   leaderboardPosition?: number;
+  /**
+   * Points earned since the points season started; null (or absent, on an
+   * older backend) when no season is running.
+   */
+  seasonPoints?: number | null;
 }
 
 export enum RewardsTier {
@@ -2764,6 +2823,23 @@ export interface RewardsUserData {
    * hides every pending label.
    */
   cashbackPendingThisMonth?: number;
+  /**
+   * All the dollar cashback this cardholder has earned, in USD: everything
+   * paid on any card they have held, plus what is still in escrow, held to the
+   * monthly caps. The "Lifetime cashback" figure — read it through
+   * `resolveLifetimeCashback`, which falls back when this is absent (an older
+   * backend, or a paid total the backend couldn't read). Euro cashback has its
+   * own, in `cashbackLifetimeEur`.
+   */
+  cashbackLifetime?: number;
+  /**
+   * All the euro cashback this cardholder has earned, in EUR: paid on any card,
+   * plus euro escrow for a euro cardholder. Reported whatever the currency now,
+   * so euros earned before a switch to dollars still count. Kept apart from
+   * `cashbackLifetime`; the app converts the two into one total to show.
+   * Absent on older backends.
+   */
+  cashbackLifetimeEur?: number;
   /**
    * The monthly cap of the tier the user holds now — what the tier advertises.
    * For "how much can this month pay", read `monthlyCashbackCap` instead.
@@ -3328,6 +3404,8 @@ export interface ProductFeeRates {
 export enum OnboardingFeeProduct {
   RAIN_CARD = 'rain_card',
   RAIN_VIRTUAL_ACCOUNT = 'rain_virtual_account',
+  /** The Solid Business pre-order: a purchase, not a gate, priced on its own. */
+  BUSINESS_PREORDER = 'business_preorder',
 }
 
 /** What this user owes to open a Rain product, and whether they have paid. */
@@ -3501,6 +3579,8 @@ export enum CardFeeCategory {
   FX = 'fx',
   /** Funds moved off the card. */
   OFF_RAMP = 'offramp',
+  /** Purchase paid with Credit. Added to the debt it opened, not to its amount. */
+  CREDIT_SPEND = 'credit_spend',
 }
 
 export enum CardFeeStatus {
@@ -3746,8 +3826,108 @@ export interface LeaderboardUser {
   walletAgeInDays?: number;
 }
 
+/** The points season a leaderboard ranks. */
+export interface LeaderboardSeason {
+  id: string;
+  name: string;
+  startAt: string | null;
+}
+
 export interface LeaderboardResponse {
   users: LeaderboardUser[];
+  /**
+   * Set while the leaderboard ranks a points season: `points` are then the
+   * season's points. Null, or absent on an older backend, for all-time points.
+   */
+  season?: LeaderboardSeason | null;
+}
+
+/** Points Season 2: points per $1 per day held, per balance. */
+export interface PointsProgramBalanceRates {
+  /** USD Yield (soUSD). */
+  usd: number;
+  /** EUR Yield (soEUR). */
+  eur: number;
+  /** BTC vault. */
+  btc: number;
+  /** ETH vault. */
+  eth: number;
+  /** FUSE in Earn, not locked. */
+  fuse: number;
+  lockedFuse: number;
+  /** What the user borrowed through Credit. */
+  creditBorrowed: number;
+  /** Balance left on the card. */
+  idleCardBalance: number;
+  /**
+   * Stock savings vaults (soAAPL…). Absent from a backend that does not read
+   * stocks held yet.
+   */
+  stocksVault?: number;
+  /** Stock tokens (AAPLc…) in the wallet. Absent like {@link stocksVault}. */
+  stocksWallet?: number;
+}
+
+export type PointsProgramBonusKey =
+  | 'card'
+  | 'firstDeposit'
+  | 'firstSwap'
+  | 'firstStock'
+  | 'firstEarnDeposit'
+  | 'firstAiApiCall';
+
+/**
+ * How points are earned for the signed-in user (`GET /rewards/v1/points/program`).
+ *
+ * While `live` is false the Season 1 rules still apply: `legacy` holds their
+ * rates, and `season` (when set) is a season that is announced but has not
+ * started yet. A rate of 0 means that source earns nothing.
+ */
+export interface PointsProgramView {
+  /** Season rules are in force now. */
+  live: boolean;
+  /** A season is announced and starts later. */
+  scheduled: boolean;
+  /** Null when no season is set up. */
+  season: { id: string; name: string; startAt: string | null; endAt: string | null } | null;
+  rates: {
+    cardSpendPerUsd: number;
+    cardSpendFuseCashbackPerUsd: number;
+    /** Swaps, stock buys included. */
+    swapPerUsd: number;
+    /** Swap volume per day that earns points; 0 = no cap. */
+    swapDailyCapUsd: number;
+    aiApiPerUsd: number;
+    membershipPerUsd: number;
+    balances: PointsProgramBalanceRates;
+  };
+  /** Season 1 rates: what applies while `live` is false. */
+  legacy: {
+    cardSpendPerUsd: number;
+    swapPerUsd: number;
+    holdingPerUsdPerHour: number;
+    cardBalancePerUsdPerHour: number;
+  };
+  multipliers: { prime: number; ultra: number };
+  /** 1 Core, 2 Prime, 3 Ultra. */
+  myTier: 1 | 2 | 3;
+  /** What the user's own activity and balance points are multiplied by. */
+  myMultiplier: number;
+  referral: {
+    recurringEnabled: boolean;
+    /** Fraction of friends' points, e.g. 0.1. */
+    recurringShare: number;
+    boostEnabled: boolean;
+    /** Fraction, e.g. 0.1. */
+    boostShare: number;
+    /** The friend's boost lasts this many days after they sign up. */
+    boostWindowDays: number;
+  };
+  bonuses: { key: PointsProgramBonusKey; points: number; earned: boolean }[];
+  /** Points earned since the season started (0 before). */
+  seasonPoints: number;
+  /** All-time points. */
+  totalPoints: number;
 }
 
 export interface ActivityEventMetadata {

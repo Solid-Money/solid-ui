@@ -1,5 +1,6 @@
 import { CardProvider, CardStatusResponse, KycStatus, KycWarning, MainCurrency } from '@/lib/types';
 
+import { blocksCardActivation } from './cardActivationRetry';
 import { canReplaceClosedCard, hasCard, hasPendingCard } from './cardStatusRouting';
 
 /**
@@ -94,6 +95,20 @@ export function resolveWirexOnboardingStep(
   }
 
   return 'verify';
+}
+
+/**
+ * A verified applicant with a final issuance failure needs the recorded reason,
+ * even when their current location would send a new applicant to country selection.
+ */
+export function hasBlockingWirexActivationFailure(
+  cardStatus: CardStatusResponse | null | undefined,
+): boolean {
+  return (
+    isWirexOnboarding(cardStatus) &&
+    resolveWirexOnboardingStep(cardStatus) === 'activation-failed' &&
+    (cardStatus?.activationBlocked === true || blocksCardActivation(cardStatus?.activationFailure))
+  );
 }
 
 /**

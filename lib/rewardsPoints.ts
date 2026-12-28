@@ -38,16 +38,19 @@ export function holdingVaultsTooltip(countedVaults?: string[]): string {
 }
 
 /**
- * Reward types counted as "From deposits": holding awards, their corrections, and hours a
- * backfill paid that no award had.
+ * Reward types counted as "From deposits": balance awards, their corrections, and hours a
+ * backfill paid that no Season 1 award had. Season 1 pays savings and the card balance by the
+ * hour; a points season pays every balance once a day.
  */
 const DEPOSIT_REWARD_TYPES: ReadonlySet<string> = new Set([
   RewardsType.DEPOSIT,
   RewardsType.DEPOSIT_CORRECTION,
   RewardsType.DEPOSIT_BACKFILL,
+  RewardsType.CARD_BALANCE,
+  RewardsType.SEASON_BALANCE,
 ]);
 
-/** Points earned from deposits, corrections and backfills of deposit awards included. */
+/** Points earned from balances, corrections and backfills of past deposit awards included. */
 export function depositPoints(rewardsByType: { type: string; totalPoints?: number }[]): number {
   return rewardsByType
     .filter(reward => DEPOSIT_REWARD_TYPES.has(reward.type))

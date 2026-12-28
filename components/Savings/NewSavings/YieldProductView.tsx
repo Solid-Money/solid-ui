@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { ChevronRight, Info } from 'lucide-react-native';
 
@@ -11,6 +12,10 @@ import {
   yieldProductName,
 } from '@/components/Earn/yieldProducts';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
+import {
+  SoFuseBridgeModal,
+  SoFuseBridgeRow,
+} from '@/components/Savings/SoFuseBridge/SoFuseBridgeModal';
 import { BackButton } from '@/components/ui/back-button';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
@@ -140,6 +145,9 @@ export default function YieldProductView({
   pendingWithdrawals = [],
 }: YieldProductViewProps) {
   const name = yieldProductName(vaultType);
+  // Held here, outside the funded view: a move of every share empties the balance for a moment,
+  // and the sheet following it must not close when the page switches views.
+  const [isSoFuseBridgeOpen, setSoFuseBridgeOpen] = useState(false);
   const isEur = isEurVault(vaultType);
   const stock = getStockVault(vaultType);
   const formatAmount = (value: number | undefined) => formatYieldAmount(value, vaultType);
@@ -221,6 +229,11 @@ export default function YieldProductView({
           {withdrawing}
 
           <SavingsFundedActions vaultType={vaultType} sendToken={sendToken} />
+
+          {/* soFUSE sits on Fuse and Base: moving it between them, where both are deployed. */}
+          {vaultType === VaultType.FUSE ? (
+            <SoFuseBridgeRow onPress={() => setSoFuseBridgeOpen(true)} />
+          ) : null}
 
           {/* A stock vault has no deposit history to work its interest out from yet. */}
           {stock ? null : (
@@ -318,6 +331,10 @@ export default function YieldProductView({
           {footer}
         </View>
       )}
+
+      {vaultType === VaultType.FUSE ? (
+        <SoFuseBridgeModal isOpen={isSoFuseBridgeOpen} onOpenChange={setSoFuseBridgeOpen} />
+      ) : null}
     </View>
   );
 }

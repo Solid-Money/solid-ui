@@ -4,6 +4,13 @@ import { SEND_MODAL } from '@/constants/modals';
 import { SendModal, TokenBalance, TransactionStatusModal } from '@/lib/types';
 import { CrossChainSendQuote, CrossChainSendRecord } from '@/lib/types/cross-chain-send';
 
+/**
+ * How the recipient was picked, for analytics on the send events: a Recent
+ * row, a saved contact, an address typed or pasted, or a new address offered
+ * from the search. Tells whether people copy addresses out of their history.
+ */
+export type RecipientSource = 'recent' | 'contact' | 'typed' | 'new_address' | 'unknown';
+
 interface SendState {
   currentModal: SendModal;
   previousModal: SendModal;
@@ -18,6 +25,7 @@ interface SendState {
   address: string;
   name: string;
   searchQuery: string;
+  recipientSource: RecipientSource;
   /**
    * Cross-chain send: the flow was opened on a bridgeable Fuse token, so a
    * picked recipient goes to the network step instead of the regular form.
@@ -44,6 +52,7 @@ interface SendState {
   setAddress: (address: string) => void;
   setName: (name: string) => void;
   setSearchQuery: (query: string) => void;
+  setRecipientSource: (source: RecipientSource) => void;
   setIsCrossChain: (isCrossChain: boolean) => void;
   setCrossChainEntry: (entry: 'recipient' | 'token') => void;
   setDestinationChainId: (chainId: number | null) => void;
@@ -63,6 +72,7 @@ const EMPTY_FORM = {
   address: '',
   name: '',
   searchQuery: '',
+  recipientSource: 'unknown' as RecipientSource,
   isCrossChain: false,
   crossChainEntry: 'recipient' as 'recipient' | 'token',
   destinationChainId: null,
@@ -91,6 +101,7 @@ export const useSendStore = create<SendState>()((set, get) => ({
   setAddress: address => set({ address }),
   setName: name => set({ name }),
   setSearchQuery: query => set({ searchQuery: query }),
+  setRecipientSource: recipientSource => set({ recipientSource }),
   setIsCrossChain: isCrossChain => set({ isCrossChain }),
   setCrossChainEntry: crossChainEntry => set({ crossChainEntry }),
   setDestinationChainId: chainId => set({ destinationChainId: chainId }),

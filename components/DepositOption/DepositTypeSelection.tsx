@@ -48,9 +48,7 @@ const DepositTypeSelection = ({ onClose }: DepositTypeSelectionProps) => {
   const upgradeTopUp = useDepositStore(state => state.upgradeTopUp);
   const { selectToken: selectSavingsFundToken } = useSavingsFundFlow();
   const openBuyFuse = useSwapState(state => state.actions.openBuyFuse);
-  const walletTopUp = useWalletTopUpEntry('deposit', () =>
-    setModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT),
-  );
+  const walletTopUp = useWalletTopUpEntry('deposit', setModal);
   const walletTopUpCopy = getWalletTopUpRowCopy(walletTopUp.method, walletTopUp.needsCard);
 
   const handleCryptoPress = () => {

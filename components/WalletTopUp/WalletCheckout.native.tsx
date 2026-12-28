@@ -15,9 +15,11 @@ import type { WalletCheckoutProps } from './WalletCheckout.types';
 import type { WirexWalletCheckoutEvent, WirexWalletQuote } from '@wirexapp/mobile-sdk';
 
 /**
- * Native: Wirex's checkout view, in token mode — it runs the Apple Pay or Google
- * Pay sheet and executes the top-up itself, so the wallet's payment token never
- * reaches the app.
+ * iOS: Wirex's checkout view, in token mode — it runs the Apple Pay sheet and
+ * executes the top-up itself, so the wallet's payment token never reaches the
+ * app. Android has its own file (`WalletCheckout.android.tsx`): Google Pay does
+ * not complete inside this view's web view, so there the checkout opens in a
+ * Custom Tab.
  *
  * The native SDK has no compact layout: its card shows the top-up amount, the fee
  * and the rate, which is why our summary above it does not.

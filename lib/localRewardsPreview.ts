@@ -218,7 +218,7 @@ export const LOCAL_CASHBACK_PICKER: AvailableCashbackAssetState = {
     limitReachedLabel: 'Changes are disabled in this preview',
   },
   change: { allowed: false, remaining: 0, limit: 1, resetsAt: null },
-  rules: { fuseShare: 0.1, exampleUsd: 10 },
+  rules: { fuseShare: 0.1, exampleUsd: 10, fuseOnlySources: ['referral', 'ai_api_cashback'] },
 };
 
 export const LOCAL_CASHBACK_REWARDS_HISTORY: CashbackAssetHistoryItem[] = [

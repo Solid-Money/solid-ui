@@ -5,6 +5,8 @@ import { useShallow } from 'zustand/react/shallow';
 import CardActivityRow from '@/components/Activity/CardActivityRow';
 import Transaction from '@/components/Transaction';
 import { DEPOSIT_MODAL } from '@/constants/modals';
+import { path } from '@/constants/path';
+import { opensYourGifts } from '@/constants/transaction';
 import { ActivityTab, CardProvider, Cashback, TransactionType } from '@/lib/types';
 import { UnifiedActivityItem } from '@/lib/utils/unifiedActivity';
 import { useDepositStore } from '@/store/useDepositStore';
@@ -39,6 +41,11 @@ export function useUnifiedActivityPress(tab: ActivityTab) {
           fromActivity: true,
         });
         setModal(DEPOSIT_MODAL.OPEN_BANK_TRANSFER_PREVIEW);
+        return;
+      }
+
+      if (opensYourGifts(activity.type)) {
+        router.push(path.GIFTS);
         return;
       }
 

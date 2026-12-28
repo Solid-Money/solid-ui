@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { Linking, Platform, Pressable, View } from 'react-native';
 import * as Application from 'expo-application';
 import { Href, router, useFocusEffect } from 'expo-router';
+import { Briefcase } from 'lucide-react-native';
 
 import PageLayout from '@/components/PageLayout';
 import ProfileAvatar from '@/components/Profile/ProfileAvatar';
@@ -16,6 +17,7 @@ import { path } from '@/constants/path';
 import { getTierDisplayName } from '@/constants/rewards';
 import { SOCIAL_LINKS, type SocialLink } from '@/constants/social';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { useMyBusinessPreorder } from '@/hooks/useBusinessPreorder';
 import { useCashbackAsset } from '@/hooks/useCashbackAsset';
 import useNotificationPermissionStatus from '@/hooks/useNotificationPermissionStatus';
 import { useReferralSummary, useRewardsUserData } from '@/hooks/useRewards';
@@ -26,6 +28,8 @@ import { openHelpLink } from '@/lib/help/links';
 import { RewardsTier } from '@/lib/types';
 import { formatWholeDollars, getUserDisplayName } from '@/lib/utils';
 import { openSupportDrawer } from '@/store/useSupportDrawerStore';
+
+import type { MyBusinessPreorder } from '@/lib/types/business-preorder';
 
 const LEGAL_URL =
   'https://support.solid.xyz/en/articles/13184959-legal-privacy-policy-terms-conditions#h_5cf45398ce';
@@ -40,6 +44,21 @@ const mobileHeader = (
     />
   </View>
 );
+
+/** The Solid Business row's status, or null when there is nothing to show this user. */
+const businessPreorderRow = (
+  data: MyBusinessPreorder | undefined,
+): { value: string; warning?: boolean } | null => {
+  const preorder = data?.preorder;
+  // Still shown once refunded: the pre-order screen is where its refund status is.
+  if (preorder?.status === 'refunded') return { value: 'Refunded' };
+  if (preorder) {
+    return preorder.detailsSubmittedAt
+      ? { value: 'Reserved' }
+      : { value: 'Add details', warning: true };
+  }
+  return data?.offer.available ? { value: 'Pre-order' } : null;
+};
 
 // In the app's help center when it can; the website otherwise.
 const openLegal = () => openHelpLink(LEGAL_URL);
@@ -64,6 +83,9 @@ export default function Settings() {
   const { status: notificationStatus } = useNotificationPermissionStatus();
   // Only for users the server gives the picker to (tagged team members while staged).
   const { state: cashbackAsset } = useCashbackAsset();
+  // Shown once pre-orders are open to this user, or to anyone who has one.
+  const { data: businessPreorder } = useMyBusinessPreorder();
+  const businessRow = businessPreorderRow(businessPreorder);
 
   // Setting up 2FA happens a screen away, so "Add 2FA" is re-checked on the way back.
   useFocusEffect(
@@ -128,6 +150,22 @@ export default function Settings() {
             title={referrerUsd ? `Refer & earn ${formatWholeDollars(referrerUsd)}` : 'Refer & earn'}
             onPress={() => router.push(path.REFERRAL_PROGRAM)}
           />
+          {businessRow ? (
+            <ProfileRow
+              variant="hub"
+              icon={<Briefcase size={22} color="#FFFFFF" strokeWidth={1.75} />}
+              title="Solid Business"
+              value={businessRow.value}
+              valueTone={businessRow.warning ? 'warning' : undefined}
+              onPress={() => {
+                track(TRACKING_EVENTS.BUSINESS_PREORDER_ENTRY_PRESSED, {
+                  entry: 'settings',
+                  status: businessPreorder?.preorder?.status ?? 'none',
+                });
+                router.push(path.BUSINESS_PREORDER);
+              }}
+            />
+          ) : null}
           {cashbackAsset ? (
             <ProfileRow
               variant="hub"

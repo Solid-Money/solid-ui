@@ -19,6 +19,7 @@ describe('isEarnShareToken', () => {
     ['soUSD on Ethereum', PRODUCTION_VAULT_ADDRESSES.ethereum.vault],
     ['soUSD on Base', PRODUCTION_VAULT_ADDRESSES.base.vault],
     ['soFUSE', PRODUCTION_VAULT_ADDRESSES.fuse.fuseVault],
+    ['soFUSE on Base', PRODUCTION_VAULT_ADDRESSES.base.soFuseVault],
     ['soETH on Fuse', PRODUCTION_VAULT_ADDRESSES.fuse.soEthVault],
     ['soETH on Ethereum', PRODUCTION_VAULT_ADDRESSES.ethereum.soEthVault],
     ['soETH on Base', PRODUCTION_VAULT_ADDRESSES.base.soEthVault],

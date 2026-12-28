@@ -1,0 +1,83 @@
+# Solid AI page
+
+[Current Figma section](https://www.figma.com/design/5c8C0djno8xYoQkUdOh8Ng/Solid?node-id=33175-21866) · [Setup reminder](https://www.figma.com/design/5c8C0djno8xYoQkUdOh8Ng/Solid?node-id=33158-22836)
+
+## Entry points
+
+- `/ai` reads public pricing without credentials. Model availability, list prices, fees, tier rates, cashback caps and settlement days come from Accounts. The example compares 1M input and 1M output tokens. The paid table sorts by the combined price for those amounts.
+- Get API key takes new visitors to the existing signup. Completing signup returns them to `/rewards/ai-api?create=1`. The query opens the sheet once for a first key. Creating a key still requires confirmation and the normal Wallet authorization. There is no new KYC step.
+- Signed-in visitors get the protected overview. Users with keys see their dashboard. Funding uses the Wallet shortfall supplied by Accounts, including outstanding usage. The default headroom is $1. A deposit alone never creates a key.
+- The new key appears once on `/rewards/ai-api-key`. Only the key ID is used for authenticated first-request polling. The response contains the model, token count and billed USD, with no prompt content. The setup guide and the reminder link use `/rewards/ai-api-setup`.
+- The mobile model cards include the work from [solid-ui #2971](https://github.com/Solid-Money/solid-ui/pull/2971). Check for overlap if that PR lands first. The playground remains out of scope.
+
+## Network pricing
+
+Set `AI_API_ANTSEED_PARITY=true` on Accounts to opt into the new offer. Deploy all replicas consistently and refresh any cached pricing responses. With the flag off, existing model pricing and cashback rules remain in force.
+
+- Configure both `AI_API_UPSTREAM_API_KEY` and a zero-budget `AI_API_UPSTREAM_FREE_API_KEY`. Accounts refreshes the two gateway catalogs on demand every 30 seconds. Failed lookups halt routing. Verify the real gateway returns peer health, performance, service IDs and effective reputation before enabling this in production.
+- Require model reputation of at least 60, healthy status checked in the past 15 minutes, and at least 95% success once 10 requests are reported. Exclude staking-only offers. Respect existing model pins and rate ceilings. Free-only models stay free. Rank qualifying sellers by the cost of 1M input and 1M output tokens combined, using cache costs to break ties. Different token mixes can have a different cheapest seller.
+- Route to the selected peer and service and meter all token categories at that quote. A seller pin cannot lock the upstream invoice if the seller reprices. A 429 or 5xx excludes that seller for one minute on the current process. Never replay the request automatically.
+- Keys record per-model rate ceilings at creation or first use for existing keys and new models. Lower rates tighten the ceiling. An increase in any category returns HTTP 409 with `seller_price_changed` before sending a request. Review current prices before issuing a replacement key. Recorded ceilings continue to apply after rollback.
+- The flag sets 10% cashback on new charges across tiers. Existing dollar caps and settlement timing remain in force. Effective prices assume sufficient remaining cap. The Wallet pays the full rate first. When the cap is exhausted the page shows full charges only.
+- OpenRouter's public model catalog is cached for 15 minutes. Exact ID mappings are in Accounts `utils/ai-api-comparison.ts`. Missing benchmarks show a dash. Input savings use the unadjusted Wallet rate divided by the OpenRouter input rate. A comparison outage never changes charges.
+- Remove the flag on all replicas to restore configured markup and tier rates. No stored price or tier settings are rewritten.
+
+## Rollout
+
+1. Deploy the matching Accounts changes first. Confirm public pricing returns `walletMinimumUsd` and `freeRequestsPerDay`, and the authenticated owner can read `GET /accounts/v1/ai-api/keys/:id/first-request`. The new Mongo fields are optional. The reminder worker uses a sparse index on `aiApiKeys.reminderDueAt`. No backfill is needed.
+2. Deploy the UI including the public email assets. Check a direct load of `https://app.solid.xyz/ai`, the signed-in dashboard, a first request with a test account, and the email setup link. Check the browser title, canonical URL and social preview on the static export.
+3. Decide the free quota and whether to enable reminders. Set the same flags on all Accounts replicas. Leaving both at their defaults preserves current behavior.
+
+| Accounts setting | Default | Behavior when enabled |
+| --- | --- | --- |
+| `AI_API_FREE_REQUESTS_PER_DAY` | `0` | Positive integer per user across all keys. Free generation attempts consume a slot just before relay, including failed relays. Token counting and paid models are excluded. Resets at 00:00 UTC. Exhaustion returns HTTP 429 with Retry-After. |
+| `AI_API_KEY_REMINDER_ENABLED` | `false` | Only new keys created while enabled are scheduled. A five-minute worker checks for an active, unused key and an eligible user with marketing consent 24–48 hours after creation. It claims at most one handoff per key and skips retries after ambiguous email delivery. Disabling the flag stops the worker. |
+
+## Optional marketing redirect
+
+The marketing domain is managed separately. After verifying the app, add the following single redirect on the marketing domain if it should replace Webflow’s current AI page. Keep the existing page available for rollback. The rule preserves campaign parameters and cannot match the destination host.
+
+```json
+{
+  "action": "redirect",
+  "expression": "(http.host in {\"www.solid.xyz\" \"solid.xyz\"} and http.request.uri.path in {\"/ai\" \"/ai/\"})",
+  "action_parameters": {
+    "from_value": {
+      "status_code": 302,
+      "target_url": { "value": "https://app.solid.xyz/ai" },
+      "preserve_query_string": true
+    }
+  }
+}
+```
+
+## Local regression checks
+
+Run the UI tests in this checkout. The isolated Playwright config expects a running local web build on port 8081 by default. Set `AI_PAGE_PORT` to change it. It uses a synthetic account and mocks API responses. It does not require a saved browser session, a passkey, a live key, or a deposit.
+
+```sh
+npx tsc --noEmit
+npx jest --runInBand --testPathPattern='AiApi|aiApi|invite-link-preview'
+npx playwright test -c playwright/ai-page.config.ts
+```
+
+Run the following in solid-backend with MongoDB Memory Server available.
+
+```sh
+pnpm exec tsc --noEmit -p apps/flash-accounts-service/tsconfig.app.json
+pnpm exec jest --runInBand --testPathPatterns='src/ai-api/'
+```
+
+## Local preview with live public pricing
+
+Use a fresh web export, without the demo injector. For example, from the project root with Node 22 and dependencies installed:
+
+```sh
+EXPO_PUBLIC_ENVIRONMENT=production EXPO_PUBLIC_AI_LIVE_HANDOFF=true EXPO_PUBLIC_FLASH_API_BASE_URL='' EXPO_PUBLIC_BASE_URL=http://localhost:8100 EXPO_PUBLIC_LOCAL_REWARDS_PREVIEW=false SENTRY_DISABLE_AUTO_UPLOAD=true node_modules/.bin/expo export --clear --platform web --output-dir /tmp/solid-live-public
+cp -R assets/images/ai-api /tmp/solid-live-public/assets/images/
+node scripts/ai-live-preview.mjs /tmp/solid-live-public
+```
+
+Open http://localhost:8100/ai. The loopback server fetches only the public Solid catalog. Missing OpenRouter comparisons use exact ID aliases from the Accounts comparison utility in scripts/ai-openrouter-ids.json. No Solid charge or tier settings are overridden. The public page uses Core benefits. The login, setup and key buttons navigate to the production Solid domain, where normal account protections and tier settings apply. This does not test the redesigned protected pages with a live session.
+
+Expand a model to copy its ID, check the selected seller and see the Wallet rates before cashback. The seller link opens AntSeed’s model page or a network search for an unfamiliar ID. Only the Solid catalog determines which models are free and what users pay.

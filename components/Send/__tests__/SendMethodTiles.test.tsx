@@ -9,6 +9,7 @@ jest.mock('expo-image', () => ({ Image: 'Image' }));
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/lib/assets', () => ({ getAsset: (path: string) => path }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
+jest.mock('@/components/Gifts/GiftPromo', () => ({ GiftSendTile: () => null }));
 jest.mock('@/hooks/useFeatureAccess', () => ({
   useHasFeature: (feature: string) =>
     (feature === 'cashout' && mockGate.hasCashout) || (feature === 'qrPay' && mockGate.hasQrPay),

@@ -23,6 +23,7 @@ import useUser from '@/hooks/useUser';
 import { track } from '@/lib/analytics';
 import { confirmEmailChange, initGenericOtp, verifyGenericOtp } from '@/lib/api';
 import { sanitizeTechnicalMessage, showErrorToast } from '@/lib/errors';
+import { prepareOtpCode } from '@/lib/turnkeyOtp';
 import { SignedTurnkeyRequest } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
 import { useUserStore } from '@/store/useUserStore';
@@ -110,6 +111,8 @@ export const useEmailManagement = (
     return user?.email ? 'existing' : 'email';
   });
   const [otpId, setOtpId] = useState('');
+  // What the code for `otpId` gets encrypted to before it leaves the device.
+  const [otpEncryptionTarget, setOtpEncryptionTarget] = useState<string | undefined>();
   const [emailValue, setEmailValue] = useState('');
   const [rateLimitError, setRateLimitError] = useState<string | null>(null);
   const [isSkip, setIsSkip] = useState(false);
@@ -228,6 +231,7 @@ export const useEmailManagement = (
     try {
       const response = await withRefreshToken(() => initGenericOtp(data.email, 6, false));
       setOtpId(response.otpId);
+      setOtpEncryptionTarget(response.otpEncryptionTargetBundle);
       setEmailValue(data.email);
       // A new code starts over: whatever an earlier one left waiting is moot.
       setPendingConfirmation(null);
@@ -317,8 +321,10 @@ export const useEmailManagement = (
           : null;
 
       if (!pending) {
+        // Encrypted once, so a retry after a token refresh sends the same code.
+        const code = await prepareOtpCode(data.otpCode, otpEncryptionTarget);
         const verifyResponse = await withRefreshToken(() =>
-          verifyGenericOtp(otpId, data.otpCode, emailValue),
+          verifyGenericOtp(otpId, code.body, emailValue),
         );
 
         if (verifyResponse.stepUpRequired) {

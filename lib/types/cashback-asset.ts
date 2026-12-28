@@ -165,6 +165,12 @@ export type CashbackAssetState =
         fuseShare: number;
         /** The cashback the example is worked out on, USD. */
         exampleUsd: number;
+        /**
+         * Rewards always paid in FUSE, whatever the user picks (referral
+         * rewards, AI API cashback): the pick is for the rest. Absent from an
+         * older server.
+         */
+        fuseOnlySources?: CashbackAssetRewardSource[];
       };
     };
 

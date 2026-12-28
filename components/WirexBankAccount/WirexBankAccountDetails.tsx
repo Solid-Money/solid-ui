@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { useCountryStore } from '@/store/useCountryStore';
 import { useDepositStore } from '@/store/useDepositStore';
 import { useKycStore } from '@/store/useKycStore';
+import { openSupportDrawer } from '@/store/useSupportDrawerStore';
 
 import { FeePromotionNotice } from './FeePromotionNotice';
 import { KolPerkNotice } from './KolPerkNotice';
@@ -98,6 +99,28 @@ const RailPlaceholder = ({
     );
   }
 
+  // An account Wirex ended outranks the capability reason: "not offered in
+  // your country" is wrong for a user whose account was opened and then
+  // closed. Only a closed one may be replaced by opening a new account; a
+  // failed or blocked one is support's to raise with Wirex.
+  const ended = endedAccountNotice(rail);
+  if (ended && !(ended.replaceable && rail.canActivate)) {
+    return (
+      <View className="flex-1 items-center justify-center gap-3 py-16">
+        <Text className="text-center text-base text-white">{ended.title}</Text>
+        <Text className="max-w-[300px] text-center text-sm text-white/60">{ended.body}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Contact support about your ${label} account`}
+          onPress={() => openSupportDrawer(ended.supportMessage)}
+          className="mt-2 rounded-lg bg-white/10 px-4 py-2"
+        >
+          <Text className="text-sm font-semibold text-white">Contact support</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   if (rail.canActivate) {
     // The wallet-link path raises a passkey prompt to prove wallet ownership to
     // Wirex's external provider, so the button says so rather than promising
@@ -125,18 +148,6 @@ const RailPlaceholder = ({
             <Text className="text-base font-semibold text-black">Get {label} details</Text>
           )}
         </Button>
-      </View>
-    );
-  }
-
-  // An account Wirex ended outranks the capability reason: "not offered in
-  // your country" is wrong for a user whose account was opened and then closed.
-  const ended = endedAccountNotice(rail);
-  if (ended) {
-    return (
-      <View className="flex-1 items-center justify-center gap-3 py-16">
-        <Text className="text-center text-base text-white">{ended.title}</Text>
-        <Text className="max-w-[300px] text-center text-sm text-white/60">{ended.body}</Text>
       </View>
     );
   }

@@ -15,6 +15,7 @@ import { ADDRESSES } from '@/lib/config';
 import { executeTransactions, USER_CANCELLED_TRANSACTION } from '@/lib/execute';
 import { isSoBtcConfigured, SOBTC_ADDRESSES } from '@/lib/soBtc';
 import { isSoEthBaseConfigured } from '@/lib/soEthWithdraw';
+import { isSoFuseBaseConfigured } from '@/lib/soFuseBase';
 import { getSoUsdWithdrawChain, SOUSD_WITHDRAW_CHAINS } from '@/lib/soUsdWithdraw';
 import { Status, TransactionType } from '@/lib/types';
 
@@ -36,7 +37,7 @@ type CancelWithdrawTarget = {
  * the chain the request was queued on: see {@link getCancelWithdrawTarget}.
  *
  * `undefined` where a user cannot cancel at all, and the activity screen then
- * offers no Cancel button: the soFUSE queue does not make
+ * offers no Cancel button: the soFUSE queue on Fuse does not make
  * `cancelOnChainWithdrawUsingRequestId` a public capability (read from its
  * RolesAuthority on 2026-10-14), so a cancel there can only revert. The soEURC
  * queues on Base, QA's and production's, both do (read 2026-10-15), and so do the
@@ -98,6 +99,19 @@ const SOETH_BASE_CANCEL_TARGET: CancelWithdrawTarget | undefined = isSoEthBaseCo
   : undefined;
 
 /**
+ * soFUSE's queue on Base, for a request made on Base (shares held there). Unlike the Fuse soFUSE
+ * queue, its `cancelOnChainWithdrawUsingRequestId` is public, as on the other Base queues.
+ */
+const SOFUSE_BASE_CANCEL_TARGET: CancelWithdrawTarget | undefined = isSoFuseBaseConfigured
+  ? {
+      chain: base,
+      queue: ADDRESSES.base.soFuseBoringQueue,
+      shareSymbol: 'soFUSE',
+      shareAddress: ADDRESSES.base.soFuseVault,
+    }
+  : undefined;
+
+/**
  * Where a withdraw activity's request can be cancelled, from the share symbol it
  * was recorded with and the chain it was queued on. An activity whose symbol
  * names no vault keeps the old soUSD behaviour, which is what every cancellable
@@ -111,6 +125,7 @@ export const getCancelWithdrawTarget = (
   const key = getVaultKey(symbol) ?? 'USD';
   if (key === 'USD') return soUsdCancelTarget(chainId);
   if (key === 'ETH' && chainId === base.id) return SOETH_BASE_CANCEL_TARGET;
+  if (key === 'FUSE' && chainId === base.id) return SOFUSE_BASE_CANCEL_TARGET;
   // A soBTC request from the retired Base queue (cbBTC) has nowhere to be cancelled from here.
   if (key === 'BTC' && chainId !== mainnet.id) return undefined;
   return CANCEL_TARGETS[key];

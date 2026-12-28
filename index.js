@@ -1,6 +1,11 @@
+// 0. A gift link's secret out of the address bar, before anything records the URL
+import { captureGiftFromAddressBar } from "./lib/gifts/incomingLink";
+
 // 1. Reanimated FIRST - required for all animations/worklets
 import "react-native-reanimated";
 import { configureReanimatedLogger, ReanimatedLogLevel } from "react-native-reanimated";
+
+captureGiftFromAddressBar();
 
 configureReanimatedLogger({
 	level: ReanimatedLogLevel.warn,

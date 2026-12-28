@@ -2,7 +2,10 @@ import { Pressable, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
-import { isActivationFailureRetryable } from '@/lib/utils/cardActivationRetry';
+import {
+  describeAutomaticRetry,
+  isActivationFailureRetryable,
+} from '@/lib/utils/cardActivationRetry';
 import { openSupportDrawer } from '@/store/useSupportDrawerStore';
 
 import type { CardActivationFailure } from '@/lib/types';
@@ -75,6 +78,10 @@ export function CardStatusBanner({
       Boolean(onRetry) &&
       failure.code !== 'ACTIVATION_PENDING' &&
       isActivationFailureRetryable(failure);
+    // When the server will reopen activation by itself (a name error the
+    // issuer raised), say when, so "retrying will not fix it" is not the last
+    // word. The status read polls, so the banner goes once it reopens.
+    const automaticRetry = describeAutomaticRetry(failure);
 
     return (
       <View
@@ -86,6 +93,10 @@ export function CardStatusBanner({
         <Text className="text-base font-semibold text-white">{failure.reason}</Text>
 
         {!!detail && <Text className="mt-2 text-sm leading-5 text-white/70">{detail}</Text>}
+
+        {!!automaticRetry && (
+          <Text className="mt-2 text-sm leading-5 text-white/70">{automaticRetry}</Text>
+        )}
 
         {canRetry && (
           <Button

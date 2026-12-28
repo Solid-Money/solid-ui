@@ -14,14 +14,43 @@ import { useDimension } from '@/hooks/useDimension';
 import { formatPercent, formatRewardUsd } from '@/lib/cashbackAsset';
 import { cn } from '@/lib/utils';
 
-import type { AvailableCashbackAssetState } from '@/lib/types/cashback-asset';
+import type {
+  AvailableCashbackAssetState,
+  CashbackAssetRewardSource,
+} from '@/lib/types/cashback-asset';
+
+/**
+ * The point for rewards always paid in FUSE, whatever the user picks
+ * (referral rewards, AI API cashback), named as they arrive (`token`: soFUSE
+ * once FUSE pays its yield version); null when there are none.
+ */
+function fuseOnlyPoint(
+  sources: CashbackAssetRewardSource[] | undefined,
+  token: string,
+): { title: string; description: string } | null {
+  const referral = sources?.includes('referral') ?? false;
+  const aiApi = sources?.includes('ai_api_cashback') ?? false;
+  if (!referral && !aiApi) return null;
+  return {
+    title:
+      referral && aiApi
+        ? `Referral and AI API rewards are in ${token}`
+        : referral
+          ? `Referral rewards are in ${token}`
+          : `AI API cashback is in ${token}`,
+    description: `Always paid in full in ${token}, whatever you pick, and claimed in Rewards. Your pick is for card cashback.`,
+  };
+}
 
 export default function CashbackAssetExplainer({
   rules,
+  fuseToken = 'FUSE',
   hasChangeLimit,
   doneLabel,
 }: {
   rules: AvailableCashbackAssetState['rules'];
+  /** What rewards paid in FUSE arrive as: soFUSE once FUSE pays its yield version. */
+  fuseToken?: string;
   hasChangeLimit: boolean;
   doneLabel: string;
 }) {
@@ -35,6 +64,7 @@ export default function CashbackAssetExplainer({
     { label: 'Paid in FUSE', amount: fullCashback, highlighted: true },
     { label: 'Paid in any other asset', amount: formatRewardUsd(rules.exampleUsd * otherShare) },
   ];
+  const fuseOnly = fuseOnlyPoint(rules.fuseOnlySources, fuseToken);
   const points = [
     { title: 'FUSE pays 100%', description: 'Pick FUSE and you keep all of your cashback.' },
     {
@@ -49,6 +79,7 @@ export default function CashbackAssetExplainer({
       description:
         'Cashback arrives in its yield version, like soUSD, and you claim it in Rewards.',
     },
+    ...(fuseOnly ? [fuseOnly] : []),
     {
       title: hasChangeLimit ? 'Change your cashback asset' : 'Change anytime',
       description: 'A new pick applies to future cashback only.',

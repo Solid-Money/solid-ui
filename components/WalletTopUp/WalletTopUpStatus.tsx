@@ -23,6 +23,18 @@ import {
 import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
 
 /**
+ * What to try after a failed top-up. Wirex does not pass on why a payment was
+ * refused, and what it has told us about the declines so far comes down to the
+ * card: one issued in another country than the account's, one from a country
+ * its card processor does not accept, or the bank stopping the payment.
+ */
+const FAILED_TIPS = (label: string) => [
+  `Use a card issued in the country you live in. You can change the card in ${label}.`,
+  'Ask your bank to allow the payment, then try again.',
+  'Try again in a few minutes. Some declines are temporary.',
+];
+
+/**
  * Last step: where the top-up is, read from our backend every few seconds until
  * it settles.
  *
@@ -58,11 +70,14 @@ export const WalletTopUpStatus = () => {
       ? formatWalletTopUpTokenAmount(receipt.amount, receipt.currency)
       : null;
 
-  // Polled, so the outcome is reported (and balances refreshed) once per screen.
-  const reportedRef = useRef(false);
+  // Polled, so each top-up's outcome is reported (and balances refreshed) once.
+  // Per top-up, not per screen: a checkout that returns late can move this
+  // screen on from an earlier payment that already finished here.
+  const reportedRef = useRef(new Set<string>());
   useEffect(() => {
-    if (reportedRef.current || !status || !(isCompleted || isFailed || isInReview)) return;
-    reportedRef.current = true;
+    if (!estimationId || !status || !(isCompleted || isFailed || isInReview)) return;
+    if (reportedRef.current.has(estimationId)) return;
+    reportedRef.current.add(estimationId);
     const analytics = {
       estimation_id: estimationId,
       status,
@@ -120,9 +135,19 @@ export const WalletTopUpStatus = () => {
           <Text className="text-center text-base text-muted-foreground">
             {isExpired
               ? 'Nothing was charged. Start again to get a new price.'
-              : `${label} couldn't complete this top-up, so nothing was added to your wallet.`}
+              : `The payment wasn't approved, so nothing was added to your wallet.`}
           </Text>
         </View>
+        {isExpired ? null : (
+          <View className="w-full gap-2 rounded-2xl bg-card p-4">
+            <Text className="text-sm font-semibold text-primary">What you can try</Text>
+            {FAILED_TIPS(label).map(tip => (
+              <Text key={tip} className="text-sm leading-5 text-muted-foreground">
+                {`\u2022 ${tip}`}
+              </Text>
+            ))}
+          </View>
+        )}
         <View className="mt-auto w-full gap-3">
           <Button className="h-14 rounded-full" variant="brand" onPress={startAgain}>
             <Text className="text-base font-bold text-primary-foreground">Start again</Text>
@@ -130,6 +155,7 @@ export const WalletTopUpStatus = () => {
           <Button className="h-12 rounded-full" variant="ghost" onPress={close}>
             <Text className="text-base font-semibold text-muted-foreground">Close</Text>
           </Button>
+          {isExpired ? null : <NeedHelp />}
         </View>
       </View>
     );

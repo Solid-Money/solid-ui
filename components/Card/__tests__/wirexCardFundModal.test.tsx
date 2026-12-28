@@ -5,6 +5,7 @@ import { DEPOSIT_MODAL } from '@/constants/modals';
 import { CardProvider } from '@/lib/types';
 import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
 
+import type { DepositModal } from '@/lib/types';
 import type { WalletTopUpQuoteResponse } from '@/lib/types/wallet-topup';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -58,11 +59,11 @@ jest.mock('@/components/WalletTopUp/WalletTopUpProbe', () => 'WalletTopUpProbe')
 jest.mock('@/hooks/useBuyCryptoEntry', () => ({
   useBuyCryptoEntry: () => ({ handleBuyCryptoPress: jest.fn() }),
 }));
-// The row's tap opens the top-up's first step; the test taps it through `open`.
+// The row's tap opens the top-up's first step; the test opens steps through `open`.
 jest.mock('@/hooks/useCanWalletTopUp', () => ({
-  useWalletTopUpEntry: (_source: string, open: () => void) => {
+  useWalletTopUpEntry: (_source: string, open: (step: DepositModal) => void) => {
     mockOpenWalletTopUp.current = open;
-    return { visible: true, method: 'apple_pay', needsCard: false, onPress: open };
+    return { visible: true, method: 'apple_pay', needsCard: false, onPress: () => {} };
   },
 }));
 jest.mock('@/hooks/useCardProvider', () => ({
@@ -81,7 +82,7 @@ jest.mock('@/store/useTransfiStore', () => ({
 }));
 
 const mockProvider = CardProvider.WIREX;
-const mockOpenWalletTopUp: { current: (() => void) | null } = { current: null };
+const mockOpenWalletTopUp: { current: ((step: DepositModal) => void) | null } = { current: null };
 
 const QUOTE = {
   estimationId: 'est-1',
@@ -94,7 +95,7 @@ const modal = () => root.root.findByType('ResponsiveModal').props;
 
 /** Opens the top-up from the options and leaves it at review, with a live quote. */
 const startTopUp = () => {
-  act(() => mockOpenWalletTopUp.current?.());
+  act(() => mockOpenWalletTopUp.current?.(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT));
   const store = useWalletTopUpStore.getState();
   store.start('apple_pay', 'card_fund');
   store.setAmount('100');
@@ -157,4 +158,56 @@ it('leaves a top-up alone when a closed instance mounts', () => {
   });
 
   expect(useWalletTopUpStore.getState().quote).toBe(QUOTE);
+});
+
+describe('the region step', () => {
+  it('shows full-bleed, with no header of its own, and goes back to the options', () => {
+    act(() => {
+      root = create(<WirexCardFundModal isOpen onOpenChange={jest.fn()} />);
+    });
+    act(() => mockOpenWalletTopUp.current?.(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION));
+
+    expect(modal()).toMatchObject({
+      contentKey: DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION.name,
+      hideHeader: true,
+      disableScroll: true,
+      fillViewportHeight: true,
+      showBackButton: false,
+      containerClassName: 'gap-0',
+    });
+    expect(modal().contentClassName).toContain('bg-[#111]');
+    const flow = root.root.findByType('WalletTopUpFlowContent');
+    expect(flow.props.modal).toBe(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION);
+
+    // The view's own back button: to the funding options the row was on.
+    act(() => flow.props.onBack());
+    expect(modal()).toMatchObject({ contentKey: 'options', hideHeader: false });
+    expect(root.root.findAllByType('WalletTopUpFlowContent')).toHaveLength(0);
+  });
+
+  it('keeps the header and the phone-width card on the other top-up steps', () => {
+    act(() => {
+      root = create(<WirexCardFundModal isOpen onOpenChange={jest.fn()} />);
+    });
+    act(() => mockOpenWalletTopUp.current?.(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT));
+
+    expect(modal()).toMatchObject({
+      hideHeader: false,
+      disableScroll: false,
+      fillViewportHeight: false,
+      showBackButton: true,
+      contentClassName: 'md:max-w-[450px]',
+    });
+  });
+
+  it("closes the modal from the view's continue, through the top-up's navigator", () => {
+    const onOpenChange = jest.fn();
+    act(() => {
+      root = create(<WirexCardFundModal isOpen onOpenChange={onOpenChange} />);
+    });
+    act(() => mockOpenWalletTopUp.current?.(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION));
+
+    act(() => root.root.findByType('WalletTopUpFlowContent').props.navigate(DEPOSIT_MODAL.CLOSE));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
 });

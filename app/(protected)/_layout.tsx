@@ -315,6 +315,13 @@ export default function ProtectedLayout() {
           />
           <Stack.Screen name="all-assets" options={{ headerShown: false }} />
           <Stack.Screen
+            name="business-preorder"
+            options={{
+              headerShown: false,
+              animation: 'slide_from_right',
+            }}
+          />
+          <Stack.Screen
             name="deposit"
             options={{
               headerShown: false,
@@ -369,6 +376,19 @@ export default function ProtectedLayout() {
               animation: 'slide_from_right',
             }}
           />
+          {/* Gift links. Screens dissolve into one another, as drawn. */}
+          {(['gifts/index', 'gifts/send', 'gifts/open'] as const).map(name => (
+            <Stack.Screen
+              key={name}
+              name={name}
+              options={{
+                headerShown: false,
+                animation: 'fade',
+                animationDuration: 300,
+                contentStyle: { backgroundColor: '#111111' },
+              }}
+            />
+          ))}
           <Stack.Screen
             name="help/collections/[slug]"
             options={{

@@ -104,6 +104,22 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> = 
     sign: TransactionDirection.IN,
     category: TransactionCategory.REWARD,
   },
+  [TransactionType.GIFT_BONUS]: {
+    sign: TransactionDirection.IN,
+    category: TransactionCategory.REWARD,
+  },
+  [TransactionType.GIFT_SENT]: {
+    sign: TransactionDirection.OUT,
+    category: TransactionCategory.SEND,
+  },
+  [TransactionType.GIFT_RECEIVED]: {
+    sign: TransactionDirection.IN,
+    category: TransactionCategory.RECEIVE,
+  },
+  [TransactionType.GIFT_RETURNED]: {
+    sign: TransactionDirection.IN,
+    category: TransactionCategory.RECEIVE,
+  },
   [TransactionType.YIELD_BOOST_CLAIM]: {
     sign: TransactionDirection.IN,
     category: TransactionCategory.REWARD,
@@ -179,6 +195,15 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> = 
   [TransactionType.AI_API_CHARGE]: {
     sign: TransactionDirection.OUT,
     category: TransactionCategory.AI_API,
+  },
+  // A setup fee or a Solid Business pre-order, and its refund.
+  [TransactionType.FEE_PAYMENT]: {
+    sign: TransactionDirection.OUT,
+    category: TransactionCategory.FEE,
+  },
+  [TransactionType.FEE_REFUND]: {
+    sign: TransactionDirection.IN,
+    category: TransactionCategory.FEE,
   },
 };
 
@@ -281,6 +306,10 @@ export const SOURCE_RECEIPT_NON_FINAL_TYPES: ReadonlySet<TransactionType> = new 
   // Delivered by LayerZero minutes after the Fuse receipt; the backend tracker
   // finalises it from the destination side.
   TransactionType.CROSS_CHAIN_SEND,
+  // Vault shares moved over a teller (a yield swap between Fuse and Base, the
+  // Fuse-to-Base migration): the source receipt only says they left. The flow
+  // that sent them marks the row done once LayerZero delivers.
+  TransactionType.BRIDGE,
 ]);
 
 /**
@@ -289,6 +318,31 @@ export const SOURCE_RECEIPT_NON_FINAL_TYPES: ReadonlySet<TransactionType> = new 
  */
 export const isSourceReceiptFinalizable = (type: TransactionType): boolean =>
   !SOURCE_RECEIPT_NON_FINAL_TYPES.has(type);
+
+/**
+ * Activity types that finish when LayerZero delivers their source transaction's message:
+ * vault shares moved over a teller. Being non-final on their source receipt
+ * (`SOURCE_RECEIPT_NON_FINAL_TYPES`), they're followed on LayerZero Scan instead, so a row
+ * still lands even when the flow that sent it stopped watching (app closed, its waiter timed
+ * out).
+ */
+export const LAYERZERO_FINAL_TYPES: ReadonlySet<TransactionType> = new Set([
+  TransactionType.BRIDGE,
+]);
+
+/**
+ * The source transaction whose LayerZero delivery finishes this activity, if it finishes that
+ * way: its hash, or for an extra Fuse-to-Base migration row the shared `metadata.txHash`.
+ */
+export const layerzeroSourceHash = (activity: {
+  type: TransactionType;
+  hash?: string;
+  metadata?: Record<string, any>;
+}): string | undefined => {
+  if (!LAYERZERO_FINAL_TYPES.has(activity.type)) return undefined;
+  const hash = activity.hash ?? activity.metadata?.txHash;
+  return typeof hash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(hash) ? hash : undefined;
+};
 
 /**
  * Metadata flag stamped by the deposit hooks when a `DEPOSIT` activity is
@@ -315,3 +369,11 @@ export const canFinalizeFromSourceReceipt = (activity: {
 }): boolean =>
   isSourceReceiptFinalizable(activity.type) &&
   activity.metadata?.[CROSS_CHAIN_DEPOSIT_METADATA_KEY] !== true;
+
+/**
+ * Activity rows a tap opens "Your gifts" for, where the gift can be shared
+ * again or taken back. That screen lists gifts sent, so one received opens its
+ * own transaction like any other.
+ */
+export const opensYourGifts = (type: TransactionType): boolean =>
+  type === TransactionType.GIFT_SENT || type === TransactionType.GIFT_RETURNED;

@@ -21,6 +21,7 @@ import { readCashoutLimits } from '@/lib/cashoutLimits';
 import { fetchTokenTransferWithFallback } from '@/lib/data-source';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { parsePointsProgramView } from '@/lib/pointsProgramView';
 import { readQrPayConfig } from '@/lib/qrPay';
 import { TIER_MEMBERSHIP_PAYMENT_MODES } from '@/lib/tierUpgrade';
 import { toTransfiError, TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
@@ -143,6 +144,7 @@ import {
   OnrampAutomationRail,
   OnrampAutomationResponseDto,
   Points,
+  PointsProgramView,
   ProductFeeQuote,
   ProductFeeRates,
   PromotionsBannerResponse,
@@ -244,6 +246,7 @@ import { requireOrderArrays, requirePreviewLines } from './utils/orderPreview';
 import { decryptSecret, generateSessionId } from './utils/rainCardSecrets';
 import { revealWirexCardWithSession } from './utils/wirexCardReveal';
 
+import type { OtpCodeBody } from '@/lib/turnkeyOtp';
 import type { UserFeePromotionsResponse } from '@/lib/utils/feePromotion';
 
 // Helper function to get platform-specific headers
@@ -2793,6 +2796,34 @@ export const fetchPoints = async (): Promise<Points> => {
   return response.json();
 };
 
+/**
+ * How points are earned for the signed-in user: the season (if any), its rates,
+ * the Season 1 rates that apply until it starts, and the user's own multiplier,
+ * bonuses and season points. A backend without points seasons answers 404, so
+ * callers treat any failure as "no season info", never as a blocker.
+ */
+export const fetchPointsProgram = async (): Promise<PointsProgramView> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_REWARDS_API_BASE_URL}/rewards/v1/points/program`,
+    {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+  // Checked before use: a malformed reply fails the query, and callers fall
+  // back to the Season 1 copy instead of throwing while they render.
+  return parsePointsProgramView(await response.json());
+};
+
 export const fetchReferralSummary = async (): Promise<ReferralSummary> => {
   const jwt = getJWTToken();
 
@@ -3625,6 +3656,14 @@ export const bridgeDepositTransactions = async (
   return response.json();
 };
 
+/**
+ * What every code request answers with. The code the user types is encrypted
+ * to `otpEncryptionTargetBundle` before it is sent back (`prepareOtpCode`). It
+ * is absent for the App Store reviewer account and from a backend that
+ * predates encrypted codes; the code then goes as typed.
+ */
+export type OtpChallenge = { otpId: string; otpEncryptionTargetBundle?: string };
+
 export const initGenericOtp = async (
   email: string,
   otpLength?: number,
@@ -3654,7 +3693,7 @@ export const initGenericOtp = async (
   );
   const data = await response.json();
   if (!response.ok) throw data;
-  return data;
+  return data as OtpChallenge;
 };
 
 export const createBridgeTransfer = async (params: {
@@ -3697,7 +3736,8 @@ export type VerifyGenericOtpResponse = {
 
 export const verifyGenericOtp = async (
   otpId: string,
-  otpCode: string,
+  /** The code from `prepareOtpCode`: encrypted to the challenge's target. */
+  code: OtpCodeBody,
   email: string,
 ): Promise<VerifyGenericOtpResponse> => {
   const jwt = getJWTToken();
@@ -3714,7 +3754,7 @@ export const verifyGenericOtp = async (
       credentials: 'include',
       body: JSON.stringify({
         otpId,
-        otpCode,
+        ...code,
         email,
         // This build finishes the change with a passkey (confirmEmailChange).
         // The backend refuses builds that don't, before the code is spent:
@@ -4233,7 +4273,7 @@ export const initSignupOtp = async (email: string) => {
   );
   const data = await response.json();
   if (!response.ok) throw data;
-  return data as { otpId: string };
+  return data as OtpChallenge;
 };
 
 /**
@@ -4243,12 +4283,13 @@ export const initSignupOtp = async (email: string) => {
  */
 export const verifySignupOtp = async (
   otpId: string,
-  otpCode: string,
+  /** The code from `prepareOtpCode`: encrypted to the challenge's target. */
+  code: OtpCodeBody,
   email: string,
   referralCode?: string,
   marketingConsent?: boolean,
 ) => {
-  const body: Record<string, any> = { otpId, otpCode, email };
+  const body: Record<string, any> = { otpId, ...code, email };
   if (referralCode) body.referralCode = referralCode;
   if (marketingConsent !== undefined) body.marketingConsent = marketingConsent;
 
@@ -5572,6 +5613,113 @@ export const fetchActivityEvent = async (clientTxId: string): Promise<ActivityEv
   return response.json();
 };
 
+/** Rows the backend hid since `since`, for the stored feed to drop. See `syncDeletedActivity`. */
+export interface DeletedActivityPage {
+  clientTxIds: string[];
+  /** The last hide this page covers (or now, once nothing is left). */
+  until: string;
+  /** More rows were hidden than one page holds; ask again from `next`. */
+  hasMore: boolean;
+  /**
+   * Where to resume: pass back as `after`. Unlike `until` it also names the
+   * last row, so a batch hidden in one millisecond is read past, not again.
+   */
+  next?: string;
+}
+
+/**
+ * A wallet refresh reads the hidden rows before it polls pending transactions,
+ * so the read gives up rather than hold the refresh; it is retried on the next.
+ */
+const DELETED_ACTIVITY_TIMEOUT_MS = 15000;
+
+/**
+ * The page as the server sent it, or an error. A page the sync cannot use must
+ * not move its cursor past hides it never applied: `clientTxIds` must be a list
+ * of strings (empty is fine), `until` a time and `hasMore` a boolean. `next`
+ * is optional (an older server sends none).
+ */
+export function parseDeletedActivityPage(raw: unknown): DeletedActivityPage {
+  const page = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const { clientTxIds, until, hasMore, next } = page;
+  if (
+    !Array.isArray(clientTxIds) ||
+    !clientTxIds.every(id => typeof id === 'string' && id.length > 0) ||
+    typeof until !== 'string' ||
+    !Number.isFinite(Date.parse(until)) ||
+    typeof hasMore !== 'boolean' ||
+    (next != null && typeof next !== 'string')
+  ) {
+    throw new Error('Unexpected deleted-activity page');
+  }
+  return { clientTxIds, until, hasMore, ...(next ? { next } : {}) };
+}
+
+/**
+ * `after`: the `next` of an earlier page (an ISO time is accepted too). Its time
+ * also goes as `since`, for a server that does not read `after` yet.
+ */
+export const fetchDeletedActivityIds = async (after?: string): Promise<DeletedActivityPage> => {
+  const jwt = getJWTToken();
+  const since = after?.split('~')[0];
+  const query = after
+    ? `?since=${encodeURIComponent(since ?? after)}&after=${encodeURIComponent(after)}`
+    : '';
+
+  return fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/activity/deleted${query}`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+    DELETED_ACTIVITY_TIMEOUT_MS,
+    // The body is read inside the timeout too: a stalled body must not hold the refresh.
+    async response => {
+      if (!response.ok) throw response;
+      return parseDeletedActivityPage(await response.json());
+    },
+  );
+};
+
+/** The paid-recipient list holds the send review's lookalike check, so it fails rather than hangs. */
+const PAID_RECIPIENTS_TIMEOUT_MS = 15000;
+
+/** The addresses in a paid-recipients response; throws on any other shape. */
+export function parsePaidRecipients(body: unknown): string[] {
+  const addresses = (body as { addresses?: unknown } | null)?.addresses;
+  if (!Array.isArray(addresses)) throw new Error('Invalid paid recipients response');
+  return addresses.filter((address): address is string => typeof address === 'string');
+}
+
+/**
+ * The addresses the user paid from the app most recently, as the server's
+ * address-poisoning check counts them (up to the dashboard's known-recipient
+ * limit). The send review checks a lookalike against these too: the app holds
+ * only the activity pages it has loaded, so someone paid on an older page
+ * would otherwise be a stranger there.
+ */
+export const fetchPaidRecipients = async (): Promise<string[]> => {
+  const jwt = getJWTToken();
+  return fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/activity/paid-recipients`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+    PAID_RECIPIENTS_TIMEOUT_MS,
+    async response => {
+      if (!response.ok) throw response;
+      return parsePaidRecipients(await response.json());
+    },
+  );
+};
+
 // Direct Deposit Session API
 
 /**
@@ -5921,25 +6069,6 @@ export const fetchHistoricalAPY = async (
 };
 
 /**
- * @deprecated Use initRecoveryOtp instead (new OTP-based flow)
- */
-export const startPasskeyRecovery = async (username: string, targetPublicKey: string) => {
-  const response = await axios.post(
-    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/init-user-email-recovery`,
-    {
-      username,
-      targetPublicKey,
-    },
-    { headers: await getBotProtectionHeaders() },
-  );
-  return response.data;
-};
-
-/**
- * Step 1: Initiate OTP for passkey recovery (public - no auth required)
- * Sends OTP to user's registered email
- */
-/**
  * Step 1: Ask for a recovery code.
  *
  * `identifier` is an email or a username. `email` is sent alongside it only
@@ -5948,14 +6077,15 @@ export const startPasskeyRecovery = async (username: string, targetPublicKey: st
  */
 export const initRecoveryOtp = async (
   identifier: string,
-): Promise<{
-  otpId: string;
-  /**
-   * Masked address the code went to, e.g. `o•••••@gmail.com`. Absent from an
-   * older backend; the caller falls back to what the user typed.
-   */
-  emailHint?: string;
-}> => {
+): Promise<
+  OtpChallenge & {
+    /**
+     * Masked address the code went to, e.g. `o•••••@gmail.com`. Absent from an
+     * older backend; the caller falls back to what the user typed.
+     */
+    emailHint?: string;
+  }
+> => {
   const trimmed = identifier.trim();
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/init-recovery-otp`,
@@ -5977,21 +6107,8 @@ export const initRecoveryOtp = async (
   return data;
 };
 
-/**
- * Step 2: Verify OTP for passkey recovery (public - no auth required)
- * Backend verifies OTP and calls otpLogin, returns credentialBundle for SDK session
- */
-export const verifyRecoveryOtp = async (
-  otpId: string,
-  otpCode: string,
-  /**
-   * The address the code went to, when this recovery started from one. Omitted
-   * for a username recovery, which never learns it — the backend resolves the
-   * account from the address the challenge was issued against instead.
-   */
-  email: string | undefined,
-  publicKey: string,
-): Promise<{
+/** The session a recovery opens, ready for `storeSession`. */
+export type RecoverySession = {
   credentialBundle: string;
   userId: string;
   organizationId: string;
@@ -6001,7 +6118,40 @@ export const verifyRecoveryOtp = async (
    * than offering a retry that cannot succeed.
    */
   expiresAt?: number;
-}> => {
+};
+
+/**
+ * The code checked out, and the login waits for this device's signature:
+ * sign `loginMessage` with the key the code was encrypted with
+ * (`signRecoveryLogin`) and send it to {@link completeRecoveryLogin}
+ * before `loginExpiresAt` (epoch ms).
+ */
+export type RecoveryLoginRequired = {
+  loginRequired: true;
+  loginMessage: string;
+  loginExpiresAt: number;
+};
+
+/**
+ * Step 2: Verify the recovery code (public, no auth).
+ *
+ * The backend answers with the login for this device to sign. A backend that
+ * predates encrypted codes (or the code going as typed) answers with the
+ * session directly.
+ */
+export const verifyRecoveryOtp = async (
+  otpId: string,
+  /** The code from `prepareOtpCode`: encrypted to the challenge's target. */
+  code: OtpCodeBody,
+  /**
+   * The address the code went to, when this recovery started from one. Omitted
+   * for a username recovery, which never learns it — the backend resolves the
+   * account from the address the challenge was issued against instead.
+   */
+  email: string | undefined,
+  /** The session key the recovered session is opened for (`createApiKeyPair`). */
+  publicKey: string,
+): Promise<RecoverySession | RecoveryLoginRequired> => {
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/verify-recovery-otp`,
     {
@@ -6010,7 +6160,33 @@ export const verifyRecoveryOtp = async (
         'Content-Type': 'application/json',
         ...getPlatformHeaders(),
       },
-      body: JSON.stringify({ otpId, otpCode, ...(email && { email }), publicKey }),
+      body: JSON.stringify({ otpId, ...code, ...(email && { email }), publicKey }),
+    },
+  );
+  const data = await response.json();
+  if (!response.ok) throw data;
+  return data;
+};
+
+/**
+ * Step 3: Open the recovered session (public, no auth) with this device's
+ * signature over the login message step 2 returned. A wrong signature is
+ * refused without spending the login, so a retry can still succeed.
+ */
+export const completeRecoveryLogin = async (
+  otpId: string,
+  /** Hex r||s over the login message, from `signRecoveryLogin`. */
+  signature: string,
+): Promise<RecoverySession> => {
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/complete-recovery-login`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+      },
+      body: JSON.stringify({ otpId, signature }),
     },
   );
   const data = await response.json();
@@ -6220,6 +6396,31 @@ export const getCardDepositBonusConfig = async (): Promise<CardDepositBonusConfi
         ...getPlatformHeaders(),
       },
     },
+  );
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
+/** The defaults apply until it answers, so a slow request only delays a dashboard change. */
+const ADDRESS_POISONING_CONFIG_TIMEOUT_MS = 10_000;
+
+/**
+ * The address-poisoning protections, as set on the admin dashboard (Config →
+ * Address poisoning). Public, like the other config endpoints. Read through
+ * `parseAddressPoisoningConfig`, which keeps a default for anything missing.
+ */
+export const getAddressPoisoningConfig = async (): Promise<unknown> => {
+  const response = await fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/app-config/address-poisoning`,
+    {
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+      },
+    },
+    ADDRESS_POISONING_CONFIG_TIMEOUT_MS,
   );
 
   if (!response.ok) throw response;

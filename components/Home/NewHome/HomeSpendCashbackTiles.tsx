@@ -66,10 +66,12 @@ const HomeSpendCashbackTiles = ({
     unfinishedSwitch && figures.canChangeMode
       ? SPEND_MODE_COPY[unfinishedSwitch.baseMode].label
       : null;
-  const { data: rewardsData } = useRewardsUserData();
+  const { data: rewardsData, isError: isRewardsError } = useRewardsUserData();
   const { data: cardDetails } = useCardDetails();
   const rate = resolveUserCashbackRate(rewardsData) || TIER_CASHBACK_RATES[RewardsTier.CORE];
-  const cashbackDetails = useCashbackDetails(rewardsData, cardDetails);
+  const cashbackDetails = useCashbackDetails(rewardsData, cardDetails, {
+    rewardsFailed: isRewardsError,
+  });
   const { monthlyCashbackLabel } = cashbackDetails;
   // What one payment can use, not the picker's totals: one side (Fuse or Base) pays a whole
   // payment, so the total could read "enough" for a payment that still declines.

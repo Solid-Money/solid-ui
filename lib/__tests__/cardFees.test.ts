@@ -4,7 +4,7 @@ import {
   CardFeeWaiveReason,
   CardTransactionFee,
 } from '@/lib/types';
-import { formatCardFeeRate, getCardFeeInfo } from '@/lib/utils/cardHelpers';
+import { formatCardFeeRate, getCardFeeInfo, getCreditSpendFee } from '@/lib/utils/cardHelpers';
 
 const fee = (overrides: Partial<CardTransactionFee> = {}): CardTransactionFee => ({
   category: CardFeeCategory.FX,
@@ -145,5 +145,24 @@ describe('formatCardFeeRate', () => {
     [Number.NaN, ''],
   ])('%s → "%s"', (input, expected) => {
     expect(formatCardFeeRate(input)).toBe(expected);
+  });
+});
+
+describe('getCreditSpendFee', () => {
+  const creditFee = fee({
+    category: CardFeeCategory.CREDIT_SPEND,
+    label: 'Credit fee',
+    amount: '0.50',
+    percentage: 0.005,
+  });
+
+  it('finds the credit fee beside a larger FX fee', () => {
+    expect(getCreditSpendFee({ fees: [fee(), creditFee] })).toBe(creditFee);
+  });
+
+  it('finds none on a purchase that was not charged one', () => {
+    expect(getCreditSpendFee({})).toBeUndefined();
+    expect(getCreditSpendFee({ fees: [fee()] })).toBeUndefined();
+    expect(getCreditSpendFee({ fees: [{ ...creditFee, amount: '0.00' }] })).toBeUndefined();
   });
 });

@@ -7,12 +7,12 @@ import { ScrollViewStyleReset } from 'expo-router/html';
  * and cannot import from files with React Native dependencies.
  */
 const SEO = {
-  OG_IMAGE_URL: 'https://app.solid.xyz/assets/images/solid-open-graph.png',
+  OG_IMAGE_URL: 'https://app.solid.xyz/assets/images/solid-open-graph-v2.jpg',
   SITE_URL: 'https://app.solid.xyz',
   SITE_NAME: 'Solid',
-  TITLE: 'Solid - The Savings Super-App',
+  TITLE: 'Solid: The stablecoin money app',
   DESCRIPTION:
-    'Solid is a yield-bearing account that works in the background—earning on your money while you live your life. No stress, no spreadsheets, no jargon.',
+    'Hold digital dollars and euros, earn yield on them and spend anywhere Visa is accepted, with cashback.',
   SHORT_DESCRIPTION:
     'Solid is the savings super-app that combines DeFi yields with traditional banking. Earn competitive yields on your savings with institutional-grade security.',
 } as const;

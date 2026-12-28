@@ -100,6 +100,7 @@ type Path = {
   SETTINGS: Href;
   NOTIFICATIONS: Href;
   PASSKEY_NOT_SUPPORTED: Href;
+  WALLET_RETURN: Href;
   POINTS: Href;
   REFERRAL: Href;
   /**
@@ -118,6 +119,12 @@ type Path = {
   AI_API: Href;
   AI_API_KEY: Href;
   AI_API_SETUP: Href;
+  /** The public Solid Business pre-order page, for links from the website. */
+  BUSINESS: Href;
+  /** The signed-in pre-order: the offer, or the user's pre-order once paid. */
+  BUSINESS_PREORDER: Href;
+  BUSINESS_PREORDER_PAY: Href;
+  BUSINESS_PREORDER_COMPANY: Href;
   /** The cashback asset picker (T-505), for users the server gives it to. */
   CASHBACK_ASSET: Href;
   /** Your rewards (T-506): what is ready to claim, per asset, and what is pending. */
@@ -138,6 +145,9 @@ type Path = {
   CARD_COUNTRY_VERIFICATION_REQUIRED: Href;
   RECOVERY: Route;
   ADD_REFERRER: Href;
+  /** Your gifts: the gift links the user sent, and what they earned. */
+  GIFTS: Href;
+  GIFT_SEND: Href;
   QUEST_WALLET: Route;
   QR_SCANNER: Route;
   RESCUE_TOKEN: Href;
@@ -149,6 +159,8 @@ type Path = {
 };
 
 export const path: Path = {
+  GIFTS: '/gifts' as Href,
+  GIFT_SEND: '/gifts/send' as Href,
   ONBOARDING: '/onboarding',
   WELCOME: '/welcome',
   HOME: '/',
@@ -197,6 +209,7 @@ export const path: Path = {
   SETTINGS: '/settings',
   NOTIFICATIONS: '/notifications',
   PASSKEY_NOT_SUPPORTED: '/passkey-not-supported',
+  WALLET_RETURN: '/wallet-return',
   POINTS: '/points',
   REFERRAL: '/referral',
   REFERRAL_PROGRAM: { pathname: '/rewards', params: { referral: 'open' } } as Href,
@@ -211,6 +224,11 @@ export const path: Path = {
   // The new key, shown once. Never carries the key itself — see useAiApiRevealStore.
   AI_API_KEY: '/rewards/ai-api-key' as Href,
   AI_API_SETUP: '/rewards/ai-api-setup' as Href,
+  // Note: Type assertion needed because Expo Router types are regenerated at dev server start
+  BUSINESS: '/business' as Href,
+  BUSINESS_PREORDER: '/business-preorder' as Href,
+  BUSINESS_PREORDER_PAY: '/business-preorder/pay' as Href,
+  BUSINESS_PREORDER_COMPANY: '/business-preorder/company' as Href,
   // The cashback asset picker (T-505), for users the server gives it to.
   CASHBACK_ASSET: '/rewards/cashback-asset' as Href,
   CASHBACK_REWARDS: '/rewards/cashback-rewards' as Href,
@@ -326,3 +344,11 @@ export const cardThreeDsRequestPath = (
 
 /** A stock's page (`/earn/stocks/AAPL`): its token and its yield, together. */
 export const stockPagePath = (ticker: string): Href => `/earn/stocks/${ticker}` as Href;
+
+/**
+ * Where a signed-in user opens the gift their link holds. The number is a query
+ * param, not a path segment, so the page survives a reload on the static web
+ * export. `isNew` follows someone through signup: it only changes the greeting.
+ */
+export const openGiftPath = (index: number, { isNew = false } = {}): string =>
+  `/gifts/open?index=${index}${isNew ? '&new=1' : ''}`;
