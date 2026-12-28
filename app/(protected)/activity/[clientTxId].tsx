@@ -79,12 +79,14 @@ import {
   cardSweepExplorerUrl,
   cardTransactionExplorerUrl,
   formatCardAmount,
+  formatCardFeeRate,
   formatCardRefundPaid,
   formatCardTransactionAmount,
   getCardMerchantMapsUrl,
   getCardMerchantPlace,
   getCardRefundLabel,
   getCashbackAmount,
+  getCreditSpendFee,
   getPurchaseRefundId,
   getRefundedPurchaseId,
   isOutgoingCardTransaction,
@@ -343,6 +345,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
   }, [transaction.usd_amount, transaction.currency, cardProvider, isOutgoing]);
 
   const spend = transaction.spend_details;
+  const creditFee = getCreditSpendFee(transaction);
   const sweepHash = spend?.sweep_tx_hash;
   const sweepUrl = cardSweepExplorerUrl(spend);
   // Money coming back, and what was taken out of it on the way. See `CardRefundDetails`.
@@ -735,7 +738,19 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
             ),
           }
         : null,
-      // No fee row. An FX fee is swept as its own charge rather than folded
+      // The one fee with a row. It is booked as debt together with the purchase
+      // and has no movement of its own, so nothing else here would explain it.
+      creditFee && {
+        key: 'credit-fee',
+        label: <Label>{`Credit fee (${formatCardFeeRate(creditFee.percentage)})`}</Label>,
+        value: <Value>${Number(creditFee.amount).toFixed(2)}</Value>,
+        caption: (
+          <Text className="mt-2 text-[13px] leading-4 text-white/50">
+            Added to what you borrowed, on top of the amount above
+          </Text>
+        ),
+      },
+      // No FX fee row. An FX fee is swept as its own charge rather than folded
       // into this purchase, so it is a movement in its own right and not a term
       // of the figure at the top of this screen — which is what a row in among
       // these made it look like.
@@ -759,6 +774,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
     isDeclined,
     cardProvider,
     spend,
+    creditFee,
     transaction.currency,
     declineReason,
     transaction.refunded_amount,
