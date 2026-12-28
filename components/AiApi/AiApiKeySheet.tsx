@@ -68,6 +68,8 @@ interface AiApiKeySheetProps {
    */
   suggestedLimitUsd?: number | null;
   onOpenSetupGuide: () => void;
+  /** Paid with credits, which earn none. */
+  hideCashback?: boolean;
 }
 
 const PrimaryButton = ({
@@ -109,11 +111,13 @@ const PrimaryButton = ({
 const DetailsView = ({
   apiKey,
   resetsAt,
+  hideCashback,
   onViewChange,
   onOpenSetupGuide,
 }: {
   apiKey: AiApiKey;
   resetsAt: string;
+  hideCashback: boolean;
   onViewChange: (view: AiApiKeySheetView) => void;
   onOpenSetupGuide: () => void;
 }) => (
@@ -135,11 +139,15 @@ const DetailsView = ({
     <View className="flex-row rounded-2xl bg-[#262626] py-3.5">
       {[
         { label: 'This month', value: formatAiApiUsd(apiKey.spentThisMonthUsd) },
-        {
-          label: 'Cashback',
-          value: formatAiApiCashback(apiKey.cashbackThisMonthUsd),
-          brand: true,
-        },
+        ...(hideCashback
+          ? []
+          : [
+              {
+                label: 'Cashback',
+                value: formatAiApiCashback(apiKey.cashbackThisMonthUsd),
+                brand: true,
+              },
+            ]),
         { label: 'Last used', value: formatAiApiLastUsed(apiKey.lastUsedAt) },
       ].map(stat => (
         <View key={stat.label} className="flex-1 items-center gap-1">
@@ -385,10 +393,12 @@ const RenameView = ({
 /** Figma "8 · Delete key (confirm)". */
 const DeleteView = ({
   apiKey,
+  hideCashback,
   onCancel,
   onDeleted,
 }: {
   apiKey: AiApiKey;
+  hideCashback: boolean;
   onCancel: () => void;
   onDeleted: () => void;
 }) => {
@@ -404,8 +414,8 @@ const DeleteView = ({
         Delete “{apiKey.name}”?
       </Text>
       <Text className="text-center text-[15px] leading-[21px] text-white/60">
-        Agents using this key stop working right away. This can’t be undone. Cashback on what it
-        already spent is still paid.
+        Agents using this key stop working right away. This can’t be undone.
+        {hideCashback ? '' : ' Cashback on what it already spent is still paid.'}
       </Text>
       <View className="mt-2 w-full gap-3">
         <PrimaryButton
@@ -436,6 +446,7 @@ const AiApiKeySheet = ({
   resetsAt,
   suggestedLimitUsd,
   onOpenSetupGuide,
+  hideCashback = false,
 }: AiApiKeySheetProps) => {
   const close = () => onOpenChange(false);
 
@@ -462,6 +473,7 @@ const AiApiKeySheet = ({
               <DetailsView
                 apiKey={apiKey}
                 resetsAt={resetsAt}
+                hideCashback={hideCashback}
                 onViewChange={onViewChange}
                 onOpenSetupGuide={onOpenSetupGuide}
               />
@@ -484,6 +496,7 @@ const AiApiKeySheet = ({
             ) : (
               <DeleteView
                 apiKey={apiKey}
+                hideCashback={hideCashback}
                 onCancel={() => onViewChange('details')}
                 onDeleted={close}
               />

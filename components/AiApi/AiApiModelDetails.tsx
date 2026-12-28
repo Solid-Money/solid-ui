@@ -179,8 +179,8 @@ export default function AiApiModelDetails({
                 ? 'Free requests count toward your daily limit.'
                 : 'No charge for input or output.'
               : unitPriced
-                ? 'Your Wallet pays the unit rates shown above.'
-                : 'Your Wallet pays these rates per 1M tokens.'}
+                ? 'You pay the unit rates shown above.'
+                : 'You pay these rates per 1M tokens.'}
             {rate > 0
               ? ` You get ${formatAiApiRate(rate)} back later${capped ? ', up to your monthly cap' : ''}.`
               : ''}
@@ -215,7 +215,7 @@ export default function AiApiModelDetails({
       {!aiApiModelIsFree(model) ? (
         <View className="gap-2">
           <Text className="mb-1 text-[15px] font-semibold text-white">
-            {unitPriced ? 'Wallet unit rates' : 'Wallet rates per 1M tokens'}
+            {unitPriced ? 'Unit rates' : 'Rates per 1M tokens'}
           </Text>
           {prices}
         </View>
