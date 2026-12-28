@@ -189,11 +189,11 @@ describe('AiApiDashboard: paying by card', () => {
     const short = wallet({ credits: lacking });
     expect(short).toContain('Paid from');
     expect(short).toContain('Card credits');
-    expect(short).toContain('Needs $7.00 more to switch');
+    expect(short).toContain('Needs $7.00 more to run your agents');
 
     const paused = { walletShort: true, walletShortfallUsd: 16 };
     expect(wallet({ ...paused, credits: lacking })).toContain(
-      'Your $12.00 of credits needs $7.00 more to pay instead',
+      'Your $12.00 of credits needs $7.00 more to run them instead',
     );
     expect(wallet({ ...paused, credits: null })).not.toContain('of credits');
     expect(wallet({ credits })).toContain('Not in use right now');

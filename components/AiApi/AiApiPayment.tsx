@@ -246,7 +246,7 @@ export const AiApiCreditAmounts = ({
         <Text className="text-[13px] leading-[18px]" style={{ color: WARNING }}>
           {choice.reason ??
             (keepsWallet
-              ? `You need at least ${needed} to switch to credits. With less, you keep paying from your Wallet.`
+              ? `Your agents need at least ${needed} to run on credits. With this amount, you keep paying from your Wallet.`
               : `Your agents need at least ${needed} to ${byCard ? 'start again' : 'run on credits'}.`)}
         </Text>
       ) : null}

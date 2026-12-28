@@ -129,7 +129,7 @@ it('says when the amount picked would leave the Wallet paying', async () => {
   const ten = amounts.find((n: any) => n.findAllByType('Text')[0]?.props.children === '$10');
   act(() => ten.props.onPress());
   expect(shown()).toContain(
-    'You need at least $21.00 to switch to credits. With less, you keep paying from your Wallet.',
+    'Your agents need at least $21.00 to run on credits. With this amount, you keep paying from your Wallet.',
   );
   expect(shown()).not.toContain('use your credits instead of your Wallet');
 });

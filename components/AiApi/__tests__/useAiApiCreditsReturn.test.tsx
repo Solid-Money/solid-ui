@@ -159,7 +159,8 @@ describe('with the total ever bought', () => {
     expect(Toast.show).toHaveBeenCalledWith(
       expect.objectContaining({
         text1: 'Credits added',
-        text2: 'You have $13.00, but still pay from your Wallet. You need $6.00 more to switch.',
+        text2:
+          'You have $13.00, but still pay from your Wallet. Your agents need $6.00 more to run on credits.',
       }),
     );
   });

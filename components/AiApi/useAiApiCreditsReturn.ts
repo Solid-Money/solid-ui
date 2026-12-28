@@ -72,7 +72,7 @@ const landedMessage = ({ billing, walletMinimumUsd }: AiApiOverview): string => 
   // Not enough for what they already owe, so the purchase left them on the Wallet.
   const needed = creditsNeeded(billing, walletMinimumUsd);
   return `You have ${balance}, but still pay from your Wallet.${
-    needed > 0 ? ` You need ${formatAiApiUsd(needed)} more to switch.` : ''
+    needed > 0 ? ` Your agents need ${formatAiApiUsd(needed)} more to run on credits.` : ''
   }`;
 };
 

@@ -239,7 +239,7 @@ const StatusBanner = ({
     const needed = creditsNeeded(billing, overview.walletMinimumUsd);
     const creditsHint =
       credits > 0 && needed > 0
-        ? ` Your ${formatAiApiBalance(credits)} of credits needs ${formatAiApiUsd(needed)} more to pay instead.`
+        ? ` Your ${formatAiApiBalance(credits)} of credits needs ${formatAiApiUsd(needed)} more to run them instead.`
         : '';
     return (
       <AiApiBanner
@@ -527,7 +527,7 @@ const AiApiDashboard = ({
                       title="Card credits"
                       subtitle={
                         neededCredits > 0
-                          ? `Needs ${formatAiApiUsd(neededCredits)} more to switch`
+                          ? `Needs ${formatAiApiUsd(neededCredits)} more to run your agents`
                           : 'Not in use right now'
                       }
                       value={formatAiApiBalance(spareCredits)}
