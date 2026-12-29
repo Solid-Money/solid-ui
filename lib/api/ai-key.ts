@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import { EXPO_PUBLIC_FLASH_API_BASE_URL } from '@/lib/config';
 
 import type { AiApiAdSource } from '@/lib/aiApiAttribution';
@@ -36,13 +38,57 @@ export type AiKeyClaim =
 export const fetchAiKeyOffer = () =>
   request<{ available: boolean; inviteOnly?: boolean; optionsUsd: number[] }>('GET', '/offer');
 
+/** A key with no credits yet: nothing is asked for until it is topped up. */
+export const createFreeAiKey = (ad: Partial<AiApiAdSource> = {}) =>
+  request<{ secret: string }>('POST', '/key', { body: ad });
+
+const overview = z.object({
+  balanceUsd: z.number(),
+  /** Below this the key is refused, free models included. */
+  minimumUsd: z.number(),
+  /** Everything ever bought: it only goes up, so a rise is a payment landing. */
+  purchasedUsd: z.number(),
+  /** The email given on Stripe; null until the first payment. */
+  email: z.string().nullable(),
+  paused: z.boolean(),
+  key: z.object({
+    last4: z.string(),
+    createdAt: z.string(),
+    lastUsedAt: z.string().nullable(),
+    firstUsedAt: z.string().nullable(),
+  }),
+  month: z.object({
+    key: z.string().regex(/^\d{4}-\d{2}$/),
+    spentUsd: z.number(),
+    requests: z.number(),
+  }),
+  daily: z.array(z.object({ day: z.string(), spentUsd: z.number() })),
+  topModels: z.array(
+    z.object({
+      model: z.string(),
+      name: z.string(),
+      tokens: z.number(),
+      requests: z.number(),
+      spentUsd: z.number(),
+    }),
+  ),
+});
+
+export type AiKeyOverview = z.infer<typeof overview>;
+
+export const fetchAiKeyOverview = async (apiKey: string): Promise<AiKeyOverview> =>
+  overview.parse(await request<unknown>('GET', '/overview', { apiKey }));
+
+/** The page Stripe and an emailed link come back to. The backend knows these by name. */
+export type AiKeyPage = 'ai-api-2' | 'ai-api-3';
+
 export const buyAiKey = (input: { email: string; amountUsd: number } & Partial<AiApiAdSource>) =>
   request<{ url: string; sessionId: string; claimToken: string }>('POST', '/checkout', {
     body: input,
   });
 
-export const addAiKeyCredits = (apiKey: string, amountUsd: number) =>
-  request<{ url: string }>('POST', '/checkout', { apiKey, body: { amountUsd } });
+export const addAiKeyCredits = (apiKey: string, amountUsd: number, page?: AiKeyPage) =>
+  request<{ url: string }>('POST', '/checkout', { apiKey, body: { amountUsd, page } });
 
 export const claimAiKey = async (input: { sessionId: string; claimToken: string }) => {
   const claim = await request<AiKeyClaim>('POST', '/claim', { body: input });
@@ -56,8 +102,8 @@ export const claimAiKey = async (input: { sessionId: string; claimToken: string 
 export const fetchAiKeyBalance = (apiKey: string) =>
   request<{ balanceUsd: number }>('GET', '/balance', { apiKey });
 
-export const sendAiKeyLink = (email: string) =>
-  request<{ sent: true }>('POST', '/key-link', { body: { email } });
+export const sendAiKeyLink = (email: string, page?: AiKeyPage) =>
+  request<{ sent: true }>('POST', '/key-link', { body: { email, page } });
 
 export const replaceAiKey = (token: string) =>
   request<{ secret: string; balanceUsd: number }>('POST', '/replace-key', { body: { token } });

@@ -84,6 +84,7 @@ const AiApiIntro = ({
   billingTokens,
   pay = 'wallet',
   standalone = false,
+  keyFirst = false,
   onOpenSetup,
 }: {
   /** The user's tier's monthly AI cashback cap, USD. 0 means no cap. */
@@ -102,6 +103,8 @@ const AiApiIntro = ({
   pay?: AiApiPayWith;
   /** Sold with no Solid account: an email and a card. */
   standalone?: boolean;
+  /** Standalone, with the key made before anything is paid. */
+  keyFirst?: boolean;
   onOpenSetup: () => void;
 }) => {
   // Cashback is still earned, but this page shows the price the Wallet is
@@ -128,7 +131,9 @@ const AiApiIntro = ({
           </Text>
           {walletMinimumUsd > 0 ? (
             <Text className="mt-2 text-center text-[13px] text-white/60">
-              {minimumNotice(walletMinimumUsd, billingTokens, pay)}
+              {keyFirst
+                ? 'No sign-up. Your key is ready in one click.'
+                : minimumNotice(walletMinimumUsd, billingTokens, pay)}
             </Text>
           ) : null}
         </View>
@@ -145,6 +150,7 @@ const AiApiIntro = ({
         cashbackRate={0}
         pay={pay}
         standalone={standalone}
+        keyFirst={keyFirst}
         onOpenSetup={onOpenSetup}
       />
       <AiApiIntroFaq
@@ -153,6 +159,7 @@ const AiApiIntro = ({
         hideCashback
         pay={pay}
         standalone={standalone}
+        keyFirst={keyFirst}
         cashbackMonthlyCapUsd={cashbackMonthlyCapUsd}
         settlementDays={settlementDays}
         billingTokens={billingTokens}

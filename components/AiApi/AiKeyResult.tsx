@@ -192,8 +192,15 @@ export const AiKeyReplaced = ({
   token,
   onDone,
   onManage,
+  onReplaced,
   ...setup
-}: Setup & { token: string; onDone: () => void; onManage: () => void }) => {
+}: Setup & {
+  token: string;
+  onDone: () => void;
+  onManage: () => void;
+  /** Given the new key as soon as there is one, for a page that remembers it. */
+  onReplaced?: (secret: string) => void;
+}) => {
   const [canRetry, setCanRetry] = useState(false);
   const replace = useMutation({
     mutationFn: async () => {
@@ -204,7 +211,10 @@ export const AiKeyReplaced = ({
         throw new Error(await aiKeyErrorMessage(failure));
       }
     },
-    onSuccess: () => track(TRACKING_EVENTS.AI_KEY_REPLACED),
+    onSuccess: ({ secret }) => {
+      track(TRACKING_EVENTS.AI_KEY_REPLACED);
+      onReplaced?.(secret);
+    },
     gcTime: 0,
   });
 

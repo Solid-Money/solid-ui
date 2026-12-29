@@ -97,19 +97,24 @@ export const AiApiIntroSteps = ({
   cashbackRate,
   pay = 'wallet',
   standalone = false,
+  keyFirst = false,
   onOpenSetup,
 }: {
   cashbackRate: number;
   pay?: AiApiPayWith;
   /** Sold with no Solid account, where there is no cashback to mention. */
   standalone?: boolean;
+  /** Standalone, with the key made before anything is paid. */
+  keyFirst?: boolean;
   onOpenSetup: () => void;
 }) => {
   const rate = formatAiApiRate(cashbackRate);
   const steps = [
     {
       title: 'Get your API key',
-      body: 'One key for every model. Takes a few seconds.',
+      body: keyFirst
+        ? 'One click. No sign-up, no email and no card.'
+        : 'One key for every model. Takes a few seconds.',
     },
     {
       title: 'Plug it into your agent',
@@ -117,12 +122,14 @@ export const AiApiIntroSteps = ({
       hasSetupLink: true,
     },
     {
-      title: cashbackRate ? `Get ${rate} back` : 'Pay as you go',
-      body: !cashbackRate
-        ? `Paid usage comes from ${PAID_FROM[pay]}.`
-        : `What your agents use is paid from your Wallet. ${
-            cashbackRate === 0.5 ? 'Half' : rate
-          } of it comes back as cashback up to your monthly cap.`,
+      title: keyFirst ? 'Top up by card' : cashbackRate ? `Get ${rate} back` : 'Pay as you go',
+      body: keyFirst
+        ? 'Pick an amount and pay on Stripe. Your key works as soon as the payment lands.'
+        : !cashbackRate
+          ? `Paid usage comes from ${PAID_FROM[pay]}.`
+          : `What your agents use is paid from your Wallet. ${
+              cashbackRate === 0.5 ? 'Half' : rate
+            } of it comes back as cashback up to your monthly cap.`,
     },
   ];
 
@@ -164,6 +171,7 @@ export const AiApiIntroFaq = ({
   hideCashback = false,
   pay = 'wallet',
   standalone = false,
+  keyFirst = false,
   onOpenSetup,
 }: {
   cashbackRate: number;
@@ -172,6 +180,8 @@ export const AiApiIntroFaq = ({
   desktop?: boolean;
   /** Sold with no Solid account, where a key has no limit but its credits. */
   standalone?: boolean;
+  /** Standalone, with the key made before anything is paid. */
+  keyFirst?: boolean;
   pay?: AiApiPayWith;
   networkPricing?: boolean;
   cashbackMonthlyCapUsd: number;
@@ -234,13 +244,23 @@ export const AiApiIntroFaq = ({
                 : 'There’s no monthly AI cashback cap on your tier.',
           },
         ]),
+    ...(keyFirst
+      ? [
+          {
+            question: 'Do I need a Solid account?',
+            answer:
+              'No. Your key is made in one click. The email you give Stripe when you first pay is how you get back in.',
+          },
+        ]
+      : []),
     ...(limits ? [{ question: 'Are there usage limits?', answer: limits }] : []),
     ...(standalone
       ? [
           {
             question: 'What if I lose my key?',
-            answer:
-              'Choose “Manage your key” and enter the email you paid with. We’ll send you a link to a new key with your remaining credits.',
+            answer: keyFirst
+              ? 'Choose “My key” and enter the email you paid with. We’ll send you a link to a new key with your remaining credits. A key that was never paid for can’t be recovered, but it’s free to make another.'
+              : 'Choose “Manage your key” and enter the email you paid with. We’ll send you a link to a new key with your remaining credits.',
           },
         ]
       : []),

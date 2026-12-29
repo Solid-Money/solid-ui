@@ -17,7 +17,7 @@ export function aiApiAdSource(url: string | null): AiApiAdSource | undefined {
   if (!url) return;
   try {
     const { pathname, searchParams: params } = new URL(url);
-    if (!/^\/(ai|ai-api-2|ai-key|rewards\/ai-api)\/?$/.test(pathname)) return;
+    if (!/^\/(ai|ai-api-2|ai-api-3|ai-key|rewards\/ai-api)\/?$/.test(pathname)) return;
     const googleAdsCampaignId = id(params.get('solid_ai_campaign'));
     if (!googleAdsCampaignId) return;
     return {

@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils';
 import { formatAiApiLimit, formatAiApiUsd } from './aiApiFormat';
 import { AI_API_BRAND, AI_API_DANGER } from './AiApiPrimitives';
 
-const INPUT_STYLE: TextStyle = {
+export const INPUT_STYLE: TextStyle = {
   width: '100%',
   borderRadius: 14,
   borderWidth: 1,
@@ -41,19 +41,19 @@ const INPUT_STYLE: TextStyle = {
   fontFamily: 'MonaSans_500Medium',
   color: '#FFFFFF',
 };
-const PLACEHOLDER = 'rgba(255,255,255,0.35)';
+export const PLACEHOLDER = 'rgba(255,255,255,0.35)';
 const DEFAULT_AMOUNT_USD = 25;
 
-const isEmail = (text: string) => z.email().safeParse(text.trim()).success;
+export const isEmail = (text: string) => z.email().safeParse(text.trim()).success;
 
 /** Leave for Stripe. Never settles, so the button keeps its spinner until the page goes. */
-const leaveFor = (url: string) => {
+export const leaveFor = (url: string) => {
   window.location.assign(url);
   return new Promise<never>(() => undefined);
 };
 
 /** A mutation whose failure is shown as the backend worded it. */
-const useAction = <Input, Output>(run: (input: Input) => Promise<Output>) => {
+export const useAction = <Input, Output>(run: (input: Input) => Promise<Output>) => {
   const [error, setError] = useState<string | null>(null);
   const mutation = useMutation({
     mutationFn: run,
@@ -63,7 +63,7 @@ const useAction = <Input, Output>(run: (input: Input) => Promise<Output>) => {
   return { ...mutation, message: error };
 };
 
-const Submit = ({
+export const Submit = ({
   label,
   busy,
   disabled,
@@ -94,7 +94,7 @@ const Submit = ({
   </Pressable>
 );
 
-const Problem = ({ children }: { children: string | null }) =>
+export const Problem = ({ children }: { children: string | null }) =>
   children ? (
     <Text
       accessibilityLiveRegion="polite"
@@ -105,7 +105,7 @@ const Problem = ({ children }: { children: string | null }) =>
     </Text>
   ) : null;
 
-const Amounts = ({
+export const Amounts = ({
   options,
   value,
   onPick,
@@ -145,17 +145,18 @@ const Amounts = ({
   </View>
 );
 
-const startAmount = (options: number[]) =>
-  options.includes(DEFAULT_AMOUNT_USD) ? DEFAULT_AMOUNT_USD : options[0];
+const startAmount = (options: number[], preferred: number) =>
+  options.includes(preferred) ? preferred : options[0];
 
 /** The picked amount while it is on offer: the options can load after the sheet opens. */
-const useAmount = (options: number[]) => {
+export const useAmount = (options: number[], preferred = DEFAULT_AMOUNT_USD) => {
   const [picked, setPicked] = useState<number | null>(null);
-  const amountUsd = picked !== null && options.includes(picked) ? picked : startAmount(options);
+  const amountUsd =
+    picked !== null && options.includes(picked) ? picked : startAmount(options, preferred);
   return [amountUsd, setPicked] as const;
 };
 
-const Sheet = ({
+export const Sheet = ({
   title,
   contentKey,
   isOpen,
