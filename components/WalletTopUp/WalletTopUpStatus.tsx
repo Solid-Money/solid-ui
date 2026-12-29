@@ -40,7 +40,7 @@ const FAILED_TIPS = (label: string) => [
  *
  * A finished Pay sheet only means the card was charged. "Confirmed by Wirex"
  * turns on when Wirex completes the top-up, and "Added to your wallet" when our
- * payout of the same amount lands in the Safe on Base.
+ * payout lands in the Safe on Base: the top-up, less Solid's fee when one was charged.
  */
 export const WalletTopUpStatus = () => {
   const navigate = useWalletTopUpNavigation();
@@ -64,8 +64,9 @@ export const WalletTopUpStatus = () => {
   const isFailed = status === 'failed' || status === 'expired';
   const isInReview = status === 'review';
 
+  // What arrives, after Solid's fee; the whole top-up from a backend older than the fee.
   const received = topUp
-    ? formatWalletTopUpTokenAmount(topUp.amount, topUp.token)
+    ? formatWalletTopUpTokenAmount(topUp.receiveAmount ?? topUp.amount, topUp.token)
     : receipt
       ? formatWalletTopUpTokenAmount(receipt.amount, receipt.currency)
       : null;

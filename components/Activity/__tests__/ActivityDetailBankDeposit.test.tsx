@@ -51,8 +51,10 @@ jest.mock(
 jest.mock('@/assets/images/support-svg', () => () => null);
 jest.mock('@/lib/assets', () => ({ getAsset: () => 1 }));
 jest.mock('@/lib/getTokenIcon', () => ({ __esModule: true, default: () => undefined }));
-// wagmi ships ESM only; its chains are viem's, which loads as CommonJS.
+// wagmi ships ESM only; its chains are viem's, which loads as CommonJS. The
+// screen reaches the rest of wagmi only through the app's client setup.
 jest.mock('wagmi/chains', () => jest.requireActual('viem/chains'));
+jest.mock('@/lib/wagmi', () => ({ config: {} }));
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
@@ -209,5 +211,60 @@ describe('activity detail for a Wirex bank deposit', () => {
 
     // Each string is found twice: on the Text component and on the native node it renders.
     expect([...new Set(shownText(await renderScreen()))]).toEqual(['loading']);
+  });
+});
+
+/**
+ * Solid's fee on an Apple Pay / Google Pay top-up sits with the bank deposit's
+ * fee rows, read the same way: same screen, same mocks.
+ */
+describe('activity detail for an Apple Pay / Google Pay top-up', () => {
+  const topUp = (metadata: Record<string, unknown>) => ({
+    clientTxId: CLIENT_TX_ID,
+    title: 'Apple Pay top-up',
+    shortTitle: 'Apple Pay',
+    type: TransactionType.WIREX_WALLET_TOPUP,
+    status: TransactionStatus.SUCCESS,
+    // What arrived: the top-up less Solid's fee.
+    amount: '99.5',
+    symbol: 'USDC',
+    timestamp: '1796059330',
+    metadata: { source: 'wirex_wallet_topup', payoutToken: 'USDC', ...metadata },
+  });
+
+  it("shows the whole top-up and Solid's fee taken from it", async () => {
+    mockCachedActivities = [
+      topUp({
+        topupAmount: '100.00',
+        solidFeeAmount: '0.50',
+        solidFeeCurrency: 'USD',
+        solidFeeRate: 0.005,
+      }),
+    ];
+    const text = shownText(await renderScreen());
+
+    expect(text).toEqual(expect.arrayContaining(['Top-up', '$100.00', 'Fee', '$0.50']));
+  });
+
+  it('says a fee the tier does not pay is free on the plan', async () => {
+    mockCachedActivities = [
+      topUp({
+        topupAmount: '100.00',
+        solidFeeAmount: '0.00',
+        solidFeeCurrency: 'USD',
+        solidFeeWaiveReason: 'TierFree',
+      }),
+    ];
+    const text = shownText(await renderScreen());
+
+    expect(text).toEqual(expect.arrayContaining(['Fee', 'Free on your plan']));
+  });
+
+  it('shows no fee rows for a top-up made before the fee, or with none', async () => {
+    mockCachedActivities = [topUp({})];
+    const text = shownText(await renderScreen());
+
+    expect(text).not.toContain('Fee');
+    expect(text).not.toContain('Top-up');
   });
 });
