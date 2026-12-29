@@ -28,6 +28,7 @@ import {
   formatAiChatCost,
   keepAiChatModel,
   readAiChatModel,
+  saveAiChat,
   useAiChats,
 } from '@/lib/aiChat';
 import { cn } from '@/lib/utils';
@@ -58,11 +59,16 @@ const INPUT: TextStyle = {
 const ModelList = ({
   models,
   selected,
+  focused,
   onPick,
+  onClose,
 }: {
   models: AiApiModel[];
   selected: string;
+  /** Start in the search box. Not on a phone, where the keyboard would cover the list. */
+  focused: boolean;
   onPick: (id: string) => void;
+  onClose: () => void;
 }) => {
   const [query, setQuery] = useState('');
   const found = searchModels(models, query);
@@ -76,6 +82,10 @@ const ModelList = ({
           placeholder={`Search ${models.length} models`}
           placeholderTextColor={PLACEHOLDER}
           accessibilityLabel="Search models"
+          autoFocus={focused}
+          onKeyPress={event => {
+            if (event.nativeEvent.key === 'Escape') onClose();
+          }}
           autoCorrect={false}
           selectionColor={AI_API_BRAND}
           style={{ ...INPUT, flex: 1, fontSize: 14, lineHeight: 20 }}
@@ -90,7 +100,7 @@ const ModelList = ({
         return (
           <Pressable
             key={model.id}
-            accessibilityRole="menuitem"
+            accessibilityRole="button"
             accessibilityState={{ selected: model.id === selected }}
             onPress={() => onPick(model.id)}
             className={cn(
@@ -192,12 +202,22 @@ const AiWorkspaceChat = ({
   };
   const pick = (id: string) => {
     setPicked(id);
+    // A question still waiting is sent to the model on the screen.
+    if (chat?.waiting) saveAiChat({ ...chat, modelId: id });
     setSwitched({ chatId, id });
     keepAiChatModel(id);
     setPicking(false);
   };
 
-  const list = <ModelList models={chatModels} selected={current?.id ?? ''} onPick={pick} />;
+  const list = (
+    <ModelList
+      models={chatModels}
+      selected={current?.id ?? ''}
+      focused={desktop}
+      onPick={pick}
+      onClose={() => setPicking(false)}
+    />
+  );
   const composer = (
     <View className="z-10 mx-auto w-full max-w-[760px] gap-3 px-4 pb-4 pt-2">
       {desktop && picking ? (
@@ -210,7 +230,6 @@ const AiWorkspaceChat = ({
             style={{ position: 'fixed' as 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
           />
           <View
-            accessibilityRole="menu"
             className="absolute bottom-[104px] left-4 z-20 w-[400px] overflow-hidden rounded-3xl border border-white/10 bg-[#222222]"
             style={{ boxShadow: '0 16px 40px rgba(0,0,0,0.5)' }}
           >

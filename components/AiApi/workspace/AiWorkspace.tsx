@@ -124,7 +124,7 @@ const AiWorkspace = ({
   const terms = useAiKeyFirstPage();
   const [settling, setSettling] = useState(false);
   const { data: overview, error, refetch } = useAiKeyOverview(secret, settling ? 4_000 : undefined);
-  const payment = useAiKeyPayment(credits === 'success', overview);
+  const payment = useAiKeyPayment(credits === 'success', secret, overview);
   const chats = useAiChats();
   const [view, setView] = useState<AiKeyFirstView | null>(null);
   const [drawer, setDrawer] = useState(false);
@@ -160,7 +160,9 @@ const AiWorkspace = ({
     setView(next);
   };
   const onTopUp = () => {
-    const register = overview ? aiKeyRegisterHref(overview) : null;
+    // Not before it is known whether they have to register first.
+    if (!overview) return;
+    const register = aiKeyRegisterHref(overview);
     if (!register) return sheet('top-up');
     setDrawer(false);
     router.push(register);

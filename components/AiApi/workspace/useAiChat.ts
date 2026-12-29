@@ -4,9 +4,11 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import {
   type AiChat,
   aiChatCostUsd,
+  aiChatDeletions,
   AiChatError,
   type AiChatMessage,
   aiChatTitle,
+  claimWaitingAiChat,
   getAiChats,
   newAiChatId,
   saveAiChat,
@@ -44,8 +46,17 @@ export const useAiChat = ({
   /** The chat being answered right now; one at a time. */
   const [answering, setAnswering] = useState<string | null>(null);
   const running = useRef<AbortController | null>(null);
+  /** Chats sent since the balance was last enough. */
+  const resumed = useRef(new Set<string>());
 
-  useEffect(() => () => running.current?.abort(), []);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      running.current?.abort();
+    };
+  }, []);
 
   const answer = useCallback(
     async (chat: AiChat) => {
@@ -60,10 +71,17 @@ export const useAiChat = ({
       }
       const controller = new AbortController();
       running.current = controller;
+      // However it ends: a refusal must not be asked again by itself.
+      resumed.current.add(chat.id);
+      const deletions = aiChatDeletions();
+      const save: typeof saveAiChat = (...args) => {
+        // Deleted meanwhile, here or in another tab: it stays deleted.
+        if (aiChatDeletions() === deletions) saveAiChat(...args);
+      };
       setAnswering(chat.id);
       setProblem(null);
       const asked: AiChat = { ...chat, waiting: false, updatedAt: Date.now() };
-      saveAiChat(asked);
+      save(asked);
       track(TRACKING_EVENTS.AI_KEY_CHAT_SENT, { model: model.id });
 
       let text = '';
@@ -83,15 +101,15 @@ export const useAiChat = ({
           signal: controller.signal,
           onText: next => {
             text = next;
-            saveAiChat(withAnswer(), { keep: false });
+            save(withAnswer(), { keep: false });
           },
         });
-        saveAiChat(withAnswer({ costUsd: aiChatCostUsd(usage, model) }));
+        save(withAnswer({ costUsd: aiChatCostUsd(usage, model) }));
       } catch (error) {
         const refused = error instanceof AiChatError ? error : null;
         // Part of an answer is still worth reading, and may have been paid for.
-        if (text) saveAiChat(withAnswer({ stopped: true, costUsd: null }));
-        else saveAiChat({ ...asked, waiting: !!refused?.needsBalance });
+        if (text) save(withAnswer({ stopped: true, costUsd: null }));
+        else save({ ...asked, waiting: !!refused?.needsBalance });
         if (!controller.signal.aborted) {
           setProblem({
             chatId: chat.id,
@@ -134,15 +152,18 @@ export const useAiChat = ({
   };
 
   // Only the chat on the screen: another one's answer would be paid for unseen.
-  // Once for each time the balance is enough, so a refusal is not asked again.
-  const resumed = useRef<string | null>(null);
+  // Once for each time the balance is enough, and after any answer under way.
   useEffect(() => {
-    if (!funded) resumed.current = null;
+    if (!funded) resumed.current.clear();
     const chat = byId(chatId);
-    if (!funded || !chat?.waiting || resumed.current === chat.id) return;
-    resumed.current = chat.id;
-    void answer(chat);
-  }, [answer, chatId, funded]);
+    if (!funded || answering || !chat?.waiting || resumed.current.has(chat.id)) return;
+    resumed.current.add(chat.id);
+    void claimWaitingAiChat(chat.id).then(claimed => {
+      if (!claimed) return;
+      if (running.current || !mounted.current) saveAiChat({ ...claimed, waiting: true });
+      else void answer(claimed);
+    });
+  }, [answer, answering, chatId, funded]);
 
   return {
     ask,

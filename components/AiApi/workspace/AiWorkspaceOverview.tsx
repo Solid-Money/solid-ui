@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { Linking, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { ArrowUpRight, Bot, Check, Eye, EyeOff } from 'lucide-react-native';
@@ -21,7 +21,13 @@ import { getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
 
 import { AI_WORKSPACE_APPS, type AiWorkspaceApp } from './aiWorkspaceApps';
-import { MONO, WorkspaceButton, WorkspaceHeading, WorkspaceIconButton } from './AiWorkspaceParts';
+import {
+  MONO,
+  webLink,
+  WorkspaceButton,
+  WorkspaceHeading,
+  WorkspaceIconButton,
+} from './AiWorkspaceParts';
 
 import type { AiWorkspaceContext } from './AiWorkspace';
 
@@ -241,6 +247,12 @@ const AiWorkspaceOverview = ({
                   title="Your key is on"
                   body={turnedOn}
                 />
+              ) : overview.paused ? (
+                <Step
+                  mark="3"
+                  title="Your keys are paused"
+                  body="Contact support to switch them on again."
+                />
               ) : (
                 <Step
                   mark="3"
@@ -254,7 +266,7 @@ const AiWorkspaceOverview = ({
                 label="Start a chat"
                 onPress={() => router.replace(path.AI_KEY_CHAT)}
               />
-            ) : (
+            ) : overview.paused ? null : (
               <WorkspaceButton primary label="Top up" onPress={onTopUp} />
             )}
           </View>
@@ -263,11 +275,7 @@ const AiWorkspaceOverview = ({
           <Text className="text-[14px] leading-5 text-white/60">
             Building your own app? Use the base URL above with any OpenAI or Anthropic library.
           </Text>
-          <Pressable
-            accessibilityRole="link"
-            onPress={() => void Linking.openURL(DOCS).catch(() => undefined)}
-            className="flex-row items-center gap-1.5"
-          >
+          <Pressable {...webLink(DOCS)} className="flex-row items-center gap-1.5">
             <Text className="text-[14px] font-semibold text-brand">Read the docs</Text>
             <ArrowUpRight size={14} color={AI_API_BRAND} />
           </Pressable>

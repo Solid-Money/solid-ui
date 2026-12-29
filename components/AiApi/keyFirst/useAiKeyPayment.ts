@@ -10,6 +10,13 @@ import type { AiKeyOverview } from '@/lib/api/ai-key';
 /** Long enough for a slow webhook, short enough not to leave someone staring. */
 const PATIENCE_MS = 60_000;
 
+interface PendingTopUp {
+  secret: string;
+  topUp: AiKeyTopUp;
+}
+/** Kept past the page that Stripe returned to: the user may move on before it lands. */
+let pending: PendingTopUp | null = null;
+
 export type AiKeyPaymentState =
   | { step: 'none' }
   | { step: 'confirming'; slow: boolean }
@@ -22,8 +29,14 @@ export type AiKeyPaymentState =
  * `returned` is Stripe's own "success"; what was bought is what the browser
  * kept before leaving, so a reload once it has landed shows nothing again.
  */
-export const useAiKeyPayment = (returned: boolean, overview: AiKeyOverview | undefined) => {
-  const [topUp, setTopUp] = useState<AiKeyTopUp | null>(null);
+export const useAiKeyPayment = (
+  returned: boolean,
+  secret: string | null | undefined,
+  overview: AiKeyOverview | undefined,
+) => {
+  const [found, setFound] = useState<PendingTopUp | null>(null);
+  // Another key's payments say nothing about this one's.
+  const topUp = found && found.secret === secret ? found.topUp : null;
   const [slow, setSlow] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   // To the cent: the two are sums of cents kept as dollars. This payment's own
@@ -35,8 +48,12 @@ export const useAiKeyPayment = (returned: boolean, overview: AiKeyOverview | und
   // Not as the page is first drawn: that can be ahead of time, where neither
   // the address nor the browser's storage is known.
   useEffect(() => {
-    if (returned) setTopUp(kept => kept ?? readAiKeyTopUp());
-  }, [returned]);
+    if (returned && secret && !pending) {
+      const topUp = readAiKeyTopUp();
+      if (topUp) pending = { secret, topUp };
+    }
+    setFound(kept => kept ?? pending);
+  }, [returned, secret]);
   useEffect(() => {
     if (!topUp || landed) return;
     const timer = setTimeout(() => setSlow(true), PATIENCE_MS);
@@ -45,6 +62,7 @@ export const useAiKeyPayment = (returned: boolean, overview: AiKeyOverview | und
   useEffect(() => {
     if (!landed || !overview || reported.current) return;
     reported.current = true;
+    pending = null;
     forgetAiKeyTopUp();
     track(TRACKING_EVENTS.AI_KEY_READY, { balance_usd: overview.balanceUsd });
     // A key counts for the ads once it is paid for, as on the other pages.

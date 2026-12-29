@@ -123,7 +123,12 @@ const STYLES = {
 };
 
 const AiChatMarkdown = memo(function AiChatMarkdown({ value }: { value: string }) {
-  const renderer = useMemo(() => new AnswerRenderer(), []);
+  // One per text: it numbers what it draws, and going on counting would draw
+  // the whole answer anew with every word that comes in.
+  const renderer = useMemo(() => {
+    void value;
+    return new AnswerRenderer();
+  }, [value]);
   const elements = useMarkdown(value, { renderer, styles: STYLES, colorScheme: 'dark' });
   return <View>{elements}</View>;
 });

@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { Linking, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { Image } from 'expo-image';
 import { type Href, router } from 'expo-router';
 import {
@@ -26,16 +26,14 @@ import { type AiChat } from '@/lib/aiChat';
 import { getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
 
-import { WorkspaceIconButton } from './AiWorkspaceParts';
+import { webLink, WorkspaceIconButton } from './AiWorkspaceParts';
 
 export type AiWorkspacePage = 'overview' | 'keys' | 'usage' | 'chat';
 
 const DOCS = 'https://support.solid.xyz/';
 const SUPPORT = 'mailto:support@solid.xyz';
-const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
-/** In a tab of its own: the price list is on the landing page. */
-const openPrices = () =>
-  open(`${window.location.origin}${String(path.AI_KEY_FIRST)}?section=models`);
+/** The price list is on the landing page. */
+const PRICES = `${String(path.AI_KEY_FIRST)}?section=models`;
 
 const ICON = { size: 18, color: 'white', strokeWidth: AI_API_ICON_STROKE } as const;
 
@@ -43,19 +41,20 @@ const Item = ({
   icon,
   label,
   selected = false,
-  external = false,
+  href,
   onPress,
 }: {
   icon?: ReactNode;
   label: string;
   selected?: boolean;
-  external?: boolean;
-  onPress: () => void;
+  /** Opens outside the workspace, instead of `onPress`. */
+  href?: string;
+  onPress?: () => void;
 }) => (
   <Pressable
-    accessibilityRole={external ? 'link' : 'button'}
-    accessibilityState={{ selected }}
-    onPress={onPress}
+    {...(href
+      ? webLink(href)
+      : { accessibilityRole: 'button', accessibilityState: { selected }, onPress })}
     className={cn(
       'min-h-[44px] flex-row items-center gap-3 rounded-xl px-3 active:opacity-70 web:hover:bg-white/5',
       selected && 'bg-white/[0.08]',
@@ -69,7 +68,7 @@ const Item = ({
     >
       {label}
     </Text>
-    {external ? <ArrowUpRight size={14} color="white" opacity={0.4} /> : null}
+    {href ? <ArrowUpRight size={14} color="white" opacity={0.4} /> : null}
   </Pressable>
 );
 
@@ -81,7 +80,7 @@ export const WorkspaceTabs = ({
   page: AiWorkspacePage;
   onNavigate: (href: Href) => void;
 }) => (
-  <View accessibilityRole="tablist" className="flex-row rounded-full bg-[#262626] p-1">
+  <View className="flex-row rounded-full bg-[#262626] p-1">
     {(
       [
         ['Chat', MessageCircle, path.AI_KEY_CHAT, page === 'chat'],
@@ -90,7 +89,7 @@ export const WorkspaceTabs = ({
     ).map(([label, Icon, href, selected]) => (
       <Pressable
         key={label}
-        accessibilityRole="tab"
+        accessibilityRole="button"
         accessibilityState={{ selected }}
         onPress={() => onNavigate(href)}
         className="h-9 flex-1 flex-row items-center justify-center gap-2 rounded-full px-4 active:opacity-80"
@@ -125,7 +124,7 @@ const MenuItem = ({
   onPress: () => void;
 }) => (
   <Pressable
-    accessibilityRole="menuitem"
+    accessibilityRole="button"
     onPress={onPress}
     className="min-h-[44px] flex-row items-center gap-3 rounded-[14px] px-3 py-2 active:opacity-70 web:hover:bg-white/5"
   >
@@ -149,10 +148,7 @@ const AccountMenu = ({
   onFind: () => void;
   onRemove: () => void;
 }) => (
-  <View
-    accessibilityRole="menu"
-    className="gap-1 rounded-3xl border border-white/10 bg-[#222222] p-2.5"
-  >
+  <View className="gap-1 rounded-3xl border border-white/10 bg-[#222222] p-2.5">
     <View className="gap-1 px-3 pb-3 pt-2">
       <Text className="text-[16px] font-semibold text-white" numberOfLines={1}>
         {email ?? 'You’re a guest'}
@@ -214,7 +210,7 @@ const AiWorkspaceSidebar = ({
   <View className="h-full w-full gap-4 bg-[#181818] px-3 pb-4 pt-4">
     <View className="flex-row items-center justify-between pl-2">
       <Pressable
-        accessibilityRole="link"
+        accessibilityRole="button"
         accessibilityLabel="Solid AI home"
         onPress={() => router.push(path.AI_KEY_FIRST)}
         className="flex-row items-center gap-1.5"
@@ -236,7 +232,7 @@ const AiWorkspaceSidebar = ({
     </View>
     <WorkspaceTabs page={page} onNavigate={onNavigate} />
 
-    <ScrollView className="flex-1" contentContainerClassName="gap-1" accessibilityRole="menu">
+    <ScrollView className="flex-1" contentContainerClassName="gap-1">
       {page === 'chat' ? (
         <>
           <Item
@@ -277,18 +273,13 @@ const AiWorkspaceSidebar = ({
             selected={page === 'usage'}
             onPress={() => onNavigate(path.AI_KEY_USAGE)}
           />
-          <Item external icon={<BookOpen {...ICON} />} label="Docs" onPress={() => open(DOCS)} />
-          <Item
-            external
-            icon={<LifeBuoy {...ICON} />}
-            label="Ask support"
-            onPress={() => open(SUPPORT)}
-          />
+          <Item icon={<BookOpen {...ICON} />} label="Docs" href={DOCS} />
+          <Item icon={<LifeBuoy {...ICON} />} label="Ask support" href={SUPPORT} />
         </>
       )}
     </ScrollView>
 
-    <Item external icon={<Tag {...ICON} />} label="Models and prices" onPress={openPrices} />
+    <Item icon={<Tag {...ICON} />} label="Models and prices" href={PRICES} />
     <View className="flex-row items-center gap-3 rounded-twice bg-[#222222] py-3.5 pl-4 pr-3.5">
       <View className="flex-1">
         <Text className="text-[13px] text-white/60">Balance</Text>
@@ -304,27 +295,30 @@ const AiWorkspaceSidebar = ({
         <Text className="text-[14px] font-bold text-[#0F120F]">Top up</Text>
       </Pressable>
     </View>
-    {menuOpen ? <AccountMenu email={email} onFind={onFind} onRemove={onRemove} /> : null}
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Your key and account"
-      accessibilityState={{ expanded: menuOpen }}
-      onPress={() => onMenu(!menuOpen)}
-      className="flex-row items-center gap-2.5 rounded-xl px-1 py-1 active:opacity-70 web:hover:bg-white/5"
-    >
-      <View className="h-9 w-9 items-center justify-center rounded-full bg-white/[0.08]">
-        <User {...ICON} />
-      </View>
-      <View className="flex-1">
-        <Text className="text-[14px] font-medium text-white" numberOfLines={1}>
-          {email ?? 'Guest'}
-        </Text>
-        <Text className="text-[12px] text-white/55" numberOfLines={1}>
-          {email ? 'Key saved in this browser' : 'Saved in this browser only'}
-        </Text>
-      </View>
-      <Settings {...ICON} opacity={0.5} />
-    </Pressable>
+    {/* Drawn above its button, but after it for the keyboard. */}
+    <View className="flex-col-reverse gap-4">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Your key and account"
+        accessibilityState={{ expanded: menuOpen }}
+        onPress={() => onMenu(!menuOpen)}
+        className="flex-row items-center gap-2.5 rounded-xl px-1 py-1 active:opacity-70 web:hover:bg-white/5"
+      >
+        <View className="h-9 w-9 items-center justify-center rounded-full bg-white/[0.08]">
+          <User {...ICON} />
+        </View>
+        <View className="flex-1">
+          <Text className="text-[14px] font-medium text-white" numberOfLines={1}>
+            {email ?? 'Guest'}
+          </Text>
+          <Text className="text-[12px] text-white/55" numberOfLines={1}>
+            {email ? 'Key saved in this browser' : 'Saved in this browser only'}
+          </Text>
+        </View>
+        <Settings {...ICON} opacity={0.5} />
+      </Pressable>
+      {menuOpen ? <AccountMenu email={email} onFind={onFind} onRemove={onRemove} /> : null}
+    </View>
   </View>
 );
 

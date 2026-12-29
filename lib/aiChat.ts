@@ -35,9 +35,16 @@ let chats: AiChat[] | null = null;
 const listeners = new Set<() => void>();
 const NONE: AiChat[] = [];
 
-const load = (): AiChat[] => {
+/** What the browser keeps, other tabs' chats included; null when it won't say. */
+const readKept = (): AiChat[] | null => {
+  let text: string | null;
   try {
-    const kept: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? '[]');
+    text = window.localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+  try {
+    const kept: unknown = JSON.parse(text ?? '[]');
     return Array.isArray(kept)
       ? (kept as AiChat[]).filter(chat => chat?.id && Array.isArray(chat.messages))
       : [];
@@ -63,16 +70,23 @@ const publish = (next: AiChat[]) => {
   listeners.forEach(listener => listener());
 };
 
-export const getAiChats = (): AiChat[] => (chats ??= load());
+export const getAiChats = (): AiChat[] => (chats ??= readKept() ?? []);
 
 export const saveAiChat = (chat: AiChat, { keep = true }: { keep?: boolean } = {}): void => {
-  const next = [chat, ...getAiChats().filter(({ id }) => id !== chat.id)].slice(0, KEPT);
+  // Onto what is kept, not only what this tab knows: another may have added to it.
+  const others = (keep ? readKept() : null) ?? getAiChats();
+  const next = [chat, ...others.filter(({ id }) => id !== chat.id)].slice(0, KEPT);
   // While an answer streams in, only memory follows it.
   if (keep) persist(next);
   publish(next);
 };
 
+/** Goes up each time the chats are deleted, so an answer under way knows not to write any back. */
+let deletions = 0;
+export const aiChatDeletions = (): number => deletions;
+
 export const clearAiChats = (): void => {
+  deletions += 1;
   try {
     window.localStorage.removeItem(KEY);
   } catch {
@@ -81,10 +95,33 @@ export const clearAiChats = (): void => {
   publish([]);
 };
 
+/**
+ * Take a waiting chat to send it, or null when it is no longer waiting. Two
+ * tabs can find the same one at once, and each answer is paid for: what is kept
+ * decides, one tab at a time.
+ */
+export const claimWaitingAiChat = async (id: string): Promise<AiChat | null> => {
+  const claim = () => {
+    const all = readKept();
+    const chat = (all ?? getAiChats()).find(other => other.id === id);
+    if (!chat?.waiting) {
+      if (all) publish(all);
+      return null;
+    }
+    const claimed = { ...chat, waiting: false };
+    saveAiChat(claimed);
+    return claimed;
+  };
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  return locks ? locks.request('solid-ai-chats', claim) : claim();
+};
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  const follow = ({ key }: StorageEvent) => {
-    if (key === null || key === KEY) publish(load());
+  const follow = ({ key, newValue }: StorageEvent) => {
+    if (key !== null && key !== KEY) return;
+    if (key === null || newValue === null) deletions += 1;
+    publish(readKept() ?? []);
   };
   // Missing in the mobile apps, which open these pages only to leave them.
   window.addEventListener?.('storage', follow);

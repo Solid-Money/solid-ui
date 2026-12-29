@@ -12,6 +12,17 @@ export const MONO = {
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
 };
 
+/**
+ * Makes a Pressable a real link, in a tab of its own. Without an address,
+ * react-native-web doesn't answer Enter on one that only says it is a link.
+ */
+export const webLink = (href: string) =>
+  ({
+    href,
+    accessibilityRole: 'link',
+    hrefAttrs: href.startsWith('http') ? { target: '_blank', rel: 'noopener' } : undefined,
+  }) as { accessibilityRole: 'link' };
+
 /** A pill button at the size the workspace's pages use. */
 export const WorkspaceButton = ({
   label,

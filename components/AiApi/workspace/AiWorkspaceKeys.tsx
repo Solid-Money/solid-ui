@@ -109,7 +109,9 @@ const EditKey = ({
   );
   const [typed, setTyped] = useState(start === null ? '' : String(start));
   const limited = choice !== 'none';
-  const limitUsd = choice === 'custom' ? Number(typed) : choice === 'none' ? null : choice;
+  // Whole dollars or nothing: 1.50 must not turn into 150.
+  const customUsd = /^\d+$/.test(typed.trim()) ? Number(typed) : 0;
+  const limitUsd = choice === 'custom' ? customUsd : choice === 'none' ? null : choice;
   const valid = limitUsd === null || (limitUsd >= 1 && limitUsd < maxUsd);
   const save = useAction(() => onSave({ name: name.trim(), monthlyLimitUsd: limitUsd }));
   return (
@@ -152,7 +154,7 @@ const EditKey = ({
         {choice === 'custom' ? (
           <SheetTextInput
             value={typed}
-            onChangeText={text => setTyped(text.replace(/\D/g, ''))}
+            onChangeText={setTyped}
             inputMode="numeric"
             placeholder="100"
             placeholderTextColor={PLACEHOLDER}
@@ -247,6 +249,8 @@ const AiWorkspaceKeys = ({
       const made = await createAiKey(secret, input);
       track(TRACKING_EVENTS.AI_KEY_EXTRA_CREATED, { limited: input.monthlyLimitUsd !== null });
       setStep({ kind: 'made', name: made.key.name, secret: made.secret });
+      // Shown even if the sheet was closed meanwhile: there is no other chance.
+      setOpen(true);
     }
     void reload();
   };

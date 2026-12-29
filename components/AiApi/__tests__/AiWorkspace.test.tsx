@@ -30,7 +30,9 @@ jest.mock('@/lib/config', () => ({ EXPO_PUBLIC_FLASH_API_BASE_URL: 'https://api.
 jest.mock('@/lib/api/ai-api', () => ({
   aiApiBaseUrl: () => 'https://ai.test',
   aiApiSetupModel: () => 'm',
-  fetchAiApiPricing: async () => ({ models: [mockModel] }),
+  fetchAiApiPricing: async () => ({
+    models: [mockModel, { ...mockModel, id: 'n', name: 'Model N' }],
+  }),
 }));
 jest.mock('@/lib/aiApiCredits', () => ({ CAN_BUY_AI_API_CREDITS: true }));
 jest.mock('@/lib/assets', () => ({ getAsset: () => 1 }));
@@ -239,6 +241,25 @@ it('waits for the payment, and shows only what this one added', async () => {
   expect(storage['solid-ai-key-top-up']).toBeUndefined();
 });
 
+it('still sees the payment land on another page, but never on another key', async () => {
+  mockParams = { credits: 'success' };
+  storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 0, amountUsd: 10 });
+  await openOverview();
+  await act(async () => tree.unmount());
+  mockParams = {};
+  await openOverview();
+  expect(page()).toContain('Confirming your payment');
+
+  const paid = () => reply({ ...overview, purchasedUsd: 20, balanceUsd: 20 });
+  routes['GET /ai-api/guest/overview'] = paid;
+  await act(async () => setBrowserAiKey('sk_solid_ai_other'));
+  await settle();
+  expect(page()).not.toContain('added');
+  await act(async () => setBrowserAiKey(SECRET));
+  await refetch();
+  expect(page()).toContain('$10.00 added');
+});
+
 it('says when the key was replaced, instead of waiting for the payment', async () => {
   mockParams = { credits: 'success' };
   storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 0, amountUsd: 10 });
@@ -278,6 +299,9 @@ it('makes a limited key and shows it once, and keeps the main key', async () => 
 
   await press('Create key');
   await type('Key name', ' Side project ');
+  await press('Custom');
+  await type('Monthly limit in dollars', '1.50');
+  expect(page()).toContain('Enter whole dollars');
   await press('$25');
   await press('Create key');
   const [[, request]] = requests('POST', '/keys');
@@ -386,8 +410,51 @@ describe('chat', () => {
     await press('Send');
     await refetch();
     await refetch();
-    // Once when asked, once when it was found waiting with money there.
-    expect(requests('POST', '/v1/chat/completions').length).toBeLessThanOrEqual(2);
+    expect(requests('POST', '/v1/chat/completions')).toHaveLength(1);
     expect(page()).toContain('balance is too low');
+  });
+
+  it('sends a waiting question to the model picked since', async () => {
+    await open(<Chat />);
+    await type('Your message', 'Hello');
+    await press('Send');
+    await press('Model: Model M. Change');
+    await press('Model N$2.00 in · $10.00 out');
+    routes['POST https://ai.test/v1/chat/completions'] = answered;
+    routes['GET /ai-api/guest/overview'] = funded;
+    await refetch();
+    await settle();
+    const [[, request]] = requests('POST', '/v1/chat/completions');
+    expect(JSON.parse(request.body).model).toBe('n');
+  });
+
+  it('leaves a waiting question to the tab that sent it first', async () => {
+    await open(<Chat />);
+    await type('Your message', 'Hello');
+    await press('Send');
+    // Another tab took it; this one has not heard yet.
+    storage['solid-ai-chats'] = storage['solid-ai-chats'].replace(
+      '"waiting":true',
+      '"waiting":false',
+    );
+    routes['GET /ai-api/guest/overview'] = funded;
+    await refetch();
+    await settle();
+    expect(requests('POST', '/v1/chat/completions')).toHaveLength(0);
+  });
+
+  it('writes nothing back once the chats are deleted', async () => {
+    routes['GET /ai-api/guest/overview'] = funded;
+    let finish: (response: Response) => void = () => undefined;
+    routes['POST https://ai.test/v1/chat/completions'] = () =>
+      new Promise<Response>(done => (finish = done)) as unknown as Response;
+    await open(<Chat />);
+    await type('Your message', 'Secret');
+    await press('Send');
+    await act(async () => clearAiChats());
+    await act(async () => finish(answered()));
+    await settle();
+    expect(storage['solid-ai-chats']).toBeUndefined();
+    expect(getAiChats()).toEqual([]);
   });
 });
