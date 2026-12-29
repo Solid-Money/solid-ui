@@ -107,14 +107,20 @@ let client: QueryClient;
 let tree: any;
 
 const settle = () => act(async () => void (await new Promise(done => setTimeout(done, 20))));
+// A new element each time, as an equal one is not rendered again.
+const app = () => (
+  <QueryClientProvider client={client}>
+    <AiApi3Account />
+  </QueryClientProvider>
+);
 const open = async () => {
   await act(async () => {
-    tree = create(
-      <QueryClientProvider client={client}>
-        <AiApi3Account />
-      </QueryClientProvider>,
-    );
+    tree = create(app());
   });
+  await settle();
+};
+const rerender = async () => {
+  await act(async () => tree.update(app()));
   await settle();
 };
 const textOf = (node: any): string =>
@@ -234,6 +240,75 @@ it('logs in an email that has an account, and forgets the way back if that fails
 
   await press('Use another email');
   expect(page()).toContain('Create your account');
+});
+
+it('keeps the login step when login empties the cache and is then refused', async () => {
+  mocked.exists.mockResolvedValue(true);
+  await open();
+  await enterEmail();
+  mocked.overview.mockReturnValue(new Promise(() => {}));
+  let refuse = (_: Error) => {};
+  mockLogin.mockImplementationOnce(() => {
+    client.clear();
+    return new Promise((_, reject) => (refuse = reject));
+  });
+  await submit();
+  await rerender();
+  expect(page()).toContain('You already have an account');
+  await act(async () => refuse(new Error('cancelled')));
+  await settle();
+  expect(page()).toContain('Login was cancelled');
+});
+
+it('leaves someone alone who went back while their code was checked', async () => {
+  mocked.exists.mockResolvedValue(false);
+  let verified = (_: unknown) => {};
+  mocked.verify.mockReturnValue(new Promise(done => (verified = done)));
+  await open();
+  await enterEmail();
+  await act(async () => byType('OtpInput').props.onChange('482913'));
+  await settle();
+  await act(async () => tree.unmount());
+  verified({ verificationToken: 'token' });
+  await settle();
+  expect(mockUser.setRedirectFrom).not.toHaveBeenCalled();
+  expect(mockFlow.setStep).not.toHaveBeenCalled();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+});
+
+it('holds the email still while it is looked up', async () => {
+  let found = (_: boolean) => {};
+  mocked.exists.mockReturnValue(new Promise(done => (found = done)));
+  await open();
+  expect(byType('Input').props.editable).toBe(true);
+  await enterEmail();
+  expect(byType('Input').props.editable).toBe(false);
+  await act(async () => found(true));
+  await settle();
+  expect(page()).toContain('maya@example.com is registered with Solid');
+});
+
+it('finishes saving for someone who leaves meanwhile, without moving them', async () => {
+  mockUser.users = [{ userId: 'maya', selected: true }];
+  for (const leave of [
+    () => act(async () => tree.unmount()),
+    async () => {
+      mockFocused = false;
+      await rerender();
+    },
+  ]) {
+    mockFocused = true;
+    client.clear();
+    mocked.save.mockClear();
+    let saved = (_: unknown) => {};
+    mocked.save.mockReturnValue(new Promise(done => (saved = done)));
+    await open();
+    expect(mocked.save).toHaveBeenCalledTimes(1);
+    await leave();
+    saved({ saved: true });
+    await settle();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+  }
 });
 
 it('saves the key of whoever is signed in, then opens the top-up', async () => {

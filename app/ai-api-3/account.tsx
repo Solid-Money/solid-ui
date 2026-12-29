@@ -8,6 +8,7 @@ import { Problem, Submit } from '@/components/AiApi/AiKeySheets';
 import AiKeyAccountLayout from '@/components/AiApi/keyFirst/AiKeyAccountLayout';
 import AiKeyAccountSteps from '@/components/AiApi/keyFirst/AiKeyAccountSteps';
 import { useAiKeyOverview } from '@/components/AiApi/keyFirst/useAiKeyOverview';
+import { useStillHere } from '@/components/AiApi/keyFirst/useStillHere';
 import PasskeySupportGate from '@/components/PasskeySupportGate';
 import { path } from '@/constants/path';
 import { usePrefetchBotProtection } from '@/hooks/usePrefetchBotProtection';
@@ -15,7 +16,7 @@ import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
 import { useBrowserAiKey } from '@/lib/aiKeyBrowser';
 import { AI_KEY_TOP_UP, aiKeyRegisterHref } from '@/lib/aiKeyRegistration';
 import { saveAiKeyToAccount } from '@/lib/api/ai-api';
-import { aiKeyErrorMessage } from '@/lib/api/ai-key';
+import { aiKeyErrorMessage, type AiKeyOverview } from '@/lib/api/ai-key';
 import { Status } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
 import { useUserStore } from '@/store/useUserStore';
@@ -27,13 +28,17 @@ import { useUserStore } from '@/store/useUserStore';
  */
 export default function AiApi3Account() {
   const focused = useIsFocused();
+  const here = useStillHere();
   usePrefetchBotProtection(CAN_BUY_AI_API_CREDITS);
   const secret = useBrowserAiKey();
-  const {
-    data: overview,
-    error,
-    refetch,
-  } = useAiKeyOverview(CAN_BUY_AI_API_CREDITS ? secret : null);
+  const { data, error, refetch } = useAiKeyOverview(CAN_BUY_AI_API_CREDITS ? secret : null);
+  // Login empties the query cache before its passkey prompt. The steps must stay
+  // open through that, to say so when the prompt is refused.
+  const [last, setLast] = useState<{ secret: string; overview: AiKeyOverview } | null>(null);
+  useEffect(() => {
+    if (secret && data) setLast({ secret, overview: data });
+  }, [secret, data]);
+  const overview = data ?? (last?.secret === secret ? last?.overview : undefined);
   const { hydrated, userId, loggingIn } = useUserStore(
     useShallow(state => ({
       hydrated: state._hasHydrated,
@@ -58,13 +63,13 @@ export default function AiApi3Account() {
       await withRefreshToken(() => saveAiKeyToAccount(secret));
       // The dashboard goes by it: what is kept still says there is no account.
       await refetch();
-      router.replace(AI_KEY_TOP_UP);
+      if (here.current) router.replace(AI_KEY_TOP_UP);
     } catch (failure) {
       setProblem(await aiKeyErrorMessage(failure));
     } finally {
       saving.current = false;
     }
-  }, [secret, refetch]);
+  }, [secret, refetch, here]);
 
   useEffect(() => {
     if (canSave) void save();

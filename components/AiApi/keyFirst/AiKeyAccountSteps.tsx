@@ -4,6 +4,7 @@ import { type Href, Link, router } from 'expo-router';
 
 import LoginKeyIcon from '@/assets/images/login_key_icon';
 import { isEmail, Problem, Submit } from '@/components/AiApi/AiKeySheets';
+import { useStillHere } from '@/components/AiApi/keyFirst/useStillHere';
 import { Checkbox } from '@/components/ui/checkbox';
 import Input from '@/components/ui/input';
 import { OtpInput } from '@/components/ui/otp-input';
@@ -96,6 +97,7 @@ const AiKeyAccountSteps = () => {
   const [wait, setWait] = useState(0);
   const lastSentAt = useSignupFlowStore(state => state.lastOtpSentAt);
   const tried = useRef('');
+  const here = useStillHere();
   const address = email.trim();
 
   useEffect(() => {
@@ -142,7 +144,9 @@ const AiKeyAccountSteps = () => {
       return;
     }
     void run(async () => {
-      if ((await emailExists(address)) && !isSharedReviewAccessEmail(address)) {
+      const exists = await emailExists(address);
+      if (!here.current) return;
+      if (exists && !isSharedReviewAccessEmail(address)) {
         go('existing');
         return;
       }
@@ -174,6 +178,8 @@ const AiKeyAccountSteps = () => {
           flow.referralCode || undefined,
           flow.marketingConsent,
         );
+        // Someone who went back to their key isn't pulled into sign-up again.
+        if (!here.current) return;
         flow.setVerificationToken(verificationToken);
         track(TRACKING_EVENTS.EMAIL_OTP_VERIFIED, { email: flow.email, ...SOURCE });
         // The app's review account exists already, with no passkey.
@@ -307,6 +313,8 @@ const AiKeyAccountSteps = () => {
               setProblem(null);
             }}
             onSubmitEditing={submitEmail}
+            // The steps after this one show the address that was checked.
+            editable={!busy}
             placeholder="you@example.com"
             keyboardType="email-address"
             autoCapitalize="none"
