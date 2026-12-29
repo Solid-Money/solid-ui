@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import { EXPO_PUBLIC_FLASH_API_BASE_URL } from '@/lib/config';
 
 import type { AiApiAdSource } from '@/lib/aiApiAttribution';
@@ -40,23 +42,42 @@ export const fetchAiKeyOffer = () =>
 export const createFreeAiKey = (ad: Partial<AiApiAdSource> = {}) =>
   request<{ secret: string }>('POST', '/key', { body: ad });
 
-export interface AiKeyOverview {
-  balanceUsd: number;
+const overview = z.object({
+  balanceUsd: z.number(),
   /** Below this the key is refused, free models included. */
-  minimumUsd: number;
+  minimumUsd: z.number(),
   /** Everything ever bought: it only goes up, so a rise is a payment landing. */
-  purchasedUsd: number;
+  purchasedUsd: z.number(),
   /** The email given on Stripe; null until the first payment. */
-  email: string | null;
-  paused: boolean;
-  key: { last4: string; createdAt: string; lastUsedAt: string | null; firstUsedAt: string | null };
-  month: { key: string; spentUsd: number; requests: number };
-  daily: { day: string; spentUsd: number }[];
-  topModels: { model: string; name: string; tokens: number; requests: number; spentUsd: number }[];
-}
+  email: z.string().nullable(),
+  paused: z.boolean(),
+  key: z.object({
+    last4: z.string(),
+    createdAt: z.string(),
+    lastUsedAt: z.string().nullable(),
+    firstUsedAt: z.string().nullable(),
+  }),
+  month: z.object({
+    key: z.string().regex(/^\d{4}-\d{2}$/),
+    spentUsd: z.number(),
+    requests: z.number(),
+  }),
+  daily: z.array(z.object({ day: z.string(), spentUsd: z.number() })),
+  topModels: z.array(
+    z.object({
+      model: z.string(),
+      name: z.string(),
+      tokens: z.number(),
+      requests: z.number(),
+      spentUsd: z.number(),
+    }),
+  ),
+});
 
-export const fetchAiKeyOverview = (apiKey: string) =>
-  request<AiKeyOverview>('GET', '/overview', { apiKey });
+export type AiKeyOverview = z.infer<typeof overview>;
+
+export const fetchAiKeyOverview = async (apiKey: string): Promise<AiKeyOverview> =>
+  overview.parse(await request<unknown>('GET', '/overview', { apiKey }));
 
 /** The page Stripe and an emailed link come back to. The backend knows these by name. */
 export type AiKeyPage = 'ai-api-2' | 'ai-api-3';

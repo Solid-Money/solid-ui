@@ -117,7 +117,8 @@ function Receipt({ model }: { model: AiApiModel }) {
   );
 }
 
-type Section = 'models' | 'steps' | 'questions' | 'top';
+export type AiApiSection = 'models' | 'steps' | 'questions' | 'top';
+type Section = AiApiSection;
 type Props = {
   offer: AiApiOffer;
   billingTokens?: string[];
@@ -137,7 +138,10 @@ type Props = {
   pay?: AiApiPayWith;
   /** Shown above the page, whichever part of it is open. */
   notice?: ReactNode;
-  onShowIntro?: () => void;
+  /** Given the section asked for, for a page that shows the intro elsewhere. */
+  onShowIntro?: (section: AiApiSection) => void;
+  /** The section to open at. */
+  initialSection?: AiApiSection;
   onReturn?: () => void;
 };
 
@@ -156,6 +160,7 @@ export default function AiApiDesktop({
   pay = 'wallet',
   notice,
   onShowIntro,
+  initialSection,
   onReturn,
 }: Props) {
   const { freeRequestsPerDay: limit, walletMinimumUsd: minimum = 1 } = offer;
@@ -169,11 +174,11 @@ export default function AiApiDesktop({
   const network = models.some(m => m.networkPricing);
   const scroll = useRef<ScrollView>(null);
   const offsets = useRef<Partial<Record<Section, number>>>({ top: 0 });
-  const [pending, setPending] = useState<Section | null>(null);
+  const [pending, setPending] = useState<Section | null>(initialSection ?? null);
   const jump = (section: Section) => {
     if (dashboard && (section === 'steps' || section === 'questions')) {
       setPending(section);
-      onShowIntro?.();
+      onShowIntro?.(section);
       return;
     }
     scroll.current?.scrollTo({

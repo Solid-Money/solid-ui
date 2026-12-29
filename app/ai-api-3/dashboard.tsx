@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Redirect, router } from 'expo-router';
+import { type Href, Redirect, router } from 'expo-router';
 import Head from 'expo-router/head';
 
 import AiApiDesktop from '@/components/AiApi/AiApiDesktop';
@@ -29,8 +29,10 @@ export default function AiApi3Dashboard() {
   if (!CAN_BUY_AI_API_CREDITS) return <Redirect href={path.ONBOARDING} />;
 
   const landing = () => router.replace(path.AI_KEY_FIRST);
+  const intro = (section: string) =>
+    router.replace(`${String(path.AI_KEY_FIRST)}?section=${section}` as Href);
   // Refused, not merely unreachable: replaced from an emailed link, or deleted.
-  const gone = !overview && !!error && !canRetryAiKey(error);
+  const gone = !!error && !canRetryAiKey(error);
 
   let content;
   if (secret === null) {
@@ -71,7 +73,7 @@ export default function AiApi3Dashboard() {
         desktop={isDesktop}
         onTopUp={() => setView('top-up')}
         onSetup={() => setView('setup')}
-        onHowItWorks={landing}
+        onHowItWorks={() => intro('steps')}
       />
     );
     content =
@@ -84,7 +86,7 @@ export default function AiApi3Dashboard() {
           loginLabel="Sign out"
           onLogin={() => setView('remove')}
           onSetup={() => setView('setup')}
-          onShowIntro={landing}
+          onShowIntro={intro}
           dashboard={dashboard}
         />
       ) : (

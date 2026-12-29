@@ -27,7 +27,8 @@ export const useAiKeyFirstPage = () => {
     isLoading: pricing.isLoading || offer.isLoading,
     failed: !data || !offer.data,
     canBuy: !!offer.data?.available,
-    optionsUsd: offer.data?.available ? offer.data.optionsUsd : [],
+    optionsUsd:
+      offer.data?.available && Array.isArray(offer.data.optionsUsd) ? offer.data.optionsUsd : [],
     retry: () => {
       void pricing.refetch();
       void offer.refetch();

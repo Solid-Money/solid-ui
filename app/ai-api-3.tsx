@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import Head from 'expo-router/head';
 
-import AiApiDesktop from '@/components/AiApi/AiApiDesktop';
+import AiApiDesktop, { type AiApiSection } from '@/components/AiApi/AiApiDesktop';
 import AiApiHeader from '@/components/AiApi/AiApiHeader';
 import AiApiIntro, { AiApiIntroFooter } from '@/components/AiApi/AiApiIntro';
 import { AI_API_HEADLINE } from '@/components/AiApi/aiApiPage';
@@ -19,6 +19,7 @@ import { aiApiAdSource, campaignForAiKey } from '@/lib/aiApiAttribution';
 import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
 import {
   forgetAiKeyTopUp,
+  getBrowserAiKey,
   readAiKeyTopUp,
   setBrowserAiKey,
   useBrowserAiKey,
@@ -29,6 +30,8 @@ import { aiKeyErrorMessage, createFreeAiKey } from '@/lib/api/ai-key';
 import { pushGetApiKeyClick } from '@/lib/gtm';
 
 const SETUP_GUIDES = 'https://support.solid.xyz/';
+/** What the dashboard's header can ask to open here. */
+const SECTIONS: AiApiSection[] = ['steps', 'questions'];
 
 /**
  * The AI API page with the key first: one click makes a key with no credits,
@@ -40,7 +43,7 @@ const SETUP_GUIDES = 'https://support.solid.xyz/';
  */
 export default function AiApi3Page() {
   const { isDesktop } = useDimension();
-  const { credits } = useLocalSearchParams<{ credits?: string }>();
+  const { credits, section } = useLocalSearchParams<{ credits?: string; section?: string }>();
   const secret = useBrowserAiKey();
   const replaceToken = useSyncExternalStore(subscribeAiKeyLinkToken, getAiKeyLinkToken, () => null);
   const page = useAiKeyFirstPage();
@@ -86,6 +89,8 @@ export default function AiApi3Page() {
     try {
       // No account to tie the ad to: the key is the owner.
       const made = await createFreeAiKey(campaignForAiKey('ai-key'));
+      // They may have opened a key of their own meanwhile, which has the credits.
+      if (getBrowserAiKey()) return;
       setBrowserAiKey(made.secret);
       setView('ready');
     } catch (error) {
@@ -166,6 +171,7 @@ export default function AiApi3Page() {
         onLogin={mine}
         onSetup={guides}
         notice={noticeCard}
+        initialSection={SECTIONS.find(name => name === section)}
       />
     );
   } else {

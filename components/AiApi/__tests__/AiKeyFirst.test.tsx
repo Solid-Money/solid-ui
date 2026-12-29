@@ -2,7 +2,7 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import AiKeyFirstSheet from '@/components/AiApi/keyFirst/AiKeyFirstSheet';
-import { getBrowserAiKey, setBrowserAiKey } from '@/lib/aiKeyBrowser';
+import { getBrowserAiKey, setBrowserAiKey, useBrowserAiKey } from '@/lib/aiKeyBrowser';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');
@@ -130,13 +130,14 @@ it('sends the amount and the page to come back to, then leaves for Stripe', asyn
     '/overview': () => reply({ ...overview, purchasedUsd: 10 }),
     '/checkout': () => reply({ url: 'https://stripe.test/pay' }),
   });
+  setBrowserAiKey('sk_solid_ai_1');
   await show('top-up');
   await press('$25');
   await press('Continue to Stripe · $25');
   const [, request] = mockFetch.mock.calls.find(([url]) => url.endsWith('/checkout'))!;
   expect(JSON.parse(request.body)).toEqual({ amountUsd: 25, page: 'ai-api-3' });
   expect(request.headers.Authorization).toBe('Bearer sk_solid_ai_1');
-  expect(storage['solid-ai-key-top-up']).toBe('10');
+  expect(JSON.parse(storage['solid-ai-key-top-up'])).toEqual({ purchasedUsd: 10, amountUsd: 25 });
   expect(assign).toHaveBeenCalledWith('https://stripe.test/pay');
 });
 
@@ -145,6 +146,7 @@ it('stays when Stripe can’t be opened, and says why', async () => {
     '/overview': () => reply(overview),
     '/checkout': () => reply({ message: 'You can buy up to $200 of credits a day.' }, 400),
   });
+  setBrowserAiKey('sk_solid_ai_1');
   await show('top-up');
   await press('Continue to Stripe · $10');
   expect(page()).toContain('up to $200');
@@ -152,7 +154,7 @@ it('stays when Stripe can’t be opened, and says why', async () => {
 });
 
 it('waits for the payment, and shows only what this one added', async () => {
-  storage['solid-ai-key-top-up'] = '10';
+  storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 10, amountUsd: 25 });
   answer({ '/overview': () => reply({ ...overview, purchasedUsd: 10, balanceUsd: 3 }) });
   await show('paid');
   expect(page()).toContain('Confirming your payment');
@@ -166,6 +168,55 @@ it('waits for the payment, and shows only what this one added', async () => {
   expect(page()).toContain('$25.00 added');
   expect(page()).toContain('a@example.com');
   expect(storage['solid-ai-key-top-up']).toBeUndefined();
+
+  // Topped up from another device too: this one still says what it paid.
+  answer({ '/overview': () => reply({ ...overview, purchasedUsd: 85, balanceUsd: 78 }) });
+  await act(async () => void (await client.refetchQueries()));
+  await settle();
+  expect(page()).toContain('$25.00 added');
+});
+
+it('says when the payment can’t be checked, and how to go on', async () => {
+  storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 0, amountUsd: 10 });
+  answer({ '/overview': () => reply({ message: 'That API key is not valid' }, 401) });
+  await show('paid');
+  expect(page()).toContain('This key no longer works');
+  await press('Find my key');
+  expect(props.onView).toHaveBeenCalledWith('find');
+});
+
+it('offers another try when the answer makes no sense', async () => {
+  storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 0, amountUsd: 10 });
+  answer({ '/overview': () => reply({ ...overview, purchasedUsd: 10, key: null }) });
+  await show('paid');
+  expect(page()).toContain('We couldn’t check your payment');
+});
+
+it('stays off Stripe when the browser would lose the key', async () => {
+  globals.window.localStorage.setItem = () => {
+    throw new Error('blocked');
+  };
+  setBrowserAiKey('sk_solid_ai_1');
+  answer({ '/overview': () => reply(overview) });
+  await show('top-up');
+  await press('Continue to Stripe · $10');
+  expect(page()).toContain('blocking storage');
+  expect(assign).not.toHaveBeenCalled();
+});
+
+it('lets go of the key when another tab signs out', async () => {
+  const Holder = () => <>{useBrowserAiKey() ?? 'none'}</>;
+  setBrowserAiKey('sk_solid_ai_1');
+  await act(async () => {
+    tree = create(<Holder />);
+  });
+  expect(tree.toJSON()).toBe('sk_solid_ai_1');
+  delete storage['solid-ai-key'];
+  const [, follow] = globals.window.addEventListener.mock.calls.find(
+    ([name]: [string]) => name === 'storage',
+  );
+  await act(async () => follow({ key: 'solid-ai-key' }));
+  expect(tree.toJSON()).toBe('none');
 });
 
 it('keeps a pasted key only once the backend knows it', async () => {

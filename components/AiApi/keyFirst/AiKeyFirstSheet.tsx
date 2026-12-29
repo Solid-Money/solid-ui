@@ -33,7 +33,13 @@ import {
   setBrowserAiKey,
 } from '@/lib/aiKeyBrowser';
 import { track } from '@/lib/analytics';
-import { addAiKeyCredits, fetchAiKeyOverview, sendAiKeyLink } from '@/lib/api/ai-key';
+import {
+  addAiKeyCredits,
+  AiKeyProblem,
+  canRetryAiKey,
+  fetchAiKeyOverview,
+  sendAiKeyLink,
+} from '@/lib/api/ai-key';
 import { pushApiKeyCreated } from '@/lib/gtm';
 
 import { useAiKeyOverview } from './useAiKeyOverview';
@@ -161,8 +167,13 @@ const TopUp = ({ secret, optionsUsd }: Pick<Props, 'optionsUsd'> & { secret: str
     // Read now, not when the sheet opened: it is how the payment is told apart
     // from the ones before it on the way back.
     const { purchasedUsd } = await fetchAiKeyOverview(secret);
+    if (!markAiKeyTopUp({ purchasedUsd, amountUsd })) {
+      forgetAiKeyTopUp();
+      throw new AiKeyProblem(
+        'Your browser is blocking storage, so your key would be gone when you come back from Stripe. You weren’t charged. Allow storage for this site or try another browser.',
+      );
+    }
     const { url } = await addAiKeyCredits(secret, amountUsd, PAGE);
-    markAiKeyTopUp(purchasedUsd);
     track(TRACKING_EVENTS.AI_KEY_CHECKOUT_OPENED, {
       amount_usd: amountUsd,
       new_key: purchasedUsd === 0,
@@ -200,13 +211,16 @@ const TopUp = ({ secret, optionsUsd }: Pick<Props, 'optionsUsd'> & { secret: str
 const Paid = ({
   secret,
   setup,
+  onView,
   onDashboard,
-}: Pick<Props, 'setup' | 'onDashboard'> & { secret: string }) => {
-  const [before] = useState(() => readAiKeyTopUp() ?? 0);
+}: Pick<Props, 'setup' | 'onView' | 'onDashboard'> & { secret: string }) => {
+  // This payment's own amount: what was bought can also rise from another device.
+  const [topUp] = useState(() => readAiKeyTopUp() ?? { purchasedUsd: 0, amountUsd: 0 });
+  const { purchasedUsd: before, amountUsd } = topUp;
   const [slow, setSlow] = useState(false);
-  const { data } = useAiKeyOverview(secret, 4_000);
-  const added = data ? Math.round((data.purchasedUsd - before) * 100) / 100 : 0;
-  const landed = added > 0;
+  const { data, error, refetch } = useAiKeyOverview(secret, 4_000);
+  // To the cent: the two are sums of cents kept as dollars.
+  const landed = !!data && amountUsd > 0 && data.purchasedUsd - before > amountUsd - 0.005;
   const reported = useRef(false);
 
   useEffect(() => {
@@ -223,6 +237,34 @@ const Paid = ({
     if (before === 0) pushApiKeyCreated(`${data.key.last4}-${Date.parse(data.key.createdAt)}`);
   }, [before, data, landed]);
 
+  if (!landed && error) {
+    const gone = !canRetryAiKey(error);
+    return (
+      <>
+        <Heading
+          title={gone ? 'This key no longer works' : 'We couldn’t check your payment'}
+          body={
+            gone
+              ? 'It may have been replaced from a link sent to your email. If you paid, the credits are on the new key.'
+              : 'If you paid, your credits are safe. Check your connection and try again.'
+          }
+        />
+        <Submit
+          label={gone ? 'Find my key' : 'Try again'}
+          busy={false}
+          disabled={false}
+          onPress={() => (gone ? onView('find') : void refetch())}
+        />
+        <Submit
+          secondary
+          label="Open dashboard"
+          busy={false}
+          disabled={false}
+          onPress={onDashboard}
+        />
+      </>
+    );
+  }
   if (!landed) {
     return (
       <>
@@ -251,7 +293,7 @@ const Paid = ({
       <ReplayMask>
         <View className="gap-5">
           <Success
-            title={`${formatAiApiUsd(added)} added`}
+            title={`${formatAiApiUsd(amountUsd)} added`}
             body={
               data?.email
                 ? `Your key is live. If you lose it, we can send a new one to ${data.email}.`
@@ -446,7 +488,8 @@ const AiKeyFirstSheet = ({
     if (!secret) return null;
     if (shown === 'ready') return <Ready secret={secret} setup={setup} onView={onView} />;
     if (shown === 'top-up') return <TopUp secret={secret} optionsUsd={optionsUsd} />;
-    if (shown === 'paid') return <Paid secret={secret} setup={setup} onDashboard={onDashboard} />;
+    if (shown === 'paid')
+      return <Paid secret={secret} setup={setup} onView={onView} onDashboard={onDashboard} />;
     if (shown === 'remove') return <Remove secret={secret} onView={onView} onRemoved={onRemoved} />;
     if (shown === 'setup')
       return (

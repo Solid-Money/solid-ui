@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
  * until it is reloaded.
  */
 const KEY = 'solid-ai-key';
-/** What had been bought when the buyer left for Stripe. */
+/** What had been bought when the buyer left for Stripe, and what they left to buy. */
 const TOP_UP = 'solid-ai-key-top-up';
 
 let memory: string | null = null;
@@ -22,12 +22,15 @@ const read = (name: string): string | null => {
     return null;
   }
 };
-const write = (name: string, value: string | null): void => {
+/** Whether it was kept. */
+const write = (name: string, value: string | null): boolean => {
   try {
     if (value === null) window.localStorage.removeItem(name);
     else window.localStorage.setItem(name, value);
+    return true;
   } catch {
     // Blocked: memory has it.
+    return false;
   }
 };
 
@@ -42,11 +45,17 @@ export const setBrowserAiKey = (secret: string | null): void => {
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  // Another tab made, replaced or removed the key.
-  window.addEventListener('storage', listener);
+  // Another tab made, replaced or removed the key: what this one remembers goes
+  // with it. The event has no key when everything was cleared.
+  const follow = ({ key }: StorageEvent) => {
+    if (key !== null && key !== KEY) return;
+    memory = read(KEY);
+    listener();
+  };
+  window.addEventListener('storage', follow);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', listener);
+    window.removeEventListener('storage', follow);
   };
 };
 
@@ -54,11 +63,26 @@ const subscribe = (listener: () => void) => {
 export const useBrowserAiKey = (): string | null | undefined =>
   useSyncExternalStore<string | null | undefined>(subscribe, getBrowserAiKey, () => undefined);
 
-export const markAiKeyTopUp = (purchasedUsd: number): void => write(TOP_UP, String(purchasedUsd));
+export interface AiKeyTopUp {
+  /** Everything bought before this one. */
+  purchasedUsd: number;
+  amountUsd: number;
+}
 
-export const readAiKeyTopUp = (): number | null => {
-  const value = read(TOP_UP);
-  return value === null || !Number.isFinite(Number(value)) ? null : Number(value);
+/**
+ * Keep what the way back from Stripe needs. False when the browser won't: the
+ * key itself would then be gone with the page.
+ */
+export const markAiKeyTopUp = (topUp: AiKeyTopUp): boolean =>
+  write(TOP_UP, JSON.stringify(topUp)) && read(TOP_UP) !== null && read(KEY) !== null;
+
+export const readAiKeyTopUp = (): AiKeyTopUp | null => {
+  try {
+    const kept = JSON.parse(read(TOP_UP) ?? 'null') as AiKeyTopUp | null;
+    return Number.isFinite(kept?.purchasedUsd) && Number.isFinite(kept?.amountUsd) ? kept : null;
+  } catch {
+    return null;
+  }
 };
 
-export const forgetAiKeyTopUp = (): void => write(TOP_UP, null);
+export const forgetAiKeyTopUp = (): void => void write(TOP_UP, null);
