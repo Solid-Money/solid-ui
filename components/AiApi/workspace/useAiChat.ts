@@ -158,10 +158,13 @@ export const useAiChat = ({
     const chat = byId(chatId);
     if (!funded || answering || !chat?.waiting || resumed.current.has(chat.id)) return;
     resumed.current.add(chat.id);
+    const deletions = aiChatDeletions();
     void claimWaitingAiChat(chat.id).then(claimed => {
-      if (!claimed) return;
-      if (running.current || !mounted.current) saveAiChat({ ...claimed, waiting: true });
-      else void answer(claimed);
+      if (!claimed || aiChatDeletions() !== deletions) return;
+      if (running.current || !mounted.current) {
+        resumed.current.delete(claimed.id);
+        saveAiChat({ ...claimed, waiting: true });
+      } else void answer(claimed);
     });
   }, [answer, answering, chatId, funded]);
 

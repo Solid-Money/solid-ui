@@ -28,7 +28,7 @@ import {
   formatAiChatCost,
   keepAiChatModel,
   readAiChatModel,
-  saveAiChat,
+  setWaitingAiChatModel,
   useAiChats,
 } from '@/lib/aiChat';
 import { cn } from '@/lib/utils';
@@ -203,7 +203,7 @@ const AiWorkspaceChat = ({
   const pick = (id: string) => {
     setPicked(id);
     // A question still waiting is sent to the model on the screen.
-    if (chat?.waiting) saveAiChat({ ...chat, modelId: id });
+    if (chat?.waiting) void setWaitingAiChatModel(chat.id, id);
     setSwitched({ chatId, id });
     keepAiChatModel(id);
     setPicking(false);

@@ -53,16 +53,31 @@ const readKept = (): AiChat[] | null => {
   }
 };
 
+/** Chats that didn't fit in the browser: only this tab's memory has them. */
+let unsaved = new Set<string>();
+
+/** Every chat there is: what the browser keeps, and what it had no room for. */
+const allChats = (): AiChat[] => {
+  const kept = readKept();
+  if (!kept) return getAiChats();
+  const mine = getAiChats().filter(({ id }) => unsaved.has(id));
+  return [...mine, ...kept.filter(({ id }) => !unsaved.has(id))].sort(
+    (a, b) => b.updatedAt - a.updatedAt,
+  );
+};
+
 /** Keep what fits: the oldest chats go first when the browser is out of room. */
 const persist = (all: AiChat[]) => {
   for (let count = all.length; count >= 0; count = count > 1 ? Math.floor(count / 2) : count - 1) {
     try {
       window.localStorage.setItem(KEY, JSON.stringify(all.slice(0, count)));
+      unsaved = new Set(all.slice(count).map(({ id }) => id));
       return;
     } catch {
       // Full, or blocked: memory has them until the page goes.
     }
   }
+  unsaved = new Set(all.map(({ id }) => id));
 };
 
 const publish = (next: AiChat[]) => {
@@ -74,7 +89,7 @@ export const getAiChats = (): AiChat[] => (chats ??= readKept() ?? []);
 
 export const saveAiChat = (chat: AiChat, { keep = true }: { keep?: boolean } = {}): void => {
   // Onto what is kept, not only what this tab knows: another may have added to it.
-  const others = (keep ? readKept() : null) ?? getAiChats();
+  const others = keep ? allChats() : getAiChats();
   const next = [chat, ...others.filter(({ id }) => id !== chat.id)].slice(0, KEPT);
   // While an answer streams in, only memory follows it.
   if (keep) persist(next);
@@ -85,8 +100,13 @@ export const saveAiChat = (chat: AiChat, { keep = true }: { keep?: boolean } = {
 let deletions = 0;
 export const aiChatDeletions = (): number => deletions;
 
-export const clearAiChats = (): void => {
+const forget = () => {
   deletions += 1;
+  unsaved.clear();
+};
+
+export const clearAiChats = (): void => {
+  forget();
   try {
     window.localStorage.removeItem(KEY);
   } catch {
@@ -96,32 +116,39 @@ export const clearAiChats = (): void => {
 };
 
 /**
- * Take a waiting chat to send it, or null when it is no longer waiting. Two
- * tabs can find the same one at once, and each answer is paid for: what is kept
+ * Change a chat that is still waiting, or null when it no longer is. Another
+ * tab can send it at any moment, and each answer is paid for: what is kept
  * decides, one tab at a time.
  */
-export const claimWaitingAiChat = async (id: string): Promise<AiChat | null> => {
-  const claim = () => {
-    const all = readKept();
-    const chat = (all ?? getAiChats()).find(other => other.id === id);
+const changeWaiting = async (id: string, change: Partial<AiChat>): Promise<AiChat | null> => {
+  const apply = () => {
+    const all = allChats();
+    const chat = all.find(other => other.id === id);
     if (!chat?.waiting) {
-      if (all) publish(all);
+      publish(all);
       return null;
     }
-    const claimed = { ...chat, waiting: false };
-    saveAiChat(claimed);
-    return claimed;
+    const changed = { ...chat, ...change };
+    saveAiChat(changed);
+    return changed;
   };
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-  return locks ? locks.request('solid-ai-chats', claim) : claim();
+  return locks ? locks.request('solid-ai-chats', apply) : apply();
 };
+
+/** Take a waiting chat to send it. */
+export const claimWaitingAiChat = (id: string) => changeWaiting(id, { waiting: false });
+
+/** Send a waiting chat to another model once its time comes. */
+export const setWaitingAiChatModel = (id: string, modelId: string) =>
+  changeWaiting(id, { modelId });
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   const follow = ({ key, newValue }: StorageEvent) => {
     if (key !== null && key !== KEY) return;
-    if (key === null || newValue === null) deletions += 1;
-    publish(readKept() ?? []);
+    if (key === null || newValue === null) forget();
+    publish(allChats());
   };
   // Missing in the mobile apps, which open these pages only to leave them.
   window.addEventListener?.('storage', follow);

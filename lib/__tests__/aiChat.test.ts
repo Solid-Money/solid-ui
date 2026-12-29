@@ -5,7 +5,12 @@ import {
   AiChatError,
   aiChatModels,
   aiChatTitle,
+  claimWaitingAiChat,
+  clearAiChats,
   formatAiChatCost,
+  getAiChats,
+  saveAiChat,
+  setWaitingAiChatModel,
   streamAiChat,
 } from '@/lib/aiChat';
 
@@ -111,4 +116,64 @@ it('offers only models that chat, and names a chat by its question', () => {
   expect(aiChatModels(models).map(({ id }) => id)).toEqual(['a', 'd']);
   expect(aiChatTitle('  How do\n I? ')).toBe('How do I?');
   expect(aiChatTitle('x'.repeat(80))).toHaveLength(48);
+});
+
+describe('chats in a browser that ran out of room', () => {
+  const KEY = 'solid-ai-chats';
+  const real = Object.getOwnPropertyDescriptor(window, 'localStorage');
+  const chat = (id: string, updatedAt: number) => ({
+    id,
+    title: id,
+    modelId: 'm',
+    messages: [{ role: 'user' as const, content: id }],
+    updatedAt,
+    waiting: true,
+  });
+  let kept: Record<string, string>;
+  const room = 1;
+  beforeEach(() => {
+    kept = {};
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => kept[key] ?? null,
+        setItem: (key: string, value: string) => {
+          if (JSON.parse(value).length > room) throw new Error('full');
+          kept[key] = value;
+        },
+        removeItem: (key: string) => delete kept[key],
+      },
+    });
+    clearAiChats();
+  });
+  afterAll(() => {
+    clearAiChats();
+    if (real) Object.defineProperty(window, 'localStorage', real);
+    else Reflect.deleteProperty(window, 'localStorage');
+  });
+  const ids = () => getAiChats().map(({ id }) => id);
+
+  it('keeps the ones that did not fit until the page goes', async () => {
+    saveAiChat(chat('a', 1));
+    saveAiChat(chat('b', 2));
+    expect(JSON.parse(kept[KEY])).toHaveLength(1);
+    saveAiChat(chat('c', 3));
+    expect(ids()).toEqual(['c', 'b', 'a']);
+    expect(await claimWaitingAiChat('a')).toMatchObject({ id: 'a', waiting: false });
+    expect(ids().sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('still drops one that another tab deleted', () => {
+    saveAiChat(chat('a', 1));
+    kept[KEY] = '[]';
+    saveAiChat(chat('b', 2));
+    expect(ids()).toEqual(['b']);
+  });
+
+  it('changes no model once another tab has sent the question', async () => {
+    saveAiChat(chat('a', 1));
+    kept[KEY] = JSON.stringify([{ ...chat('a', 1), waiting: false }]);
+    expect(await setWaitingAiChatModel('a', 'n')).toBeNull();
+    expect(getAiChats()[0]).toMatchObject({ modelId: 'm', waiting: false });
+  });
 });
