@@ -101,7 +101,7 @@ const Field = ({
   <View className="min-w-[260px] flex-1 flex-row items-center gap-2 rounded-2xl bg-[#262626] py-3.5 pl-[18px] pr-3.5">
     <View className="flex-1 gap-1">
       <Text className="text-[13px] text-white/60">{label}</Text>
-      <Text className="text-[14px] leading-5 text-white" style={MONO} selectable>
+      <Text className={cn('text-[14px] leading-5 text-white', MONO)} selectable>
         {value}
       </Text>
     </View>

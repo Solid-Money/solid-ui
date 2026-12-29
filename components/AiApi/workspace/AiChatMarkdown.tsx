@@ -4,6 +4,7 @@ import { Renderer, useMarkdown } from 'react-native-marked';
 
 import { AiApiCopyPill } from '@/components/AiApi/AiApiPrimitives';
 import { Text } from '@/components/ui/text';
+import { cn } from '@/lib/utils';
 
 import { MONO } from './AiWorkspaceParts';
 
@@ -23,6 +24,14 @@ class AnswerRenderer extends Renderer {
         style={safe ? styles : STYLES.text}
       >
         {children}
+      </Text>
+    );
+  }
+
+  codespan(text: string, styles?: TextStyle): ReactNode {
+    return (
+      <Text key={this.getKey()} className={MONO} style={styles}>
+        {text}
       </Text>
     );
   }
@@ -75,8 +84,8 @@ class AnswerRenderer extends Renderer {
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           <Text
-            className="text-[13px] leading-[21px] text-[#E6E6E6]"
-            style={[MONO, { whiteSpace: 'pre' } as object]}
+            className={cn('text-[13px] leading-[21px] text-[#E6E6E6]', MONO)}
+            style={{ whiteSpace: 'pre' } as object}
             selectable
           >
             {text}
@@ -113,7 +122,6 @@ const STYLES = {
     marginBottom: 14,
   },
   codespan: {
-    ...MONO,
     backgroundColor: '#262626',
     color: '#FFFFFF',
     fontSize: 14,

@@ -30,6 +30,7 @@ import {
   deleteAiKey,
   updateAiKey,
 } from '@/lib/api/ai-key';
+import { cn } from '@/lib/utils';
 
 import {
   MONO,
@@ -296,7 +297,7 @@ const AiWorkspaceKeys = ({
                         {key.main ? <AiApiChip label="This browser" tone="brand" /> : null}
                         {chip ? <AiApiChip label={chip} tone="warning" /> : null}
                       </View>
-                      <Text className="text-[13px] text-white/60" style={MONO}>
+                      <Text className={cn('text-[13px] text-white/60', MONO)}>
                         sk_solid_ai_…{key.last4}
                       </Text>
                     </View>

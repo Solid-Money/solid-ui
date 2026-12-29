@@ -4,13 +4,8 @@ import { ActivityIndicator, Pressable, View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
-/**
- * Keys and code. By style: a Text's own font class outranks `font-mono` on the
- * web, and these pages are only there.
- */
-export const MONO = {
-  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
-};
+/** Keys and code. Important, as global.css sets every Text's own font that way on the web. */
+export const MONO = '!font-mono';
 
 /**
  * Makes a Pressable a real link, in a tab of its own. Without an address,
