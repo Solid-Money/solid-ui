@@ -12,9 +12,10 @@
 
 ## Open page with card payments
 
-`/ai` and `/rewards/ai-api` are paid from the Wallet and never mention card. `/ai-api-2` is the same page open to anyone: it sells a key with no Solid account: an email, a card on Stripe's page, a key. Web only. It never mentions USDC, the Wallet or cashback, and it looks the same whoever is signed in.
+`/ai` and `/rewards/ai-api` are paid from the Wallet and never mention card. `/ai-api-2` is a copy of the page that sells a key with no Solid account: an email, a card on Stripe's page, a key. Web only. It never mentions USDC, the Wallet or cashback, and it looks the same whoever is signed in.
 
-- It offers a purchase only while `GET /accounts/v1/ai-api/guest/offer` says so, which needs a live Stripe key on Accounts. Until `AI_API_CARD_COHORT_ONLY=false` there (production has it), only the emails of internal-team members tagged `ai_api_card` can buy (`inviteOnly`); anyone can still open the page. Existing keys can be managed either way.
+- It offers a purchase only while `GET /accounts/v1/ai-api/guest/offer` says so, which needs a live Stripe key on Accounts. Any email can buy; there is no team-only mode for card. To stop sales, set `AI_API_COHORT_ONLY=true` on Accounts, which also limits the Wallet-paid AI API to the team, or use the admin "AI API on" switch, which turns off the whole AI API.
+- `inviteOnly` in that answer comes only from Accounts versions before solid-backend #2598, which limited buying to listed emails.
 - The browser that pays keeps a claim token in local storage, by Stripe session ID. Stripe returns to `/ai-api-2?session_id=…`, where the token gets the key. A reload shows the same key until the buyer says they saved it.
 - `/ai-key`, its first address, shows the same page. Keep it for payment pages and emailed links made before the move.
 - "Manage your key" checks a pasted key's balance, adds credits to it, or emails a link that replaces a lost key.
