@@ -51,11 +51,20 @@ const SECTIONS: AiApiSection[] = ['models', 'steps', 'questions'];
  */
 export default function AiApi3Page() {
   const { isDesktop } = useDimension();
-  const { credits, section } = useLocalSearchParams<{ credits?: string; section?: string }>();
+  const {
+    credits,
+    section,
+    view: asked,
+  } = useLocalSearchParams<{
+    credits?: string;
+    section?: string;
+    /** Sent by this page's small web version (web/ai-landing), which has no sheets. */
+    view?: string;
+  }>();
   const secret = useBrowserAiKey();
   const replaceToken = useSyncExternalStore(subscribeAiKeyLinkToken, getAiKeyLinkToken, () => null);
   const page = useAiKeyFirstPage();
-  const [view, setView] = useState<AiKeyFirstView | null>(null);
+  const [view, setView] = useState<AiKeyFirstView | null>(asked === 'find' ? 'find' : null);
   const [problem, setProblem] = useState<string | null>(null);
   const making = useRef(false);
   const [isMaking, setMaking] = useState(false);

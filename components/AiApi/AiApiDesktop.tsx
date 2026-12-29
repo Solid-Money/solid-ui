@@ -199,6 +199,8 @@ export default function AiApiDesktop({
       onShowIntro?.(section);
       return;
     }
+    // While the models load, go now and again once they have moved it.
+    setPending(loadingModels ? section : null);
     scroll.current?.scrollTo({
       y: Math.max(0, topOf(section) - 24),
       animated: true,
@@ -213,7 +215,6 @@ export default function AiApiDesktop({
         offsets.current[section] = e.nativeEvent.layout.y;
         // Once the models are in, as they move everything below them.
         if (pending === section && !loadingModels) {
-          setPending(null);
           jump(section);
         }
       }}

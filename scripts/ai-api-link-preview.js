@@ -4,8 +4,14 @@ const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { applyInvitePreview: applySocialTags } = require('./invite-link-preview');
 
 // `/ai-api-2` sells the same key without a Solid account. `/ai-key` is its first address.
-// `/ai-api-3` gives the key first and takes the card after.
-const PAGES = { ai: 'ai', 'ai-api-2': 'ai-api-2', 'ai-api-3': 'ai-api-3', 'ai-key': 'ai-api-2' };
+// `/ai-api-3` gives the key first and takes the card after; `/ai2` is the same page.
+const PAGES = {
+  ai: 'ai',
+  ai2: 'ai2',
+  'ai-api-2': 'ai-api-2',
+  'ai-api-3': 'ai-api-3',
+  'ai-key': 'ai-api-2',
+};
 function applyAiPreview(html, page = 'ai') {
   const url = `https://app.solid.xyz/${page}`;
   return applySocialTags(html, {
