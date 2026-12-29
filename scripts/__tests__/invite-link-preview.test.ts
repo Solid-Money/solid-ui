@@ -83,7 +83,7 @@ it('gives the gift page its own preview', () => {
 });
 
 it('points the standalone key page at its own address', () => {
-  const result = applyAiPreview(EXPORTED_HEAD, 'ai-key');
-  expect(result).toContain('<link rel="canonical" href="https://app.solid.xyz/ai-key"/>');
-  expect(result).toContain('<meta property="og:url" content="https://app.solid.xyz/ai-key"/>');
+  const result = applyAiPreview(EXPORTED_HEAD, 'ai-api-2');
+  expect(result).toContain('<link rel="canonical" href="https://app.solid.xyz/ai-api-2"/>');
+  expect(result).toContain('<meta property="og:url" content="https://app.solid.xyz/ai-api-2"/>');
 });

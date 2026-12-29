@@ -55,7 +55,6 @@ import { useContactNames } from '@/hooks/useContactNames';
 import { useKnownRecipients } from '@/hooks/useRecipientSafety';
 import { useTransactionReceiptPolling } from '@/hooks/useTransactionReceiptPolling';
 import { findImitatedAddress, formatAddress, isIndexerActivity } from '@/lib/addressPoisoning';
-import { activityAmountSymbol } from '@/lib/aiApiCharge';
 import { fetchActivityEvent, getCardTransaction } from '@/lib/api';
 import { getAsset } from '@/lib/assets';
 import { cashbackBaseUsd, usedCardCredit } from '@/lib/cardCredit';
@@ -1162,7 +1161,7 @@ export default function ActivityDetail() {
   const { known: knownRecipients } = useKnownRecipients(cachedActivities);
   const displayTitle = finalActivity ? getTransferTitle(finalActivity, contacts) : '';
   const displayAmount = finalActivity
-    ? `${formatDecimalAmount(finalActivity.amount, Infinity)} ${formatActivitySymbol(activityAmountSymbol(finalActivity))}`
+    ? `${formatDecimalAmount(finalActivity.amount, Infinity)} ${formatActivitySymbol(finalActivity.symbol)}`
     : '';
   const transferSummary = finalActivity ? getTransferSummary(finalActivity, contacts) : undefined;
 

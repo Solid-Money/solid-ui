@@ -16,7 +16,6 @@ import { useUserStore } from '@/store/useUserStore';
 import AiApiDesktop from './AiApiDesktop';
 import AiApiHeader from './AiApiHeader';
 import AiApiKeyReady from './AiApiKeyReady';
-import { paysByCard, payWith } from './aiApiPage';
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace(path.AI_API));
 
@@ -52,7 +51,6 @@ export default function AiApiKeyScreen() {
         baseUrl={aiApiBaseUrl(overview)}
         model={aiApiSetupModel(overview)}
         models={overview?.models ?? []}
-        paysByCard={!!overview && paysByCard(overview.billing)}
         onDone={leave}
         onOpenGuide={() => router.push(path.AI_API_SETUP)}
       />
@@ -61,11 +59,7 @@ export default function AiApiKeyScreen() {
   if (isDesktop && overview)
     return (
       <View className="flex-1">
-        <AiApiDesktop
-          offer={overview}
-          pay={payWith(overview.billing, overview.walletMinimumUsd)}
-          onSetup={() => router.push(path.AI_API_SETUP)}
-        />
+        <AiApiDesktop offer={overview} onSetup={() => router.push(path.AI_API_SETUP)} />
         <Dialog
           open={focused}
           onOpenChange={open => {

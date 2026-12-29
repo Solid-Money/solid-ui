@@ -42,23 +42,6 @@ export interface AiApiMandate {
   periodSeconds: number;
 }
 
-/** What usage is paid from: USDC in the Wallet, or credits bought by card. One at a time. */
-export type AiApiPaymentMethod = 'wallet' | 'card';
-
-/** Prepaid credits, bought by card on Stripe's page. */
-export interface AiApiCredits {
-  /** Whether the user can buy credits right now. */
-  canBuy: boolean;
-  /** The amounts to choose from. Not relied on: without them nothing can be picked. */
-  optionsUsd?: number[] | null;
-  /** May be slightly below zero after requests that ran at once. */
-  balanceUsd: number;
-  /** What must be added for agents to run on credits: again, or instead of the Wallet. */
-  shortfallUsd: number;
-  /** All the credits ever bought. Only goes up. Missing on an older backend. */
-  purchasedUsd?: number;
-}
-
 export interface AiApiBilling {
   /** Whether usage can be charged at all in this environment. */
   configured: boolean;
@@ -91,10 +74,6 @@ export interface AiApiBilling {
    * be read. Absent from a backend that predates it.
    */
   walletShortfallUsd?: number | null;
-  /** With `card`, the Wallet fields above are unset. Absent from an older backend. */
-  paymentMethod?: AiApiPaymentMethod;
-  /** Null (or absent, on an older backend) when paying by card is not offered. */
-  credits?: AiApiCredits | null;
 }
 
 export const AI_API_MODEL_CAPABILITIES = [
@@ -290,12 +269,6 @@ export interface CreateAiApiKeyResponse {
   secret: string;
 }
 
-/** The 409 body when credits must be bought before the payment method can change. */
-export interface AiApiCreditsRequired {
-  code: 'credits_required';
-  message: string;
-}
-
 /** The 409 body when the Wallet mandate has to be signed (again) first. */
 export interface AiApiMandateRequired {
   code: 'mandate_required';
@@ -319,10 +292,7 @@ export interface AiApiChargeMetadata {
     chargeId: string;
     amountUsd: string;
     chargedAt: string | null;
-    /** Null for a charge credits paid: nothing moved on the chain. */
     transactionHash: string | null;
-    /** Missing on rows written before credits existed, which the Wallet paid. */
-    paidWith?: 'wallet' | 'credits';
   }[];
   fromDay?: string;
   toDay?: string;

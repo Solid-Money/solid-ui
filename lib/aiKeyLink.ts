@@ -1,5 +1,5 @@
 /**
- * The emailed link to a new AI API key is `<app>/ai-key#replace=<token>`, and
+ * The emailed link to a new AI API key is `<app>/ai-api-2#replace=<token>`, and
  * the token takes over the key's credits. As with a gift link's secret
  * (lib/gifts/incomingLink), it is taken out of the URL before anything that
  * records URLs, or the router, gets to read one.
@@ -8,7 +8,8 @@
  * `index.js`: a call from there would come after every import, the router's
  * included, and the router puts back the URL it read.
  */
-const LINK = /^\/ai-key\/?$/;
+// `/ai-key` is the page's first address, which links already sent point to.
+const LINK = /^\/(ai-api-2|ai-key)\/?$/;
 const FRAGMENT = /^#replace=(.*)$/;
 const TOKEN = /^[\w-]{43}$/;
 

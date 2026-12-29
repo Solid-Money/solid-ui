@@ -129,7 +129,7 @@ type Props = {
   username?: string;
   dashboard?: ReactNode;
   capReached?: boolean;
-  /** What usage can be paid with; `either` offers card beside the Wallet. */
+  /** What usage is paid with. */
   pay?: AiApiPayWith;
   /** Shown above the page, whichever part of it is open. */
   notice?: ReactNode;
@@ -206,9 +206,7 @@ export default function AiApiDesktop({
       'wallet',
       pay === 'card'
         ? 'Buy credits by card'
-        : `Fund your Wallet with ${billingAsset(billingTokens)}${
-            pay === 'either' ? ', or buy credits by card' : ''
-          }`,
+        : `Fund your Wallet with ${billingAsset(billingTokens)}`,
       minimum
         ? `All models require a ${formatAiApiAmount(minimum)} balance. Only paid models use ${
             pay === 'wallet' ? 'these funds' : 'it'
@@ -422,8 +420,6 @@ export default function AiApiDesktop({
                       wallet:
                         'Paid models are charged to your Solid Wallet a few dollars at a time.',
                       card: 'Paid models are charged to your credits.',
-                      either:
-                        'Paid models are charged to your Solid Wallet or your card credits. You choose.',
                     }[pay],
                     network
                       ? 'Each model comes from the lowest-priced reliable seller. No markup.'

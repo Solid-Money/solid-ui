@@ -71,36 +71,3 @@ describe('AiApiChargeDetail cashback', () => {
     expect(lines).toContain('To your rewards');
   });
 });
-
-describe('AiApiChargeDetail paid from', () => {
-  const paid = (...paidWith: ('wallet' | 'credits' | undefined)[]) =>
-    texts(
-      charge({
-        cashbackStatus: 'none',
-        charges: paidWith.map((value, index) => ({
-          chargeId: String(index),
-          amountUsd: '1',
-          chargedAt: null,
-          transactionHash: null,
-          paidWith: value,
-        })),
-      }),
-    );
-
-  it.each([
-    [['wallet'], 'Wallet', 'from your Wallet a few'],
-    [['credits', 'credits'], 'Credits', 'from your credits a few'],
-    [['wallet', 'credits'], 'Wallet and credits', 'from your Wallet and your credits a few'],
-    // An earlier charge of the day, written before `paidWith` was sent.
-    [[undefined, 'credits'], 'Wallet and credits', 'from your Wallet and your credits a few'],
-    [[undefined], 'Wallet', 'from your Wallet a few'],
-  ] as const)('%j is %s', (paidWith, label, footer) => {
-    const lines = paid(...paidWith);
-    expect(lines).toContain(label);
-    expect(lines.some(line => line.includes(footer))).toBe(true);
-  });
-
-  it('is the Wallet on a row that lists no charges', () => {
-    expect(texts(charge({}))).toContain('Wallet');
-  });
-});

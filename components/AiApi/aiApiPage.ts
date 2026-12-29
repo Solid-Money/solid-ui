@@ -1,5 +1,3 @@
-import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
-
 import {
   aiApiModelIsFree,
   formatAiApiDiscount,
@@ -13,7 +11,6 @@ import { modelMaker } from './modelBrand';
 
 import type {
   AiApiCashbackTier,
-  AiApiCredits,
   AiApiModel,
   AiApiOverview,
   AiApiUnitPrice,
@@ -38,80 +35,16 @@ export const formatAiApiAmount = (amount: number) =>
 export const billingAsset = (tokens: readonly string[]) =>
   (tokens.length ? tokens.join(' or ') : 'eligible stablecoins') + ' on Base';
 
-type Billing = AiApiOverview['billing'];
-
-/** Whether usage is taken from card credits. Never without them: an older backend sends neither. */
-export const paysByCard = (
-  billing: Pick<Billing, 'paymentMethod' | 'credits'>,
-): billing is Billing & { credits: AiApiCredits } =>
-  billing.paymentMethod === 'card' && !!billing.credits;
-
-/** Whether credits can be bought right here: offered to the user, and not in a native app. */
-export const canBuyCredits = (billing: Pick<Billing, 'credits'>) =>
-  CAN_BUY_AI_API_CREDITS && !!billing.credits?.canBuy;
-
-/**
- * How much more credit agents need to run on it: to start again when paying by
- * card, or to switch to it from the Wallet. 0 when there is enough.
- */
-export const creditsNeeded = (billing: Pick<Billing, 'credits'>, minimum = 1): number =>
-  billing.credits?.shortfallUsd ?? minimum;
-
-/**
- * Whether buying this much leaves the user on the Wallet: a purchase moves them
- * to card only once their credits cover what they already owe, which is what is
- * needed less the minimum to keep.
- */
-export const staysOnWallet = (billing: Billing, amountUsd: number, minimum = 1): boolean =>
-  !paysByCard(billing) && creditsNeeded(billing, minimum) - minimum - amountUsd > 0;
-
-/** Whether the credits the user has could pay from now on, as far as the app can tell. */
-export const creditsCover = (billing: Billing, minimum = 1): boolean =>
-  !!billing.credits && billing.credits.balanceUsd > 0 && creditsNeeded(billing, minimum) === 0;
-
-/**
- * Whether there is a choice between the Wallet and card to show. Where credits
- * can't be bought, only for someone who already has enough to switch to, and
- * whether they may buy more doesn't matter.
- */
-export const offersCard = (billing: Billing, minimum = 1): boolean =>
-  paysByCard(billing) ||
-  (CAN_BUY_AI_API_CREDITS ? !!billing.credits?.canBuy : creditsCover(billing, minimum));
-
-/** What the intro says usage is paid with. */
-export type AiApiPayWith = 'wallet' | 'card' | 'either';
-
-export const payWith = (billing: Billing, minimum = 1): AiApiPayWith =>
-  paysByCard(billing) ? 'card' : offersCard(billing, minimum) ? 'either' : 'wallet';
-
-/**
- * The amount to start the picker on: the smallest that is enough for agents to
- * run, or the largest when none is.
- */
-export function defaultCreditsAmount(billing: Billing, minimum = 1): number | null {
-  const options = billing.credits?.optionsUsd;
-  if (!options?.length) return null;
-  const needed = creditsNeeded(billing, minimum);
-  const enough = options.filter(option => option >= needed);
-  return enough.length ? Math.min(...enough) : Math.max(...options);
-}
-
-/** The cashback rate usage earns right now: none past the cap, or paid with credits. */
-export const activeCashbackRate = (overview: AiApiOverview): number =>
-  paysByCard(overview.billing) || remainingDiscountedSpend(overview) === 0
-    ? 0
-    : overview.cashbackRate;
+/** What the page says usage is paid with. */
+export type AiApiPayWith = 'wallet' | 'card';
 
 /** What the user has to have before a key works. */
 export const minimumNotice = (
   minimum: number,
   tokens: readonly string[],
   pay: AiApiPayWith = 'wallet',
-): string => {
-  if (pay === 'card') return `Keep at least ${formatAiApiAmount(minimum)} in credits.`;
-  const wallet = `Keep at least ${formatAiApiAmount(minimum)} in ${billingAsset(tokens)}`;
-  return pay === 'either' ? `${wallet}, or pay by card.` : `${wallet}.`;
-};
+): string =>
+  `Keep at least ${formatAiApiAmount(minimum)} in ${pay === 'card' ? 'credits' : billingAsset(tokens)}.`;
 
 /**
  * The usage limits in a sentence or two, from the backend's settings: null
@@ -404,8 +337,6 @@ export function heroCopy({ models }: Pick<AiApiOffer, 'models'>) {
 }
 
 export function fundingShortfall(billing: AiApiOverview['billing'], minimum = 1) {
-  // Paying by card, the Wallet is not read at all.
-  if (paysByCard(billing)) return billing.credits.shortfallUsd;
   if (billing.walletShortfallUsd != null) return billing.walletShortfallUsd;
   if (billing.walletBalanceUsd === null) return null;
   return Math.max(

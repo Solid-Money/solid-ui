@@ -1,5 +1,6 @@
 import React from 'react';
 
+import AiApi2Page from '@/app/ai-api-2';
 import AiKeyPage from '@/app/ai-key';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -95,9 +96,9 @@ const previousWindow = globals.window;
 let root: any;
 
 const open = async () => {
-  globals.window = { location: { href: 'https://app.test/ai-key' } };
+  globals.window = { location: { href: 'https://app.test/ai-api-2' } };
   await act(async () => {
-    root = create(<AiKeyPage />);
+    root = create(<AiApi2Page />);
   });
 };
 
@@ -147,4 +148,8 @@ it('offers nothing to buy while sales are closed, but still manages keys', async
   await open();
   expect(mockShown.landing).toBeUndefined();
   expect(mockShown.manage.optionsUsd).toEqual([]);
+});
+
+it('is still at its first address, where earlier payments and links return', () => {
+  expect(AiKeyPage).toBe(AiApi2Page);
 });

@@ -26,10 +26,10 @@ afterEach(() => {
   globals.window = previousWindow;
 });
 
-it('keeps the token and clears it from the address bar', () => {
-  const { replaceState } = open('/ai-key', `#replace=${TOKEN}`);
+it.each(['/ai-api-2', '/ai-key'])('keeps the token and clears it from %s', page => {
+  const { replaceState } = open(page, `#replace=${TOKEN}`);
   expect(getAiKeyLinkToken()).toBe(TOKEN);
-  expect(replaceState).toHaveBeenCalledWith(null, '', '/ai-key');
+  expect(replaceState).toHaveBeenCalledWith(null, '', page);
 });
 
 it('clears a link that was cut short without using it', () => {

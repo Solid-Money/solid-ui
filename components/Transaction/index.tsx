@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as Sentry from '@sentry/react-native';
-import { Bot } from 'lucide-react-native';
 
 import Trash from '@/assets/images/trash';
 import ActivityStatusPill from '@/components/Activity/ActivityStatusPill';
@@ -14,13 +13,11 @@ import { getTransactionCategory, TRANSACTION_DETAILS } from '@/constants/transac
 import { useContactNames } from '@/hooks/useContactNames';
 import { useDimension } from '@/hooks/useDimension';
 import { useDirectDepositSession } from '@/hooks/useDirectDepositSession';
-import { activityAmountSymbol, isPaidWithAiApiCredits } from '@/lib/aiApiCharge';
 import { getAsset } from '@/lib/assets';
 import { formatBtcRowAmount } from '@/lib/btcAmount';
 import getTokenIcon from '@/lib/getTokenIcon';
 import { BTC_DISPLAY_DECIMALS } from '@/lib/soBtc';
 import {
-  TokenIcon,
   TransactionCategory,
   TransactionDirection,
   TransactionStatus,
@@ -258,23 +255,11 @@ const Transaction = ({
             : ''
           : (transactionDetails?.sign ?? '');
 
-  // Credits are dollars bought by card: no token to draw or name.
-  const paidWithCredits = isPaidWithAiApiCredits({ type, metadata });
-  const amountSymbol = activityAmountSymbol({ type, symbol, metadata });
-  const tokenIcon: TokenIcon = paidWithCredits
-    ? {
-        type: 'component',
-        component: (
-          <View className="h-11 w-11 items-center justify-center rounded-full bg-[#2A2A2A]">
-            <Bot size={22} color="white" strokeWidth={1.75} />
-          </View>
-        ),
-      }
-    : getTokenIcon({
-        logoUrl,
-        tokenSymbol: symbol?.toLowerCase() === 'usdc.e' ? 'USDC' : symbol,
-        size: 44,
-      });
+  const tokenIcon = getTokenIcon({
+    logoUrl,
+    tokenSymbol: symbol?.toLowerCase() === 'usdc.e' ? 'USDC' : symbol,
+    size: 44,
+  });
   const activityBadge = getActivityBadge(type);
 
   // Pending and processing get a chip of their own (Figma 24781:7724) rather
@@ -392,7 +377,7 @@ const Transaction = ({
             numberOfLines={1}
           >
             {statusSign}
-            {formatRowAmount(amount, amountSymbol)} {formatActivitySymbol(amountSymbol)}
+            {formatRowAmount(amount, symbol)} {formatActivitySymbol(symbol)}
           </Text>
         )}
         {directDepositIsPendingOrProcessing && !isCardDeposit && (
@@ -464,7 +449,6 @@ function areTransactionPropsEqual(
     prevProps.isFirst === nextProps.isFirst &&
     prevProps.isLast === nextProps.isLast &&
     prevProps.classNames?.container === nextProps.classNames?.container &&
-    isPaidWithAiApiCredits(prevProps) === isPaidWithAiApiCredits(nextProps) &&
     prevProps.metadata?.destinationType === nextProps.metadata?.destinationType &&
     // The title and category are derived from these, not only from `title`.
     prevProps.fromAddress === nextProps.fromAddress &&
