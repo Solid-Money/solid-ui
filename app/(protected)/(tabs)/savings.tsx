@@ -111,11 +111,8 @@ function LegacySavings() {
     currentVault.decimals,
   );
 
-  // Backend summary for soFUSE interest (FUSE has no subgraph)
-  const { data: savingsSummary } = useSavingsSummary(
-    currentVault.name,
-    currentVault.name === 'FUSE',
-  );
+  // Interest comes from the backend summary
+  const { data: savingsSummary } = useSavingsSummary(currentVault.name);
 
   const isLoading = isBalanceLoading || isTransactionsLoading;
   const isEmptyStateLoading = isTotalBalanceLoading || isTransactionsLoading;

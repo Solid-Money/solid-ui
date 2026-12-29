@@ -4827,9 +4827,16 @@ export type StockVaultType =
   | VaultType.ANT;
 
 export interface SavingsDataQuality {
-  balanceSource: 'on-chain' | 'cached' | 'fallback';
+  /** '-partial', here and below: a chain or a principal source could not be read. */
+  balanceSource: 'on-chain' | 'on-chain-partial' | 'cached' | 'fallback';
   rateSource: 'on-chain' | 'cached' | 'fallback';
-  depositedAccuracy: 'historical-rates' | 'current-rate-fallback' | 'explorer' | 'subgraph';
+  depositedAccuracy:
+    | 'historical-rates'
+    | 'historical-rates-partial'
+    | 'current-rate-fallback'
+    | 'explorer'
+    | 'subgraph'
+    | 'subgraph-partial';
 }
 
 export interface SavingsSummaryResponse {

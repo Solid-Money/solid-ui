@@ -77,7 +77,7 @@ const VaultSavingsSection = ({ vaultType }: VaultSavingsSectionProps) => {
     lastTimestamp,
     vault.decimals,
   );
-  const { data: savingsSummary } = useSavingsSummary(vault.name, vault.name === 'FUSE');
+  const { data: savingsSummary } = useSavingsSummary(vault.name);
 
   // USD price of the vault's native token (1 for USDC; FUSE/ETH priced live).
   const fusePriceUsd = useNativePriceUsd(fuse.id, 'fusePriceUsd', vault.name === 'FUSE');
