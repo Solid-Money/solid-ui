@@ -166,7 +166,7 @@ describe('chats in a browser that ran out of room', () => {
   it('sends no question that another tab found room for and sent', async () => {
     saveAiChat(chat('a', 1));
     saveAiChat(chat('b', 2));
-    const answered = { ...chat('a', 3), waiting: false, title: 'answered' };
+    const answered = { ...chat('a', Date.now() + 60_000), waiting: false, title: 'answered' };
     kept[KEY] = JSON.stringify([answered]);
     expect(await claimWaitingAiChat('a')).toBeNull();
     expect(getAiChats()).toEqual([answered]);
@@ -183,6 +183,27 @@ describe('chats in a browser that ran out of room', () => {
     expect(await claimWaitingAiChat('a')).toBeNull();
   });
 
+  it('keeps its newer copy when another tab stores an older one', () => {
+    saveAiChat(chat('a', 1));
+    saveAiChat({ ...chat('a', 1), title: 'newer' });
+    saveAiChat(chat('b', 2));
+    kept[KEY] = JSON.stringify([chat('a', 1)]);
+    saveAiChat(chat('c', 3));
+    expect(getAiChats().find(({ id }) => id === 'a')?.title).toBe('newer');
+  });
+
+  it("adds to another tab's chats once the browser takes some again", () => {
+    const { setItem } = window.localStorage;
+    window.localStorage.setItem = () => {
+      throw new Error('blocked');
+    };
+    saveAiChat(chat('a', 1));
+    window.localStorage.setItem = setItem;
+    kept[KEY] = JSON.stringify([chat('other', 2)]);
+    saveAiChat(chat('b', 3));
+    expect(ids().sort()).toEqual(['a', 'b', 'other']);
+  });
+
   it('still drops one that another tab deleted', () => {
     saveAiChat(chat('a', 1));
     kept[KEY] = '[]';
@@ -192,7 +213,7 @@ describe('chats in a browser that ran out of room', () => {
 
   it('changes no model once another tab has sent the question', async () => {
     saveAiChat(chat('a', 1));
-    kept[KEY] = JSON.stringify([{ ...chat('a', 1), waiting: false }]);
+    kept[KEY] = JSON.stringify([{ ...chat('a', Date.now() + 60_000), waiting: false }]);
     expect(await setWaitingAiChatModel('a', 'n')).toBeNull();
     expect(getAiChats()[0]).toMatchObject({ modelId: 'm', waiting: false });
   });

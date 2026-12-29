@@ -53,19 +53,20 @@ const readKept = (): AiChat[] | null => {
   }
 };
 
-/** Chats that didn't fit in the browser: only this tab's memory has them. */
+/** Chats whose last change the browser didn't take: only this tab's memory has it. */
 let unsaved = new Set<string>();
-/** The browser takes nothing at all, so no other tab can have written there either. */
-let blocked = false;
 
-/** Every chat there is: what the browser keeps, and what it had no room for. */
+/** Every chat there is, kept or only in memory. Of two copies, the newer: another tab may have sent it. */
 const allChats = (): AiChat[] => {
   const kept = readKept();
-  if (!kept || blocked) return getAiChats();
-  // One that is kept after all was put there by another tab, which may have sent it.
-  const keptIds = new Set(kept.map(({ id }) => id));
-  const mine = getAiChats().filter(({ id }) => unsaved.has(id) && !keptIds.has(id));
-  return [...mine, ...kept].sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!kept) return getAiChats();
+  const newest = new Map(kept.map(chat => [chat.id, chat]));
+  for (const chat of getAiChats()) {
+    if (unsaved.has(chat.id) && !((newest.get(chat.id)?.updatedAt ?? 0) >= chat.updatedAt)) {
+      newest.set(chat.id, chat);
+    }
+  }
+  return [...newest.values()].sort((a, b) => b.updatedAt - a.updatedAt);
 };
 
 /** Keep what fits: the oldest chats go first when the browser is out of room. */
@@ -74,13 +75,12 @@ const persist = (all: AiChat[]) => {
     try {
       window.localStorage.setItem(KEY, JSON.stringify(all.slice(0, count)));
       unsaved = new Set(all.slice(count).map(({ id }) => id));
-      blocked = false;
       return;
     } catch {
       // Full, or blocked: memory has them until the page goes.
     }
   }
-  blocked = true;
+  unsaved = new Set(all.map(({ id }) => id));
 };
 
 const publish = (next: AiChat[]) => {
@@ -93,7 +93,12 @@ export const getAiChats = (): AiChat[] => (chats ??= readKept() ?? []);
 export const saveAiChat = (chat: AiChat, { keep = true }: { keep?: boolean } = {}): void => {
   // Onto what is kept, not only what this tab knows: another may have added to it.
   const others = keep ? allChats() : getAiChats();
-  const next = [chat, ...others.filter(({ id }) => id !== chat.id)].slice(0, KEPT);
+  // Later than any other copy, even one saved within the same millisecond.
+  const updatedAt = Math.max(Date.now(), ...others.map(other => other.updatedAt + 1));
+  const next = [{ ...chat, updatedAt }, ...others.filter(({ id }) => id !== chat.id)].slice(
+    0,
+    KEPT,
+  );
   // While an answer streams in, only memory follows it.
   if (keep) persist(next);
   publish(next);
@@ -106,7 +111,6 @@ export const aiChatDeletions = (): number => deletions;
 const forget = () => {
   deletions += 1;
   unsaved.clear();
-  blocked = false;
 };
 
 export const clearAiChats = (): void => {
