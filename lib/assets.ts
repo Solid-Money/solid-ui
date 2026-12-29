@@ -77,7 +77,9 @@ export const ASSETS = {
   'ai-brands/zai.png': { module: require('@/assets/ai-brands/zai.png'), hash: '3c66d198' },
   'animations/card.json': {
     get module() {
-      return require('@/assets/animations/card.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/card.json?v=ea9c0b6b' }
+        : require('@/assets/animations/card.json');
     },
     hash: 'ea9c0b6b',
   },
@@ -129,7 +131,9 @@ export const ASSETS = {
   },
   'animations/lightning.json': {
     get module() {
-      return require('@/assets/animations/lightning.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/lightning.json?v=234b6520' }
+        : require('@/assets/animations/lightning.json');
     },
     hash: '234b6520',
   },
@@ -151,7 +155,9 @@ export const ASSETS = {
   },
   'animations/rocket.json': {
     get module() {
-      return require('@/assets/animations/rocket.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/rocket.json?v=48d71bbc' }
+        : require('@/assets/animations/rocket.json');
     },
     hash: '48d71bbc',
   },
@@ -169,19 +175,25 @@ export const ASSETS = {
   },
   'animations/spin-wheel.json': {
     get module() {
-      return require('@/assets/animations/spin-wheel.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/spin-wheel.json?v=180926fd' }
+        : require('@/assets/animations/spin-wheel.json');
     },
     hash: '180926fd',
   },
   'animations/spin.json': {
     get module() {
-      return require('@/assets/animations/spin.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/spin.json?v=9f636075' }
+        : require('@/assets/animations/spin.json');
     },
     hash: '9f636075',
   },
   'animations/spin_with_animation.json': {
     get module() {
-      return require('@/assets/animations/spin_with_animation.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/spin_with_animation.json?v=318699b9' }
+        : require('@/assets/animations/spin_with_animation.json');
     },
     hash: '318699b9',
   },
@@ -199,7 +211,9 @@ export const ASSETS = {
   },
   'animations/vault.json': {
     get module() {
-      return require('@/assets/animations/vault.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/vault.json?v=85dffdd4' }
+        : require('@/assets/animations/vault.json');
     },
     hash: '85dffdd4',
   },

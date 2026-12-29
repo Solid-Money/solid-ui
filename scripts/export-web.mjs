@@ -24,5 +24,9 @@ const result = spawnSync('npx', ['expo', 'export', '-p', 'web', '--source-maps']
 
 if (result.status !== 0) process.exit(result.status ?? 1);
 
+// The AI landing page gets a small build of its own, for the same reason from here.
+const landing = spawnSync('node', ['scripts/ai-landing.mjs'], { stdio: 'inherit' });
+if (landing.status !== 0) process.exit(landing.status ?? 1);
+
 const page = spawnSync('node', ['scripts/device-check-page.js'], { stdio: 'inherit' });
 process.exit(page.status ?? 1);

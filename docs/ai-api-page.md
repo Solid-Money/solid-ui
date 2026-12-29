@@ -121,3 +121,17 @@ node scripts/ai-live-preview.mjs /tmp/solid-live-public
 Open http://localhost:8100/ai. The loopback server fetches only the public Solid catalog. Missing OpenRouter comparisons use exact ID aliases from the Accounts comparison utility in scripts/ai-openrouter-ids.json. No Solid charge or tier settings are overridden. The public page uses Core benefits. The login, setup and key buttons navigate to the production Solid domain, where normal account protections and tier settings apply. This does not test the redesigned protected pages with a live session.
 
 Expand a model to copy its ID, check the selected seller and see the Wallet rates before cashback. The seller link opens AntSeed’s model page or a network search for an unfamiliar ID. Only the Solid catalog determines which models are free and what users pay.
+
+## Setup guides
+
+The workspace's guides start each app on the model the help center's setup article names (`FIRST_MODEL` and `FIRST_CODEX_MODEL` in `aiApiSnippets.ts`), or on the first paid chat model if that one is gone from the list. Change the article and the constants together.
+
+## The landing page's own build
+
+On the web, `/ai-api-3` and `/ai2` (the same page) are not served from the app's bundle, which is several megabytes. `scripts/ai-landing.mjs` runs after the export and replaces both with a page of about 180 KB, drawn into the HTML ahead of time.
+
+- It is the same code: `app/ai-api-3.tsx` and its components, on plain HTML stand-ins for React Native in `web/ai-landing/shims`. Change the components as usual and both follow. If one starts to use something the stand-ins lack, the build fails and names it.
+- The app opens on the same address for what only it does: coming back from Stripe (`?credits=`), an emailed key link (`#replace=`) and finding a key (`?view=find`). Everything behind the key is the app.
+- After the page has loaded, it fetches the app's files in the background, so that "Get API key" opens fast. Not with data saver on, or on 2G and 3G.
+- `web/ai-landing/tracking.ts` sends the page view and the button press to Amplitude and GTM, and stores the ad attribution where the app reads it. It does not record session replays.
+- To try it: `npx expo export -p web`, copy `assets` into `dist`, then `node scripts/ai-landing.mjs` and `npm run serve:web`.

@@ -1,4 +1,6 @@
-import { Platform } from "react-native";
+import { Platform } from 'react-native';
+
+import { getAsset } from '@/lib/assets';
 
 export interface OnboardingImage {
   source: any;
@@ -49,19 +51,19 @@ export const ONBOARDING_DATA: OnboardingPageData[] = [
     id: '1',
     title: 'Grow your savings',
     subtitle: 'Earn 6%+ yield on\nyour stablecoins',
-    animation: require('@/assets/animations/rocket.json'),
+    animation: getAsset('animations/rocket.json'),
   },
   {
     id: '2',
     title: 'Spend while you earn',
     subtitle: 'Your funds instantly spendable at 175M merchants worldwide',
-    animation: require('@/assets/animations/card.json'),
+    animation: getAsset('animations/card.json'),
   },
   {
     id: '3',
     title: 'Your money, made simple',
     subtitle: 'No gas. No seed phrases.\nNo bridging. Non-custodial.',
-    animation: require('@/assets/animations/vault.json'),
+    animation: getAsset('animations/vault.json'),
   },
   {
     id: '4',

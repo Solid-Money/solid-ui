@@ -325,7 +325,10 @@ export function heroCopy({ models }: Pick<AiApiOffer, 'models'>) {
   const names = brands
     ? 'Claude, GPT, Gemini' +
       (models.length > 3 ? ' and ' + (models.length - 3) + ' more models' : '')
-    : models.length + ' AI models';
+    : models.length
+      ? models.length + ' AI models'
+      : // Before the list has loaded.
+        'Claude, GPT, Gemini and more';
   return {
     headline: AI_API_HEADLINE,
     description:

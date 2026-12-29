@@ -1,8 +1,9 @@
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 
+import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { type AssetPath, getAsset } from '@/lib/assets';
@@ -140,6 +141,8 @@ type Props = {
   notice?: ReactNode;
   /** Given the section asked for, for a page that shows the intro elsewhere. */
   onShowIntro?: (section: AiApiSection) => void;
+  /** The models are still loading: the rest of the page doesn't wait for them. */
+  loadingModels?: boolean;
   /** The section to open at. */
   initialSection?: AiApiSection;
   onReturn?: () => void;
@@ -160,6 +163,7 @@ export default function AiApiDesktop({
   pay = 'wallet',
   notice,
   onShowIntro,
+  loadingModels = false,
   initialSection,
   onReturn,
 }: Props) {
@@ -174,24 +178,43 @@ export default function AiApiDesktop({
   const network = models.some(m => m.networkPricing);
   const scroll = useRef<ScrollView>(null);
   const offsets = useRef<Partial<Record<Section, number>>>({ top: 0 });
+  const nodes = useRef<Partial<Record<Section, View | null>>>({});
   const [pending, setPending] = useState<Section | null>(initialSection ?? null);
+  /** Where it is now: `onLayout` only tells when its size changes, not when it is moved. */
+  const topOf = (section: Section) =>
+    (nodes.current[section] as unknown as HTMLElement | null | undefined)?.offsetTop ??
+    offsets.current[section] ??
+    0;
+  useEffect(() => {
+    if (!pending || loadingModels || !nodes.current[pending]) return;
+    const frame = requestAnimationFrame(() => {
+      setPending(null);
+      scroll.current?.scrollTo({ y: Math.max(0, topOf(pending) - 24), animated: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pending, loadingModels]);
   const jump = (section: Section) => {
     if (dashboard && (section === 'steps' || section === 'questions')) {
       setPending(section);
       onShowIntro?.(section);
       return;
     }
+    // While the models load, go now and again once they have moved it.
+    setPending(loadingModels ? section : null);
     scroll.current?.scrollTo({
-      y: Math.max(0, (offsets.current[section] ?? 0) - 24),
+      y: Math.max(0, topOf(section) - 24),
       animated: true,
     });
   };
   const anchor = (section: Section, content: ReactNode) => (
     <View
+      ref={node => {
+        nodes.current[section] = node;
+      }}
       onLayout={e => {
         offsets.current[section] = e.nativeEvent.layout.y;
-        if (pending === section) {
-          setPending(null);
+        // Once the models are in, as they move everything below them.
+        if (pending === section && !loadingModels) {
           jump(section);
         }
       }}
@@ -300,7 +323,13 @@ export default function AiApiDesktop({
                 >
                   {copy.headline}
                 </Text>
-                <Text className="text-[20px] leading-[30px] text-[#faf6f0ad]">
+                <Text
+                  className={cn(
+                    'text-[20px] leading-[30px] text-[#faf6f0ad]',
+                    // The room its loaded text takes, so the button under it stays put.
+                    loadingModels && 'min-h-[90px]',
+                  )}
+                >
                   {copy.description}
                 </Text>
                 <View className="flex-row flex-wrap items-center gap-6">
@@ -331,6 +360,16 @@ export default function AiApiDesktop({
                 <AiApiHeroOrbit maxScale={1.3} />
               </View>
             </View>
+            {loadingModels ? (
+              <View className="flex-row flex-wrap gap-5 pb-[120px]">
+                {[0, 1, 2, 3].map(card => (
+                  <Skeleton
+                    key={card}
+                    className="h-[210px] min-w-[230px] grow basis-[40%] rounded-3xl bg-card xl:basis-0"
+                  />
+                ))}
+              </View>
+            ) : null}
             {popular.length ? (
               <View className="gap-8 pb-[120px]">
                 <View className="gap-2.5">
@@ -395,11 +434,15 @@ export default function AiApiDesktop({
         )}
         {anchor(
           'models',
-          <AiApiPriceTable
-            models={models}
-            capped={offer.cashbackMonthlyCapUsd > 0}
-            freeRequestsPerDay={limit}
-          />,
+          loadingModels ? (
+            <Skeleton className="h-[760px] w-full rounded-3xl bg-card" />
+          ) : (
+            <AiApiPriceTable
+              models={models}
+              capped={offer.cashbackMonthlyCapUsd > 0}
+              freeRequestsPerDay={limit}
+            />
+          ),
         )}
         {!dashboard ? (
           <>

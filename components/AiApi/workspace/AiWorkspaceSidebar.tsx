@@ -19,6 +19,7 @@ import {
   User,
 } from 'lucide-react-native';
 
+import { AI_API_DOCS_URL } from '@/components/AiApi/aiApiLinks';
 import { AI_API_DANGER, AI_API_ICON_STROKE } from '@/components/AiApi/AiApiPrimitives';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
@@ -30,7 +31,6 @@ import { webLink, WorkspaceIconButton } from './AiWorkspaceParts';
 
 export type AiWorkspacePage = 'overview' | 'keys' | 'usage' | 'chat';
 
-const DOCS = 'https://support.solid.xyz/';
 const SUPPORT = 'mailto:support@solid.xyz';
 /** The price list is on the landing page. */
 const PRICES = `${String(path.AI_KEY_FIRST)}?section=models`;
@@ -273,7 +273,7 @@ const AiWorkspaceSidebar = ({
             selected={page === 'usage'}
             onPress={() => onNavigate(path.AI_KEY_USAGE)}
           />
-          <Item icon={<BookOpen {...ICON} />} label="Docs" href={DOCS} />
+          <Item icon={<BookOpen {...ICON} />} label="Docs" href={AI_API_DOCS_URL} />
           <Item icon={<LifeBuoy {...ICON} />} label="Ask support" href={SUPPORT} />
         </>
       )}

@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { ActivityIndicator, Pressable, type TextStyle, View } from 'react-native';
 import { useMutation } from '@tanstack/react-query';
+import { X } from 'lucide-react-native';
 import { z } from 'zod';
 
 import CardBottomSheet from '@/components/Card/NewCardDetails/SpendMode/CardBottomSheet';
@@ -128,6 +129,7 @@ export const Amounts = ({
             key={option}
             accessibilityRole="radio"
             accessibilityState={{ checked }}
+            aria-checked={checked}
             onPress={() => onPick(option)}
             className="flex-1 items-center justify-center rounded-full py-2.5 active:opacity-80"
             style={{ backgroundColor: checked ? '#FFFFFF' : '#262626' }}
@@ -165,10 +167,13 @@ export const Sheet = ({
   contentKey,
   isOpen,
   onOpenChange,
+  maxWidth,
   children,
 }: {
   title: string;
   contentKey: string;
+  /** On a desktop, for more than a form. */
+  maxWidth?: number;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
@@ -179,7 +184,9 @@ export const Sheet = ({
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       contentKey={contentKey}
-      fullBleed={isDesktop ? { title, radius: 30, backgroundColor: '#1C1C1C' } : undefined}
+      fullBleed={
+        isDesktop ? { title, radius: 30, backgroundColor: '#1C1C1C', maxWidth } : undefined
+      }
       designTop={isDesktop ? 24 : 37}
       designBottom={34}
       scrollable
@@ -193,6 +200,17 @@ export const Sheet = ({
           className="w-full gap-5 pb-2"
         >
           {children}
+          {/* After the content for the keyboard, over its first line to look at. */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            onPress={() => onOpenChange(false)}
+            hitSlop={6}
+            className="absolute right-3 h-9 w-9 items-center justify-center rounded-full bg-white/[0.08] active:opacity-70 web:hover:bg-white/[0.14]"
+            style={{ top: topPadding - 5 }}
+          >
+            <X size={18} color="white" />
+          </Pressable>
         </View>
       )}
     </CardBottomSheet>
@@ -231,7 +249,7 @@ const BuyKeyForm = ({
   return (
     <>
       <View className="gap-3">
-        <Text className="text-[20px] font-semibold text-white">Get your API key</Text>
+        <Text className="pr-10 text-[20px] font-semibold text-white">Get your API key</Text>
         <Text className="text-[14px] leading-5 text-white/60">
           {inviteOnly
             ? 'Invite-only for now. Enter the email of your invited Solid account, then pay by card.'
@@ -312,7 +330,7 @@ const ManageKeyForm = ({ optionsUsd }: Pick<SheetProps, 'optionsUsd'>) => {
   return (
     <>
       <View className="gap-3">
-        <Text className="text-[20px] font-semibold text-white">Manage your key</Text>
+        <Text className="pr-10 text-[20px] font-semibold text-white">Manage your key</Text>
         <Text className="text-[14px] leading-5 text-white/60">
           Paste your key to check its credits or add more.
         </Text>

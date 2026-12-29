@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { KeyRound } from 'lucide-react-native';
 
 import { Button } from '@/components/ui/button';
+import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 
 import AiApiHeroOrbit from './AiApiHeroOrbit';
@@ -85,6 +86,7 @@ const AiApiIntro = ({
   pay = 'wallet',
   standalone = false,
   keyFirst = false,
+  loadingModels = false,
   onOpenSetup,
 }: {
   /** The user's tier's monthly AI cashback cap, USD. 0 means no cap. */
@@ -105,6 +107,8 @@ const AiApiIntro = ({
   standalone?: boolean;
   /** Standalone, with the key made before anything is paid. */
   keyFirst?: boolean;
+  /** The models are still loading: the rest of the page doesn't wait for them. */
+  loadingModels?: boolean;
   onOpenSetup: () => void;
 }) => {
   // Cashback is still earned, but this page shows the price the Wallet is
@@ -139,13 +143,17 @@ const AiApiIntro = ({
         </View>
       </View>
 
-      <AiApiIntroModels
-        models={models}
-        modelList={modelList}
-        freeRequestsPerDay={freeRequestsPerDay}
-        cashbackRate={0}
-        isCapped={cashbackMonthlyCapUsd > 0}
-      />
+      {loadingModels ? (
+        <Skeleton className="h-[480px] w-full rounded-3xl bg-card" />
+      ) : (
+        <AiApiIntroModels
+          models={models}
+          modelList={modelList}
+          freeRequestsPerDay={freeRequestsPerDay}
+          cashbackRate={0}
+          isCapped={cashbackMonthlyCapUsd > 0}
+        />
+      )}
       <AiApiIntroSteps
         cashbackRate={0}
         pay={pay}

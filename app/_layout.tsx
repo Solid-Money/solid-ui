@@ -567,6 +567,10 @@ function RootLayout() {
                           options={{ headerShown: false, animation: 'none' }}
                         />
                         <Stack.Screen
+                          name="ai2"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
+                        <Stack.Screen
                           name="ai-api-3"
                           options={{ headerShown: false, animation: 'none' }}
                         />
