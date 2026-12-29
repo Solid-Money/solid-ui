@@ -40,7 +40,26 @@ const TierFeesTable = ({ tierBenefits }: TierFeesTableProps) => {
       return line ? { title: line.value } : null;
     });
 
-  const creditSpend = feeValues('credit_spend');
+  /** The backend's own name for a line: card payments are named by what the fee covers. */
+  const labelOf = (key: string): string | undefined =>
+    feesByTier.flatMap(({ lines }) => lines).find(line => line.key === key)?.label;
+
+  // The backend sends these lines only to tiers that pay them, and not at all
+  // while the fee is off.
+  const purchaseFeeRows = [
+    {
+      label: labelOf('card_spend') ?? 'Card payments',
+      subtitle: 'On top of each card payment',
+      values: feeValues('card_spend'),
+    },
+    {
+      label: 'Spending on credit',
+      subtitle: 'Added to what you borrow',
+      values: feeValues('credit_spend'),
+    },
+  ]
+    .filter(row => row.values.some(Boolean))
+    .map(row => ({ ...row, values: row.values.map(value => value ?? { title: 'Free' }) }));
 
   const rows: RewardTableRow[] = [
     {
@@ -58,16 +77,7 @@ const TierFeesTable = ({ tierBenefits }: TierFeesTableProps) => {
       subtitle: row.subtitle,
       values: feeValues(row.key),
     })),
-    // The backend sends this line only to tiers that pay it.
-    ...(creditSpend.some(Boolean)
-      ? [
-          {
-            label: 'Spending on credit',
-            subtitle: 'Added to what you borrow',
-            values: creditSpend.map(value => value ?? { title: 'Free' }),
-          },
-        ]
-      : []),
+    ...purchaseFeeRows,
     {
       label: 'FUSE unlock',
       subtitle: 'Stake to hold the tier outright',

@@ -3591,6 +3591,8 @@ export enum CardFeeCategory {
   OFF_RAMP = 'offramp',
   /** Purchase paid with Credit. Added to the debt it opened, not to its amount. */
   CREDIT_SPEND = 'credit_spend',
+  /** Any card purchase, however it is paid. Taken with it, on top of its amount. */
+  CARD_SPEND = 'card_spend',
 }
 
 export enum CardFeeStatus {

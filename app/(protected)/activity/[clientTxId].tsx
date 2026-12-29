@@ -63,6 +63,7 @@ import { isBridgePaymasterAddress } from '@/lib/protocolAddresses';
 import { isSoFuseBaseConfigured } from '@/lib/soFuseBase';
 import { formatDecimalAmount } from '@/lib/support/formatAmount';
 import {
+  CardFeeCategory,
   CardProvider,
   CardTransaction,
   CardTransactionCategory,
@@ -86,7 +87,7 @@ import {
   getCardMerchantPlace,
   getCardRefundLabel,
   getCashbackAmount,
-  getCreditSpendFee,
+  getPurchaseFee,
   getPurchaseRefundId,
   getRefundedPurchaseId,
   isOutgoingCardTransaction,
@@ -346,7 +347,8 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
   }, [transaction.usd_amount, transaction.currency, cardProvider, isOutgoing]);
 
   const spend = transaction.spend_details;
-  const creditFee = getCreditSpendFee(transaction);
+  const purchaseFee = getPurchaseFee(transaction);
+  const isCreditFee = purchaseFee?.category === CardFeeCategory.CREDIT_SPEND;
   const sweepHash = spend?.sweep_tx_hash;
   const sweepUrl = cardSweepExplorerUrl(spend);
   // Money coming back, and what was taken out of it on the way. See `CardRefundDetails`.
@@ -739,15 +741,21 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
             ),
           }
         : null,
-      // The one fee with a row. It is booked as debt together with the purchase
-      // and has no movement of its own, so nothing else here would explain it.
-      creditFee && {
-        key: 'credit-fee',
-        label: <Label>{`Credit fee (${formatCardFeeRate(creditFee.percentage)})`}</Label>,
-        value: <Value>${Number(creditFee.amount).toFixed(2)}</Value>,
+      // The one fee with a row. It is taken in the same movement as the purchase,
+      // so nothing else here would explain it.
+      purchaseFee && {
+        key: 'purchase-fee',
+        label: (
+          <Label>
+            {`${isCreditFee ? 'Credit fee' : 'Card payment fee'} (${formatCardFeeRate(purchaseFee.percentage)})`}
+          </Label>
+        ),
+        value: <Value>${Number(purchaseFee.amount).toFixed(2)}</Value>,
         caption: (
           <Text className="mt-2 text-[13px] leading-4 text-white/50">
-            Added to what you borrowed, on top of the amount above
+            {isCreditFee
+              ? 'Added to what you borrowed, on top of the amount above'
+              : 'Charged on top of the amount above'}
           </Text>
         ),
       },
@@ -775,7 +783,8 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
     isDeclined,
     cardProvider,
     spend,
-    creditFee,
+    purchaseFee,
+    isCreditFee,
     transaction.currency,
     declineReason,
     transaction.refunded_amount,
