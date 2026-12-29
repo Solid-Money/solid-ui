@@ -1052,6 +1052,9 @@ const readV1State = async (
   };
 };
 
+/** How many times the card screen re-tries a failed registration read before showing an error. */
+export const CARD_SPEND_READ_RETRIES = 2;
+
 const cardSpendRegistrationQueryOptions = (
   selectedUserId: string | undefined,
   safeAddress: Address | undefined,
@@ -1163,6 +1166,12 @@ export function useCardSpendRegistration({
     ...cardSpendRegistrationQueryOptions(selectedUserId, safeAddress, preferV2),
     enabled: isEnabled,
     refetchInterval,
+    // The card sheet shows "Could not read your card spending settings" and disables
+    // every limit action the moment this read fails, and it is a public Fuse RPC read
+    // that does fail briefly. Retrying keeps a short RPC hiccup on the "Checking your
+    // card spending…" spinner instead of a dead end. Only the screen's read retries:
+    // `readFresh` keeps `retry: false`, so a write never waits on stale retries.
+    retry: CARD_SPEND_READ_RETRIES,
   });
 
   const registration = query.data ?? null;
