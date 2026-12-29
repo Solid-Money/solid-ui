@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, View } from 'react-native';
+import { Linking, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { type Href, Redirect, router, useLocalSearchParams } from 'expo-router';
 import Head from 'expo-router/head';
@@ -7,7 +7,7 @@ import Head from 'expo-router/head';
 import AiApiDesktop, { type AiApiSection } from '@/components/AiApi/AiApiDesktop';
 import AiApiHeader from '@/components/AiApi/AiApiHeader';
 import AiApiIntro, { AiApiIntroFooter } from '@/components/AiApi/AiApiIntro';
-import { AI_API_HEADLINE } from '@/components/AiApi/aiApiPage';
+import { AI_API_HEADLINE, type AiApiOffer } from '@/components/AiApi/aiApiPage';
 import { AiKeyReplaced } from '@/components/AiApi/AiKeyResult';
 import AiKeyFirstSheet, { type AiKeyFirstView } from '@/components/AiApi/keyFirst/AiKeyFirstSheet';
 import { useAiKeyFirstPage } from '@/components/AiApi/keyFirst/useAiKeyFirstPage';
@@ -30,6 +30,14 @@ import { aiKeyErrorMessage, createFreeAiKey } from '@/lib/api/ai-key';
 import { pushGetApiKeyClick } from '@/lib/gtm';
 
 const SETUP_GUIDES = 'https://support.solid.xyz/';
+const NO_TERMS_YET: AiApiOffer = {
+  models: [],
+  cashbackTiers: [],
+  cashbackRate: 0,
+  cashbackTier: '',
+  cashbackMonthlyCapUsd: 0,
+  cashbackSettlementDays: 0,
+};
 /** What the workspace can ask to open here. */
 const SECTIONS: AiApiSection[] = ['models', 'steps', 'questions'];
 
@@ -121,6 +129,8 @@ export default function AiApi3Page() {
     </View>
   ) : null;
 
+  // The page and its button don't wait for the prices.
+  const terms = (!page.isLoading && page.terms) || NO_TERMS_YET;
   let content;
   if (replaceToken) {
     content = (
@@ -139,9 +149,10 @@ export default function AiApi3Page() {
         }}
       />
     );
-  } else if (page.isLoading) {
-    content = <ActivityIndicator className="flex-1" color="#94F27F" />;
-  } else if (!page.terms?.available || !page.terms.models.length || !page.canBuy) {
+  } else if (
+    !page.isLoading &&
+    (!page.terms?.available || !page.terms.models.length || !page.canBuy)
+  ) {
     content = (
       <View className="flex-1 items-center justify-center gap-6 px-6">
         <Text className="text-center text-lg text-white">
@@ -158,7 +169,8 @@ export default function AiApi3Page() {
   } else if (isDesktop) {
     content = (
       <AiApiDesktop
-        offer={page.terms}
+        offer={terms}
+        loadingModels={page.isLoading}
         standalone
         keyFirst
         pay="card"
@@ -187,11 +199,12 @@ export default function AiApi3Page() {
             />
             {noticeCard ? <View className="px-4">{noticeCard}</View> : null}
             <AiApiIntro
-              {...page.terms}
+              {...terms}
+              loadingModels={page.isLoading}
               standalone
               keyFirst
               pay="card"
-              settlementDays={page.terms.cashbackSettlementDays}
+              settlementDays={terms.cashbackSettlementDays}
               billingTokens={[]}
               onOpenSetup={guides}
             />

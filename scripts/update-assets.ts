@@ -50,6 +50,10 @@ function isDensityVariant(filePath: string): boolean {
   return /@\d+(?:\.\d+)?x$/.test(fileName);
 }
 
+// Above this, a JSON animation is fetched on the web instead of bundled: the
+// web app is one bundle, which every page waits for.
+const MAX_WEB_BUNDLED_JSON_BYTES = 500_000;
+
 function updateRegistry() {
   // Documentation and licenses stay in the assets folder, but Metro cannot
   // import them. Use its supported extensions to keep them out of every bundle.
@@ -73,8 +77,12 @@ function updateRegistry() {
     // whole object. The Lottie animations are megabytes of it, and this registry
     // is imported at startup, so require them on first use instead.
     const isJsonModule = path.extname(file).toLowerCase() === '.json';
+    const isFetchedOnWeb = isJsonModule && fs.statSync(file).size > MAX_WEB_BUNDLED_JSON_BYTES;
     registryEntries.push(
-      isJsonModule
+      isFetchedOnWeb
+        ? // Written out in each entry, so that Metro drops the require from the web bundle.
+          `  '${escapedPath}': { get module() { return process.env.EXPO_OS === 'web' && !__DEV__ ? { uri: '/assets/${escapedPath}?v=${hash}' } : require('@/assets/${escapedPath}'); }, hash: '${hash}' },`
+        : isJsonModule
         ? `  '${escapedPath}': { get module() { return require('@/assets/${escapedPath}'); }, hash: '${hash}' },`
         : `  '${escapedPath}': { module: require('@/assets/${escapedPath}'), hash: '${hash}' },`,
     );

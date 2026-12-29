@@ -473,3 +473,7 @@ it('shows one comparison card per lab before repeating a lab', () => {
     glm,
   ]);
 });
+
+it('has a landing line before the models have loaded', () => {
+  expect(heroCopy({ models: [] }).description).toContain('Claude, GPT, Gemini and more.');
+});
