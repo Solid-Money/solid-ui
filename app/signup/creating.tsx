@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedProps,
@@ -15,6 +15,12 @@ import { mainnet } from 'viem/chains';
 import { useShallow } from 'zustand/react/shallow';
 
 import InfoError from '@/assets/images/info-error';
+import { AI_API_BRAND } from '@/components/AiApi/AiApiPrimitives';
+import AiKeyAccountLayout, {
+  AiKeyBadge,
+  AiKeyTitle,
+  useIsAiKeySignup,
+} from '@/components/AiApi/keyFirst/AiKeyAccountLayout';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE } from '@/constants/errors';
@@ -151,6 +157,7 @@ const FAILURE_ACTIONS: Record<CreationFailure['recovery'], string> = {
 export default function SignupCreating() {
   const router = useRouter();
   const { safeAA } = useUser();
+  const isAiKeySignup = useIsAiKeySignup();
   const {
     hasSelectedUser,
     storeUser,
@@ -236,7 +243,8 @@ export default function SignupCreating() {
     // Reached without choosing a handle — the step was skipped, or the flow
     // was resumed from a build that predates it. Ask rather than fall back to
     // a name derived from the email address.
-    if (!isSharedReviewAccess && !username) {
+    // Sign-up from an API key never asks: the server makes one from the email.
+    if (!isSharedReviewAccess && !isAiKeySignup && !username) {
       router.replace(path.SIGNUP_USERNAME);
       return;
     }
@@ -433,7 +441,7 @@ export default function SignupCreating() {
       // A handle claimed between the availability check and this request is
       // fixed by picking another one. The passkey is kept: the username step
       // comes straight back here with it.
-      if (!isSharedReviewAccess && recovery === 'choose_username') {
+      if (!isSharedReviewAccess && !isAiKeySignup && recovery === 'choose_username') {
         setStep('username');
         router.replace(path.SIGNUP_USERNAME);
         return;
@@ -501,48 +509,63 @@ export default function SignupCreating() {
   }
 
   if (failure) {
+    const failureContent = (
+      <View className="w-full max-w-[400px] items-center">
+        <Text className="mb-4 text-center text-[30px] font-semibold leading-[34px] -tracking-[1px] text-white">
+          {FAILURE_TITLES[failure.recovery]}
+        </Text>
+        <View className="mb-3 flex-row items-center gap-2">
+          <InfoError />
+          <Text className="flex-shrink text-sm text-red-400">{failure.message}</Text>
+        </View>
+        {failure.recovery === 'retry' && !isSharedReviewAccess ? (
+          <Text className="mb-8 text-center text-base text-white/60">
+            Your passkey is ready, so you won&apos;t need to create another one.
+          </Text>
+        ) : (
+          <View className="mb-8" />
+        )}
+        <Button variant="brand" className="h-14 w-full rounded-xl" onPress={handleFailureAction}>
+          <Text className="text-base font-semibold text-black">
+            {FAILURE_ACTIONS[failure.recovery]}
+          </Text>
+        </Button>
+        {failure.recovery === 'retry' &&
+        !isSharedReviewAccess &&
+        !failure.accountCreated &&
+        failure.attempt >= NEW_PASSKEY_AFTER_ATTEMPTS ? (
+          <Button variant="ghost" className="mt-3 h-12 w-full" onPress={handleNewPasskey}>
+            <Text className="text-base font-semibold text-white/70">
+              Create a new passkey instead
+            </Text>
+          </Button>
+        ) : null}
+      </View>
+    );
+    if (isAiKeySignup) {
+      return (
+        <AiKeyAccountLayout key="failure" step="Create account">
+          <View className="items-center">{failureContent}</View>
+        </AiKeyAccountLayout>
+      );
+    }
     return (
       // Keyed apart from the progress view below: on web, React reused that
       // view's nodes and the title kept the old line's `text-white/60`.
       <SafeAreaView key="failure" className="flex-1 bg-background text-foreground">
-        <View className="flex-1 items-center justify-center px-6">
-          <View className="w-full max-w-[400px] items-center">
-            <Text className="mb-4 text-center text-[30px] font-semibold leading-[34px] -tracking-[1px] text-white">
-              {FAILURE_TITLES[failure.recovery]}
-            </Text>
-            <View className="mb-3 flex-row items-center gap-2">
-              <InfoError />
-              <Text className="flex-shrink text-sm text-red-400">{failure.message}</Text>
-            </View>
-            {failure.recovery === 'retry' && !isSharedReviewAccess ? (
-              <Text className="mb-8 text-center text-base text-white/60">
-                Your passkey is ready, so you won&apos;t need to create another one.
-              </Text>
-            ) : (
-              <View className="mb-8" />
-            )}
-            <Button
-              variant="brand"
-              className="h-14 w-full rounded-xl"
-              onPress={handleFailureAction}
-            >
-              <Text className="text-base font-semibold text-black">
-                {FAILURE_ACTIONS[failure.recovery]}
-              </Text>
-            </Button>
-            {failure.recovery === 'retry' &&
-            !isSharedReviewAccess &&
-            !failure.accountCreated &&
-            failure.attempt >= NEW_PASSKEY_AFTER_ATTEMPTS ? (
-              <Button variant="ghost" className="mt-3 h-12 w-full" onPress={handleNewPasskey}>
-                <Text className="text-base font-semibold text-white/70">
-                  Create a new passkey instead
-                </Text>
-              </Button>
-            ) : null}
-          </View>
-        </View>
+        <View className="flex-1 items-center justify-center px-6">{failureContent}</View>
       </SafeAreaView>
+    );
+  }
+
+  if (isAiKeySignup) {
+    return (
+      <AiKeyAccountLayout key="creating" step="Create account" canLeave={false}>
+        <AiKeyBadge>
+          <ActivityIndicator color={AI_API_BRAND} />
+        </AiKeyBadge>
+        <AiKeyTitle title="Setting up your account">This takes a few seconds.</AiKeyTitle>
+      </AiKeyAccountLayout>
     );
   }
 

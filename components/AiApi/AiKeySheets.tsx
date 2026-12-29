@@ -69,12 +69,14 @@ export const Submit = ({
   disabled,
   onPress,
   secondary = false,
+  icon,
 }: {
   label: string;
   busy: boolean;
   disabled: boolean;
   onPress: () => void;
   secondary?: boolean;
+  icon?: ReactNode;
 }) => (
   <Pressable
     accessibilityRole="button"
@@ -87,7 +89,7 @@ export const Submit = ({
       (disabled || busy) && 'opacity-50',
     )}
   >
-    {busy ? <ActivityIndicator size="small" color={secondary ? 'white' : 'black'} /> : null}
+    {busy ? <ActivityIndicator size="small" color={secondary ? 'white' : 'black'} /> : icon}
     <Text className="text-[16px] font-bold" style={{ color: secondary ? '#FFFFFF' : '#000000' }}>
       {label}
     </Text>

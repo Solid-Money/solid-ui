@@ -48,8 +48,10 @@ const overview = z.object({
   minimumUsd: z.number(),
   /** Everything ever bought: it only goes up, so a rise is a payment landing. */
   purchasedUsd: z.number(),
-  /** The email given on Stripe; null until the first payment. */
+  /** Of the account the key is saved to, or given on Stripe; null before either. */
   email: z.string().nullable(),
+  /** Whether a Solid account has the key. Absent from a backend that can't save one. */
+  saved: z.boolean().optional(),
   paused: z.boolean(),
   key: z.object({
     last4: z.string(),

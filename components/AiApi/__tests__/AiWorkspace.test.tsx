@@ -277,12 +277,12 @@ it('opens the amounts when registering sends the guest back', async () => {
   expect(mockRouter.setParams).toHaveBeenCalledWith({ topUp: undefined });
 });
 
-it('sends only a guest to register, once there is a page for it', () => {
-  expect(aiKeyRegisterHref({ email: null }, null)).toBeNull();
-  expect(aiKeyRegisterHref({ email: 'a@example.com' }, '/register')).toBeNull();
-  expect(aiKeyRegisterHref({ email: null }, '/register')).toBe(
-    `/register?next=${encodeURIComponent('/ai-api-3/dashboard?topUp=1')}`,
-  );
+it('sends only a key without an account to register', () => {
+  expect(aiKeyRegisterHref({ saved: false, email: null })).toBe('/ai-api-3/account');
+  expect(aiKeyRegisterHref({ saved: true, email: null })).toBeNull();
+  // Paid for before an account was asked for, or an Accounts that can't save one.
+  expect(aiKeyRegisterHref({ saved: false, email: 'a@example.com' })).toBeNull();
+  expect(aiKeyRegisterHref({ email: null })).toBeNull();
 });
 
 it('makes a limited key and shows it once, and keeps the main key', async () => {

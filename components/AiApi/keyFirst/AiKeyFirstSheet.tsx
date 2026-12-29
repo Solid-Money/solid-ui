@@ -121,7 +121,7 @@ const Find = ({ onDashboard }: Pick<Props, 'onDashboard'>) => {
       <>
         <Heading
           title="Check your email"
-          body={`If ${email.trim()} has paid for a key, a link is on its way. It works for 30 minutes.`}
+          body={`If ${email.trim()} has a key, a link is on its way. It works for 30 minutes.`}
         />
         <Submit
           secondary
@@ -161,8 +161,8 @@ const Find = ({ onDashboard }: Pick<Props, 'onDashboard'>) => {
       <View className="gap-3 border-t border-white/[0.08] pt-5">
         <Text className="text-[16px] font-semibold text-white">Lost your key?</Text>
         <Text className="text-[14px] leading-5 text-white/60">
-          Enter the email you paid with on Stripe. We’ll send a link to a new key with your balance.
-          Your old keys stop working when you use it.
+          Enter the email of your account, or the one you paid with. We’ll send a link to a new key
+          with your balance. Your old keys stop working when you use it.
         </Text>
         <SheetTextInput
           value={email}
@@ -175,7 +175,7 @@ const Find = ({ onDashboard }: Pick<Props, 'onDashboard'>) => {
           keyboardType="email-address"
           inputMode="email"
           selectionColor={AI_API_BRAND}
-          accessibilityLabel="Email you paid with"
+          accessibilityLabel="Email of your account"
           style={INPUT_STYLE}
         />
         <Problem>{link.message}</Problem>
@@ -206,7 +206,7 @@ const Remove = ({
         body={
           data?.email
             ? `Your chats here are deleted. The key keeps working: to come back, paste it or get a link at ${data.email}.`
-            : 'Your chats here are deleted. Nothing has been paid for this key, so we can’t send it to you again. Copy it first if you want to keep it.'
+            : 'Your chats here are deleted. This key isn’t saved to an account, so we can’t send it to you again. Copy it first if you want to keep it.'
         }
       />
       <ReplayMask>
