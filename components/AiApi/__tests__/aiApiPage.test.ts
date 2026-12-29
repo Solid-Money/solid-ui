@@ -2,23 +2,18 @@ import { countAiApiLabs, filterAiApiModels } from '@/components/AiApi/aiApiFilte
 import {
   type AiApiOffer,
   benchmarkPair,
-  canBuyCredits,
   capLine,
   catalogForPage,
   chargedPair,
-  creditsNeeded,
-  defaultCreditsAmount,
   formatAiApiAmount,
   fundingShortfall,
   heroCopy,
-  offersCard,
   orderByAntseedPopularity,
   priceReference,
   referenceLabel,
   remainingDiscountedSpend,
   savingsLabel,
   searchModels,
-  staysOnWallet,
   tokenPair,
   tokenPrice,
   tokenPriceColumns,
@@ -477,58 +472,4 @@ it('shows one comparison card per lab before repeating a lab', () => {
     gpt,
     glm,
   ]);
-});
-
-describe('paying by card in a native app', () => {
-  // jest-expo runs as iOS, where credits can't be bought.
-  const billing = (over: object) =>
-    ({
-      paymentMethod: 'wallet',
-      openChargeUsd: 0,
-      credits: { canBuy: true, optionsUsd: [10, 25, 50], balanceUsd: 0, shortfallUsd: 0 },
-      ...over,
-    }) as any;
-
-  it('never offers to buy, and offers card only to someone who can already use it', () => {
-    expect(canBuyCredits(billing({}))).toBe(false);
-    expect(offersCard(billing({}))).toBe(false);
-    expect(offersCard(billing({ credits: { ...billing({}).credits, balanceUsd: 5 } }))).toBe(true);
-    expect(offersCard(billing({ paymentMethod: 'card' }))).toBe(true);
-    expect(offersCard(billing({ paymentMethod: undefined, credits: undefined }))).toBe(false);
-  });
-
-  it('lets credits that already cover usage be used when no more can be bought', () => {
-    const closed = (balanceUsd: number, shortfallUsd: number) =>
-      billing({ credits: { canBuy: false, balanceUsd, shortfallUsd } });
-    expect(offersCard(closed(5, 0))).toBe(true);
-    expect(offersCard(closed(0.5, 0.5))).toBe(false);
-  });
-
-  it('survives credits without amounts', () => {
-    for (const optionsUsd of [undefined, null, []]) {
-      const none = billing({ credits: { ...billing({}).credits, optionsUsd } });
-      expect(defaultCreditsAmount(none)).toBeNull();
-    }
-  });
-
-  it('says how much more is needed to switch, and which amounts leave the Wallet paying', () => {
-    // $15 owed and the $1 to keep, less the $10 held.
-    const owes = billing({
-      credits: { ...billing({}).credits, balanceUsd: 10, shortfallUsd: 6 },
-    });
-    expect(creditsNeeded(owes)).toBe(6);
-    expect(staysOnWallet(owes, 4)).toBe(true);
-    // Covers what is owed, so the backend switches, short of the minimum or not.
-    expect(staysOnWallet(owes, 5)).toBe(false);
-    expect(staysOnWallet({ ...owes, paymentMethod: 'card' }, 1)).toBe(false);
-  });
-
-  it('starts the amounts on the smallest that is enough', () => {
-    const short = (shortfallUsd: number) =>
-      billing({ paymentMethod: 'card', credits: { ...billing({}).credits, shortfallUsd } });
-    expect(defaultCreditsAmount(short(0))).toBe(10);
-    expect(defaultCreditsAmount(short(10.5))).toBe(25);
-    expect(defaultCreditsAmount(short(80))).toBe(50);
-    expect(fundingShortfall(short(1.12))).toBe(1.12);
-  });
 });

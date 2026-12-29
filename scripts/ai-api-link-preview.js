@@ -3,8 +3,8 @@
 const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { applyInvitePreview: applySocialTags } = require('./invite-link-preview');
 
-// `/ai-key` sells the same key without a Solid account.
-const PAGES = ['ai', 'ai-key'];
+// `/ai-api-2` sells the same key without a Solid account. `/ai-key` is its first address.
+const PAGES = { ai: 'ai', 'ai-api-2': 'ai-api-2', 'ai-key': 'ai-api-2' };
 function applyAiPreview(html, page = 'ai') {
   const url = `https://app.solid.xyz/${page}`;
   return applySocialTags(html, {
@@ -22,8 +22,8 @@ function applyAiPreview(html, page = 'ai') {
 
 module.exports = { applyAiPreview };
 if (require.main === module) {
-  for (const page of PAGES) {
-    const file = `dist/${page}.html`;
+  for (const [route, page] of Object.entries(PAGES)) {
+    const file = `dist/${route}.html`;
     if (existsSync(file)) writeFileSync(file, applyAiPreview(readFileSync(file, 'utf8'), page));
   }
 }

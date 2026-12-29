@@ -11,7 +11,6 @@ import type {
   AiApiKey,
   AiApiModelCapability,
   AiApiOverview,
-  AiApiPaymentMethod,
   AiApiPublicPricing,
   CreateAiApiKeyResponse,
 } from '@/lib/types/ai-api';
@@ -128,14 +127,6 @@ export const confirmAiApiBilling = (input: { transactionHash?: string }): Promis
 
 export const retryAiApiBilling = (): Promise<{ charged: boolean; paused: boolean }> =>
   request('POST', '/billing/retry');
-
-/** Start buying credits. The card is entered on the Stripe page this answers with. */
-export const createAiApiCreditsCheckout = (input: {
-  amountUsd: number;
-}): Promise<{ url: string }> => request('POST', '/credits/checkout', input);
-
-export const setAiApiPaymentMethod = (method: AiApiPaymentMethod): Promise<AiApiBilling> =>
-  request('PATCH', '/billing/method', { method });
 
 /**
  * The base URL agents are pointed at, without `/v1`.

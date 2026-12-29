@@ -98,7 +98,7 @@ const AiApiIntro = ({
   /** Requests one key can have running at once; missing on an older backend. */
   maxConcurrentRequestsPerKey?: number;
   billingTokens: string[];
-  /** What usage can be paid with; `either` offers card beside the Wallet. */
+  /** What usage is paid with. */
   pay?: AiApiPayWith;
   /** Sold with no Solid account: an email and a card. */
   standalone?: boolean;

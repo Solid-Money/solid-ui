@@ -14,8 +14,6 @@ const { act, create } = require('react-test-renderer');
  * shown once the Wallet runs short, so money can go in before the agents stop.
  */
 
-// Web, where credits can be bought.
-jest.mock('@/lib/aiApiCredits', () => ({ CAN_BUY_AI_API_CREDITS: true }));
 jest.mock('lucide-react-native', () => new Proxy({}, { get: (_, name) => String(name) }));
 jest.mock('expo-clipboard', () => ({}));
 jest.mock('@/components/Card/NewCardDetails/icons', () => ({
@@ -83,11 +81,7 @@ const overview = (billing: Partial<AiApiOverview['billing']> = {}): AiApiOvervie
   cashback: { pendingUsd: 0, paidUsd: 0 },
 });
 
-const render = (
-  data: AiApiOverview,
-  onAddFunds = jest.fn(),
-  props: Partial<React.ComponentProps<typeof AiApiDashboard>> = {},
-) => {
+const render = (data: AiApiOverview, onAddFunds = jest.fn()) => {
   let tree: any;
   act(() => {
     tree = create(
@@ -100,9 +94,6 @@ const render = (
         onOpenHowItWorks={jest.fn()}
         onOpenModels={jest.fn()}
         onAddFunds={onAddFunds}
-        onBuyCredits={jest.fn()}
-        onChangePayment={jest.fn()}
-        {...props}
       />,
     );
   });
@@ -135,76 +126,5 @@ describe('AiApiDashboard: Add funds', () => {
   it('stays beside the banner once the Wallet runs short', () => {
     const tree = render(overview({ walletShort: true, walletShortfallUsd: 4.2 }));
     expect(addFundsButtons(tree).length).toBeGreaterThanOrEqual(1);
-  });
-});
-
-describe('AiApiDashboard: paying by card', () => {
-  const credits = { canBuy: true, optionsUsd: [10, 25], balanceUsd: 12, shortfallUsd: 0 };
-  const byCard = (over: Partial<typeof credits> = {}) =>
-    overview({
-      paymentMethod: 'card',
-      credits: { ...credits, ...over },
-      // What the Wallet would say. None of it concerns a card user.
-      needsMandate: true,
-      walletShort: true,
-      walletBalanceUsd: null,
-      billingTokens: [],
-    });
-  const text = (tree: any) => JSON.stringify(tree.toJSON());
-
-  it('shows the credits and none of the Wallet or cashback messages', () => {
-    const data = byCard();
-    data.cashbackMonthlyCapUsd = 50;
-    data.account = { paused: true, pausedReason: 'wallet_empty', pausedAt: null };
-    const shown = text(render(data));
-
-    expect(shown).toContain('$12.00');
-    expect(shown).not.toMatch(/cashback|Allow charges|Add funds|from your Wallet|are paused/i);
-  });
-
-  it('asks for credits once they run short, below zero included', () => {
-    const onBuyCredits = jest.fn();
-    const tree = render(byCard({ balanceUsd: -0.12, shortfallUsd: 1.12 }), jest.fn(), {
-      onBuyCredits,
-    });
-    expect(text(tree)).toContain('You have −$0.12 of credits left. Add at least $1.12');
-    act(() =>
-      tree.root.findAll((n: any) => n.props.actionLabel === 'Buy credits')[0].props.onAction(),
-    );
-    expect(onBuyCredits).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not ask for more while a payment is on its way', () => {
-    const shown = text(
-      render(byCard({ shortfallUsd: 1 }), jest.fn(), { notice: 'Adding your credits' }),
-    );
-    expect(shown).toContain('Adding your credits');
-    expect(shown).not.toContain('are paused');
-  });
-
-  it('shows credits that are not enough to leave the Wallet, and what is missing', () => {
-    const wallet = (over: object) =>
-      text(render(overview({ paymentMethod: 'wallet', walletBalanceUsd: 3, ...over })));
-    const lacking = { ...credits, shortfallUsd: 7 };
-    const short = wallet({ credits: lacking });
-    expect(short).toContain('Paid from');
-    expect(short).toContain('Card credits');
-    expect(short).toContain('Needs $7.00 more to run your agents');
-
-    const paused = { walletShort: true, walletShortfallUsd: 16 };
-    expect(wallet({ ...paused, credits: lacking })).toContain(
-      'Your $12.00 of credits needs $7.00 more to run them instead',
-    );
-    expect(wallet({ ...paused, credits: null })).not.toContain('of credits');
-    expect(wallet({ credits })).toContain('Not in use right now');
-    expect(wallet({ credits: { ...credits, balanceUsd: 0 } })).not.toContain('Card credits');
-  });
-
-  it('offers the choice only when the backend sends credits', () => {
-    expect(text(render(overview({ paymentMethod: 'wallet', credits })))).toContain(
-      'Payment method',
-    );
-    expect(text(render(overview({ credits: null })))).not.toContain('Payment method');
-    expect(text(render(overview()))).not.toContain('Payment method');
   });
 });

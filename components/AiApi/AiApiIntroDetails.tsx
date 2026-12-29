@@ -91,7 +91,6 @@ const AntSeedRow = ({ standalone }: { standalone: boolean }) => {
 const PAID_FROM: Record<AiApiPayWith, string> = {
   wallet: 'your Wallet',
   card: 'your credits',
-  either: 'your Wallet or card credits',
 };
 
 export const AiApiIntroSteps = ({
@@ -212,9 +211,6 @@ export const AiApiIntroFaq = ({
         pay === 'card'
           ? 'With credits you buy by card. Your usage is taken from them.'
           : `Only ${billingAsset(billingTokens)} counts toward your API balance. ETH doesn’t count.`,
-        pay === 'either'
-          ? 'Or buy credits by card. One of the two pays at a time, and you can switch.'
-          : null,
         'Free models require the minimum balance but don’t spend it.',
         standalone ? null : 'You can set a monthly limit for each key.',
       ]

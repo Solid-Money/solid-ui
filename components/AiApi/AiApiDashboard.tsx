@@ -1,10 +1,8 @@
 import { type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import {
-  ArrowLeftRight,
   CirclePause,
   Cpu,
-  CreditCard,
   Gauge,
   Info,
   KeyRound,
@@ -24,7 +22,6 @@ import { showErrorToast } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
 import {
-  formatAiApiBalance,
   formatAiApiBillingFunds,
   formatAiApiCashback,
   formatAiApiLastUsed,
@@ -37,13 +34,7 @@ import {
   formatAiApiTokens,
   formatAiApiUsd,
 } from './aiApiFormat';
-import {
-  canBuyCredits,
-  creditsNeeded,
-  offersCard,
-  paysByCard,
-  remainingDiscountedSpend,
-} from './aiApiPage';
+import { remainingDiscountedSpend } from './aiApiPage';
 import {
   AI_API_AMBER,
   AI_API_BRAND,
@@ -115,19 +106,15 @@ const HeadingAction = ({ label, onPress }: { label: string; onPress: () => void 
 const StatusBanner = ({
   overview,
   onAddFunds,
-  onBuyCredits,
   onRaiseLimit,
 }: {
   overview: AiApiOverview;
   onAddFunds: () => void;
-  onBuyCredits: () => void;
   onRaiseLimit: (key: AiApiKey) => void;
 }) => {
   const { allow, isAllowing } = useAllowAiApiCharges();
   const retry = useRetryAiApiBilling();
   const { account, billing, keys } = overview;
-  // None of the Wallet's notices concern someone who pays with credits.
-  const byCard = paysByCard(billing);
 
   const allowCharges = async () => {
     if (!billing.moduleAddress) return;
@@ -152,7 +139,7 @@ const StatusBanner = ({
         }),
     });
 
-  if (!byCard && account.paused && account.pausedReason === 'wallet_empty') {
+  if (account.paused && account.pausedReason === 'wallet_empty') {
     // Once the Wallet covers what is owed, the button settles it now rather
     // than leaving the agents stopped until the next attempt.
     const covered =
@@ -193,30 +180,7 @@ const StatusBanner = ({
     );
   }
 
-  if (paysByCard(billing) && billing.credits.shortfallUsd > 0) {
-    const { balanceUsd, shortfallUsd } = billing.credits;
-    const canBuy = canBuyCredits(billing);
-    return (
-      <AiApiBanner
-        icon={<CirclePause {...BANNER_ICON} />}
-        title="Your agents are paused"
-        body={`You have ${formatAiApiBalance(balanceUsd)} of credits left. ${
-          canBuy
-            ? `Add at least ${formatAiApiUsd(shortfallUsd)} and they start again right away.`
-            : `They need at least ${formatAiApiUsd(shortfallUsd)} more to start again.`
-        }`}
-        actionLabel={canBuy ? 'Buy credits' : undefined}
-        onAction={onBuyCredits}
-      />
-    );
-  }
-
-  if (
-    !byCard &&
-    (account.paused || billing.needsMandate) &&
-    keys.length > 0 &&
-    billing.moduleAddress
-  ) {
+  if ((account.paused || billing.needsMandate) && keys.length > 0 && billing.moduleAddress) {
     return (
       <AiApiBanner
         icon={<CirclePause {...BANNER_ICON} />}
@@ -233,14 +197,7 @@ const StatusBanner = ({
 
   // Not a pause: requests are refused while the Wallet can't pay for what is
   // already used, and start again on their own once funds arrive.
-  if (!byCard && billing.walletShort) {
-    // Just bought, perhaps, and not enough to take over from the Wallet.
-    const credits = billing.credits?.balanceUsd ?? 0;
-    const needed = creditsNeeded(billing, overview.walletMinimumUsd);
-    const creditsHint =
-      credits > 0 && needed > 0
-        ? ` Your ${formatAiApiBalance(credits)} of credits needs ${formatAiApiUsd(needed)} more to run them instead.`
-        : '';
+  if (billing.walletShort) {
     return (
       <AiApiBanner
         icon={<CirclePause {...BANNER_ICON} />}
@@ -249,7 +206,7 @@ const StatusBanner = ({
           billing.billingTokens,
         )} on Base to pay for what they use. ${formatAiApiNotCounted(
           billing.billingTokens,
-        )} Add funds and they start again within a minute.${creditsHint}`}
+        )} Add funds and they start again within a minute.`}
         actionLabel="Add funds"
         onAction={() => {
           track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED, { source: 'banner' });
@@ -336,9 +293,6 @@ const AiApiDashboard = ({
   onOpenHowItWorks,
   onOpenModels,
   onAddFunds,
-  onBuyCredits,
-  onChangePayment,
-  notice,
 }: {
   overview: AiApiOverview;
   desktop?: boolean;
@@ -352,20 +306,8 @@ const AiApiDashboard = ({
   /** Every model the key can call, with its price. */
   onOpenModels: () => void;
   onAddFunds: () => void;
-  onBuyCredits: () => void;
-  onChangePayment: () => void;
-  /**
-   * Takes the status banner's place: while a payment is on its way, "you are
-   * out of credits" would only invite paying twice.
-   */
-  notice?: ReactNode;
 }) => {
   const { month, daily, keys, topModels, billing } = overview;
-  const byCard = paysByCard(billing);
-  const canChoose = offersCard(billing, overview.walletMinimumUsd);
-  /** Credits bought and not in use: shown so they never seem lost. */
-  const spareCredits = byCard ? 0 : (billing.credits?.balanceUsd ?? 0);
-  const neededCredits = creditsNeeded(billing, overview.walletMinimumUsd);
   const totalDays = daysInMonth(month.key);
   const values = Array.from({ length: totalDays }, (_, index) => daily[index]?.spentUsd ?? 0);
   const monthStart = `${month.key}-01T00:00:00Z`;
@@ -407,14 +349,11 @@ const AiApiDashboard = ({
           </View>
         </View>
       ) : null}
-      {notice ?? (
-        <StatusBanner
-          overview={overview}
-          onAddFunds={onAddFunds}
-          onBuyCredits={onBuyCredits}
-          onRaiseLimit={key => onOpenKey(key, 'limit')}
-        />
-      )}
+      <StatusBanner
+        overview={overview}
+        onAddFunds={onAddFunds}
+        onRaiseLimit={key => onOpenKey(key, 'limit')}
+      />
 
       <View className={cn('gap-5', desktop && 'lg:flex-row lg:items-start')}>
         <View className={cn('gap-5', desktop && 'lg:flex-1')}>
@@ -428,14 +367,12 @@ const AiApiDashboard = ({
             <Text className="text-[44px] font-semibold text-white">
               {formatAiApiUsd(month.spentUsd)}
             </Text>
-            {byCard ? null : (
-              <View className="flex-row items-center gap-1.5 rounded-full bg-brand/[0.12] px-3 py-1.5">
-                <Percent size={14} color={AI_API_BRAND} strokeWidth={AI_API_ICON_STROKE} />
-                <Text className="text-[14px] font-medium text-brand">
-                  {formatAiApiCashback(month.cashbackUsd)} cashback
-                </Text>
-              </View>
-            )}
+            <View className="flex-row items-center gap-1.5 rounded-full bg-brand/[0.12] px-3 py-1.5">
+              <Percent size={14} color={AI_API_BRAND} strokeWidth={AI_API_ICON_STROKE} />
+              <Text className="text-[14px] font-medium text-brand">
+                {formatAiApiCashback(month.cashbackUsd)} cashback
+              </Text>
+            </View>
           </View>
 
           <View className="gap-3 rounded-twice bg-card p-4">
@@ -453,100 +390,50 @@ const AiApiDashboard = ({
           </View>
         </View>
         <View className={cn('gap-5', desktop && 'lg:flex-1')}>
-          {byCard ? null : <CashbackProgress overview={overview} onUpgrade={onUpgrade} />}
+          <CashbackProgress overview={overview} onUpgrade={onUpgrade} />
           {/* Always offered, not only once the Wallet runs short: topping up
           ahead keeps the agents from stopping at all. */}
           <View className="gap-3">
             <SectionHeading
               title="Billing"
               action={
-                byCard ? (
-                  canBuyCredits(billing) ? (
-                    <HeadingAction label="Buy credits" onPress={onBuyCredits} />
-                  ) : null
-                ) : (
-                  <HeadingAction
-                    label="Add funds"
-                    onPress={() => {
-                      track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED, { source: 'dashboard' });
-                      onAddFunds();
-                    }}
-                  />
-                )
+                <HeadingAction
+                  label="Add funds"
+                  onPress={() => {
+                    track(TRACKING_EVENTS.AI_API_ADD_FUNDS_PRESSED, { source: 'dashboard' });
+                    onAddFunds();
+                  }}
+                />
               }
             />
-            {byCard ? (
-              <AiApiGroup>
-                <AiApiRow
-                  icon={<CreditCard {...ICON} />}
-                  title="Card credits"
-                  subtitle="Pays for your agents’ usage"
-                  value={formatAiApiBalance(billing.credits.balanceUsd)}
-                />
-                <AiApiDivider />
-                <AiApiRow
-                  icon={<ArrowLeftRight {...ICON} />}
-                  title="Payment method"
-                  value="Card"
-                  onPress={onChangePayment}
-                />
-              </AiApiGroup>
-            ) : (
-              <AiApiGroup>
-                <AiApiRow
-                  icon={<Wallet {...ICON} />}
-                  title="Paid from"
-                  onPress={desktop ? onAddFunds : undefined}
-                  subtitle={
-                    billing.billingTokens.length > 0
-                      ? `${formatAiApiPaidFrom(billing.billingTokens)} on Base`
-                      : undefined
-                  }
-                  value={
-                    billing.walletBalanceUsd === null
-                      ? 'Wallet'
-                      : `Wallet · ${formatAiApiUsd(billing.walletBalanceUsd)}`
-                  }
-                />
-                <AiApiDivider />
-                <AiApiRow
-                  icon={<Percent {...ICON} />}
-                  title="Cashback this month"
-                  subtitle={`${overview.cashbackTier} · ${formatAiApiRate(overview.cashbackRate)} back${
-                    overview.cashbackMonthlyCapUsd > 0
-                      ? `, up to ${formatAiApiLimit(overview.cashbackMonthlyCapUsd)} a month`
-                      : ''
-                  }`}
-                  value={formatAiApiCashback(month.cashbackUsd)}
-                />
-                {spareCredits > 0 ? (
-                  <>
-                    <AiApiDivider />
-                    <AiApiRow
-                      icon={<CreditCard {...ICON} />}
-                      title="Card credits"
-                      subtitle={
-                        neededCredits > 0
-                          ? `Needs ${formatAiApiUsd(neededCredits)} more to run your agents`
-                          : 'Not in use right now'
-                      }
-                      value={formatAiApiBalance(spareCredits)}
-                    />
-                  </>
-                ) : null}
-                {canChoose ? (
-                  <>
-                    <AiApiDivider />
-                    <AiApiRow
-                      icon={<ArrowLeftRight {...ICON} />}
-                      title="Payment method"
-                      value="USDC"
-                      onPress={onChangePayment}
-                    />
-                  </>
-                ) : null}
-              </AiApiGroup>
-            )}
+            <AiApiGroup>
+              <AiApiRow
+                icon={<Wallet {...ICON} />}
+                title="Paid from"
+                onPress={desktop ? onAddFunds : undefined}
+                subtitle={
+                  billing.billingTokens.length > 0
+                    ? `${formatAiApiPaidFrom(billing.billingTokens)} on Base`
+                    : undefined
+                }
+                value={
+                  billing.walletBalanceUsd === null
+                    ? 'Wallet'
+                    : `Wallet · ${formatAiApiUsd(billing.walletBalanceUsd)}`
+                }
+              />
+              <AiApiDivider />
+              <AiApiRow
+                icon={<Percent {...ICON} />}
+                title="Cashback this month"
+                subtitle={`${overview.cashbackTier} · ${formatAiApiRate(overview.cashbackRate)} back${
+                  overview.cashbackMonthlyCapUsd > 0
+                    ? `, up to ${formatAiApiLimit(overview.cashbackMonthlyCapUsd)} a month`
+                    : ''
+                }`}
+                value={formatAiApiCashback(month.cashbackUsd)}
+              />
+            </AiApiGroup>
           </View>
 
           <View className="gap-3">
@@ -609,9 +496,8 @@ const AiApiDashboard = ({
           </AiApiGroup>
 
           <Text className="text-[12px] leading-[17px] text-white/45">
-            {byCard
-              ? 'Usage is taken from your credits as you go.'
-              : `Usage is taken from your Wallet as you go, a few dollars at a time. Cashback is credited ${overview.cashbackSettlementDays} days after each charge.`}
+            Usage is taken from your Wallet as you go, a few dollars at a time. Cashback is credited{' '}
+            {overview.cashbackSettlementDays} days after each charge.
           </Text>
         </View>
       </View>

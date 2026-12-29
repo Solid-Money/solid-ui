@@ -5,19 +5,14 @@ import {
   useAiApiFirstRequest,
   useAiApiOverview,
   useAllowAiApiCharges,
-  useBuyAiApiCredits,
   useCreateAiApiKey,
-  useSetAiApiPaymentMethod,
 } from '@/hooks/useAiApi';
 import { campaignForAiKey } from '@/lib/aiApiAttribution';
-import { openCreditsCheckout } from '@/lib/aiApiCredits';
 import {
   confirmAiApiBilling,
-  createAiApiCreditsCheckout,
   createAiApiKey,
   fetchAiApiFirstRequest,
   fetchAiApiOverview,
-  setAiApiPaymentMethod,
 } from '@/lib/api/ai-api';
 import { executeTransactions } from '@/lib/execute';
 import { pushApiKeyCreated, pushApiKeyFirstRequest } from '@/lib/gtm';
@@ -37,13 +32,10 @@ jest.mock('@/lib/errors', () => ({ showErrorToast: jest.fn() }));
 jest.mock('@/lib/utils', () => ({ withRefreshToken: (fn: () => unknown) => fn() }));
 jest.mock('@/lib/api/ai-api', () => ({
   confirmAiApiBilling: jest.fn(),
-  createAiApiCreditsCheckout: jest.fn(),
-  setAiApiPaymentMethod: jest.fn(),
   createAiApiKey: jest.fn(),
   fetchAiApiFirstRequest: jest.fn(),
   fetchAiApiOverview: jest.fn(),
 }));
-jest.mock('@/lib/aiApiCredits', () => ({ openCreditsCheckout: jest.fn() }));
 jest.mock('@/lib/aiApiAttribution', () => ({ campaignForAiKey: jest.fn() }));
 jest.mock('@/lib/gtm', () => ({ pushApiKeyCreated: jest.fn(), pushApiKeyFirstRequest: jest.fn() }));
 jest.mock('@/lib/execute', () => ({
@@ -247,96 +239,4 @@ it('sends the email of the account that asked, even if another is selected by th
   }
 
   expect(pushApiKeyCreated).toHaveBeenCalledWith('key-1', 'ada@example.com');
-});
-
-describe('paying by card', () => {
-  let method: ReturnType<typeof useSetAiApiPaymentMethod>;
-  let buyer: ReturnType<typeof useBuyAiApiCredits>;
-  function Payment() {
-    const value = useSetAiApiPaymentMethod();
-    const buy = useBuyAiApiCredits();
-    React.useEffect(() => {
-      method = value;
-      buyer = buy;
-    });
-    return null;
-  }
-  // jest-expo has no Response that `instanceof` and `clone` both work on.
-  const conflict = (body: object) => {
-    const response = Object.create(Response.prototype);
-    Object.defineProperties(response, {
-      status: { value: 409 },
-      clone: { value: () => ({ json: async () => body }) },
-    });
-    return response;
-  };
-  const change = async (to: 'wallet' | 'card') => {
-    let result: any;
-    await act(async () => {
-      result = await method.setMethod(to);
-    });
-    return result;
-  };
-
-  beforeEach(async () => {
-    await act(async () => {
-      root.update(
-        <QueryClientProvider client={client}>
-          <Payment />
-        </QueryClientProvider>,
-      );
-    });
-  });
-
-  it('puts the new billing in the overview at once', async () => {
-    client.setQueryData(['ai-api', 'user-1'], { keys: [], billing: { paymentMethod: 'wallet' } });
-    const billing = { paymentMethod: 'card' } as any;
-    jest.mocked(setAiApiPaymentMethod).mockResolvedValue(billing);
-
-    expect(await change('card')).toEqual({ status: 'changed', billing });
-    expect(client.getQueryData(['ai-api', 'user-1'])).toMatchObject({ billing });
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it('says so when credits have to be bought first', async () => {
-    jest
-      .mocked(setAiApiPaymentMethod)
-      .mockRejectedValue(conflict({ code: 'credits_required', message: 'Buy credits first' }));
-    expect(await change('card')).toEqual({
-      status: 'credits_required',
-      message: 'Buy credits first',
-    });
-  });
-
-  it('signs the mandate and asks again going back to the Wallet', async () => {
-    getCode.mockResolvedValue('0x');
-    const required = {
-      code: 'mandate_required',
-      requiredMandateUsd: 50,
-      moduleAddress: MODULE,
-      periodSeconds: 86400,
-      chainId: 8453,
-    };
-    jest
-      .mocked(setAiApiPaymentMethod)
-      .mockRejectedValueOnce(conflict(required))
-      .mockResolvedValueOnce({ paymentMethod: 'wallet' } as any);
-
-    expect((await change('wallet')).status).toBe('changed');
-    expect(execute).toHaveBeenCalledTimes(1);
-    expect(setAiApiPaymentMethod).toHaveBeenCalledTimes(2);
-  });
-
-  it('opens the Stripe page, keeping the balance from before', async () => {
-    jest.mocked(createAiApiCreditsCheckout).mockResolvedValue({ url: 'https://stripe.test/x' });
-    await act(async () => {
-      buyer.buyCredits({ amountUsd: 25, balanceUsd: 3 });
-      await new Promise(resolve => setTimeout(resolve, 0));
-    });
-    expect(createAiApiCreditsCheckout).toHaveBeenCalledWith({ amountUsd: 25 });
-    expect(openCreditsCheckout).toHaveBeenCalledWith('https://stripe.test/x', {
-      balanceUsd: 3,
-      userId: 'user-1',
-    });
-  });
 });
