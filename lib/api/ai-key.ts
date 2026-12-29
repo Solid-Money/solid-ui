@@ -36,13 +36,38 @@ export type AiKeyClaim =
 export const fetchAiKeyOffer = () =>
   request<{ available: boolean; inviteOnly?: boolean; optionsUsd: number[] }>('GET', '/offer');
 
+/** A key with no credits yet: nothing is asked for until it is topped up. */
+export const createFreeAiKey = (ad: Partial<AiApiAdSource> = {}) =>
+  request<{ secret: string }>('POST', '/key', { body: ad });
+
+export interface AiKeyOverview {
+  balanceUsd: number;
+  /** Below this the key is refused, free models included. */
+  minimumUsd: number;
+  /** Everything ever bought: it only goes up, so a rise is a payment landing. */
+  purchasedUsd: number;
+  /** The email given on Stripe; null until the first payment. */
+  email: string | null;
+  paused: boolean;
+  key: { last4: string; createdAt: string; lastUsedAt: string | null; firstUsedAt: string | null };
+  month: { key: string; spentUsd: number; requests: number };
+  daily: { day: string; spentUsd: number }[];
+  topModels: { model: string; name: string; tokens: number; requests: number; spentUsd: number }[];
+}
+
+export const fetchAiKeyOverview = (apiKey: string) =>
+  request<AiKeyOverview>('GET', '/overview', { apiKey });
+
+/** The page Stripe and an emailed link come back to. The backend knows these by name. */
+export type AiKeyPage = 'ai-api-2' | 'ai-api-3';
+
 export const buyAiKey = (input: { email: string; amountUsd: number } & Partial<AiApiAdSource>) =>
   request<{ url: string; sessionId: string; claimToken: string }>('POST', '/checkout', {
     body: input,
   });
 
-export const addAiKeyCredits = (apiKey: string, amountUsd: number) =>
-  request<{ url: string }>('POST', '/checkout', { apiKey, body: { amountUsd } });
+export const addAiKeyCredits = (apiKey: string, amountUsd: number, page?: AiKeyPage) =>
+  request<{ url: string }>('POST', '/checkout', { apiKey, body: { amountUsd, page } });
 
 export const claimAiKey = async (input: { sessionId: string; claimToken: string }) => {
   const claim = await request<AiKeyClaim>('POST', '/claim', { body: input });
@@ -56,8 +81,8 @@ export const claimAiKey = async (input: { sessionId: string; claimToken: string 
 export const fetchAiKeyBalance = (apiKey: string) =>
   request<{ balanceUsd: number }>('GET', '/balance', { apiKey });
 
-export const sendAiKeyLink = (email: string) =>
-  request<{ sent: true }>('POST', '/key-link', { body: { email } });
+export const sendAiKeyLink = (email: string, page?: AiKeyPage) =>
+  request<{ sent: true }>('POST', '/key-link', { body: { email, page } });
 
 export const replaceAiKey = (token: string) =>
   request<{ secret: string; balanceUsd: number }>('POST', '/replace-key', { body: { token } });

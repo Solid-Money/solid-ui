@@ -21,6 +21,16 @@
 - "Manage your key" checks a pasted key's balance, adds credits to it, or emails a link that replaces a lost key.
 - The link is `/ai-api-2#replace=<token>`. `lib/aiKeyLink.ts` takes the token out of the URL as it is imported, before the router and analytics read it. Keep it the first import in `index.js`.
 
+## Open page with the key first
+
+[Figma](https://www.figma.com/design/5c8C0djno8xYoQkUdOh8Ng/Solid?node-id=33445-22902). `/ai-api-3` is the same landing page with the order turned round: one click makes a key with no credits, and the card comes after. `/ai-api-3/dashboard` is that key's page. Web only. `/ai`, `/ai-api-2` and `/rewards/ai-api` don't change.
+
+- `POST /accounts/v1/ai-api/guest/key` makes the key and asks for nothing. The gateway refuses it, free models included, until its balance reaches the minimum.
+- Topping up sends the key to the same `POST …/guest/checkout` as `/ai-api-2`, with `page: 'ai-api-3'` so that Stripe returns here. Stripe asks for the email, and the first payment gives it to the key's account.
+- The key is kept in this browser's local storage (`lib/aiKeyBrowser.ts`). Holding it is being signed in; it opens only its own credits. "Sign out" removes it.
+- Back from Stripe, the page polls `GET …/guest/overview` until `purchasedUsd` is above what it was before leaving.
+- A lost key is replaced from an emailed link, `/ai-api-3#replace=<token>`, as on `/ai-api-2`. A key that was never paid for has no email and can't be recovered.
+
 ## Network pricing
 
 Set `AI_API_ANTSEED_PARITY=true` on Accounts to opt into the new offer. Deploy all replicas consistently and refresh any cached pricing responses. With the flag off, existing model pricing and cashback rules remain in force.
@@ -39,10 +49,10 @@ Set `AI_API_ANTSEED_PARITY=true` on Accounts to opt into the new offer. Deploy a
 2. Deploy the UI including the public email assets. Check a direct load of `https://app.solid.xyz/ai`, the signed-in dashboard, a first request with a test account, and the email setup link. Check the browser title, canonical URL and social preview on the static export.
 3. Decide the free quota and whether to enable reminders. Set the same flags on all Accounts replicas. Leaving both at their defaults preserves current behavior.
 
-| Accounts setting | Default | Behavior when enabled |
-| --- | --- | --- |
-| `AI_API_FREE_REQUESTS_PER_DAY` | `0` | Positive integer per user across all keys. Free generation attempts consume a slot just before relay, including failed relays. Token counting and paid models are excluded. Resets at 00:00 UTC. Exhaustion returns HTTP 429 with Retry-After. |
-| `AI_API_KEY_REMINDER_ENABLED` | `false` | Only new keys created while enabled are scheduled. A five-minute worker checks for an active, unused key and an eligible user with marketing consent 24–48 hours after creation. It claims at most one handoff per key and skips retries after ambiguous email delivery. Disabling the flag stops the worker. |
+| Accounts setting               | Default | Behavior when enabled                                                                                                                                                                                                                                                                                         |
+| ------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AI_API_FREE_REQUESTS_PER_DAY` | `0`     | Positive integer per user across all keys. Free generation attempts consume a slot just before relay, including failed relays. Token counting and paid models are excluded. Resets at 00:00 UTC. Exhaustion returns HTTP 429 with Retry-After.                                                                |
+| `AI_API_KEY_REMINDER_ENABLED`  | `false` | Only new keys created while enabled are scheduled. A five-minute worker checks for an active, unused key and an eligible user with marketing consent 24–48 hours after creation. It claims at most one handoff per key and skips retries after ambiguous email delivery. Disabling the flag stops the worker. |
 
 ## Optional marketing redirect
 

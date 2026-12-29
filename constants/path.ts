@@ -118,6 +118,8 @@ type Path = {
   REWARDS_BENEFITS: Href;
   AI_API: Href;
   AI_API_KEY: Href;
+  AI_KEY_FIRST: Href;
+  AI_KEY_DASHBOARD: Href;
   AI_API_SETUP: Href;
   /** The public Solid Business pre-order page, for links from the website. */
   BUSINESS: Href;
@@ -224,6 +226,9 @@ export const path: Path = {
   // The new key, shown once. Never carries the key itself — see useAiApiRevealStore.
   AI_API_KEY: '/rewards/ai-api-key' as Href,
   AI_API_SETUP: '/rewards/ai-api-setup' as Href,
+  // The open page where the key comes before the card, and that key's dashboard.
+  AI_KEY_FIRST: '/ai-api-3' as Href,
+  AI_KEY_DASHBOARD: '/ai-api-3/dashboard' as Href,
   // Note: Type assertion needed because Expo Router types are regenerated at dev server start
   BUSINESS: '/business' as Href,
   BUSINESS_PREORDER: '/business-preorder' as Href,

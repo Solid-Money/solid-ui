@@ -126,6 +126,10 @@ type Props = {
   onLogin?: () => void;
   /** Sold with no Solid account: an email and a card. `onLogin` then manages a key. */
   standalone?: boolean;
+  /** Standalone, with the key made before anything is paid. */
+  keyFirst?: boolean;
+  /** Replaces what `onLogin` is called in the header. */
+  loginLabel?: string;
   username?: string;
   dashboard?: ReactNode;
   capReached?: boolean;
@@ -145,6 +149,8 @@ export default function AiApiDesktop({
   onSetup,
   onLogin,
   standalone = false,
+  keyFirst = false,
+  loginLabel,
   username,
   dashboard,
   pay = 'wallet',
@@ -195,18 +201,22 @@ export default function AiApiDesktop({
     </Pressable>
   );
   const steps: readonly (readonly [IconName, string, string])[] = [
-    standalone
-      ? [
-          'account',
-          'Enter your email',
-          'No account to set up. Your email is how you recover your key.',
-        ]
-      : ['account', 'Create your account', 'Sign up with your email. It takes about a minute.'],
+    keyFirst
+      ? ['key', 'Get your key', 'One click. No sign-up, no email and no card needed to create it.']
+      : standalone
+        ? [
+            'account',
+            'Enter your email',
+            'No account to set up. Your email is how you recover your key.',
+          ]
+        : ['account', 'Create your account', 'Sign up with your email. It takes about a minute.'],
     [
       'wallet',
-      pay === 'card'
-        ? 'Buy credits by card'
-        : `Fund your Wallet with ${billingAsset(billingTokens)}`,
+      keyFirst
+        ? 'Top up by card'
+        : pay === 'card'
+          ? 'Buy credits by card'
+          : `Fund your Wallet with ${billingAsset(billingTokens)}`,
       minimum
         ? `All models require a ${formatAiApiAmount(minimum)} balance. Only paid models use ${
             pay === 'wallet' ? 'these funds' : 'it'
@@ -250,7 +260,9 @@ export default function AiApiDesktop({
             {nav('Questions', () => jump('questions'))}
           </View>
           <View className="flex-row items-center gap-5">
-            {onLogin ? nav(standalone ? 'Manage your key' : 'Log in', onLogin) : null}
+            {onLogin
+              ? nav(loginLabel ?? (standalone ? 'Manage your key' : 'Log in'), onLogin)
+              : null}
             {onReturn ? nav('My usage', onReturn) : null}
             {onLogin && onCreate ? <Action label="Get API key" onPress={onCreate} compact /> : null}
             {!onLogin ? (
@@ -302,9 +314,11 @@ export default function AiApiDesktop({
                     {copy.cap}
                   </Text>
                   <Text className="text-[15px] leading-[22px] text-white/55">
-                    {minimum
-                      ? minimumNotice(minimum, billingTokens, pay)
-                      : 'Ready in about a minute.'}
+                    {keyFirst
+                      ? 'No sign-up. Your key is ready in one click.'
+                      : minimum
+                        ? minimumNotice(minimum, billingTokens, pay)
+                        : 'Ready in about a minute.'}
                   </Text>
                 </View>
               </View>
@@ -471,6 +485,7 @@ export default function AiApiDesktop({
                     hideCashback
                     pay={pay}
                     standalone={standalone}
+                    keyFirst={keyFirst}
                     cashbackMonthlyCapUsd={offer.cashbackMonthlyCapUsd}
                     settlementDays={offer.cashbackSettlementDays}
                     billingTokens={billingTokens}

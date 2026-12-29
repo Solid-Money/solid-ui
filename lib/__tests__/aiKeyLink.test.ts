@@ -26,7 +26,7 @@ afterEach(() => {
   globals.window = previousWindow;
 });
 
-it.each(['/ai-api-2', '/ai-key'])('keeps the token and clears it from %s', page => {
+it.each(['/ai-api-2', '/ai-api-3', '/ai-key'])('keeps the token and clears it from %s', page => {
   const { replaceState } = open(page, `#replace=${TOKEN}`);
   expect(getAiKeyLinkToken()).toBe(TOKEN);
   expect(replaceState).toHaveBeenCalledWith(null, '', page);
