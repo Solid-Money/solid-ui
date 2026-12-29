@@ -1,0 +1,61 @@
+import { useEffect, useRef, useState } from 'react';
+
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { type AiKeyTopUp, forgetAiKeyTopUp, readAiKeyTopUp } from '@/lib/aiKeyBrowser';
+import { track } from '@/lib/analytics';
+import { pushApiKeyCreated } from '@/lib/gtm';
+
+import type { AiKeyOverview } from '@/lib/api/ai-key';
+
+/** Long enough for a slow webhook, short enough not to leave someone staring. */
+const PATIENCE_MS = 60_000;
+
+export type AiKeyPaymentState =
+  | { step: 'none' }
+  | { step: 'confirming'; slow: boolean }
+  | { step: 'added'; amountUsd: number };
+
+/**
+ * A payment on its way back from Stripe. It shows once Stripe has told the
+ * backend, which can be after the buyer is here: `overview` is read until then.
+ *
+ * `returned` is Stripe's own "success"; what was bought is what the browser
+ * kept before leaving, so a reload once it has landed shows nothing again.
+ */
+export const useAiKeyPayment = (returned: boolean, overview: AiKeyOverview | undefined) => {
+  const [topUp, setTopUp] = useState<AiKeyTopUp | null>(null);
+  const [slow, setSlow] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  // To the cent: the two are sums of cents kept as dollars. This payment's own
+  // amount, since what was bought can also rise from another device.
+  const landed =
+    !!topUp && !!overview && overview.purchasedUsd - topUp.purchasedUsd > topUp.amountUsd - 0.005;
+  const reported = useRef(false);
+
+  // Not as the page is first drawn: that can be ahead of time, where neither
+  // the address nor the browser's storage is known.
+  useEffect(() => {
+    if (returned) setTopUp(kept => kept ?? readAiKeyTopUp());
+  }, [returned]);
+  useEffect(() => {
+    if (!topUp || landed) return;
+    const timer = setTimeout(() => setSlow(true), PATIENCE_MS);
+    return () => clearTimeout(timer);
+  }, [landed, topUp]);
+  useEffect(() => {
+    if (!landed || !overview || reported.current) return;
+    reported.current = true;
+    forgetAiKeyTopUp();
+    track(TRACKING_EVENTS.AI_KEY_READY, { balance_usd: overview.balanceUsd });
+    // A key counts for the ads once it is paid for, as on the other pages.
+    if (topUp?.purchasedUsd === 0) {
+      pushApiKeyCreated(`${overview.key.last4}-${Date.parse(overview.key.createdAt)}`);
+    }
+  }, [landed, overview, topUp]);
+
+  let state: AiKeyPaymentState = { step: 'none' };
+  if (topUp && !dismissed) {
+    state = landed ? { step: 'added', amountUsd: topUp.amountUsd } : { step: 'confirming', slow };
+  }
+  return { state, waiting: !!topUp && !landed, dismiss: () => setDismissed(true) };
+};

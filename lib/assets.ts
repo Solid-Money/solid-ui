@@ -251,6 +251,10 @@ export const ASSETS = {
     module: require('@/assets/images/ai-api/agent-claude-code.svg'),
     hash: '0b202cc5',
   },
+  'images/ai-api/agent-cline.svg': {
+    module: require('@/assets/images/ai-api/agent-cline.svg'),
+    hash: '3bc6a4e1',
+  },
   'images/ai-api/agent-codex.svg': {
     module: require('@/assets/images/ai-api/agent-codex.svg'),
     hash: '0e255260',
@@ -258,6 +262,14 @@ export const ASSETS = {
   'images/ai-api/agent-hermes.svg': {
     module: require('@/assets/images/ai-api/agent-hermes.svg'),
     hash: '98531892',
+  },
+  'images/ai-api/agent-kilo-code.svg': {
+    module: require('@/assets/images/ai-api/agent-kilo-code.svg'),
+    hash: '5851d090',
+  },
+  'images/ai-api/agent-open-webui.svg': {
+    module: require('@/assets/images/ai-api/agent-open-webui.svg'),
+    hash: 'f875a58a',
   },
   'images/ai-api/agent-openclaw.svg': {
     module: require('@/assets/images/ai-api/agent-openclaw.svg'),

@@ -23,13 +23,31 @@
 
 ## Open page with the key first
 
-[Figma](https://www.figma.com/design/5c8C0djno8xYoQkUdOh8Ng/Solid?node-id=33445-22902). `/ai-api-3` is the same landing page with the order turned round: one click makes a key with no credits, and the card comes after. `/ai-api-3/dashboard` is that key's page. Web only. `/ai`, `/ai-api-2` and `/rewards/ai-api` don't change.
+[Figma](https://www.figma.com/design/5c8C0djno8xYoQkUdOh8Ng/Solid?node-id=33472-23665). `/ai-api-3` is the same landing page with the order turned round: one click makes a key with no credits and opens its workspace, where a card tops it up. Web only. `/ai`, `/ai-api-2` and `/rewards/ai-api` don't change.
+
+| Page                  | What it does                                                           |
+| --------------------- | ---------------------------------------------------------------------- |
+| `/ai-api-3/dashboard` | Overview: copy the key, a guide per app, top up                        |
+| `/ai-api-3/keys`      | More keys on the same balance, each with an optional monthly limit     |
+| `/ai-api-3/usage`     | Balance, this month's spending, payments with their Stripe receipts    |
+| `/ai-api-3/chat`      | Chat with any text model, paid from the balance like any other request |
 
 - `POST /accounts/v1/ai-api/guest/key` makes the key and asks for nothing. The gateway refuses it, free models included, until its balance reaches the minimum.
-- Topping up sends the key to the same `POST …/guest/checkout` as `/ai-api-2`, with `page: 'ai-api-3'` so that Stripe returns here. Stripe asks for the email, and the first payment gives it to the key's account.
-- The key is kept in this browser's local storage (`lib/aiKeyBrowser.ts`). Holding it is being signed in; it opens only its own credits. "Sign out" removes it.
-- Back from Stripe, the page polls `GET …/guest/overview` until `purchasedUsd` is above what it was before leaving.
-- A lost key is replaced from an emailed link, `/ai-api-3#replace=<token>`, as on `/ai-api-2`. A key that was never paid for has no email and can't be recovered.
+- The key is kept in this browser's local storage (`lib/aiKeyBrowser.ts`). Holding it is being signed in; it opens only its own credits. "Remove key from this browser" deletes it and the chats.
+- That first key manages the others. A key made on the keys page only makes requests: every `/guest` read or change refuses it, so one that leaks from a project can't lift its own limit. Accounts never returns a key again after making it.
+- Topping up sends the key to the same `POST …/guest/checkout` as `/ai-api-2`, with `page: 'ai-api-3'`. Stripe returns to `/ai-api-3?credits=…`, which passes it on to the workspace. There the overview is polled until `purchasedUsd` is above what it was before leaving.
+- A lost key is replaced from an emailed link, `/ai-api-3#replace=<token>`, as on `/ai-api-2`. That revokes every key of the account. A key that was never paid for has no email and can't be recovered.
+- Chats are in local storage only (`lib/aiChat.ts`), the newest 50. The browser calls the gateway with the user's key. The cost shown is worked out from the reported tokens and the page's prices, so it says "About". A question asked with too little balance is kept and sent once the balance is there.
+- Images in an answer are shown as links, never loaded: an image address written by a model could carry the chat to someone else's server.
+
+### Registering before the first payment
+
+The register page is built separately. To connect it, set `AI_KEY_REGISTER_PATH` in `lib/aiKeyRegistration.ts`.
+
+- Until then, Top up opens the amounts for everyone and the email comes from Stripe.
+- Once set, Top up sends a key without an email to `<register path>?next=/ai-api-3/dashboard?topUp=1` (encoded). The register page ends with `router.replace(next)`, which opens the amounts.
+- "Registered" means `GET …/guest/overview` returns an `email`. Accounts has to save it on the key's account (`guestEmail`) before the user is sent back, or they are asked to register again.
+- `createCheckout` treats an account with an email as an existing customer. Accounts must also refuse a checkout from `/ai-api-3` without an email if registering is to be required, since the app alone can't enforce it.
 
 ## Network pricing
 

@@ -11,7 +11,7 @@ import type { AiApiAdSource } from '@/lib/aiApiAttribution';
  * in is the claim token, API key or emailed token it carries.
  */
 const request = async <T>(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   { body, apiKey }: { body?: unknown; apiKey?: string } = {},
 ): Promise<T> => {
@@ -28,7 +28,7 @@ const request = async <T>(
     },
   );
   if (!response.ok) throw response;
-  return response.json();
+  return response.status === 204 ? (undefined as T) : response.json();
 };
 
 export type AiKeyClaim =
@@ -78,6 +78,64 @@ export type AiKeyOverview = z.infer<typeof overview>;
 
 export const fetchAiKeyOverview = async (apiKey: string): Promise<AiKeyOverview> =>
   overview.parse(await request<unknown>('GET', '/overview', { apiKey }));
+
+const key = z.object({
+  id: z.string(),
+  name: z.string(),
+  last4: z.string(),
+  /** The one this browser holds. It manages the others and can't be deleted. */
+  main: z.boolean(),
+  /** Null: no limit of its own, only the balance. */
+  monthlyLimitUsd: z.number().nullable(),
+  spentThisMonthUsd: z.number(),
+  totalSpentUsd: z.number(),
+  status: z.string(),
+  createdAt: z.string(),
+});
+const keyList = z.object({
+  keys: z.array(key),
+  maxKeys: z.number(),
+  maxMonthlyLimitUsd: z.number(),
+});
+const paymentList = z.object({
+  payments: z.array(
+    z.object({
+      id: z.string(),
+      type: z.string(),
+      amountUsd: z.number(),
+      createdAt: z.string(),
+      receiptId: z.string().nullable(),
+    }),
+  ),
+});
+
+export type AiKeyRow = z.infer<typeof key>;
+export type AiKeyPayment = z.infer<typeof paymentList>['payments'][number];
+/** A null limit is no limit. */
+export type AiKeyInput = { name: string; monthlyLimitUsd: number | null };
+
+export const fetchAiKeys = async (apiKey: string) =>
+  keyList.parse(await request<unknown>('GET', '/keys', { apiKey }));
+
+/** The secret is in this answer only. */
+export const createAiKey = async (apiKey: string, input: AiKeyInput) =>
+  z
+    .object({ key, secret: z.string() })
+    .parse(await request<unknown>('POST', '/keys', { apiKey, body: input }));
+
+export const updateAiKey = (apiKey: string, id: string, input: Partial<AiKeyInput>) =>
+  request<unknown>('PATCH', `/keys/${encodeURIComponent(id)}`, { apiKey, body: input });
+
+export const deleteAiKey = (apiKey: string, id: string) =>
+  request<void>('DELETE', `/keys/${encodeURIComponent(id)}`, { apiKey });
+
+export const fetchAiKeyPayments = async (apiKey: string) =>
+  paymentList.parse(await request<unknown>('GET', '/payments', { apiKey })).payments;
+
+export const fetchAiKeyReceipt = (apiKey: string, receiptId: string) =>
+  request<{ url: string }>('GET', `/payments/${encodeURIComponent(receiptId)}/receipt`, {
+    apiKey,
+  });
 
 /** The page Stripe and an emailed link come back to. The backend knows these by name. */
 export type AiKeyPage = 'ai-api-2' | 'ai-api-3';
