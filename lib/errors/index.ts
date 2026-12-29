@@ -19,6 +19,7 @@ export { ERROR_ACTIONS, isMoneyAction } from '@/lib/errors/actions';
 export type { ErrorContext, ErrorDetails, ErrorKind, UserError } from '@/lib/errors/classify';
 export {
   getUserErrorMessage,
+  isReceiptWaitMessage,
   isSafeServerMessage,
   isSponsorshipLimitError,
   normalizeError,
