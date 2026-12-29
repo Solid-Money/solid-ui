@@ -163,6 +163,26 @@ describe('chats in a browser that ran out of room', () => {
     expect(ids().sort()).toEqual(['a', 'b', 'c']);
   });
 
+  it('sends no question that another tab found room for and sent', async () => {
+    saveAiChat(chat('a', 1));
+    saveAiChat(chat('b', 2));
+    const answered = { ...chat('a', 3), waiting: false, title: 'answered' };
+    kept[KEY] = JSON.stringify([answered]);
+    expect(await claimWaitingAiChat('a')).toBeNull();
+    expect(getAiChats()).toEqual([answered]);
+  });
+
+  it('goes by memory when the browser keeps nothing', async () => {
+    window.localStorage.setItem = () => {
+      throw new Error('blocked');
+    };
+    saveAiChat(chat('a', 1));
+    saveAiChat(chat('b', 2));
+    expect(ids()).toEqual(['b', 'a']);
+    expect(await claimWaitingAiChat('a')).toMatchObject({ waiting: false });
+    expect(await claimWaitingAiChat('a')).toBeNull();
+  });
+
   it('still drops one that another tab deleted', () => {
     saveAiChat(chat('a', 1));
     kept[KEY] = '[]';

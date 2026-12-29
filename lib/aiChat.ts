@@ -55,15 +55,17 @@ const readKept = (): AiChat[] | null => {
 
 /** Chats that didn't fit in the browser: only this tab's memory has them. */
 let unsaved = new Set<string>();
+/** The browser takes nothing at all, so no other tab can have written there either. */
+let blocked = false;
 
 /** Every chat there is: what the browser keeps, and what it had no room for. */
 const allChats = (): AiChat[] => {
   const kept = readKept();
-  if (!kept) return getAiChats();
-  const mine = getAiChats().filter(({ id }) => unsaved.has(id));
-  return [...mine, ...kept.filter(({ id }) => !unsaved.has(id))].sort(
-    (a, b) => b.updatedAt - a.updatedAt,
-  );
+  if (!kept || blocked) return getAiChats();
+  // One that is kept after all was put there by another tab, which may have sent it.
+  const keptIds = new Set(kept.map(({ id }) => id));
+  const mine = getAiChats().filter(({ id }) => unsaved.has(id) && !keptIds.has(id));
+  return [...mine, ...kept].sort((a, b) => b.updatedAt - a.updatedAt);
 };
 
 /** Keep what fits: the oldest chats go first when the browser is out of room. */
@@ -72,12 +74,13 @@ const persist = (all: AiChat[]) => {
     try {
       window.localStorage.setItem(KEY, JSON.stringify(all.slice(0, count)));
       unsaved = new Set(all.slice(count).map(({ id }) => id));
+      blocked = false;
       return;
     } catch {
       // Full, or blocked: memory has them until the page goes.
     }
   }
-  unsaved = new Set(all.map(({ id }) => id));
+  blocked = true;
 };
 
 const publish = (next: AiChat[]) => {
@@ -103,6 +106,7 @@ export const aiChatDeletions = (): number => deletions;
 const forget = () => {
   deletions += 1;
   unsaved.clear();
+  blocked = false;
 };
 
 export const clearAiChats = (): void => {
