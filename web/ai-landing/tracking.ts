@@ -22,8 +22,10 @@ type Params = Record<string, unknown>;
 
 const hydrated = (store: typeof useAttributionStore | typeof useReferralStore) =>
   new Promise<void>(resolve => {
-    if (store.persist.hasHydrated()) resolve();
-    else store.persist.onFinishHydration(() => resolve());
+    if (store.persist.hasHydrated()) return resolve();
+    store.persist.onFinishHydration(() => resolve());
+    // Never told of a store it can't read; that one then starts empty.
+    setTimeout(resolve, 300);
   });
 
 const enrich = (params: Params): Params => {
@@ -46,7 +48,7 @@ const title = (event: string) =>
     .map(word => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 
-export const start = async (ready: (send: (event: string, params?: Params) => void) => void) => {
+export const start = async () => {
   await Promise.all([hydrated(useAttributionStore), hydrated(useReferralStore)]);
   // Before anything is sent, so the first events carry it.
   useAttributionStore.getState().captureFromURL(window.location.href);
@@ -63,11 +65,12 @@ export const start = async (ready: (send: (event: string, params?: Params) => vo
       ...Object.fromEntries(new URLSearchParams(window.location.search)),
     }),
   );
-  ready((event, params = {}) => {
-    const enriched = enrich(params);
-    trackAmplitude(title(event), enriched);
-    // The page may be about to change.
-    flush();
-    trackGTMEvent(event, enriched);
-  });
+  return {
+    track: (event: string, params: Params = {}) => {
+      const enriched = enrich(params);
+      trackAmplitude(title(event), enriched);
+      trackGTMEvent(event, enriched);
+    },
+    flush: () => flush().promise,
+  };
 };

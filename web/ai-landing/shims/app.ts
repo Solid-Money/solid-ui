@@ -6,7 +6,7 @@ import { type ClassValue, clsx } from 'clsx';
 import { assetHashes } from 'landing:asset-hashes';
 import { twMerge } from 'tailwind-merge';
 
-import { openApp } from '@/web/ai-landing/openApp';
+import { openApp } from '@/web/ai-landing/leave';
 
 // @/lib/utils
 export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
@@ -25,16 +25,8 @@ export const getAsset = (path: string) => ({ uri: `/assets/${path}?v=${assetHash
 export const getJWTToken = () => null;
 export const getPlatformHeaders = () => ({});
 
-// @/lib/analytics: loaded once the page is up, see ../tracking
-type Track = (event: string, params?: Record<string, unknown>) => void;
-let send: Track | null = null;
-let waiting: Parameters<Track>[] = [];
-export const track: Track = (...event) => (send ? send(...event) : void waiting.push(event));
-export const startTracking = (tracker: Track) => {
-  send = tracker;
-  waiting.forEach(event => tracker(...event));
-  waiting = [];
-};
+// @/lib/analytics
+export { track } from '@/web/ai-landing/leave';
 
 /** The sheet that finds a key by pasting it or by email is the app's. */
 export const AiKeyFirstSheet = ({ view }: { view: string | null }) => {

@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 
+import { loadTracking } from './leave';
 import { Landing } from './main';
-import { startTracking } from './shims/app';
 
 // Drawn anew rather than hydrated: the HTML has both layouts, and CSS shows one.
 const start = () => {
@@ -16,7 +16,7 @@ const whenIdle = (run: () => void) =>
 
 const prepareNext = () =>
   whenIdle(() => {
-    void import('./tracking').then(({ start }) => start(startTracking)).catch(() => undefined);
+    void loadTracking();
 
     // "Get API key" opens the app: have it here by then, unless data is dear.
     const { connection } = navigator as Navigator & {

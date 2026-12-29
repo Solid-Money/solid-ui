@@ -168,24 +168,36 @@ export const Text = forwardRef<HTMLElement, Props>(function Text(props, ref) {
 
 export const Pressable = forwardRef<HTMLElement, Props>(function Pressable(props, ref) {
   const { className, style, children, onPress, onHoverIn, onHoverOut, disabled } = props;
+  const { href, target } = props;
+  const shared = {
+    ...toHtml(props),
+    ref,
+    onPointerEnter: onHoverIn,
+    onPointerLeave: onHoverOut,
+    className: classes('rn-view rn-pressable', className),
+    style: toCss(style),
+  };
+  // A link, from expo-router's `asChild`: the browser opens it, by mouse or keyboard.
+  if (href) {
+    return createElement(
+      'a',
+      { ...shared, role: undefined, href, target, rel: 'noopener' },
+      children,
+    );
+  }
   return createElement(
     'div',
     {
-      ...toHtml(props),
-      ref,
+      ...shared,
       tabIndex: disabled ? -1 : 0,
       'aria-disabled': disabled || undefined,
       onClick: disabled ? undefined : onPress,
-      onPointerEnter: onHoverIn,
-      onPointerLeave: onHoverOut,
       onKeyDown: (event: KeyboardEvent) => {
         if (disabled || event.target !== event.currentTarget) return;
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
         onPress?.(event);
       },
-      className: classes('rn-view rn-pressable', className),
-      style: toCss(style),
     },
     children,
   );
