@@ -1,7 +1,7 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
+import { readFresh, useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 
@@ -131,5 +131,35 @@ describe('useCardSpendRegistration read retries', () => {
     expect(mockMulticall).toHaveBeenCalledTimes(3);
     expect(read().registration).toBeNull();
     expect(read().isLoading).toBe(false);
+  });
+
+  it('runs the pre-write read on its own, without waiting for the screen read to retry', async () => {
+    // The screen's first read fails and sits in react-query's retry backoff.
+    mockMulticall
+      .mockRejectedValueOnce(new Error('HTTP request failed'))
+      .mockResolvedValue(V1_ANSWER);
+    const client = new QueryClient();
+    renderHook(client);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockMulticall).toHaveBeenCalledTimes(1);
+
+    // A write's fresh read starts now and settles without any timer advancing, so it
+    // did not join the screen read's retry chain.
+    let fresh: Awaited<ReturnType<typeof readFresh>> | undefined;
+    await act(async () => {
+      fresh = await readFresh(client, 'user-1', SAFE, false);
+    });
+    expect(mockMulticall).toHaveBeenCalledTimes(2);
+    expect(fresh?.registered).toBe(false);
+  });
+
+  it('fails the pre-write read straight away when the chain cannot be read', async () => {
+    mockMulticall.mockRejectedValue(new Error('HTTP request failed'));
+    const client = new QueryClient();
+
+    await expect(readFresh(client, 'user-1', SAFE, false)).rejects.toThrow('HTTP request failed');
+    expect(mockMulticall).toHaveBeenCalledTimes(1);
   });
 });
