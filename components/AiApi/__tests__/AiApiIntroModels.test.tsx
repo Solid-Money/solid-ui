@@ -1,6 +1,7 @@
 import React from 'react';
 
 import AiApiIntroModels from '@/components/AiApi/AiApiIntroModels';
+import AiApiPriceTable from '@/components/AiApi/AiApiPriceTable';
 
 import type { AiApiModel, AiApiModelList } from '@/lib/types/ai-api';
 jest.mock('@/lib/assets', () => ({ getAsset: (path: string) => ({ uri: path }) }));
@@ -135,6 +136,58 @@ describe('AiApiIntroModels', () => {
     expect(seen.some(text => text.includes('30 requests per account each day'))).toBe(false);
   });
 
+  it('shows all available models alongside savings, including higher prices and missing references', () => {
+    const paid = model({
+      id: 'paid',
+      name: 'Paid',
+      networkPricing: true,
+      inputUsdPerMTok: 2,
+      openRouterInputUsdPerMTok: 4,
+    });
+    const higher = { ...paid, id: 'higher', name: 'Higher price', inputUsdPerMTok: 5 };
+    const same = { ...paid, id: 'same', name: 'Equal price', inputUsdPerMTok: 4 };
+    const unlisted = {
+      ...paid,
+      id: 'unlisted',
+      name: 'Uncompared',
+      openRouterInputUsdPerMTok: undefined,
+    };
+    const shown = texts(render({ models: [paid, higher, same, unlisted], cashbackRate: 0 }));
+    expect(shown).toEqual(
+      expect.arrayContaining([
+        'Paid',
+        'Higher price',
+        'Equal price',
+        'Uncompared',
+        '−50%',
+        'Higher',
+        'Same price',
+        'No comparison',
+      ]),
+    );
+  });
+
+  it('finds a paid model without a reference on desktop beyond the preview', () => {
+    const offers = Array.from({ length: 8 }, (_, index) =>
+      model({
+        id: 'model-' + index,
+        name: 'Model ' + index,
+        networkPricing: true,
+        openRouterInputUsdPerMTok: 2,
+      }),
+    );
+    offers.push(model({ id: 'other', name: 'Other model', networkPricing: true }));
+    let tree: any;
+    act(() => {
+      tree = create(<AiApiPriceTable models={offers} capped={false} />);
+    });
+    expect(texts(tree)).toContain('Show all 9 models');
+    const search = tree.root.findByProps({ placeholder: 'Search by model, ID or lab' });
+    act(() => search.props.onChangeText('other'));
+    expect(texts(tree)).toEqual(expect.arrayContaining(['Other model', 'No comparison']));
+    act(() => tree.unmount());
+  });
+
   it('shows the lowest video price without a reference when none is available', () => {
     const video = model({
       id: 'wan',
@@ -166,7 +219,7 @@ describe('AiApiIntroModels', () => {
       ],
     });
     const tree = render({ models: [video], cashbackRate: 0.1 });
-    expect(texts(tree)).toContain('−99.990%');
+    expect(texts(tree)).toContain('−99%');
     expect(texts(tree)).toContain('fal · $0.157 / second');
     act(() => closedModelRow(tree).props.onPress());
     expect(texts(tree)).toContain('$0.0000269 / second of video');

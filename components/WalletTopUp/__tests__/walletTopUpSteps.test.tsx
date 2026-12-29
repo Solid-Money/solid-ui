@@ -182,6 +182,59 @@ describe('WalletTopUpReview', () => {
     expect(texts()).toContain('100.00 USDC');
   });
 
+  it("shows Solid's fee and what arrives after it, with the checkout still on the whole top-up", () => {
+    const withFee: WalletTopUpQuoteResponse = {
+      ...QUOTE,
+      quote: {
+        ...QUOTE.quote,
+        solidFee: {
+          amount: '0.50',
+          currency: 'USD',
+          rate: 0.005,
+          tierName: 'core',
+          waiveReason: null,
+        },
+      },
+      payout: { ...QUOTE.payout, amount: '99.50' },
+    };
+    act(() => useWalletTopUpStore.getState().setQuote(withFee));
+    render(<WalletTopUpReview />);
+
+    expect(texts()).toEqual(
+      expect.arrayContaining(['You get', '99.50 USDC', 'Solid fee', '$0.50']),
+    );
+    expect(texts()).not.toContain('100.00 USDC');
+    expect(root.root.findByType('WalletCheckout').props.checkout).toBe(withFee);
+    expect(useWalletTopUpStore.getState().receipt).toEqual({ amount: '99.50', currency: 'USDC' });
+  });
+
+  it("shows Solid's fee as free when the tier pays none", () => {
+    act(() =>
+      useWalletTopUpStore.getState().setQuote({
+        ...QUOTE,
+        quote: {
+          ...QUOTE.quote,
+          solidFee: {
+            amount: '0.00',
+            currency: 'USD',
+            rate: 0,
+            tierName: 'ultra',
+            waiveReason: 'TierFree',
+          },
+        },
+      }),
+    );
+    render(<WalletTopUpReview />);
+
+    expect(texts()).toEqual(expect.arrayContaining(['Solid fee', 'Free', '100.00 USDC']));
+  });
+
+  it('shows no Solid fee row when none is charged', () => {
+    render(<WalletTopUpReview />);
+
+    expect(texts()).not.toContain('Solid fee');
+  });
+
   it('says so, with a retry, rather than going blank when there is no SDK config', () => {
     mockAvailability.current = availabilityResult(undefined);
     render(<WalletTopUpReview />);
@@ -269,6 +322,8 @@ describe('WalletTopUpReview', () => {
           estimationId: 'est-2',
           destinationAmount: { amount: '99.80', currency: 'USDC' },
         },
+        // With no Solid fee, the payout is the whole top-up, as the backend sends it.
+        payout: { ...QUOTE.payout, amount: '99.80' },
       };
 
       const expire = () =>

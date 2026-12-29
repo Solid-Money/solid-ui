@@ -24,18 +24,20 @@ import { buildAiApiRequest, firstCallModels } from './aiApiSnippets';
 
 import type { AiApiModel } from '@/lib/types/ai-api';
 
-function FirstCall({
+export function FirstCall({
   secret,
   baseUrl,
   model,
   models,
   keyId,
+  paysByCard,
 }: {
   secret: string;
   baseUrl: string;
   model: string;
   models: AiApiModel[];
   keyId: string | null;
+  paysByCard: boolean;
 }) {
   const { free, paid } = firstCallModels(models, model);
   const [paidId, setPaidId] = useState<string | null>(null);
@@ -77,7 +79,7 @@ function FirstCall({
       {selected && request ? (
         <>
           <Text className="text-[13px] leading-[18px] text-white/60">
-            {isPaid ? 'This request uses your Wallet balance. ' : ''}
+            {isPaid ? `This request uses your ${paysByCard ? 'credits' : 'Wallet balance'}. ` : ''}
             Copy and run in your terminal. The command includes your key and may stay in your shell
             history.
           </Text>
@@ -113,6 +115,7 @@ const AiApiKeyReady = ({
   baseUrl,
   model,
   models,
+  paysByCard = false,
   onDone,
   onOpenGuide,
 }: {
@@ -121,6 +124,8 @@ const AiApiKeyReady = ({
   model: string;
   /** Every model the key can call, for agents whose config lists them. */
   models: AiApiModel[];
+  /** Usage is taken from card credits, not the Wallet. */
+  paysByCard?: boolean;
   onDone: () => void;
   onOpenGuide: () => void;
 }) => {
@@ -160,6 +165,7 @@ const AiApiKeyReady = ({
             model={model}
             models={models}
             keyId={keyId}
+            paysByCard={paysByCard}
           />
         )}
 

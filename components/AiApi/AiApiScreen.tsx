@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { Clock } from 'lucide-react-native';
 
 import LazyDepositOptionModal from '@/components/DepositOption/LazyDepositOptionModal';
 import UsdcOnBaseFundModal from '@/components/DepositOption/UsdcOnBaseFundModal';
@@ -30,8 +31,12 @@ import AiApiHeader, { AiApiInfoButton } from './AiApiHeader';
 import AiApiIntro, { AiApiIntroFooter } from './AiApiIntro';
 import AiApiKeySheet, { type AiApiKeySheetView } from './AiApiKeySheet';
 import { AiApiModelsSheet } from './AiApiModels';
-import { fundingShortfall, remainingDiscountedSpend } from './aiApiPage';
+import { activeCashbackRate, fundingShortfall, paysByCard, payWith } from './aiApiPage';
+import { AiApiPaymentSheet } from './AiApiPayment';
+import { AI_API_AMBER, AiApiBanner } from './AiApiPrimitives';
+import { useAiApiCreditsReturn, useFinishAiApiCreditsReturn } from './useAiApiCreditsReturn';
 
+import type { AiApiKeyDraft } from '@/lib/aiApiCredits';
 import type { AiApiKey, AiApiOverview } from '@/lib/types/ai-api';
 
 /** A key id as links carry it: a 24-hex Mongo id. */
@@ -70,6 +75,9 @@ export default function AiApiScreen() {
 
   const [creator, setCreator] = useState<string | null>(null);
   const isCreateOpen = !!creator && creator === userId;
+  /** The new-key form from before the user left to buy credits. */
+  const [resumed, setResumed] = useState<{ draft: AiApiKeyDraft; startBuying: boolean }>();
+  const creditsReturn = useAiApiCreditsReturn(userId);
   const {
     data: overview,
     isLoading,
@@ -77,7 +85,10 @@ export default function AiApiScreen() {
     refetch,
     isRefetching,
     isFetching,
-  } = useAiApiOverview({ waitingForDeposit: isCreateOpen });
+  } = useAiApiOverview({
+    waitingForDeposit: isCreateOpen,
+    waitingForCredits: creditsReturn === 'late' ? 'slow' : creditsReturn !== null,
+  });
   const { isDesktop } = useDimension();
   const username = useUserStore(state => state.users.find(user => user.selected)?.username);
   const depositing = useDepositStore(state => state.currentModal.name !== DEPOSIT_MODAL.CLOSE.name);
@@ -86,6 +97,8 @@ export default function AiApiScreen() {
   const [returningFromFunding, setReturningFromFunding] = useState(false);
   /** "Add funds": send crypto from anywhere, or swap what is already in Solid. */
   const [isFundOpen, setIsFundOpen] = useState(false);
+  /** Card or USDC; `buy` opens it on the amounts of credits. */
+  const [paymentSheet, setPaymentSheet] = useState<'method' | 'buy' | null>(null);
   const [isKeySheetOpen, setIsKeySheetOpen] = useState(false);
   const [keySheetView, setKeySheetView] = useState<AiApiKeySheetView>('details');
   const [selectedKeyId, setSelectedKeyId] = useState<string | null>(null);
@@ -166,8 +179,19 @@ export default function AiApiScreen() {
     return () => clearTimeout(timer);
   }, [returningFromFunding, isFundOpen, depositing, swapping, refetch]);
 
+  useFinishAiApiCreditsReturn({
+    userId,
+    overview,
+    onLanded: () => void refetch(),
+    onResumeKey: (draft, outcome) => {
+      setResumed({ draft, startBuying: outcome === 'cancelled' });
+      setCreator(userId ?? null);
+    },
+  });
+
   const openCreate = () => {
     track(TRACKING_EVENTS.AI_API_GET_KEY_PRESSED, { key_count: overview?.keys.length ?? 0 });
+    setResumed(undefined);
     setCreator(userId ?? null);
   };
 
@@ -193,6 +217,32 @@ export default function AiApiScreen() {
   const showsIntro = !!overview && !isLoading && !isError && (!hasKeys || isIntroOpen);
   const showsIntroFooter = !isDesktop && showsIntro && canCreateKey;
   const shortfall = overview ? fundingShortfall(overview.billing, overview.walletMinimumUsd) : null;
+  const byCard = !!overview && paysByCard(overview.billing);
+  const cashbackRate = overview ? activeCashbackRate(overview) : 0;
+  const pay = overview ? payWith(overview.billing, overview.walletMinimumUsd) : 'wallet';
+  const creditsNotice =
+    creditsReturn === 'waiting' ? (
+      <AiApiBanner
+        icon={<ActivityIndicator size="small" color={AI_API_AMBER} />}
+        title="Adding your credits"
+        body="We’re confirming your payment. This usually takes a few seconds."
+      />
+    ) : creditsReturn === 'checking' ? (
+      <AiApiBanner
+        icon={<ActivityIndicator size="small" color={AI_API_AMBER} />}
+        title="Checking your credits"
+        body="We’re getting your latest balance."
+      />
+    ) : creditsReturn === 'late' ? (
+      <AiApiBanner
+        icon={<Clock size={20} color={AI_API_AMBER} strokeWidth={1.75} />}
+        title="Your credits are taking longer than usual"
+        body="If your payment went through, they’ll show up here on their own. You don’t need to pay again."
+        actionLabel="Check again"
+        isLoading={isRefetching}
+        onAction={() => void refetch()}
+      />
+    ) : undefined;
   let body;
   if (isLoading) {
     body = <LoadingState />;
@@ -228,6 +278,7 @@ export default function AiApiScreen() {
         freeRequestsPerDay={overview.freeRequestsPerDay}
         maxConcurrentRequestsPerKey={overview.maxConcurrentRequestsPerKey}
         billingTokens={overview.billing.billingTokens}
+        pay={pay}
         onOpenSetup={openSetup}
       />
     ) : (
@@ -245,6 +296,9 @@ export default function AiApiScreen() {
         // lands money in savings, which a charge cannot draw on: every way in
         // it offers ends as USDC in the Wallet on Base (see `UsdcOnBaseFundModal`).
         onAddFunds={() => setIsFundOpen(true)}
+        onBuyCredits={() => setPaymentSheet('buy')}
+        onChangePayment={() => setPaymentSheet('method')}
+        notice={creditsNotice}
       />
     );
   }
@@ -273,10 +327,12 @@ export default function AiApiScreen() {
           }}
           limitOptions={overview.limitOptionsUsd}
           maxLimitUsd={overview.maxMonthlyLimitUsd}
-          cashbackRate={remainingDiscountedSpend(overview) === 0 ? 0 : overview.cashbackRate}
+          cashbackRate={cashbackRate}
           networkPricing={overview.models.some(m => m.networkPricing)}
-          walletBalanceUsd={overview.billing.walletBalanceUsd}
-          billingTokens={overview.billing.billingTokens}
+          billing={overview.billing}
+          minimumUsd={overview.walletMinimumUsd}
+          initialDraft={resumed?.draft}
+          startBuying={resumed?.startBuying}
           onCreated={handleCreated}
         />
       ) : null}
@@ -291,12 +347,23 @@ export default function AiApiScreen() {
         resetsAt={overview.month.resetsAt}
         suggestedLimitUsd={suggestedLimitUsd}
         onOpenSetupGuide={openSetup}
+        hideCashback={byCard}
+      />
+      <AiApiPaymentSheet
+        isOpen={paymentSheet !== null}
+        onOpenChange={open => {
+          if (!open) setPaymentSheet(null);
+        }}
+        billing={overview.billing}
+        minimumUsd={overview.walletMinimumUsd}
+        startBuying={paymentSheet === 'buy'}
+        earnsCashback={cashbackRate > 0}
       />
       <AiApiModelsSheet
         isOpen={isModelsOpen}
         onOpenChange={setIsModelsOpen}
         models={overview.models}
-        cashbackRate={remainingDiscountedSpend(overview) === 0 ? 0 : overview.cashbackRate}
+        cashbackRate={cashbackRate}
         cashbackTiers={overview.cashbackTiers}
         cashbackMonthlyCapUsd={overview.cashbackMonthlyCapUsd}
       />
@@ -317,7 +384,9 @@ export default function AiApiScreen() {
         <AiApiDesktop
           offer={overview}
           billingTokens={overview.billing.billingTokens}
-          capReached={remainingDiscountedSpend(overview) === 0}
+          capReached={cashbackRate === 0}
+          pay={pay}
+          notice={showsIntro ? creditsNotice : undefined}
           username={username}
           onCreate={canCreateKey ? openCreate : undefined}
           onSetup={openSetup}
@@ -349,6 +418,7 @@ export default function AiApiScreen() {
           onBack={isIntroOpen && overview?.keys.length ? () => setIsIntroOpen(false) : undefined}
           right={showsDashboard ? <AiApiInfoButton onPress={() => setIsIntroOpen(true)} /> : null}
         />
+        {showsIntro && creditsNotice ? <View className="px-4">{creditsNotice}</View> : null}
         {body}
       </View>
     </PageLayout>

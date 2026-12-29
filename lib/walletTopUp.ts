@@ -12,8 +12,10 @@ import type {
   WalletTopUpLimit,
   WalletTopUpMethod,
   WalletTopUpMoney,
+  WalletTopUpPayout,
   WalletTopUpPlatform,
   WalletTopUpQuoteResponse,
+  WalletTopUpSolidFee,
   WalletTopUpStatus,
   WalletTopUpToken,
 } from '@/lib/types/wallet-topup';
@@ -401,6 +403,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isMoney = (value: unknown): value is WalletTopUpMoney =>
   isRecord(value) && typeof value.amount === 'string' && typeof value.currency === 'string';
 
+const isDecimalText = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d+(\.\d+)?$/.test(value);
+
+const isSolidFee = (value: unknown): value is WalletTopUpSolidFee =>
+  isRecord(value) &&
+  isDecimalText(value.amount) &&
+  typeof value.currency === 'string' &&
+  typeof value.rate === 'number' &&
+  (value.waiveReason == null || typeof value.waiveReason === 'string');
+
+const isPayout = (value: unknown): value is WalletTopUpPayout =>
+  isRecord(value) && isDecimalText(value.amount) && typeof value.token === 'string';
+
 const isLimit = (value: unknown): value is WalletTopUpLimit =>
   isRecord(value) && typeof value.min === 'string' && typeof value.max === 'string';
 
@@ -441,9 +456,54 @@ export const isWalletTopUpQuoteResponse = (body: unknown): body is WalletTopUpQu
     isMoney(quote.sourceAmount) &&
     isMoney(quote.destinationAmount) &&
     (quote.fee == null || isMoney(quote.fee)) &&
+    // With Solid's fee, what arrives is the payout, so it must be there to show.
+    (quote.solidFee == null || (isSolidFee(quote.solidFee) && isPayout(body.payout))) &&
     typeof quote.expiresAtMs === 'number'
   );
 };
+
+/**
+ * What reaches the wallet, in the payout token: the payout, which is the
+ * top-up less Solid's fee. A quote with no readable payout (none from this
+ * backend carries a fee without one) falls back to the whole top-up.
+ */
+export const walletTopUpReceipt = (
+  checkout: Pick<WalletTopUpQuoteResponse, 'quote' | 'payout'>,
+): WalletTopUpMoney =>
+  isPayout(checkout.payout)
+    ? { amount: checkout.payout.amount, currency: checkout.payout.token }
+    : checkout.quote.destinationAmount;
+
+/** Solid's fee on a top-up's activity row, and the whole top-up it came off. */
+export interface WalletTopUpActivityFee {
+  /** "0.00" when it was waived. */
+  amount: string;
+  currency: string;
+  waiveReason?: string;
+  /** The whole top-up, in `currency`. */
+  topupAmount: string;
+}
+
+/**
+ * Solid's fee from a top-up's activity metadata, or null when none was priced
+ * (the fee was off, or the row was written before it existed).
+ */
+export const readWalletTopUpActivityFee = (metadata: unknown): WalletTopUpActivityFee | null => {
+  if (!isRecord(metadata)) return null;
+  const { solidFeeAmount, solidFeeCurrency, solidFeeWaiveReason, topupAmount } = metadata;
+  if (!isDecimalText(solidFeeAmount) || typeof solidFeeCurrency !== 'string') return null;
+  if (!isDecimalText(topupAmount)) return null;
+  return {
+    amount: solidFeeAmount,
+    currency: solidFeeCurrency,
+    topupAmount,
+    ...(typeof solidFeeWaiveReason === 'string' && { waiveReason: solidFeeWaiveReason }),
+  };
+};
+
+/** Solid's fee as the review shows it: "$0.50", or "Free" when it is waived. */
+export const formatWalletTopUpSolidFee = (fee: WalletTopUpSolidFee): string =>
+  Number(fee.amount) > 0 ? formatWalletTopUpMoney(fee.amount, fee.currency) : 'Free';
 
 // -----------------------------------------------------------------------------
 // Flow

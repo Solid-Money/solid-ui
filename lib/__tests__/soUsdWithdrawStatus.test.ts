@@ -15,6 +15,7 @@ const mockClient = {
   getTransactionReceipt: jest.fn(),
   readContract: jest.fn(),
   getContractEvents: jest.fn(),
+  getBlockNumber: jest.fn(),
 };
 
 jest.mock('@/lib/wagmi', () => ({ publicClient: () => mockClient }));
@@ -48,13 +49,16 @@ const requestedLog = (address: string, assetOut: string = USDC) => ({
   ),
 });
 
-const receiptWith = (...logs: unknown[]) => ({ blockNumber: 52_332_507n, logs });
+const MADE_IN = 52_332_507n;
+const receiptWith = (...logs: unknown[]) => ({ blockNumber: MADE_IN, logs });
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockClient.getTransactionReceipt.mockResolvedValue(receiptWith(requestedLog(QUEUE)));
   mockClient.readContract.mockResolvedValue([]);
   mockClient.getContractEvents.mockResolvedValue([]);
+  // A request read soon after it was made: its blocks fit one log read.
+  mockClient.getBlockNumber.mockResolvedValue(MADE_IN + 400n);
 });
 
 it('is pending while the request is in the queue', async () => {
@@ -120,15 +124,50 @@ describe('on a stock vault queue', () => {
   it('is solved once it left the queue with a solve event', async () => {
     eventsOf([], [{ args: { requestId: REQUEST_ID } }]);
     await expect(read()).resolves.toMatchObject({ status: 'solved' });
-    // Looked up by its id, from the block it was made in.
+    // Looked up by its id, from the block it was made in to the head.
     expect(mockClient.getContractEvents).toHaveBeenCalledWith(
       expect.objectContaining({
         address: STOCK_QUEUE,
         eventName: 'OnChainWithdrawSolved',
         args: { requestId: REQUEST_ID },
-        fromBlock: 52_332_507n,
+        fromBlock: MADE_IN,
+        toBlock: MADE_IN + 400n,
       }),
     );
+  });
+
+  // Alchemy reads at most 10,000 blocks a call; a month of Base is 13M.
+  describe('when it was made too long ago for one log read', () => {
+    const LEFT_IN = MADE_IN + 4_321_987n;
+
+    beforeEach(() => {
+      mockClient.getBlockNumber.mockResolvedValue(MADE_IN + 13_000_000n);
+      // Outstanding until the block it left in; the head's read takes no block number.
+      mockClient.readContract.mockImplementation(async ({ blockNumber }) =>
+        blockNumber !== undefined && blockNumber < LEFT_IN ? [REQUEST_ID] : [],
+      );
+    });
+
+    it('reads its events from the one block it left the queue in', async () => {
+      eventsOf([], [{ args: { requestId: REQUEST_ID } }]);
+      await expect(read()).resolves.toMatchObject({ status: 'solved' });
+      for (const eventName of ['OnChainWithdrawCancelled', 'OnChainWithdrawSolved']) {
+        expect(mockClient.getContractEvents).toHaveBeenCalledWith(
+          expect.objectContaining({ eventName, fromBlock: LEFT_IN, toBlock: LEFT_IN }),
+        );
+      }
+      // Bisected: a few dozen state reads, not a log read per 10,000 blocks.
+      expect(mockClient.readContract.mock.calls.length).toBeLessThan(30);
+    });
+
+    it('is unresolved, reading no events, while the head still holds it', async () => {
+      // The head's node is behind the one that said it left.
+      mockClient.readContract.mockImplementation(async ({ blockNumber }) =>
+        blockNumber !== undefined ? [REQUEST_ID] : [],
+      );
+      await expect(read()).resolves.toMatchObject({ status: 'unresolved' });
+      expect(mockClient.getContractEvents).not.toHaveBeenCalled();
+    });
   });
 
   // Whoever cancelled it: the user in the app, or the solver after its deadline.

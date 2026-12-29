@@ -24,8 +24,10 @@ export const WALLET_TOPUP_POLL_INTERVAL_MS = 3000;
  */
 export const useCreateWalletTopUpQuote = () =>
   useMutation({
+    // This build shows Solid's fee on the review step, so it says so: the
+    // backend charges the fee only on a quote that will show it.
     mutationFn: (body: WalletTopUpQuoteRequest) =>
-      withRefreshToken(() => createWalletTopUpQuote(body)),
+      withRefreshToken(() => createWalletTopUpQuote({ ...body, showsSolidFee: true })),
   });
 
 const statusQueryKey = (estimationId: string | null | undefined) => [

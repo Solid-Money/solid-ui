@@ -14,8 +14,17 @@ import { useDimension } from '@/hooks/useDimension';
 import { cn } from '@/lib/utils';
 
 import { formatAiApiRate, formatAiApiUsd } from './aiApiFormat';
-import { billingAsset, formatAiApiAmount } from './aiApiPage';
+import { billingAsset, formatAiApiAmount, offersCard } from './aiApiPage';
+import {
+  AiApiCreditAmounts,
+  AiApiPaymentMethods,
+  buyCreditsLabel,
+  useAiApiPaymentChoice,
+} from './AiApiPayment';
 import { AI_API_BRAND, AI_API_ICON_STROKE, AiApiLimitOptions } from './AiApiPrimitives';
+
+import type { AiApiKeyDraft } from '@/lib/aiApiCredits';
+import type { AiApiBilling } from '@/lib/types/ai-api';
 
 /** The limit a new key starts on — the design's pre-selected option. */
 const DEFAULT_LIMIT_USD = 50;
@@ -41,16 +50,18 @@ interface AiApiCreateKeySheetProps {
   maxLimitUsd: number;
   cashbackRate: number;
   networkPricing?: boolean;
-  /** The Wallet's billable balance on Base, USD; null when it cannot be read. */
-  walletBalanceUsd: number | null;
-  /** What a charge is drawn from, in order: `["USDC"]`, later `["USDC", "soUSD"]`. */
-  billingTokens: string[];
+  billing: AiApiBilling;
+  minimumUsd?: number;
   /** The key exists; its secret is handed on to be shown once. */
   onCreated: (secret: string, keyId: string) => void;
   shortfallUsd: number | null;
   onFund: () => void;
   onRefresh: () => void;
   suspended: boolean;
+  /** The form as it was before leaving to buy credits. */
+  initialDraft?: AiApiKeyDraft;
+  /** Open on the amounts of credits: back from a payment that was cancelled. */
+  startBuying?: boolean;
 }
 
 const CreateKeyBody = ({
@@ -65,17 +76,23 @@ const CreateKeyBody = ({
   maxLimitUsd,
   cashbackRate,
   networkPricing,
-  walletBalanceUsd,
-  billingTokens,
+  billing,
+  minimumUsd,
+  startBuying,
   onCreated,
 }: CardSheetBody &
-  Omit<AiApiCreateKeySheetProps, 'isOpen' | 'onOpenChange' | 'suspended'> & {
-    draft: Draft;
-    setDraft: (draft: Draft) => void;
+  Omit<AiApiCreateKeySheetProps, 'isOpen' | 'onOpenChange' | 'suspended' | 'initialDraft'> & {
+    draft: AiApiKeyDraft;
+    setDraft: (draft: AiApiKeyDraft) => void;
   }) => {
   const { createKey, isCreating } = useCreateAiApiKey();
   const { name, limit, isCustom, customText } = draft;
-  const needsFunds = shortfallUsd !== null && shortfallUsd > 0;
+  const { walletBalanceUsd, billingTokens } = billing;
+  const choice = useAiApiPaymentChoice({ billing, minimumUsd, startBuying, draft });
+  const withCard = choice.selected === 'card';
+  // The Wallet's own checks. Card has none: short credits are bought below.
+  const needsBalance = !withCard && shortfallUsd === null;
+  const needsFunds = !withCard && shortfallUsd !== null && shortfallUsd > 0;
   const amount = shortfallUsd == null ? '' : formatAiApiAmount(shortfallUsd);
   const customValue = Number.parseInt(customText, 10);
   const chosenLimit = isCustom ? (Number.isFinite(customValue) ? customValue : null) : limit;
@@ -85,9 +102,13 @@ const CreateKeyBody = ({
       : null;
   const canCreate = name.trim().length > 0 && chosenLimit !== null && !limitError && !isCreating;
 
-  const disabled = isCreating || (!needsFunds && shortfallUsd !== null && !canCreate);
+  const isBusy = isCreating || choice.isChanging || choice.isOpening;
+  const disabled =
+    isBusy ||
+    (choice.needsCredits ? choice.amountUsd === null : !needsBalance && !needsFunds && !canCreate);
   const submit = async () => {
-    if (shortfallUsd === null) return onRefresh();
+    if (choice.needsCredits) return choice.buy();
+    if (needsBalance) return onRefresh();
     if (needsFunds) return onFund();
     if (!canCreate || chosenLimit === null) return;
     const result = await createKey({ name: name.trim(), monthlyLimitUsd: chosenLimit }).catch(
@@ -162,30 +183,51 @@ const CreateKeyBody = ({
         </Text>
       </View>
 
-      <View className="gap-2">
-        <Text className="text-[13px] text-white/55">Paid from</Text>
-        <View className="flex-row items-center gap-3 rounded-[14px] bg-[#262626] px-3.5 py-3">
-          <View className="h-9 w-9 items-center justify-center rounded-full bg-[#333333]">
-            <Wallet size={18} color="white" strokeWidth={AI_API_ICON_STROKE} />
-          </View>
-          <View className="flex-1 gap-0.5">
-            <Text className="text-[16px] font-semibold text-white">
-              {billingAsset(billingTokens)}
-            </Text>
-            <Text
-              className="text-[13px]"
-              style={{ color: needsFunds ? '#FFC158' : 'rgba(255,255,255,0.6)' }}
-            >
-              {needsFunds
+      {offersCard(billing, minimumUsd) ? (
+        <View className="gap-2">
+          <Text className="text-[13px] text-white/55">Pay with</Text>
+          <AiApiPaymentMethods
+            billing={billing}
+            choice={choice}
+            walletWarning={
+              needsFunds
                 ? `${formatAiApiUsd(walletBalanceUsd ?? 0)} available · Add ${amount} more`
-                : walletBalanceUsd === null
-                  ? 'Balance unavailable'
-                  : `${formatAiApiUsd(walletBalanceUsd)} available`}
-            </Text>
+                : undefined
+            }
+          />
+          {choice.reason && !choice.needsCredits ? (
+            <Text className="text-[13px] leading-[18px] text-[#FFC158]">{choice.reason}</Text>
+          ) : null}
+        </View>
+      ) : (
+        <View className="gap-2">
+          <Text className="text-[13px] text-white/55">Paid from</Text>
+          <View className="flex-row items-center gap-3 rounded-[14px] bg-[#262626] px-3.5 py-3">
+            <View className="h-9 w-9 items-center justify-center rounded-full bg-[#333333]">
+              <Wallet size={18} color="white" strokeWidth={AI_API_ICON_STROKE} />
+            </View>
+            <View className="flex-1 gap-0.5">
+              <Text className="text-[16px] font-semibold text-white">
+                {billingAsset(billingTokens)}
+              </Text>
+              <Text
+                className="text-[13px]"
+                style={{ color: needsFunds ? '#FFC158' : 'rgba(255,255,255,0.6)' }}
+              >
+                {needsFunds
+                  ? `${formatAiApiUsd(walletBalanceUsd ?? 0)} available · Add ${amount} more`
+                  : walletBalanceUsd === null
+                    ? 'Balance unavailable'
+                    : `${formatAiApiUsd(walletBalanceUsd)} available`}
+              </Text>
+            </View>
           </View>
         </View>
-      </View>
+      )}
 
+      {choice.needsCredits ? (
+        <AiApiCreditAmounts billing={billing} choice={choice} earnsCashback={cashbackRate > 0} />
+      ) : null}
       {needsFunds ? (
         <Pressable accessibilityRole="button" onPress={onRefresh} className="self-start py-2">
           <Text className="font-medium text-brand">Refresh balance</Text>
@@ -198,7 +240,7 @@ const CreateKeyBody = ({
           to paid.
         </Text>
       ) : null}
-      {cashbackRate > 0 ? (
+      {cashbackRate > 0 && !withCard ? (
         <View className="flex-row items-center gap-2.5 rounded-[14px] bg-brand/10 px-3.5 py-3">
           <Percent size={18} color={AI_API_BRAND} strokeWidth={AI_API_ICON_STROKE} />
           <Text className="flex-1 text-[14px] leading-[19px] text-brand">
@@ -217,9 +259,15 @@ const CreateKeyBody = ({
           disabled && 'opacity-50',
         )}
       >
-        {isCreating ? <ActivityIndicator size="small" color="black" /> : null}
+        {isCreating || choice.isOpening ? <ActivityIndicator size="small" color="black" /> : null}
         <Text className="text-[16px] font-bold text-black">
-          {shortfallUsd === null ? 'Check balance' : needsFunds ? `Add ${amount}` : 'Create key'}
+          {choice.needsCredits
+            ? buyCreditsLabel(choice.amountUsd)
+            : needsBalance
+              ? 'Check balance'
+              : needsFunds
+                ? `Add ${amount}`
+                : 'Create key'}
         </Text>
       </Pressable>
     </View>
@@ -229,9 +277,9 @@ const CreateKeyBody = ({
 /**
  * Create API key (Figma "3 · Create key"). When the Wallet has not allowed
  * charges yet — or the new limit needs a bigger daily allowance — creating asks
- * for one passkey signature first, then makes the key.
+ * for one passkey signature first, then makes the key. Paid by card, it never
+ * asks: credits are already Solid's to take.
  */
-type Draft = { name: string; limit: number | null; isCustom: boolean; customText: string };
 
 // Keep the draft while the deposit or swap UI takes over. A new create session
 // remounts this component, so it never inherits another account’s draft.
@@ -239,17 +287,21 @@ const AiApiCreateKeySheet = ({
   isOpen,
   onOpenChange,
   suspended,
+  initialDraft,
   ...props
 }: AiApiCreateKeySheetProps) => {
   const { isDesktop } = useDimension();
-  const [draft, setDraft] = useState<Draft>(() => ({
-    name: '',
-    limit: props.limitOptions.includes(DEFAULT_LIMIT_USD)
-      ? DEFAULT_LIMIT_USD
-      : (props.limitOptions[0] ?? null),
-    isCustom: false,
-    customText: '',
-  }));
+  const [draft, setDraft] = useState<AiApiKeyDraft>(
+    () =>
+      initialDraft ?? {
+        name: '',
+        limit: props.limitOptions.includes(DEFAULT_LIMIT_USD)
+          ? DEFAULT_LIMIT_USD
+          : (props.limitOptions[0] ?? null),
+        isCustom: false,
+        customText: '',
+      },
+  );
   return (
     <CardBottomSheet
       isOpen={isOpen}

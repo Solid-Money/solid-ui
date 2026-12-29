@@ -2,19 +2,23 @@ import { countAiApiLabs, filterAiApiModels } from '@/components/AiApi/aiApiFilte
 import {
   type AiApiOffer,
   benchmarkPair,
+  canBuyCredits,
   capLine,
   catalogForPage,
   chargedPair,
+  creditsNeeded,
+  defaultCreditsAmount,
   formatAiApiAmount,
   fundingShortfall,
   heroCopy,
-  modelsWithSavings,
+  offersCard,
   orderByAntseedPopularity,
   priceReference,
   referenceLabel,
   remainingDiscountedSpend,
   savingsLabel,
   searchModels,
+  staysOnWallet,
   tokenPair,
   tokenPrice,
   tokenPriceColumns,
@@ -22,8 +26,27 @@ import {
   usageLimitsCopy,
 } from '@/components/AiApi/aiApiPage';
 import { videoComparison } from '@/components/AiApi/aiApiVideoComparison';
+import { modelBrand, modelMaker } from '@/components/AiApi/modelBrand';
 
 import type { AiApiModel, AiApiOverview } from '@/lib/types/ai-api';
+
+// jest-expo returns 1 for every PNG. Give each file a distinct value to detect incorrect mappings.
+it.each([
+  ['z-image-turbo', 'Alibaba', 'alibaba-color.png'],
+  ['bfl/flux-2-pro', 'Black Forest Labs', 'flux.png'],
+  ['flux-2-max', 'Black Forest Labs', 'flux.png'],
+  ['chroma', 'Lodestones', 'chroma.png'],
+  ['wai-Illustrious', 'WAI0731', 'wai.png'],
+  ['ideogram-v4', 'Ideogram', 'ideogram.png'],
+  ['krea-2-turbo', 'Krea', 'krea.png'],
+] as const)(
+  'resolves the lab and bundled logo for %s without provider metadata',
+  (id, lab, logo) => {
+    jest.doMock(`@/assets/ai-brands/${logo}`, () => logo);
+    expect(modelMaker({ id, name: id, provider: null })).toBe(lab);
+    expect(modelBrand(id)).toBe(logo);
+  },
+);
 
 it('uses the displayed reference for input savings after cashback', () => {
   const offer = {
@@ -150,6 +173,17 @@ it('labels paid video by unit and leaves it out of text comparisons', () => {
   );
   expect(catalogForPage([offer]).paid).toEqual([offer]);
   expect(catalogForPage([offer]).popular).toEqual([]);
+});
+
+it('caps video savings at 99% for the advertised Kling V3 Pro rate', () => {
+  const offer: AiApiModel = {
+    ...model('Kling', 0, 0),
+    id: 'fal-ai/kling-video/v3/pro/text-to-video',
+    serviceKind: 'video',
+    unitPrices: [{ unit: 'video_seconds', priceUsd: 0.000016 }],
+  };
+  expect(savingsLabel(offer, 0)).toBe('−99%');
+  expect(chargedPair(offer)).toBe('$0.000016 / second of video');
 });
 
 it('only compares a video quote with fal when its lowest rate matches the reference settings', () => {
@@ -414,24 +448,6 @@ it('states the usage limits the backend sends, and nothing for an older backend'
   expect(usageLimitsCopy({})).toBeNull();
 });
 
-it('lists free models and the paid models that save, and keeps the list whole without references', () => {
-  const saves = { ...model('Saves', 2, 10), openRouterInputUsdPerMTok: 4 };
-  const higher = { ...model('Higher', 5, 10), openRouterInputUsdPerMTok: 4 };
-  const same = { ...model('Same', 4, 10), openRouterInputUsdPerMTok: 4 };
-  const unlisted = model('Unlisted', 1, 5);
-  const free = { ...model('Free', 0, 0), free: true };
-  expect(modelsWithSavings([higher, saves, same, unlisted, free], 0)).toEqual([saves, free]);
-  // Cashback turns the same price into a saving.
-  expect(modelsWithSavings([higher, saves, same, unlisted, free], 0.1)).toEqual([
-    saves,
-    same,
-    free,
-  ]);
-  expect(modelsWithSavings([higher, unlisted, free], 0.1)).toEqual([free]);
-  // No reference prices at all: nothing to judge by, so nothing is hidden.
-  expect(modelsWithSavings([unlisted, free], 0.1)).toEqual([unlisted, free]);
-});
-
 it('prices input, cached input and output after cashback', () => {
   const offer = { ...model('Opus', 2, 10), cachedInputUsdPerMTok: 0.2 };
   expect(tokenPriceColumns(offer, 0.1)).toEqual(['$1.80', '$0.18', '$9.00']);
@@ -461,4 +477,58 @@ it('shows one comparison card per lab before repeating a lab', () => {
     gpt,
     glm,
   ]);
+});
+
+describe('paying by card in a native app', () => {
+  // jest-expo runs as iOS, where credits can't be bought.
+  const billing = (over: object) =>
+    ({
+      paymentMethod: 'wallet',
+      openChargeUsd: 0,
+      credits: { canBuy: true, optionsUsd: [10, 25, 50], balanceUsd: 0, shortfallUsd: 0 },
+      ...over,
+    }) as any;
+
+  it('never offers to buy, and offers card only to someone who can already use it', () => {
+    expect(canBuyCredits(billing({}))).toBe(false);
+    expect(offersCard(billing({}))).toBe(false);
+    expect(offersCard(billing({ credits: { ...billing({}).credits, balanceUsd: 5 } }))).toBe(true);
+    expect(offersCard(billing({ paymentMethod: 'card' }))).toBe(true);
+    expect(offersCard(billing({ paymentMethod: undefined, credits: undefined }))).toBe(false);
+  });
+
+  it('lets credits that already cover usage be used when no more can be bought', () => {
+    const closed = (balanceUsd: number, shortfallUsd: number) =>
+      billing({ credits: { canBuy: false, balanceUsd, shortfallUsd } });
+    expect(offersCard(closed(5, 0))).toBe(true);
+    expect(offersCard(closed(0.5, 0.5))).toBe(false);
+  });
+
+  it('survives credits without amounts', () => {
+    for (const optionsUsd of [undefined, null, []]) {
+      const none = billing({ credits: { ...billing({}).credits, optionsUsd } });
+      expect(defaultCreditsAmount(none)).toBeNull();
+    }
+  });
+
+  it('says how much more is needed to switch, and which amounts leave the Wallet paying', () => {
+    // $15 owed and the $1 to keep, less the $10 held.
+    const owes = billing({
+      credits: { ...billing({}).credits, balanceUsd: 10, shortfallUsd: 6 },
+    });
+    expect(creditsNeeded(owes)).toBe(6);
+    expect(staysOnWallet(owes, 4)).toBe(true);
+    // Covers what is owed, so the backend switches, short of the minimum or not.
+    expect(staysOnWallet(owes, 5)).toBe(false);
+    expect(staysOnWallet({ ...owes, paymentMethod: 'card' }, 1)).toBe(false);
+  });
+
+  it('starts the amounts on the smallest that is enough', () => {
+    const short = (shortfallUsd: number) =>
+      billing({ paymentMethod: 'card', credits: { ...billing({}).credits, shortfallUsd } });
+    expect(defaultCreditsAmount(short(0))).toBe(10);
+    expect(defaultCreditsAmount(short(10.5))).toBe(25);
+    expect(defaultCreditsAmount(short(80))).toBe(50);
+    expect(fundingShortfall(short(1.12))).toBe(1.12);
+  });
 });

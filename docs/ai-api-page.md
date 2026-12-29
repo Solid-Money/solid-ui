@@ -10,6 +10,15 @@
 - The new key appears once on `/rewards/ai-api-key`. Only the key ID is used for authenticated first-request polling. The response contains the model, token count and billed USD, with no prompt content. The setup guide and the reminder link use `/rewards/ai-api-setup`.
 - The mobile model cards include the work from [solid-ui #2971](https://github.com/Solid-Money/solid-ui/pull/2971). Check for overlap if that PR lands first. The playground remains out of scope.
 
+## Standalone key page
+
+`/ai-key` sells a key with no Solid account: an email, a card on Stripe's page, a key. Web only. It never mentions USDC, the Wallet or cashback, and it looks the same whoever is signed in.
+
+- It offers a purchase only while `GET /accounts/v1/ai-api/guest/offer` says so, which needs a live Stripe key on Accounts. Until `AI_API_CARD_COHORT_ONLY=false` there, only the emails of internal-team members tagged `ai_api_card` can buy (`inviteOnly`); anyone can still open the page. Existing keys can be managed either way.
+- The browser that pays keeps a claim token in local storage, by Stripe session ID. Stripe returns to `/ai-key?session_id=…`, where the token gets the key. A reload shows the same key until the buyer says they saved it.
+- "Manage your key" checks a pasted key's balance, adds credits to it, or emails a link that replaces a lost key.
+- The link is `/ai-key#replace=<token>`. `lib/aiKeyLink.ts` takes the token out of the URL as it is imported, before the router and analytics read it. Keep it the first import in `index.js`.
+
 ## Network pricing
 
 Set `AI_API_ANTSEED_PARITY=true` on Accounts to opt into the new offer. Deploy all replicas consistently and refresh any cached pricing responses. With the flag off, existing model pricing and cashback rules remain in force.

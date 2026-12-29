@@ -15,6 +15,7 @@ const { act, create } = jest.requireActual('react-test-renderer');
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/components/ui/skeleton', () => 'Skeleton');
 jest.mock('@/components/Earn/YieldIcon', () => 'YieldIcon');
+jest.mock('@/components/CoinGeckoAttribution', () => 'CoinGeckoAttribution');
 jest.mock('@/components/Navbar/HeaderHelpButton', () => 'HeaderHelpButton');
 jest.mock('@/components/PageLayout', () => 'PageLayout');
 jest.mock('@/components/Savings/NewSavings/SavingsHelpModal', () => 'SavingsHelpModal');
@@ -85,8 +86,16 @@ const render = (props: Partial<React.ComponentProps<typeof EarnStocksSection>> =
       />,
     );
   });
-const renderAllStocks = (products: EarnProduct[], stockTokens: typeof heldTokens) => {
-  jest.mocked(useStockPrices).mockReturnValue({ data: quotes, isLoading: false });
+const renderAllStocks = (
+  products: EarnProduct[],
+  stockTokens: typeof heldTokens,
+  hasCoinGeckoQuote = true,
+) => {
+  jest.mocked(useStockPrices).mockReturnValue({
+    data: quotes,
+    hasCoinGeckoQuote,
+    isLoading: false,
+  });
   jest.mocked(useStockProducts).mockReturnValue({ products, stockTokens, isLoading: false });
   act(() => {
     root = create(<StocksScreen />);
@@ -191,4 +200,13 @@ it('shows an unknown total when any holding has no price', () => {
   renderAllStocks(heldProducts, [...heldTokens, token(VaultType.TSLA, 1n)]);
   expect(textContent()).toContain('Your stocks | — | Apple');
   expect(textContent()).toContain('Tesla | No yield | 1 share | —');
+});
+
+it("credits CoinGecko at the bottom of the Stocks page only when a quote is CoinGecko's", () => {
+  renderAllStocks(all, []);
+  expect(root.root.findAllByType('CoinGeckoAttribution')).toHaveLength(1);
+  act(() => root.unmount());
+
+  renderAllStocks(all, [], false);
+  expect(root.root.findAllByType('CoinGeckoAttribution')).toHaveLength(0);
 });

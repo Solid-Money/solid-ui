@@ -13,6 +13,7 @@ import { AiApiIntroFaq } from './AiApiIntroDetails';
 import { ANTSEED_DOCS_URL } from './aiApiLinks';
 import {
   type AiApiOffer,
+  type AiApiPayWith,
   billingAsset,
   catalogForPage,
   formatAiApiAmount,
@@ -123,9 +124,15 @@ type Props = {
   onCreate?: () => void;
   onSetup: () => void;
   onLogin?: () => void;
+  /** Sold with no Solid account: an email and a card. `onLogin` then manages a key. */
+  standalone?: boolean;
   username?: string;
   dashboard?: ReactNode;
   capReached?: boolean;
+  /** What usage can be paid with; `either` offers card beside the Wallet. */
+  pay?: AiApiPayWith;
+  /** Shown above the page, whichever part of it is open. */
+  notice?: ReactNode;
   onShowIntro?: () => void;
   onReturn?: () => void;
 };
@@ -137,8 +144,11 @@ export default function AiApiDesktop({
   onCreate,
   onSetup,
   onLogin,
+  standalone = false,
   username,
   dashboard,
+  pay = 'wallet',
+  notice,
   onShowIntro,
   onReturn,
 }: Props) {
@@ -184,21 +194,35 @@ export default function AiApiDesktop({
       <Text className="text-[16px] font-medium text-[#faf6f0cc] web:hover:text-white">{label}</Text>
     </Pressable>
   );
-  const steps = [
-    ['account', 'Create your account', 'Sign up with your email. It takes about a minute.'],
+  const steps: readonly (readonly [IconName, string, string])[] = [
+    standalone
+      ? [
+          'account',
+          'Enter your email',
+          'No account to set up. Your email is how you recover your key.',
+        ]
+      : ['account', 'Create your account', 'Sign up with your email. It takes about a minute.'],
     [
       'wallet',
-      `Fund your Wallet with ${billingAsset(billingTokens)}`,
+      pay === 'card'
+        ? 'Buy credits by card'
+        : `Fund your Wallet with ${billingAsset(billingTokens)}${
+            pay === 'either' ? ', or buy credits by card' : ''
+          }`,
       minimum
-        ? `All models require a ${formatAiApiAmount(minimum)} balance. Only paid models use these funds.`
+        ? `All models require a ${formatAiApiAmount(minimum)} balance. Only paid models use ${
+            pay === 'wallet' ? 'these funds' : 'it'
+          }.`
         : 'Only paid models use these funds.',
     ],
     [
       'terminal',
       'Paste the key into your agent',
-      'Copy the setup lines into Claude Code, Codex or your own agent. We’ll show you when the first request arrives.',
+      standalone
+        ? 'Copy the setup lines into Claude Code, Codex or your own agent.'
+        : 'Copy the setup lines into Claude Code, Codex or your own agent. We’ll show you when the first request arrives.',
     ],
-  ] as const;
+  ];
   return (
     <ScrollView
       ref={scroll}
@@ -228,7 +252,7 @@ export default function AiApiDesktop({
             {nav('Questions', () => jump('questions'))}
           </View>
           <View className="flex-row items-center gap-5">
-            {onLogin ? nav('Log in', onLogin) : null}
+            {onLogin ? nav(standalone ? 'Manage your key' : 'Log in', onLogin) : null}
             {onReturn ? nav('My usage', onReturn) : null}
             {onLogin && onCreate ? <Action label="Get API key" onPress={onCreate} compact /> : null}
             {!onLogin ? (
@@ -248,6 +272,7 @@ export default function AiApiDesktop({
             ) : null}
           </View>
         </View>
+        {notice ? <View className="mx-auto w-full max-w-[640px] pt-6">{notice}</View> : null}
         {dashboard ? (
           <View className="pb-[112px] pt-12">{dashboard}</View>
         ) : (
@@ -279,7 +304,9 @@ export default function AiApiDesktop({
                     {copy.cap}
                   </Text>
                   <Text className="text-[15px] leading-[22px] text-white/55">
-                    {minimum ? minimumNotice(minimum, billingTokens) : 'Ready in about a minute.'}
+                    {minimum
+                      ? minimumNotice(minimum, billingTokens, pay)
+                      : 'Ready in about a minute.'}
                   </Text>
                 </View>
               </View>
@@ -391,11 +418,19 @@ export default function AiApiDesktop({
                     Pay as you go.
                   </Text>
                   {[
-                    'Paid models are charged to your Solid Wallet a few dollars at a time.',
+                    {
+                      wallet:
+                        'Paid models are charged to your Solid Wallet a few dollars at a time.',
+                      card: 'Paid models are charged to your credits.',
+                      either:
+                        'Paid models are charged to your Solid Wallet or your card credits. You choose.',
+                    }[pay],
                     network
                       ? 'Each model comes from the lowest-priced reliable seller. No markup.'
                       : null,
-                    'No subscription. Set a monthly limit on each key.',
+                    standalone
+                      ? 'No subscription. You never spend more than the credits you buy.'
+                      : 'No subscription. Set a monthly limit on each key.',
                   ].map(line =>
                     line ? (
                       <View key={line} className="flex-row items-start gap-3">
@@ -438,6 +473,8 @@ export default function AiApiDesktop({
                     networkPricing={network}
                     cashbackRate={0}
                     hideCashback
+                    pay={pay}
+                    standalone={standalone}
                     cashbackMonthlyCapUsd={offer.cashbackMonthlyCapUsd}
                     settlementDays={offer.cashbackSettlementDays}
                     billingTokens={billingTokens}

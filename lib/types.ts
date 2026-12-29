@@ -2703,7 +2703,15 @@ export interface TokenBalance {
   tokenIcon?: TokenIcon;
   commonId?: string;
   tokenId?: string;
+  /**
+   * Set when `quoteRate` is CoinGecko's price (or is worked out from one), so the
+   * screen showing it can carry CoinGecko's attribution. Unset for every other source.
+   */
+  priceSource?: PriceSource;
 }
+
+/** A price provider whose licence asks for attribution where its price is shown. */
+export type PriceSource = 'coingecko';
 
 export enum RewardsType {
   DEPOSIT = 'holding_deposited_funds',

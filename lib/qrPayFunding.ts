@@ -12,6 +12,7 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
 import { submitQrPayFunding } from '@/lib/api';
 import { StoppedBeforeSendError } from '@/lib/errors/StoppedBeforeSendError';
+import { firstBlockWhere, MAX_LOG_BLOCK_RANGE } from '@/lib/logRanges';
 import { pimlicoClient } from '@/lib/pimlico';
 import { TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
 import { withRefreshToken } from '@/lib/utils';
@@ -106,6 +107,39 @@ type SettleOptions = {
 };
 
 /**
+ * The blocks an operation using `nonce` landed in: from the block its record was made in to the
+ * head, while those are few enough for one log read. Past that (Alchemy reads at most 10,000
+ * blocks a call, and a record can wait days for the app to open), the one block the nonce was
+ * used in: the first whose state has the Safe's nonce past it. A nonce only grows, so that block
+ * is bisected for, about 20 reads for a few days of Base. Null when the head does not show it
+ * used yet: a node behind the one that read the nonce.
+ */
+const blocksNonceUsedIn = async (
+  client: ReturnType<typeof publicClient>,
+  sender: Address,
+  nonce: bigint,
+  recordedAt: bigint,
+): Promise<{ fromBlock: bigint; toBlock: bigint } | null> => {
+  const head = await client.getBlockNumber();
+  if (head < recordedAt) return null;
+  if (head - recordedAt < MAX_LOG_BLOCK_RANGE) return { fromBlock: recordedAt, toBlock: head };
+  const usedIn = await firstBlockWhere(
+    recordedAt,
+    head,
+    async blockNumber =>
+      (await client.readContract({
+        address: entryPoint07Address,
+        abi: entryPoint07Abi,
+        functionName: 'getNonce',
+        // The nonce's key is its top 192 bits; the entry point counts each key on its own.
+        args: [sender, nonce >> 64n],
+        blockNumber,
+      })) > nonce,
+  );
+  return usedIn === null ? null : { fromBlock: usedIn, toBlock: usedIn };
+};
+
+/**
  * A transfer the bundler has no receipt for, settled by the Safe's nonce — a
  * missing receipt says nothing by itself: the bundler only answers for
  * operations it remembers, one with no expiry of ours can land for as long as
@@ -151,13 +185,14 @@ const settleByNonce = async (
       entryPointAddress: entryPoint07Address,
     });
     if (current <= nonce) return undefined;
+    const blocks = await blocksNonceUsedIn(client, sender, nonce, BigInt(funding.block));
+    if (!blocks) return undefined;
     const events = await client.getContractEvents({
       address: entryPoint07Address,
       abi: entryPoint07Abi,
       eventName: 'UserOperationEvent',
       args: { sender },
-      fromBlock: BigInt(funding.block),
-      toBlock: 'latest',
+      ...blocks,
     });
     const used = events.find(({ args }) => args.nonce === nonce);
     const usedBy = used?.args.userOpHash?.toLowerCase();

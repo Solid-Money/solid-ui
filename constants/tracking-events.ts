@@ -782,6 +782,14 @@ export const TRACKING_EVENTS = {
   AI_API_KEY_LIMIT_CHANGED: 'ai_api_key_limit_changed',
   AI_API_KEY_RENAMED: 'ai_api_key_renamed',
   AI_API_ADD_FUNDS_PRESSED: 'ai_api_add_funds_pressed',
+  AI_API_CREDITS_CHECKOUT_OPENED: 'ai_api_credits_checkout_opened',
+  AI_API_CREDITS_RETURNED: 'ai_api_credits_returned',
+  AI_KEY_CHECKOUT_OPENED: 'ai_key_checkout_opened',
+  AI_KEY_CHECKOUT_CANCELLED: 'ai_key_checkout_cancelled',
+  AI_KEY_READY: 'ai_key_ready',
+  AI_KEY_LINK_REQUESTED: 'ai_key_link_requested',
+  AI_KEY_REPLACED: 'ai_key_replaced',
+  AI_API_PAYMENT_METHOD_CHANGED: 'ai_api_payment_method_changed',
 
   // Cashback asset (T-505): the asset cashback and referral rewards are paid
   // in, picked from the Rewards tab or Settings. `asset` / `from` are the
