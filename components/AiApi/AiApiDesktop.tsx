@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
@@ -178,7 +178,21 @@ export default function AiApiDesktop({
   const network = models.some(m => m.networkPricing);
   const scroll = useRef<ScrollView>(null);
   const offsets = useRef<Partial<Record<Section, number>>>({ top: 0 });
+  const nodes = useRef<Partial<Record<Section, View | null>>>({});
   const [pending, setPending] = useState<Section | null>(initialSection ?? null);
+  /** Where it is now: `onLayout` only tells when its size changes, not when it is moved. */
+  const topOf = (section: Section) =>
+    (nodes.current[section] as unknown as HTMLElement | null | undefined)?.offsetTop ??
+    offsets.current[section] ??
+    0;
+  useEffect(() => {
+    if (!pending || loadingModels || !nodes.current[pending]) return;
+    const frame = requestAnimationFrame(() => {
+      setPending(null);
+      scroll.current?.scrollTo({ y: Math.max(0, topOf(pending) - 24), animated: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pending, loadingModels]);
   const jump = (section: Section) => {
     if (dashboard && (section === 'steps' || section === 'questions')) {
       setPending(section);
@@ -186,12 +200,15 @@ export default function AiApiDesktop({
       return;
     }
     scroll.current?.scrollTo({
-      y: Math.max(0, (offsets.current[section] ?? 0) - 24),
+      y: Math.max(0, topOf(section) - 24),
       animated: true,
     });
   };
   const anchor = (section: Section, content: ReactNode) => (
     <View
+      ref={node => {
+        nodes.current[section] = node;
+      }}
       onLayout={e => {
         offsets.current[section] = e.nativeEvent.layout.y;
         // Once the models are in, as they move everything below them.
