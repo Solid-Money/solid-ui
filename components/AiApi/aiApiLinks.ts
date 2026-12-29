@@ -86,3 +86,6 @@ export const getAntseedModelUrl = (model: Pick<AiApiModel, 'id' | 'name'>): `htt
     ? `${ANTSEED_STATS_ORIGIN}/models/${slug}`
     : `${ANTSEED_STATS_ORIGIN}/network?q=${encodeURIComponent(model.name.trim() || id)}`;
 };
+
+/** The help center's setup article: what "Docs" opens. */
+export const AI_API_DOCS_URL = 'https://support.solid.xyz/articles/solid-ai-api-setup-guides';

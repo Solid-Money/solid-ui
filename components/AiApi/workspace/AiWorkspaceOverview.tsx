@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { ArrowUpRight, Bot, Check, Eye, EyeOff } from 'lucide-react-native';
 
+import { AI_API_DOCS_URL } from '@/components/AiApi/aiApiLinks';
 import {
   AI_API_BRAND,
   AI_API_ICON_STROKE,
@@ -11,11 +12,13 @@ import {
   AiApiCopyPill,
 } from '@/components/AiApi/AiApiPrimitives';
 import AiApiSetupGuide from '@/components/AiApi/AiApiSetupGuide';
+import { guideModel, shortenKey } from '@/components/AiApi/aiApiSnippets';
 import { Sheet } from '@/components/AiApi/AiKeySheets';
 import ReplayMask from '@/components/Support/ReplayMask';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { aiChatModels } from '@/lib/aiChat';
 import { track } from '@/lib/analytics';
 import { getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
@@ -30,9 +33,6 @@ import {
 } from './AiWorkspaceParts';
 
 import type { AiWorkspaceContext } from './AiWorkspace';
-
-const DOCS = 'https://support.solid.xyz/';
-const SHOWN = 16;
 
 const AppMark = ({ app, size = 28 }: { app: AiWorkspaceApp; size?: number }) => (
   <View
@@ -112,18 +112,26 @@ const Field = ({
 
 const Guide = ({
   app,
-  context: { secret, baseUrl, model, models },
+  onApp,
+  context: { secret, baseUrl, models },
 }: {
   app: AiWorkspaceApp;
+  /** Another app was picked in the guide's own tabs. */
+  onApp: (app: AiWorkspaceApp) => void;
   context: AiWorkspaceContext;
 }) => {
+  // Agents only talk to these, and one lists every model it is given.
+  const chatModels = aiChatModels(models);
   const { guide } = app;
   return (
     <ReplayMask>
       <View className="gap-5">
         <View className="flex-row items-center gap-3">
           <AppMark app={app} size={36} />
-          <Text accessibilityRole="header" className="text-[20px] font-semibold text-white">
+          <Text
+            accessibilityRole="header"
+            className="flex-1 pr-10 text-[20px] font-semibold text-white"
+          >
             {app.id === 'other' ? 'Connect another app' : `Connect ${app.label}`}
           </Text>
         </View>
@@ -131,9 +139,16 @@ const Guide = ({
           <AiApiSetupGuide
             baseUrl={baseUrl}
             apiKey={secret}
-            model={model}
-            models={models}
+            model={agent => guideModel(chatModels, agent)}
+            models={chatModels}
             initialAgent={guide.agent}
+            onAgent={agent => {
+              const picked = AI_WORKSPACE_APPS.find(
+                item => 'agent' in item.guide && item.guide.agent === agent,
+              );
+              if (picked) onApp(picked);
+            }}
+            steady
           />
         ) : (
           <>
@@ -151,12 +166,13 @@ const Guide = ({
               <AiApiCopyField
                 label="API key"
                 value={secret}
+                display={shortenKey(secret)}
                 onCopied={() => track(TRACKING_EVENTS.AI_API_KEY_COPIED)}
               />
               {guide.needsModel ? (
                 <>
                   <View className="h-px bg-white/[0.08]" />
-                  <AiApiCopyField label="Model ID" value={model} />
+                  <AiApiCopyField label="Model ID" value={guideModel(chatModels)} />
                 </>
               ) : null}
             </View>
@@ -167,7 +183,7 @@ const Guide = ({
   );
 };
 
-/** Get connected: the key, the app it goes in, and a balance to run on. */
+/** Get connected: the key, a balance to run on, and the app it goes in. */
 const AiWorkspaceOverview = ({
   context,
   notices,
@@ -180,6 +196,8 @@ const AiWorkspaceOverview = ({
   const [open, setOpen] = useState(false);
   // Stays drawn while the sheet slides away.
   const [app, setApp] = useState(AI_WORKSPACE_APPS[0]);
+  /** The one it was opened on: its tabs then change `app` in place. */
+  const [opened, setOpened] = useState(app.id);
   const used = !!overview.key.firstUsedAt;
   let turnedOn = 'Your balance is ready to use in chat and in your apps.';
   if (used) turnedOn = 'Your key has made its first request. You’re connected.';
@@ -199,7 +217,7 @@ const AiWorkspaceOverview = ({
               <View className="flex-row flex-wrap gap-2.5">
                 <Field
                   label="API key"
-                  value={shown ? secret : `${secret.slice(0, SHOWN)}${'•'.repeat(10)}`}
+                  value={shown ? secret : shortenKey(secret)}
                   copy={secret}
                   onCopied={() => track(TRACKING_EVENTS.AI_API_KEY_COPIED)}
                   action={
@@ -215,30 +233,6 @@ const AiWorkspaceOverview = ({
               </View>
             </ReplayMask>
           </Step>
-          <Step mark="2" title="Choose your app" body="Each guide shows where the key goes.">
-            <View className="-m-[5px] flex-row flex-wrap">
-              {AI_WORKSPACE_APPS.map(item => (
-                <View key={item.id} className="w-1/2 p-[5px] lg:w-1/4">
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${item.label} guide`}
-                    onPress={() => {
-                      track(TRACKING_EVENTS.AI_KEY_GUIDE_OPENED, { app: item.id });
-                      setApp(item);
-                      setOpen(true);
-                    }}
-                    className="min-h-[48px] flex-row items-center gap-2.5 rounded-[14px] bg-[#262626] px-2.5 py-2 active:opacity-70 web:hover:bg-[#2E2E2E]"
-                  >
-                    <AppMark app={item} />
-                    <Text className="flex-1 text-[14px] font-medium text-white" numberOfLines={1}>
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-          </Step>
-          <View className="h-px bg-white/[0.08]" />
           <View className="flex-row flex-wrap items-center justify-between gap-4">
             <View className="min-w-[220px] flex-1">
               {funded ? (
@@ -249,13 +243,13 @@ const AiWorkspaceOverview = ({
                 />
               ) : overview.paused ? (
                 <Step
-                  mark="3"
+                  mark="2"
                   title="Your keys are paused"
                   body="Contact support to switch them on again."
                 />
               ) : (
                 <Step
-                  mark="3"
+                  mark="2"
                   title="Top up to switch your key on"
                   body="Pay by card. No subscription."
                 />
@@ -270,12 +264,36 @@ const AiWorkspaceOverview = ({
               <WorkspaceButton primary label="Top up" onPress={onTopUp} />
             )}
           </View>
+          <Step mark="3" title="Choose your app" body="Each guide shows where the key goes.">
+            <View className="-m-[5px] flex-row flex-wrap">
+              {AI_WORKSPACE_APPS.map(item => (
+                <View key={item.id} className="w-1/2 p-[5px] lg:w-1/4">
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${item.label} guide`}
+                    onPress={() => {
+                      track(TRACKING_EVENTS.AI_KEY_GUIDE_OPENED, { app: item.id });
+                      setApp(item);
+                      setOpened(item.id);
+                      setOpen(true);
+                    }}
+                    className="min-h-[48px] flex-row items-center gap-2.5 rounded-[14px] bg-[#262626] px-2.5 py-2 active:opacity-70 web:hover:bg-[#2E2E2E]"
+                  >
+                    <AppMark app={item} />
+                    <Text className="flex-1 text-[14px] font-medium text-white" numberOfLines={1}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          </Step>
         </View>
         <View className="flex-row flex-wrap items-center justify-between gap-3 md:px-7">
           <Text className="text-[14px] leading-5 text-white/60">
             Building your own app? Use the base URL above with any OpenAI or Anthropic library.
           </Text>
-          <Pressable {...webLink(DOCS)} className="flex-row items-center gap-1.5">
+          <Pressable {...webLink(AI_API_DOCS_URL)} className="flex-row items-center gap-1.5">
             <Text className="text-[14px] font-semibold text-brand">Read the docs</Text>
             <ArrowUpRight size={14} color={AI_API_BRAND} />
           </Pressable>
@@ -283,11 +301,12 @@ const AiWorkspaceOverview = ({
       </View>
       <Sheet
         title={`Connect ${app.label}`}
-        contentKey={`ai-workspace-guide-${app.id}`}
+        contentKey="ai-workspace-guide"
         isOpen={open}
         onOpenChange={setOpen}
+        maxWidth={560}
       >
-        <Guide key={app.id} app={app} context={context} />
+        <Guide key={opened} app={app} onApp={setApp} context={context} />
       </Sheet>
     </ScrollView>
   );

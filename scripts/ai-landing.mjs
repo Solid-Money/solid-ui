@@ -197,7 +197,16 @@ const fontFaces = fonts
   )
   .join('');
 
-let html = readFileSync(PAGE, 'utf8');
+/** Lets a reader zoom in, which the app's own viewport refuses. */
+const zoomable = page => page.replace(/, maximum-scale=1, user-scalable=no/, '');
+
+let html = zoomable(readFileSync(PAGE, 'utf8'));
+const workspace = path.join(DIST, 'ai-api-3');
+for (const file of existsSync(workspace) ? readdirSync(workspace) : []) {
+  if (!file.endsWith('.html')) continue;
+  const page = path.join(workspace, file);
+  writeFileSync(page, zoomable(readFileSync(page, 'utf8')));
+}
 const appScripts = [...html.matchAll(/<script src="([^"]+)" defer><\/script>/g)].map(m => m[1]);
 const appStyles = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(m => m[1]);
 if (!appScripts.length) throw new Error('[ai-landing] the app’s scripts were not found');

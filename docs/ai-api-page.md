@@ -122,6 +122,10 @@ Open http://localhost:8100/ai. The loopback server fetches only the public Solid
 
 Expand a model to copy its ID, check the selected seller and see the Wallet rates before cashback. The seller link opens AntSeed’s model page or a network search for an unfamiliar ID. Only the Solid catalog determines which models are free and what users pay.
 
+## Setup guides
+
+The workspace's guides start each app on the model the help center's setup article names (`FIRST_MODEL` and `FIRST_CODEX_MODEL` in `aiApiSnippets.ts`), or on the first paid chat model if that one is gone from the list. Change the article and the constants together.
+
 ## The landing page's own build
 
 On the web, `/ai-api-3` and `/ai2` (the same page) are not served from the app's bundle, which is several megabytes. `scripts/ai-landing.mjs` runs after the export and replaces both with a page of about 180 KB, drawn into the HTML ahead of time.

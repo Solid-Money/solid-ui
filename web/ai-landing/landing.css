@@ -70,3 +70,10 @@
     display: none;
   }
 }
+
+/* Below 16px, an iPhone zooms the page in when the box is tapped. */
+@media (pointer: coarse) {
+  .rn-input {
+    font-size: 16px !important;
+  }
+}

@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { formatAiApiLimit } from '@/components/AiApi/aiApiFormat';
+import { formatAiApiAmount } from '@/components/AiApi/aiApiPage';
 import { AI_API_BRAND, AiApiCopyField } from '@/components/AiApi/AiApiPrimitives';
 import {
   Amounts,
@@ -43,7 +44,7 @@ type Props = {
 
 const Heading = ({ title, body }: { title: string; body: string }) => (
   <View className="gap-3">
-    <Text accessibilityRole="header" className="text-[20px] font-semibold text-white">
+    <Text accessibilityRole="header" className="pr-10 text-[20px] font-semibold text-white">
       {title}
     </Text>
     <Text className="text-[14px] leading-5 text-white/60">{body}</Text>
@@ -52,6 +53,8 @@ const Heading = ({ title, body }: { title: string; body: string }) => (
 
 /** An amount, then Stripe. */
 const TopUp = ({ secret, optionsUsd }: Pick<Props, 'optionsUsd'> & { secret: string }) => {
+  const { data } = useAiKeyOverview(secret);
+  const minimumUsd = data?.minimumUsd ?? 0;
   const [amountUsd, setAmountUsd] = useAmount(optionsUsd, DEFAULT_TOP_UP_USD);
   const pay = useAction(async () => {
     // Read now, not when the sheet opened: it is how the payment is told apart
@@ -86,6 +89,11 @@ const TopUp = ({ secret, optionsUsd }: Pick<Props, 'optionsUsd'> & { secret: str
         body="One balance for chat and your API keys. You only pay for what you use."
       />
       <Amounts label="Amount" options={optionsUsd} value={amountUsd} onPick={setAmountUsd} />
+      {minimumUsd > 0 ? (
+        <Text className="text-[14px] leading-5 text-white/80">
+          Keep at least {formatAiApiAmount(minimumUsd)} in your balance. Requests stop below that.
+        </Text>
+      ) : null}
       <Text className="text-[13px] leading-[18px] text-white/50">
         No subscription. You pay once by card, Apple Pay or Google Pay on Stripe’s secure page.
       </Text>

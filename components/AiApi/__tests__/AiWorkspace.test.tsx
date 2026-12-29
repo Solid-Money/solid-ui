@@ -62,7 +62,7 @@ jest.mock('@/components/AiApi/workspace/AiChatMarkdown', () => ({
 jest.mock('@/components/AiApi/AiApiPrimitives', () => ({
   AiApiBanner: ({ title }: { title: string }) => title,
   AiApiChip: ({ label }: { label: string }) => label,
-  AiApiCopyField: ({ value }: { value: string }) => value,
+  AiApiCopyField: ({ value, display = value }: { value: string; display?: string }) => display,
   AiApiCopyPill: 'AiApiCopyPill',
 }));
 
@@ -215,11 +215,27 @@ it('hides the key until asked, and asks for a top-up while there is nothing', as
   expect(page()).toContain('Top up to switch your key on');
   expect(page()).toContain('Guest');
   expect(page()).not.toContain(SECRET);
+  // Shown the way the key list shows it.
+  expect(page()).toContain('sk_solid_ai_…9xK4');
+  // Paid for before it is connected: it doesn't work until then.
+  expect(page().indexOf('Top up to switch')).toBeLessThan(page().indexOf('Choose your app'));
   await press('Show your API key');
   expect(page()).toContain(SECRET);
+  await press('Hide your API key');
   await press('Cline guide');
   expect(page()).toContain('OpenAI Compatible');
   expect(page()).toContain('https://ai.test/v1');
+  expect(page()).not.toContain(SECRET);
+});
+
+it('renames the guide when another app is picked in it', async () => {
+  await openOverview();
+  await press('Claude Code guide');
+  expect(page()).toContain('Connect Claude Code');
+  const guide = tree.root.findByType('AiApiSetupGuide');
+  await act(async () => guide.props.onAgent('codex'));
+  expect(page()).toContain('Connect Codex');
+  expect(page()).not.toContain('Connect Claude Code');
 });
 
 it('waits for the payment, and shows only what this one added', async () => {

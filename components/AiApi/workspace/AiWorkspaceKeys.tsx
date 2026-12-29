@@ -10,6 +10,7 @@ import {
   AiApiChip,
   AiApiCopyField,
 } from '@/components/AiApi/AiApiPrimitives';
+import { maskAiApiKey } from '@/components/AiApi/aiApiSnippets';
 import {
   INPUT_STYLE,
   PLACEHOLDER,
@@ -76,6 +77,7 @@ const Choice = ({
   <Pressable
     accessibilityRole="radio"
     accessibilityState={{ checked: selected }}
+    aria-checked={selected}
     onPress={onPress}
     className="h-11 min-w-[60px] flex-grow items-center justify-center rounded-full px-3 active:opacity-80"
     style={{ backgroundColor: selected ? '#FFFFFF' : '#2B2B2B' }}
@@ -117,7 +119,7 @@ const EditKey = ({
   const save = useAction(() => onSave({ name: name.trim(), monthlyLimitUsd: limitUsd }));
   return (
     <>
-      <Text accessibilityRole="header" className="text-[20px] font-semibold text-white">
+      <Text accessibilityRole="header" className="pr-10 text-[20px] font-semibold text-white">
         {original ? 'Edit key' : 'Create key'}
       </Text>
       <View className="gap-2">
@@ -196,7 +198,7 @@ const DeleteKey = ({
   return (
     <>
       <View className="gap-3">
-        <Text accessibilityRole="header" className="text-[20px] font-semibold text-white">
+        <Text accessibilityRole="header" className="pr-10 text-[20px] font-semibold text-white">
           Delete “{name}”?
         </Text>
         <Text className="text-[14px] leading-5 text-white/60">
@@ -298,7 +300,7 @@ const AiWorkspaceKeys = ({
                         {chip ? <AiApiChip label={chip} tone="warning" /> : null}
                       </View>
                       <Text className={cn('text-[13px] text-white/60', MONO)}>
-                        sk_solid_ai_…{key.last4}
+                        {maskAiApiKey(key.last4)}
                       </Text>
                     </View>
                     <View className="flex-row flex-wrap gap-4">
@@ -369,7 +371,10 @@ const AiWorkspaceKeys = ({
         {step?.kind === 'made' ? (
           <>
             <View className="gap-3">
-              <Text accessibilityRole="header" className="text-[20px] font-semibold text-white">
+              <Text
+                accessibilityRole="header"
+                className="pr-10 text-[20px] font-semibold text-white"
+              >
                 “{step.name}” is ready
               </Text>
               <Text className="text-[14px] leading-5 text-white/60">
