@@ -63,8 +63,9 @@ export const useCardDetailsReveal = (
   } = useMutation({
     mutationFn: async (id: number) => {
       const reveal = await revealCardDetailsComplete(provider ?? undefined, signMessage);
-      // A late response after leaving the card must not restore its number.
-      if (discardStaleReveal && id !== requestId.current) return;
+      // A late response after leaving the card must not restore its number. An
+      // SDK grant is always dropped then: it would start drawing on a hidden card.
+      if (id !== requestId.current && (discardStaleReveal || reveal.kind === 'sdk')) return;
       if (reveal.kind === 'sdk') {
         setCardDetails(null);
         setSdkGrant(reveal.grant);

@@ -57,7 +57,7 @@ const px = (value: number) => `${Number(Math.max(0, value).toFixed(2))}px`;
 
 /**
  * White text on the card's glass ovals, at the design's size for this card
- * width. Read once, when a frame mounts.
+ * width. Read once, when a frame mounts; a later resize scales the frame.
  */
 const appearanceFor = (box: CardRevealSlotBox): PciAppearance => ({
   theme: 'dark',
@@ -104,11 +104,18 @@ interface RevealFrameProps {
  */
 const RevealFrame = ({ grant, slot, box, onOutcome, onCopied }: RevealFrameProps) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  // The frame's callbacks and options are bound once; they read the latest here.
-  const latest = useRef({ box, onOutcome, onCopied });
+  // The frame's callbacks are bound once; they read the latest here.
+  const latest = useRef({ onOutcome, onCopied });
+  // The card's size when this grant's frame was drawn. Its appearance cannot
+  // change after mount, and a new frame would fetch the values again, so a
+  // resized card scales the frame it has.
+  const [drawn, setDrawn] = useState({ grant, box });
+  if (drawn.grant !== grant) setDrawn({ grant, box });
+  const drawnBox = drawn.grant === grant ? drawn.box : box;
+  const scale = drawnBox.fontSize > 0 ? box.fontSize / drawnBox.fontSize : 1;
 
   useEffect(() => {
-    latest.current = { box, onOutcome, onCopied };
+    latest.current = { onOutcome, onCopied };
   });
 
   useEffect(() => {
@@ -120,7 +127,7 @@ const RevealFrame = ({ grant, slot, box, onOutcome, onCopied }: RevealFrameProps
       if (!disposed) latest.current.onOutcome(slot, outcome);
     };
 
-    const { sdk, cardId, walletAddress } = grant.session;
+    const { sdk, cardId, walletAddress, chainId } = grant.session;
     let element: PciRevealElement;
     try {
       element = createCardReveal(
@@ -133,8 +140,10 @@ const RevealFrame = ({ grant, slot, box, onOutcome, onCopied }: RevealFrameProps
           fetchDetails: slot !== 'cvv',
           fetchCvv: slot === 'cvv',
           fields: [SLOT_FIELDS[slot]],
-          auth: { getBearerToken: grant.getAccessToken, userWallet: walletAddress },
-          appearance: appearanceFor(latest.current.box),
+          // The card's chain, as the direct read sends it in `X-Chain-Id`; the
+          // frame throws on one that is not a positive whole number.
+          auth: { getBearerToken: grant.getAccessToken, userWallet: walletAddress, chainId },
+          appearance: appearanceFor(drawnBox),
           strings: STRINGS,
           copy: 'button',
           showLabels: false,
@@ -167,9 +176,9 @@ const RevealFrame = ({ grant, slot, box, onOutcome, onCopied }: RevealFrameProps
       // Drops the frame and the value it holds.
       element.destroy();
     };
-  }, [grant, slot]);
+  }, [grant, slot, drawnBox]);
 
-  const insetRight = Math.max(0, box.insetRight - COPY_GLYPH_MARGIN_PX);
+  const insetRight = Math.max(0, box.insetRight - COPY_GLYPH_MARGIN_PX * scale);
   return (
     <View
       pointerEvents="box-none"
@@ -182,7 +191,18 @@ const RevealFrame = ({ grant, slot, box, onOutcome, onCopied }: RevealFrameProps
       }}
     >
       {/* The frame reports its own height; only the width is ours. */}
-      <div ref={containerRef} style={{ width: '100%' }} />
+      <div
+        ref={containerRef}
+        style={
+          scale === 1
+            ? { width: '100%' }
+            : {
+                width: `${100 / scale}%`,
+                transform: `scale(${scale})`,
+                transformOrigin: 'left center',
+              }
+        }
+      />
     </View>
   );
 };

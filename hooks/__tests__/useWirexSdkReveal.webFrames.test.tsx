@@ -75,12 +75,18 @@ const setFrames = (mount: () => Promise<void> = async () => undefined) => {
 
 const renderHook = async (initial: WirexSdkRevealGrant | null, onCopied = jest.fn()) => {
   let result!: ReturnType<typeof useWirexSdkReveal>;
-  const Harness = ({ value }: { value: WirexSdkRevealGrant | null }) => {
+  const Harness = ({
+    value,
+    box = BOX,
+  }: {
+    value: WirexSdkRevealGrant | null;
+    box?: CardRevealSlotBox;
+  }) => {
     const reveal = useWirexSdkReveal(value, { onCopied });
     useEffect(() => {
       result = reveal;
     }, [reveal]);
-    return <>{SLOTS.map(slot => reveal.renderSlot(slot, BOX))}</>;
+    return <>{SLOTS.map(slot => reveal.renderSlot(slot, box))}</>;
   };
   let renderer: ReturnType<typeof create>;
   await act(async () => {
@@ -90,8 +96,8 @@ const renderHook = async (initial: WirexSdkRevealGrant | null, onCopied = jest.f
   return {
     result: () => result,
     renderer: renderer!,
-    rerender: (value: WirexSdkRevealGrant | null) =>
-      act(async () => renderer.update(<Harness value={value} />)),
+    rerender: (value: WirexSdkRevealGrant | null, box?: CardRevealSlotBox) =>
+      act(async () => renderer.update(<Harness value={value} box={box} />)),
   };
 };
 
@@ -121,12 +127,47 @@ describe('useWirexSdkReveal (web frames)', () => {
         actionToken: 'action-token-1',
         showLabels: false,
         copy: 'button',
-        auth: { userWallet: grant.session.walletAddress },
+        // The card's chain, as the direct read sends it.
+        auth: { userWallet: grant.session.walletAddress, chainId: '8453' },
       });
       expect(frame.mount).toHaveBeenCalledTimes(1);
     }
     expect(frameFor('cvv').config).toMatchObject({ fetchDetails: false, fetchCvv: true });
     expect(frameFor('number').config).toMatchObject({ fetchDetails: true, fetchCvv: false });
+    await act(async () => renderer.unmount());
+  });
+
+  it('scales the frames it has when the card resizes, without fetching again', async () => {
+    const { renderer, rerender } = await renderHook(grant);
+    const containers = () =>
+      renderer.root.findAll((node: { type: unknown }) => node.type === 'div');
+    expect(containers().map((node: { props: { style: object } }) => node.props.style)).toEqual(
+      SLOTS.map(() => ({ width: '100%' })),
+    );
+
+    await rerender(grant, { ...BOX, width: 326.25, fontSize: 20, lineHeight: 22 });
+
+    // Still the first three frames, drawn at the first size.
+    expect(frames).toHaveLength(3);
+    expect(frames.every(frame => frame.destroy.mock.calls.length === 0)).toBe(true);
+    expect(frameFor('number').config.appearance?.variables?.fontSizeBase).toBe('16px');
+    for (const node of containers()) {
+      expect(node.props.style).toEqual({
+        width: '80%',
+        transform: 'scale(1.25)',
+        transformOrigin: 'left center',
+      });
+    }
+
+    // A new reveal draws its frames at the card's size then.
+    await rerender({ ...grant, actionToken: 'action-token-2' }, { ...BOX, fontSize: 20 });
+    expect(frames).toHaveLength(6);
+    expect(frames[5].config.appearance?.variables?.fontSizeBase).toBe('20px');
+    expect(
+      containers().every(
+        (node: { props: { style: object } }) => !('transform' in node.props.style),
+      ),
+    ).toBe(true);
     await act(async () => renderer.unmount());
   });
 

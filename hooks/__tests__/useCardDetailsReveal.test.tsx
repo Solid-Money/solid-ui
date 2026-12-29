@@ -120,3 +120,50 @@ it('holds an SDK grant instead of values, and drops it when the card is hidden',
   await act(async () => renderer.unmount());
   client.clear();
 });
+
+it('drops an SDK grant that arrives after the card is hidden, even where late values are kept', async () => {
+  const client = new QueryClient({ defaultOptions: { mutations: { gcTime: 0 } } });
+  let result!: ReturnType<typeof useCardDetailsReveal>;
+  const grant = { actionToken: 'action-token' } as unknown as WirexSdkRevealGrant;
+  let complete!: (reveal: CardDetailsReveal) => void;
+  jest.mocked(revealCardDetailsComplete).mockReturnValueOnce(
+    new Promise<CardDetailsReveal>(resolve => {
+      complete = resolve;
+    }),
+  );
+
+  const Harness = () => {
+    // Without `discardStaleReveal`, as the older card pane runs it.
+    const details = useCardDetailsReveal(CardProvider.WIREX);
+    useEffect(() => {
+      result = details;
+    }, [details]);
+    return null;
+  };
+
+  let renderer: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    );
+  });
+
+  let pending!: Promise<void>;
+  await act(async () => {
+    pending = result.revealDetails();
+  });
+  await act(async () => result.clearCardDetails());
+  await act(async () => {
+    complete({ kind: 'sdk', grant });
+    await pending;
+  });
+
+  // The SDK would otherwise start drawing on the hidden card.
+  expect(result.sdkGrant).toBeNull();
+  expect(result.cardDetails).toBeNull();
+
+  await act(async () => renderer.unmount());
+  client.clear();
+});
