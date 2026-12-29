@@ -65,6 +65,24 @@ export const hasPendingCard = (cardStatus: CardStatusResponse | null | undefined
 export const canReplaceClosedCard = (cardStatus: CardStatusResponse | null | undefined): boolean =>
   cardStatus?.status === CardStatus.INACTIVE && cardStatus.canRequestNewCard === true;
 
+/** The push a cardholder gets when Solid closes their card for going unused. */
+export const DORMANT_CARD_CLOSED_PUSH_TYPE = 'card-closed-dormant';
+
+/**
+ * What to tell a cardholder whose card Solid closed for going unused, or null.
+ *
+ * The backend words it (Config → General → Dormant cards), so the app shows
+ * the line as given and never builds its own; a card closed any other way, or
+ * one already replaced, gets the generic closed-card copy.
+ */
+export const dormantClosureMessage = (
+  cardStatus: CardStatusResponse | null | undefined,
+): string | null => {
+  if (!canReplaceClosedCard(cardStatus) || cardStatus?.closedReason !== 'dormant') return null;
+  const message = cardStatus.closedMessage?.trim();
+  return message ? message : null;
+};
+
 /**
  * Which issuer the user's card is on, or null when they effectively have none.
  *

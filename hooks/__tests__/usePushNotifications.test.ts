@@ -203,6 +203,23 @@ describe('routeForLink', () => {
 });
 
 describe('getNotificationRoute', () => {
+  describe('a card closed for going unused', () => {
+    it('opens the card screen by its link', () => {
+      expect(
+        getNotificationRoute({
+          type: 'card-closed-dormant',
+          link: link('/card?utm_source=card_closed_dormant&utm_medium=push'),
+        }),
+      ).toEqual(path.CARD_INFO);
+    });
+
+    it('still opens the card screen when the link cannot be read', () => {
+      expect(
+        getNotificationRoute({ type: 'card-closed-dormant', link: 'https://example.com/card' }),
+      ).toEqual(path.CARD_INFO);
+    });
+  });
+
   describe('pushes carrying a deep link', () => {
     it('sends a lifecycle push where its link points, not home', () => {
       // The regression this whole change exists for: every lifecycle type used

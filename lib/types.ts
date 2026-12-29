@@ -1163,6 +1163,16 @@ export interface CardStatusResponse {
    * Rain card is replaced by support. See `canReplaceClosedCard`.
    */
   canRequestNewCard?: boolean;
+  /**
+   * Why a closed card was closed, when Solid closed it: `dormant` for a Wirex
+   * card closed for going unused (an admin's dormant card run). Only with
+   * `canRequestNewCard`; absent for a card closed any other way.
+   */
+  closedReason?: 'dormant';
+  /** When it was closed (ISO), with `closedReason`. */
+  closedAt?: string | null;
+  /** The line to show the cardholder about it, as the dashboard words it. */
+  closedMessage?: string;
   /** Internal KYC status (covers Didit rejection before Rain is reached) */
   kycStatus?: KycStatus;
   /** Warning entries from Didit verification (e.g. DOCUMENT_EXPIRED) and Rain forward failures. */

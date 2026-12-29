@@ -674,6 +674,7 @@ export function getCardFundingAddress(
 // here so `@/lib/utils` stays the single import path for consumers.
 export {
   canReplaceClosedCard,
+  dormantClosureMessage,
   getActiveCardRoute,
   hasCard,
   hasCardStatusWithRainApplication,
