@@ -10,6 +10,8 @@ interface OtpInputProps {
   autoFocus?: boolean;
   error?: boolean;
   disabled?: boolean;
+  /** Added to each digit's box. */
+  boxClassName?: string;
 }
 
 export function OtpInput({
@@ -19,6 +21,7 @@ export function OtpInput({
   autoFocus = true,
   error = false,
   disabled = false,
+  boxClassName,
 }: OtpInputProps) {
   const inputRefs = useRef<(TextInput | null)[]>([]);
 
@@ -105,6 +108,7 @@ export function OtpInput({
               'border-red-500': error,
               'opacity-50': disabled,
             },
+            boxClassName,
           )}
         >
           <TextInput
