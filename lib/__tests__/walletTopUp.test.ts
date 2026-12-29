@@ -5,6 +5,7 @@ import {
   formatWalletTopUpMoney,
   formatWalletTopUpSolidFee,
   formatWalletTopUpTokenAmount,
+  getEmbeddedWalletTopUpTarget,
   getWalletExecuteFailureAction,
   getWalletTopUpBackTarget,
   getWalletTopUpBlockedCountry,
@@ -28,6 +29,7 @@ import {
   sanitizeWalletTopUpAmount,
   toWalletTopUpRequestError,
   toWalletTopUpWireAmount,
+  WALLET_TOPUP_ENTRY,
   WALLET_TOPUP_INVALID_RESPONSE,
   WalletDeviceAvailability,
   walletTopUpReceipt,
@@ -562,6 +564,17 @@ describe('flow', () => {
     expect(getWalletTopUpBackTarget(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS)).toBe('close');
     expect(canGoBackFromWalletTopUp(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS)).toBe(false);
     expect(canGoBackFromWalletTopUp(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REVIEW)).toBe(true);
+  });
+});
+
+describe('getEmbeddedWalletTopUpTarget', () => {
+  it("takes the chooser to the embedding modal's own options, and close out of it", () => {
+    expect(WALLET_TOPUP_ENTRY).toBe(DEPOSIT_MODAL.OPEN_DEPOSIT_TYPE);
+    expect(getEmbeddedWalletTopUpTarget(WALLET_TOPUP_ENTRY)).toBe('entry');
+    expect(getEmbeddedWalletTopUpTarget(DEPOSIT_MODAL.CLOSE)).toBe('close');
+    expect(getEmbeddedWalletTopUpTarget(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT)).toBe(
+      DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT,
+    );
   });
 });
 

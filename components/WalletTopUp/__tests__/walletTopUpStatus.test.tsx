@@ -1,10 +1,12 @@
 import React from 'react';
 
 import { WalletTopUpStatus } from '@/components/WalletTopUp/WalletTopUpStatus';
+import { DEPOSIT_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
 import { refreshAccountQueries } from '@/lib/refreshAccountQueries';
 import { refreshWalletActivity } from '@/lib/refreshWalletActivity';
+import { WALLET_TOPUP_ENTRY } from '@/lib/walletTopUp';
 import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
 
 import type { WalletTopUpRecord } from '@/lib/types/wallet-topup';
@@ -24,7 +26,7 @@ jest.mock('@/components/NeedHelp', () => 'NeedHelp');
 jest.mock('@/components/ui/button', () => ({ Button: 'Button' }));
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/components/WalletTopUp/WalletTopUpNavigation', () => ({
-  useWalletTopUpNavigation: () => jest.fn(),
+  useWalletTopUpNavigation: () => mockNavigate,
 }));
 jest.mock('@/hooks/useUser', () => ({
   __esModule: true,
@@ -42,6 +44,8 @@ jest.mock('@/lib/refreshAccountQueries', () => ({
 jest.mock('@/lib/refreshWalletActivity', () => ({
   refreshWalletActivity: jest.fn(() => Promise.resolve()),
 }));
+
+const mockNavigate = jest.fn();
 
 /** The record the status hook answers: by estimation when given, else `current`. */
 const mockRecord: {
@@ -111,12 +115,60 @@ it('says the payment was not approved, what to try, and where to get help', () =
   expect(root.root.findAllByType('NeedHelp')).toHaveLength(1);
 });
 
+/** The label of each button, top to bottom. */
+const buttons = (): string[] =>
+  root.root
+    .findAllByType('Button')
+    .map((button: any) => button.findByType('Text').props.children as string);
+const button = (label: string) =>
+  root.root
+    .findAllByType('Button')
+    .find((node: any) => node.findByType('Text').props.children === label);
+
+it('leads a declined payment to another way to deposit, with trying again second', () => {
+  mockRecord.current = record('failed');
+  render();
+
+  expect(buttons()).toEqual(['Deposit another way', 'Try again', 'Close']);
+  expect(texts().some(text => text.includes('in a few minutes'))).toBe(false);
+});
+
+it('goes back to where the row was for another way to deposit, done with this top-up', () => {
+  mockRecord.current = record('failed');
+  useWalletTopUpStore.setState({ estimationId: 'est-1' });
+  render();
+
+  act(() => button('Deposit another way').props.onPress());
+  expect(track).toHaveBeenCalledWith(TRACKING_EVENTS.WALLET_TOPUP_DEPOSIT_ANOTHER_WAY, {
+    estimation_id: 'est-1',
+    payment_method: 'apple_pay',
+    source: 'deposit',
+  });
+  expect(mockNavigate).toHaveBeenCalledWith(WALLET_TOPUP_ENTRY);
+  expect(useWalletTopUpStore.getState().estimationId).toBeNull();
+});
+
+it('takes the card again to a new amount from "Try again"', () => {
+  mockRecord.current = record('failed');
+  useWalletTopUpStore.setState({ estimationId: 'est-1' });
+  render();
+
+  act(() => button('Try again').props.onPress());
+  expect(track).toHaveBeenCalledWith(TRACKING_EVENTS.WALLET_TOPUP_TRY_AGAIN, {
+    estimation_id: 'est-1',
+    payment_method: 'apple_pay',
+    source: 'deposit',
+  });
+  expect(mockNavigate).toHaveBeenCalledWith(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT);
+});
+
 it('keeps an expired price to a new price, with no card tips', () => {
   mockRecord.current = record('expired');
   render();
 
   expect(texts()).toContain('Price expired');
   expect(texts()).not.toContain('What you can try');
+  expect(buttons()).toEqual(['Start again', 'Close']);
   expect(root.root.findAllByType('NeedHelp')).toHaveLength(0);
 });
 

@@ -539,6 +539,25 @@ export const getWalletTopUpTitle = (
 };
 
 /**
+ * Back to where the row was: the deposit modal's "Deposit with" chooser, which
+ * an embedded flow — the card's funding modal — takes as its own funding options
+ * (see `getEmbeddedWalletTopUpTarget`).
+ */
+export const WALLET_TOPUP_ENTRY = DEPOSIT_MODAL.OPEN_DEPOSIT_TYPE;
+
+/**
+ * Where a top-up step's navigation lands in an embedded flow: `close` leaves the
+ * modal, `entry` is its own options, anything else is the next top-up step.
+ */
+export const getEmbeddedWalletTopUpTarget = (
+  modal: DepositModal,
+): DepositModal | 'entry' | 'close' => {
+  if (modal.name === DEPOSIT_MODAL.CLOSE.name) return 'close';
+  if (modal.name === WALLET_TOPUP_ENTRY.name) return 'entry';
+  return modal;
+};
+
+/**
  * Where back goes from a top-up step: `entry` is the screen the row was on (the
  * "Deposit with" chooser, or the card's funding options) — from the amount and
  * the region steps — and the status step leaves the flow — the card may already

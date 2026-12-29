@@ -18,6 +18,7 @@ import { refreshWalletActivity } from '@/lib/refreshWalletActivity';
 import {
   formatWalletTopUpTokenAmount,
   getWalletTopUpProgress,
+  WALLET_TOPUP_ENTRY,
   WALLET_TOPUP_METHOD_LABEL,
 } from '@/lib/walletTopUp';
 import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
@@ -27,11 +28,13 @@ import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
  * refused, and what it has told us about the declines so far comes down to the
  * card: one issued in another country than the account's, one from a country
  * its card processor does not accept, or the bank stopping the payment.
+ *
+ * No "try again in a few minutes": the same card is declined again far more
+ * often than not, so the screen leads to another way to deposit instead.
  */
 const FAILED_TIPS = (label: string) => [
   `Use a card issued in the country you live in. You can change the card in ${label}.`,
   'Ask your bank to allow the payment, then try again.',
-  'Try again in a few minutes. Some declines are temporary.',
 ];
 
 /**
@@ -118,8 +121,27 @@ export const WalletTopUpStatus = () => {
   };
 
   const startAgain = () => {
+    if (status === 'failed') {
+      track(TRACKING_EVENTS.WALLET_TOPUP_TRY_AGAIN, {
+        estimation_id: estimationId,
+        payment_method: method,
+        source,
+      });
+    }
     restart();
     navigate(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT);
+  };
+
+  // Back to where the row was — the "Deposit with" chooser, or the card's
+  // funding options — with this top-up done with.
+  const depositAnotherWay = () => {
+    track(TRACKING_EVENTS.WALLET_TOPUP_DEPOSIT_ANOTHER_WAY, {
+      estimation_id: estimationId,
+      payment_method: method,
+      source,
+    });
+    navigate(WALLET_TOPUP_ENTRY);
+    reset();
   };
 
   if (isFailed) {
@@ -150,9 +172,24 @@ export const WalletTopUpStatus = () => {
           </View>
         )}
         <View className="mt-auto w-full gap-3">
-          <Button className="h-14 rounded-full" variant="brand" onPress={startAgain}>
-            <Text className="text-base font-bold text-primary-foreground">Start again</Text>
-          </Button>
+          {isExpired ? (
+            <Button className="h-14 rounded-full" variant="brand" onPress={startAgain}>
+              <Text className="text-base font-bold text-primary-foreground">Start again</Text>
+            </Button>
+          ) : (
+            // A declined card is usually declined again, so another way to
+            // deposit leads, and trying the card again comes second.
+            <>
+              <Button className="h-14 rounded-full" variant="brand" onPress={depositAnotherWay}>
+                <Text className="text-base font-bold text-primary-foreground">
+                  Deposit another way
+                </Text>
+              </Button>
+              <Button className="h-12 rounded-full" variant="ghost" onPress={startAgain}>
+                <Text className="text-base font-semibold text-muted-foreground">Try again</Text>
+              </Button>
+            </>
+          )}
           <Button className="h-12 rounded-full" variant="ghost" onPress={close}>
             <Text className="text-base font-semibold text-muted-foreground">Close</Text>
           </Button>

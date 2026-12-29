@@ -366,6 +366,9 @@ export const TRACKING_EVENTS = {
   WALLET_TOPUP_COMPLETED: 'wallet_topup_completed',
   /** Fired for failed, expired and held-for-review alike; `status` says which. */
   WALLET_TOPUP_FAILED: 'wallet_topup_failed',
+  /** A failed top-up's two ways on: the other ways to deposit, or the card again. */
+  WALLET_TOPUP_DEPOSIT_ANOTHER_WAY: 'wallet_topup_deposit_another_way',
+  WALLET_TOPUP_TRY_AGAIN: 'wallet_topup_try_again',
 
   // Deposit Bonus Banner Events
   DEPOSIT_BONUS_BANNER_VIEWED: 'deposit_bonus_banner_viewed',
