@@ -9,6 +9,9 @@ const HOLDING_VAULT_LABELS: readonly [key: string, label: string][] = [
   ['soBtc', 'BTC'],
 ];
 
+/** soFUSE locked for a tier, as the rewards config names it. */
+const LOCKED_FUSE_KEY = 'soFuseLocked';
+
 /** "A, B and C", for a short list of names. */
 function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
@@ -16,29 +19,38 @@ function joinNames(names: string[]): string {
 }
 
 /**
- * The Save tooltip: which vaults count toward deposit points, as the rewards config says.
- * Every vault when the config does not say (an older backend).
+ * The Save tooltip: which vaults count toward deposit points, as the rewards config says, and
+ * whether FUSE locked for a tier counts too. Every vault, locked FUSE included, when the config
+ * does not say (an older backend).
  */
 export function holdingVaultsTooltip(countedVaults?: string[]): string {
-  const counted = countedVaults?.length
-    ? HOLDING_VAULT_LABELS.filter(([key]) => countedVaults.includes(key))
-    : HOLDING_VAULT_LABELS;
+  const all = !countedVaults?.length;
+  const counted = all
+    ? HOLDING_VAULT_LABELS
+    : HOLDING_VAULT_LABELS.filter(([key]) => countedVaults.includes(key));
+  const lockedCounts = all || countedVaults.includes(LOCKED_FUSE_KEY);
+  if (!counted.length && lockedCounts) {
+    return 'Amount deposited is the FUSE you have locked for your tier';
+  }
   const names = (counted.length ? counted : HOLDING_VAULT_LABELS).map(([, label]) => label);
-  return `Amount deposited is calculated across the ${joinNames(names)} vaults`;
+  const vaults = `Amount deposited is calculated across the ${joinNames(names)} vaults`;
+  return lockedCounts ? `${vaults}, including FUSE locked for your tier` : vaults;
 }
 
 /**
- * Reward types counted as "From deposits": balance awards and their corrections. Season 1 pays
- * savings and the card balance by the hour; a points season pays every balance once a day.
+ * Reward types counted as "From deposits": balance awards, their corrections, and hours a
+ * backfill paid that no Season 1 award had. Season 1 pays savings and the card balance by the
+ * hour; a points season pays every balance once a day.
  */
 const DEPOSIT_REWARD_TYPES: ReadonlySet<string> = new Set([
   RewardsType.DEPOSIT,
   RewardsType.DEPOSIT_CORRECTION,
+  RewardsType.DEPOSIT_BACKFILL,
   RewardsType.CARD_BALANCE,
   RewardsType.SEASON_BALANCE,
 ]);
 
-/** Points earned from balances, corrections of past deposit awards included. */
+/** Points earned from balances, corrections and backfills of past deposit awards included. */
 export function depositPoints(rewardsByType: { type: string; totalPoints?: number }[]): number {
   return rewardsByType
     .filter(reward => DEPOSIT_REWARD_TYPES.has(reward.type))
