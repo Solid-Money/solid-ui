@@ -106,16 +106,18 @@ export const Problem = ({ children }: { children: string | null }) =>
   ) : null;
 
 export const Amounts = ({
+  label = 'Credits',
   options,
   value,
   onPick,
 }: {
+  label?: string;
   options: number[];
   value: number;
   onPick: (amount: number) => void;
 }) => (
   <View className="gap-2">
-    <Text className="text-[13px] text-white/55">Credits</Text>
+    <Text className="text-[13px] text-white/55">{label}</Text>
     <View accessibilityRole="radiogroup" className="flex-row gap-2">
       {options.map(option => {
         const checked = option === value;

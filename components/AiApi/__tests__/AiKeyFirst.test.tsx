@@ -10,7 +10,6 @@ const { act, create } = require('react-test-renderer');
 /** `/ai-api-3`'s steps, down to the requests they send and what the browser keeps. */
 jest.mock('@/lib/config', () => ({ EXPO_PUBLIC_FLASH_API_BASE_URL: 'https://api.test' }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
-jest.mock('@/lib/gtm', () => ({ pushApiKeyCreated: jest.fn() }));
 jest.mock('@/lib/aiApiAttribution', () => ({ campaignForAiKey: () => ({}) }));
 jest.mock('@/lib/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
@@ -25,7 +24,6 @@ jest.mock('@/components/Card/NewCardDetails/SpendMode/SheetTextInput', () => 'Sh
 jest.mock('@/components/Support/ReplayMask', () => 'ReplayMask');
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/hooks/useDimension', () => ({ useDimension: () => ({ isDesktop: false }) }));
-jest.mock('@/components/AiApi/AiApiSetupGuide', () => 'AiApiSetupGuide');
 jest.mock('@/components/AiApi/AiApiPrimitives', () => ({
   AiApiCopyField: 'AiApiCopyField',
   AiApiIconTile: 'AiApiIconTile',
@@ -61,7 +59,6 @@ const props = {
   onDashboard: jest.fn(),
   onRemoved: jest.fn(),
   optionsUsd: [10, 25, 50],
-  setup: { baseUrl: 'https://ai.test', model: 'm', models: [] },
 };
 const show = async (view: any, secret: string | null = 'sk_solid_ai_1') => {
   await act(async () => {
@@ -117,14 +114,6 @@ afterEach(async () => {
   Object.assign(globals, previous);
 });
 
-it('shows the key with nothing paid, and goes on to topping up', async () => {
-  await show('ready');
-  expect(page()).toContain('Balance: $0.00');
-  expect(mockFetch).not.toHaveBeenCalled();
-  await press('Top up');
-  expect(props.onView).toHaveBeenCalledWith('top-up');
-});
-
 it('sends the amount and the page to come back to, then leaves for Stripe', async () => {
   answer({
     '/overview': () => reply({ ...overview, purchasedUsd: 10 }),
@@ -151,45 +140,6 @@ it('stays when Stripe can’t be opened, and says why', async () => {
   await press('Continue to Stripe · $10');
   expect(page()).toContain('up to $200');
   expect(assign).not.toHaveBeenCalled();
-});
-
-it('waits for the payment, and shows only what this one added', async () => {
-  storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 10, amountUsd: 25 });
-  answer({ '/overview': () => reply({ ...overview, purchasedUsd: 10, balanceUsd: 3 }) });
-  await show('paid');
-  expect(page()).toContain('Confirming your payment');
-
-  answer({
-    '/overview': () =>
-      reply({ ...overview, purchasedUsd: 35, balanceUsd: 28, email: 'a@example.com' }),
-  });
-  await act(async () => void (await client.refetchQueries()));
-  await settle();
-  expect(page()).toContain('$25.00 added');
-  expect(page()).toContain('a@example.com');
-  expect(storage['solid-ai-key-top-up']).toBeUndefined();
-
-  // Topped up from another device too: this one still says what it paid.
-  answer({ '/overview': () => reply({ ...overview, purchasedUsd: 85, balanceUsd: 78 }) });
-  await act(async () => void (await client.refetchQueries()));
-  await settle();
-  expect(page()).toContain('$25.00 added');
-});
-
-it('says when the payment can’t be checked, and how to go on', async () => {
-  storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 0, amountUsd: 10 });
-  answer({ '/overview': () => reply({ message: 'That API key is not valid' }, 401) });
-  await show('paid');
-  expect(page()).toContain('This key no longer works');
-  await press('Find my key');
-  expect(props.onView).toHaveBeenCalledWith('find');
-});
-
-it('offers another try when the answer makes no sense', async () => {
-  storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 0, amountUsd: 10 });
-  answer({ '/overview': () => reply({ ...overview, purchasedUsd: 10, key: null }) });
-  await show('paid');
-  expect(page()).toContain('We couldn’t check your payment');
 });
 
 it('stays off Stripe when the browser would lose the key', async () => {
@@ -238,7 +188,10 @@ it('warns before letting go of a key nobody can send again', async () => {
   answer({ '/overview': () => reply(overview) });
   await show('remove');
   expect(page()).toContain('can’t send it to you again');
-  await press('Sign out');
+  storage['solid-ai-chats'] = '[]';
+  await press('Remove key');
+  // The next person at this browser finds neither the key nor what was asked.
+  expect(storage['solid-ai-chats']).toBeUndefined();
   expect(getBrowserAiKey()).toBeNull();
   expect(props.onRemoved).toHaveBeenCalled();
 });

@@ -52,10 +52,11 @@ const subscribe = (listener: () => void) => {
     memory = read(KEY);
     listener();
   };
-  window.addEventListener('storage', follow);
+  // Missing in the mobile apps, which open these pages only to leave them.
+  window.addEventListener?.('storage', follow);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', follow);
+    window.removeEventListener?.('storage', follow);
   };
 };
 

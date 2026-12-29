@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { type Href, Redirect, router, useLocalSearchParams } from 'expo-router';
 import Head from 'expo-router/head';
 
 import AiApiDesktop, { type AiApiSection } from '@/components/AiApi/AiApiDesktop';
@@ -17,10 +17,10 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useDimension } from '@/hooks/useDimension';
 import { aiApiAdSource, campaignForAiKey } from '@/lib/aiApiAttribution';
 import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
+import { waitingAiChat } from '@/lib/aiChat';
 import {
   forgetAiKeyTopUp,
   getBrowserAiKey,
-  readAiKeyTopUp,
   setBrowserAiKey,
   useBrowserAiKey,
 } from '@/lib/aiKeyBrowser';
@@ -30,8 +30,8 @@ import { aiKeyErrorMessage, createFreeAiKey } from '@/lib/api/ai-key';
 import { pushGetApiKeyClick } from '@/lib/gtm';
 
 const SETUP_GUIDES = 'https://support.solid.xyz/';
-/** What the dashboard's header can ask to open here. */
-const SECTIONS: AiApiSection[] = ['steps', 'questions'];
+/** What the workspace can ask to open here. */
+const SECTIONS: AiApiSection[] = ['models', 'steps', 'questions'];
 
 /**
  * The AI API page with the key first: one click makes a key with no credits,
@@ -62,13 +62,14 @@ export default function AiApi3Page() {
       track(TRACKING_EVENTS.AI_KEY_CHECKOUT_CANCELLED);
     }
   }, [credits]);
-  const returned = credits === 'success' && !!secret;
+  // Stripe returns here; the workspace shows what came of it. To the chat, when
+  // a question there was waiting for the money.
+  const returned = (credits === 'success' || credits === 'cancelled') && !!secret;
   useEffect(() => {
     if (!returned) return;
-    // No top-up under way: this one was already shown, and the page reloaded.
-    if (readAiKeyTopUp() === null) router.replace(path.AI_KEY_DASHBOARD);
-    else setView('paid');
-  }, [returned]);
+    const back = waitingAiChat() ? path.AI_KEY_CHAT : path.AI_KEY_DASHBOARD;
+    router.replace(`${String(back)}?credits=${credits}` as Href);
+  }, [credits, returned]);
 
   // The app stores don't let an app sell this by card.
   if (!CAN_BUY_AI_API_CREDITS) return <Redirect href={path.ONBOARDING} />;
@@ -92,7 +93,7 @@ export default function AiApi3Page() {
       // They may have opened a key of their own meanwhile, which has the credits.
       if (getBrowserAiKey()) return;
       setBrowserAiKey(made.secret);
-      setView('ready');
+      router.push(path.AI_KEY_DASHBOARD);
     } catch (error) {
       setProblem(await aiKeyErrorMessage(error));
     } finally {
@@ -105,7 +106,7 @@ export default function AiApi3Page() {
   const notice =
     problem ??
     (credits === 'cancelled'
-      ? 'Payment cancelled. You weren’t charged, and your key is still here.'
+      ? 'Payment cancelled. You weren’t charged.'
       : credits === 'success' && secret === null
         ? 'Payment received. This browser doesn’t have your key: choose “My key” to open it.'
         : isMaking
@@ -117,11 +118,6 @@ export default function AiApi3Page() {
       className="w-full items-center gap-2 rounded-2xl bg-card px-4 py-3.5"
     >
       <Text className="text-center text-[15px] text-white">{notice}</Text>
-      {credits === 'cancelled' && secret && !problem ? (
-        <Pressable accessibilityRole="button" onPress={() => setView('top-up')}>
-          <Text className="font-semibold text-brand">Try again</Text>
-        </Pressable>
-      ) : null}
     </View>
   ) : null;
 
@@ -217,7 +213,6 @@ export default function AiApi3Page() {
         onView={setView}
         secret={secret ?? null}
         optionsUsd={page.optionsUsd}
-        setup={page.setup}
         onDashboard={dashboard}
       />
     </SafeAreaView>

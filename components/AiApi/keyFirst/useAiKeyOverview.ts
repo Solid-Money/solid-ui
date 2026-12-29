@@ -15,6 +15,6 @@ export const useAiKeyOverview = (secret: string | null | undefined, everyMs = 30
       // A key that was replaced or removed stays that way.
       query.state.error && !canRetryAiKey(query.state.error) ? false : everyMs,
     retry: (count, error) => count < 2 && canRetryAiKey(error),
-    // Belongs to whoever holds the key: gone with the page.
-    gcTime: 0,
+    // Kept in memory between the workspace's pages; signing out clears it.
+    gcTime: 60_000,
   });
