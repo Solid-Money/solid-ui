@@ -5,10 +5,18 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import * as Sentry from '@sentry/react-native';
 import { useTurnkey } from '@turnkey/react-native-wallet-kit';
+import { KeyRound } from 'lucide-react-native';
 import { useShallow } from 'zustand/react/shallow';
 
 import InfoError from '@/assets/images/info-error';
 import LoginKeyIcon from '@/assets/images/login_key_icon';
+import { AI_API_BRAND } from '@/components/AiApi/AiApiPrimitives';
+import { Submit } from '@/components/AiApi/AiKeySheets';
+import AiKeyAccountLayout, {
+  AiKeyBadge,
+  AiKeyTitle,
+  useIsAiKeySignup,
+} from '@/components/AiApi/keyFirst/AiKeyAccountLayout';
 import { DesktopHero } from '@/components/Onboarding';
 import { AnimatedPasskeyIcon } from '@/components/Onboarding/AnimatedPasskeyIcon';
 import {
@@ -48,6 +56,7 @@ type PasskeyFailure = { kind: PasskeyFailureKind; count: number };
 export default function SignupPasskey() {
   const router = useRouter();
   const { isDesktop } = useDimension();
+  const isAiKeySignup = useIsAiKeySignup();
   const {
     email,
     verificationToken,
@@ -241,6 +250,26 @@ export default function SignupPasskey() {
       ) : null}
     </View>
   ) : null;
+
+  if (isAiKeySignup) {
+    return (
+      <AiKeyAccountLayout step="Create account">
+        <AiKeyBadge>
+          <KeyRound size={36} color={AI_API_BRAND} />
+        </AiKeyBadge>
+        <AiKeyTitle title="Protect your account with a passkey">
+          Log in with Face ID, fingerprint or your device PIN. No password to remember.
+        </AiKeyTitle>
+        {failureContent ? <View className="mb-6">{failureContent}</View> : null}
+        <Submit
+          label="Create passkey"
+          busy={isLoading}
+          disabled={false}
+          onPress={() => void handleContinue()}
+        />
+      </AiKeyAccountLayout>
+    );
+  }
 
   // Form content (used for desktop)
   const formContent = (

@@ -35,8 +35,8 @@ const SECTIONS: AiApiSection[] = ['models', 'steps', 'questions'];
 
 /**
  * The AI API page with the key first: one click makes a key with no credits,
- * and a card tops it up after. Nothing here needs or makes a Solid account, and
- * the email is only ever asked for by Stripe.
+ * and a card tops it up after. Making the key takes no account; topping it up
+ * does, which `/ai-api-3/account` sees to.
  *
  * `/ai` pays from the Wallet and `/ai-api-2` sells the key; both are untouched
  * by this one. Stripe and the emailed key link return here.

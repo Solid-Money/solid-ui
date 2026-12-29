@@ -36,18 +36,19 @@
 - The key is kept in this browser's local storage (`lib/aiKeyBrowser.ts`). Holding it is being signed in; it opens only its own credits. "Remove key from this browser" deletes it and the chats.
 - That first key manages the others. A key made on the keys page only makes requests: every `/guest` read or change refuses it, so one that leaks from a project can't lift its own limit. Accounts never returns a key again after making it.
 - Topping up sends the key to the same `POST …/guest/checkout` as `/ai-api-2`, with `page: 'ai-api-3'`. Stripe returns to `/ai-api-3?credits=…`, which passes it on to the workspace. There the overview is polled until `purchasedUsd` is above what it was before leaving.
-- A lost key is replaced from an emailed link, `/ai-api-3#replace=<token>`, as on `/ai-api-2`. That revokes every key of the account. A key that was never paid for has no email and can't be recovered.
+- A lost key is replaced from an emailed link, `/ai-api-3#replace=<token>`, as on `/ai-api-2`. That revokes every key of the account. A key neither saved to an account nor paid for has no email and can't be recovered.
 - Chats are in local storage only (`lib/aiChat.ts`), the newest 50. The browser calls the gateway with the user's key. The cost shown is worked out from the reported tokens and the page's prices, so it says "About". A question asked with too little balance is kept and sent once the balance is there.
 - Images in an answer are shown as links, never loaded: an image address written by a model could carry the chat to someone else's server.
 
 ### Registering before the first payment
 
-The register page is built separately. To connect it, set `AI_KEY_REGISTER_PATH` in `lib/aiKeyRegistration.ts`.
+Topping up takes a Solid account. `aiKeyRegisterHref` (`lib/aiKeyRegistration.ts`) sends a key that has none to `/ai-api-3/account`.
 
-- Until then, Top up opens the amounts for everyone and the email comes from Stripe.
-- Once set, Top up sends a key without an email to `<register path>?next=/ai-api-3/dashboard?topUp=1` (encoded). The register page ends with `router.replace(next)`, which opens the amounts.
-- "Registered" means `GET …/guest/overview` returns an `email`. Accounts has to save it on the key's account (`guestEmail`) before the user is sent back, or they are asked to register again.
-- `createCheckout` treats an account with an email as an existing customer. Accounts must also refuse a checkout from `/ai-api-3` without an email if registering is to be required, since the app alone can't enforce it.
+- The page asks for an email and its code, then hands over to the app's passkey and setup steps, which take this flow's look while `redirectFrom` points back to it. No username is asked for: Accounts makes one from the email. An email that has an account logs in with its passkey.
+- Both return to `/ai-api-3/account`, which calls `POST /accounts/v1/ai-api/saved-keys` and opens the amounts at `/ai-api-3/dashboard?topUp=1`. Someone already signed in goes straight through.
+- `saved` in `GET …/guest/overview` says whether an account has the key. A key that has an email was paid for before this and isn't asked. Without `saved` (Accounts from before this) nobody is asked.
+- A saved key keeps its own credits and stays out of `/rewards/ai-api`. The account's Wallet and other keys don't change. The account's email becomes the key's, so an emailed link can replace it before it is paid for.
+- Only the app requires this. Accounts still opens a checkout for a key without an account.
 
 ## Network pricing
 
