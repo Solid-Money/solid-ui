@@ -336,6 +336,15 @@ export const classifyError = (n: NormalizedError): Classification => {
 };
 
 /**
+ * Whether a recorded failure message is the app giving up on a receipt: the
+ * transaction or user operation went out, and what became of it is unknown.
+ * The test {@link classifyError} files as RECEIPT_TIMEOUT, for where only the
+ * message is left, as in an activity's `metadata.error`.
+ */
+export const isReceiptWaitMessage = (message: unknown): boolean =>
+  typeof message === 'string' && RECEIPT_WAIT.test(message);
+
+/**
  * Whether gas sponsorship was refused on a policy limit, anywhere in the cause
  * chain. The paymaster answers while the operation is still being prepared,
  * before the passkey prompt, so nothing was signed or sent when this is true.
