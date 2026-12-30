@@ -54,6 +54,8 @@ interface Visitor {
   session: string;
   startedAt: number;
   seenAt: number;
+  /** The account isn't known to PostHog yet: what its `$identify` is to say. */
+  unsent?: { $anon_distinct_id?: string };
 }
 
 /** Version 7, which PostHog asks of a session: it begins with the time. */
@@ -75,7 +77,9 @@ const read = (): Visitor | null => {
   if (stale) return inMemory;
   try {
     const kept = JSON.parse(window.localStorage.getItem(STORE) ?? 'null');
-    return typeof kept?.id === 'string' && typeof kept.session === 'string' ? kept : inMemory;
+    // Gone is gone: another tab signed out, and this one must not bring it back.
+    inMemory = typeof kept?.id === 'string' && typeof kept.session === 'string' ? kept : null;
+    return inMemory;
   } catch {
     return inMemory;
   }
@@ -99,6 +103,7 @@ const visit = (now: number): Visitor => {
     session: same ? kept.session : uuid(now),
     startedAt: same ? kept.startedAt : now,
     seenAt: now,
+    unsent: kept?.unsent,
   });
 };
 
@@ -106,9 +111,14 @@ const visit = (now: number): Visitor => {
 let fromKey = false;
 let lastPage: string | null = null;
 
+const isEnabled = () =>
+  !__DEV__ &&
+  Platform.OS === 'web' &&
+  !!EXPO_PUBLIC_POSTHOG_KEY &&
+  typeof window !== 'undefined' &&
+  !BOT.test(navigator.userAgent);
+
 const isOn = (pathname: string) => {
-  if (__DEV__ || Platform.OS !== 'web' || !EXPO_PUBLIC_POSTHOG_KEY) return false;
-  if (typeof window === 'undefined' || BOT.test(navigator.userAgent)) return false;
   if (/^\/(ai-api-3|ai2)(\/|$)/.test(pathname)) {
     fromKey = /\/account\/?$/.test(pathname);
     return true;
@@ -172,16 +182,26 @@ const only = (params: Record<string, unknown>) =>
   );
 
 /** Analytics never gets in the way of the page. */
-const quietly = (work: () => void, page?: string) => {
+const quietly = (work: () => void) => {
   try {
-    if (Platform.OS === 'web' && isOn(page ?? window.location.pathname)) work();
+    if (isEnabled()) work();
   } catch {
     // Nothing to do about it.
   }
 };
 
+/** Who is here now, once PostHog has been told of an account they opened since. */
+const visitor = (pathname?: string): Visitor => {
+  const { unsent, ...known } = visit(Date.now());
+  if (!unsent) return known;
+  send('$identify', known, unsent, pathname);
+  return keep(known);
+};
+
 export const trackPostHog = (event: string, params: Record<string, unknown> = {}) =>
-  quietly(() => send(event, visit(Date.now()), only(params)));
+  quietly(() => {
+    if (isOn(window.location.pathname)) send(event, visitor(), only(params));
+  });
 
 /**
  * A page, once: its query can change while it stays open. The router says which,
@@ -189,24 +209,26 @@ export const trackPostHog = (event: string, params: Record<string, unknown> = {}
  */
 export const trackPostHogPage = (pathname: string, params: Record<string, unknown> = {}) =>
   quietly(() => {
-    if (pathname === lastPage) return;
+    if (!isOn(pathname) || pathname === lastPage) return;
     lastPage = pathname;
-    send('$pageview', visit(Date.now()), only(params), pathname);
-  }, pathname);
+    send('$pageview', visitor(pathname), only(params), pathname);
+  });
 
-/** Ties what this browser did to the account it made or opened. The ID only. */
+/**
+ * Ties what this browser did to the account it made or opened. The ID only.
+ * Kept from any page, but told to PostHog on the ones that are tracked.
+ */
 export const identifyPostHog = (userId: string) =>
   quietly(() => {
-    const before = visit(Date.now());
-    if (before.id === userId) return;
-    const visitor = keep({ ...before, id: userId, known: true });
-    // Someone else's account was here: theirs stays theirs, in its own session.
-    if (before.known) {
-      visitor.session = uuid(visitor.seenAt);
-      visitor.startedAt = visitor.seenAt;
-      keep(visitor);
+    const kept = read();
+    if (kept?.id !== userId) {
+      const now = Date.now();
+      // Someone else's account was here: theirs stays theirs, in its own session.
+      if (kept?.known) keep({ ...kept, session: uuid(now), startedAt: now, seenAt: now });
+      const anonymous = kept && !kept.known ? { $anon_distinct_id: kept.id } : {};
+      keep({ ...visit(now), id: userId, known: true, unsent: anonymous });
     }
-    send('$identify', visitor, before.known ? {} : { $anon_distinct_id: before.id });
+    if (isOn(window.location.pathname)) visitor();
   });
 
 /** Signed out, on whatever page: what this browser does next isn't theirs. */

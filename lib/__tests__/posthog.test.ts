@@ -230,3 +230,48 @@ it('forgets an account that signs out, on any page, and no one else', () => {
   expect(last.properties.$process_person_profile).toBe(false);
   expect(last.properties.$session_id).not.toBe(sent()[0].properties.$session_id);
 });
+
+it('does not bring back an account that signed out in another tab', () => {
+  at('/ai-api-3/dashboard');
+  identifyPostHog('user-9');
+  trackPostHog('a');
+  // The other tab's `resetPostHog`.
+  delete store['solid.posthog'];
+  trackPostHog('b');
+  expect(sent().at(-2).distinct_id).toBe('user-9');
+  expect(sent().at(-1).distinct_id).not.toBe('user-9');
+  expect(sent().at(-1).properties.$process_person_profile).toBe(false);
+  expect(store['solid.posthog']).not.toContain('user-9');
+});
+
+it('remembers a login from a page that is not tracked, and sends it from one that is', () => {
+  at('/ai-api-3');
+  trackPostHog('a');
+  const [{ distinct_id: anonymous }] = sent();
+  at('/onboarding');
+  identifyPostHog('user-9');
+  identifyPostHog('user-9');
+  expect(post).toHaveBeenCalledTimes(1);
+
+  trackPostHogPage('/ai-api-3/dashboard');
+  at('/ai-api-3/dashboard');
+  trackPostHog('b');
+  const [, identify, page, b] = sent();
+  expect(sent()).toHaveLength(4);
+  expect(identify).toMatchObject({ event: '$identify', distinct_id: 'user-9' });
+  expect(identify.properties).toMatchObject({
+    $anon_distinct_id: anonymous,
+    $pathname: '/ai-api-3/dashboard',
+  });
+  expect([page.distinct_id, b.distinct_id]).toEqual(['user-9', 'user-9']);
+});
+
+it('drops a login that signed out before it was sent', () => {
+  at('/onboarding');
+  identifyPostHog('user-9');
+  resetPostHog();
+  at('/ai-api-3');
+  trackPostHog('a');
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0].distinct_id).not.toBe('user-9');
+});

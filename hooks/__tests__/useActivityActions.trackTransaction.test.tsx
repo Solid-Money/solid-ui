@@ -8,8 +8,9 @@ import { TransactionStatus, TransactionType } from '@/lib/types';
 const { act, create } = require('react-test-renderer');
 
 // The phone's Activity rows, as the store keeps them.
-const mockEvents: Record<string, { clientTxId: string; status: string }[]> = {};
-const mockUpsertEvent = jest.fn((userId: string, event: { clientTxId: string; status: string }) => {
+type MockEvent = { clientTxId: string; status: string; userOpHash?: string };
+const mockEvents: Record<string, MockEvent[]> = {};
+const mockUpsertEvent = jest.fn((userId: string, event: MockEvent) => {
   const rows = (mockEvents[userId] ??= []);
   const at = rows.findIndex(row => row.clientTxId === event.clientTxId);
   if (at >= 0) rows[at] = event;
