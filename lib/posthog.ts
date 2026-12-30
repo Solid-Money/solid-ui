@@ -68,8 +68,11 @@ const uuid = (now: number) => {
 
 /** For a browser that blocks storage: who they are lasts as long as the page. */
 let inMemory: Visitor | null = null;
+/** Storage kept an older visitor than `inMemory`: a write to it failed. */
+let stale = false;
 
 const read = (): Visitor | null => {
+  if (stale) return inMemory;
   try {
     const kept = JSON.parse(window.localStorage.getItem(STORE) ?? 'null');
     return typeof kept?.id === 'string' && typeof kept.session === 'string' ? kept : inMemory;
@@ -81,8 +84,9 @@ const keep = (visitor: Visitor) => {
   inMemory = visitor;
   try {
     window.localStorage.setItem(STORE, JSON.stringify(visitor));
+    stale = false;
   } catch {
-    // Kept in memory.
+    stale = true;
   }
   return visitor;
 };
@@ -204,3 +208,15 @@ export const identifyPostHog = (userId: string) =>
     }
     send('$identify', visitor, before.known ? {} : { $anon_distinct_id: before.id });
   });
+
+/** Signed out, on whatever page: what this browser does next isn't theirs. */
+export const resetPostHog = () => {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || !read()?.known) return;
+  inMemory = null;
+  try {
+    window.localStorage.removeItem(STORE);
+    stale = false;
+  } catch {
+    stale = true;
+  }
+};

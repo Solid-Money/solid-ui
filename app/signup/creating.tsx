@@ -33,6 +33,7 @@ import { getAttributionChannel } from '@/lib/attribution';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { pushSignUp } from '@/lib/gtm';
 import { isSharedReviewAccessEmail } from '@/lib/reviewerAccess';
+import { finishSignup, signupDestination } from '@/lib/signupDestination';
 import { User } from '@/lib/types';
 import {
   AccountCreationRecovery,
@@ -121,13 +122,6 @@ function WalletLoadingIcon() {
     </View>
   );
 }
-
-/**
- * Where the account made here was sent. Storing it gives TurnkeyProvider a new
- * passkey, which rebuilds the app: this screen opens again with `redirectFrom`
- * already used, and would send them Home instead.
- */
-let finished: { userId: string; target: string } | null = null;
 
 type CreatedAccount = Awaited<ReturnType<typeof emailSignUp>>;
 
@@ -229,17 +223,10 @@ export default function SignupCreating() {
     // If a selected user already exists, signup previously succeeded.
     // Redirect to avoid duplicate createAccount() calls on revisit.
     if (hasSelectedUser) {
-      const { users, redirectFrom, setRedirectFrom } = useUserStore.getState();
-      const justMade = users.find(user => user.selected)?.userId === finished?.userId;
-      const target = redirectFrom ?? (justMade ? finished?.target : null);
-      if (target) {
-        setRedirectFrom(null);
-        router.replace(target as any);
-      } else {
-        // Signup already completed on a previous render/session. Returning to
-        // this screen must not replay notification onboarding.
-        router.replace(path.HOME);
-      }
+      // The only place this screen leaves a finished signup from. Storing the
+      // account remounts the app, so this runs again on a new mount; a second
+      // redirect in `createAccount` raced it, and people landed on home.
+      router.replace(signupDestination() as any);
       return;
     }
 
@@ -339,8 +326,8 @@ export default function SignupCreating() {
         credentialId: user.credentialId ?? credentialId,
         hasPasskey: user.hasPasskey ?? !isSharedReviewAccess,
       };
-      const { redirectFrom, setRedirectFrom } = useUserStore.getState();
-      finished = redirectFrom ? { userId: user._id, target: redirectFrom } : null;
+      // Before the account is stored: that is what sends this screen on.
+      finishSignup();
       storeUser(selectedUser);
 
       // Track identity with attribution for user profile enrichment
@@ -379,17 +366,7 @@ export default function SignupCreating() {
       useReferralStore.getState().clearReferralCode();
       useAttributionStore.getState().clearReferralAttribution();
 
-      // Navigate to home/notifications or redirectFrom page
       setStep('complete');
-
-      if (redirectFrom) {
-        setRedirectFrom(null);
-        router.replace(redirectFrom as any);
-      } else if (Platform.OS === 'web') {
-        router.replace(path.HOME);
-      } else {
-        router.replace(path.NOTIFICATIONS);
-      }
     } catch (err: any) {
       console.error('Failed to create account:', err);
 

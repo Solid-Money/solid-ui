@@ -1,4 +1,4 @@
-import { identifyPostHog, trackPostHog, trackPostHogPage } from '@/lib/posthog';
+import { identifyPostHog, resetPostHog, trackPostHog, trackPostHogPage } from '@/lib/posthog';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'web' } }));
 const mockConfig = { EXPO_PUBLIC_POSTHOG_KEY: 'phc_test' };
@@ -42,10 +42,13 @@ beforeEach(() => {
     localStorage: {
       getItem: (key: string) => store[key] ?? null,
       setItem: (key: string, value: string) => void (store[key] = value),
+      removeItem: (key: string) => void delete store[key],
     },
   };
   mockConfig.EXPO_PUBLIC_POSTHOG_KEY = 'phc_test';
   jest.spyOn(Date, 'now').mockImplementation(() => now);
+  // The account of the test before.
+  resetPostHog();
   // Elsewhere first: forgets the page and the sign-up of the test before.
   at('/savings');
   trackPostHogPage(window.location.pathname);
@@ -192,4 +195,38 @@ it('stays off without a token, in development and for bots, and never throws', (
     throw new Error('blocked');
   });
   expect(() => trackPostHog('a')).not.toThrow();
+});
+
+it('goes by the account when storage stops taking writes', () => {
+  at('/ai-api-3/account');
+  trackPostHog('email_submitted');
+  const { setItem } = window.localStorage;
+  window.localStorage.setItem = () => {
+    throw new Error('full');
+  };
+  identifyPostHog('user-9');
+  trackPostHog('ai_key_saved');
+  expect(sent().map(event => event.distinct_id)).toEqual([expect.any(String), 'user-9', 'user-9']);
+  expect(sent()[0].distinct_id).not.toBe('user-9');
+  window.localStorage.setItem = setItem;
+  trackPostHog('ai_key_saved');
+  expect(JSON.parse(store['solid.posthog']).id).toBe('user-9');
+});
+
+it('forgets an account that signs out, on any page, and no one else', () => {
+  at('/ai-api-3');
+  trackPostHog('ai_key_created');
+  resetPostHog();
+  trackPostHog('ai_key_created');
+  expect(sent()[1].distinct_id).toBe(sent()[0].distinct_id);
+
+  identifyPostHog('user-9');
+  at('/settings');
+  resetPostHog();
+  at('/ai-api-3');
+  trackPostHog('ai_key_created');
+  const last = sent().at(-1);
+  expect(last.distinct_id).not.toBe('user-9');
+  expect(last.properties.$process_person_profile).toBe(false);
+  expect(last.properties.$session_id).not.toBe(sent()[0].properties.$session_id);
 });

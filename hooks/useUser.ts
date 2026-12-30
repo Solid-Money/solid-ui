@@ -38,6 +38,7 @@ import {
   serializeTurnkeySignature,
 } from '@/lib/passkeySignatureBatch';
 import { pimlicoClient } from '@/lib/pimlico';
+import { resetPostHog } from '@/lib/posthog';
 import { Status, User } from '@/lib/types';
 import {
   getNonce,
@@ -598,6 +599,7 @@ const useUser = (): UseUserReturn => {
       updateUser({ ...user, tokens: undefined, selected: false });
     }
     unselectUser();
+    resetPostHog();
     clearKycLinkId(); // Clear KYC data on logout
     // Purge every cached query so the next account can't read this session's
     // data. Rewards (and a few other endpoints) are cached under user-agnostic
@@ -745,6 +747,7 @@ const useUser = (): UseUserReturn => {
       usernames: users.map((user: User) => user.username),
     });
     removeUsers();
+    resetPostHog();
     clearKycLinkId(); // Clear KYC data when removing all users
     removeEvents();
     queryClient.clear(); // Drop all cached queries belonging to the forgotten users
@@ -779,6 +782,7 @@ const useUser = (): UseUserReturn => {
         updateUser({ ...user, tokens: undefined, selected: false });
       }
       unselectUser();
+      resetPostHog();
       clearKycLinkId();
       // Purge cached queries so a re-login (possibly as a different user) starts
       // from a clean cache instead of the expired session's data.
@@ -821,6 +825,7 @@ const useUser = (): UseUserReturn => {
 
       // Clear all user data
       removeUsers();
+      resetPostHog();
       clearKycLinkId();
       queryClient.clear();
       usePointsStore.getState().reset();

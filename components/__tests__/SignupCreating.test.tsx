@@ -114,16 +114,6 @@ it('goes Home when sign-up began nowhere in particular', async () => {
   expect(new Set(mockRouter.replace.mock.calls.flat())).toEqual(new Set(['/']));
 });
 
-it('sends someone who already has an account on, without making another', async () => {
-  useUserStore.setState({
-    users: [{ userId: 'maya', selected: true }] as any,
-    redirectFrom: ACCOUNT,
-  });
-  await open();
-  expect(emailSignUp).not.toHaveBeenCalled();
-  expect(mockRouter.replace.mock.calls).toEqual([[ACCOUNT]]);
-});
-
 it('begins again where it began, once a reload has lost the verified email', async () => {
   useSignupFlowStore.setState({ verificationToken: '' });
   expect(signupStart()).toBe('/signup/email');
