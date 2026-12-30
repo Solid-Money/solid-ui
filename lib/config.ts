@@ -141,8 +141,12 @@ export const EXPO_PUBLIC_FIREBASE_DATABASE_URL =
   process.env.EXPO_PUBLIC_FIREBASE_DATABASE_URL ?? '';
 export const EXPO_PUBLIC_AMPLITUDE_API_KEY = process.env.EXPO_PUBLIC_AMPLITUDE_API_KEY ?? '';
 export const EXPO_PUBLIC_AMPLITUDE_PROXY_URL = process.env.EXPO_PUBLIC_AMPLITUDE_PROXY_URL ?? '';
-/** The project token, which PostHog means to be public. Unset turns PostHog off. */
-export const EXPO_PUBLIC_POSTHOG_KEY = process.env.EXPO_PUBLIC_POSTHOG_KEY ?? '';
+/** The project token, public by design: it can only send events. Off outside production. */
+export const EXPO_PUBLIC_POSTHOG_KEY =
+  process.env.EXPO_PUBLIC_POSTHOG_KEY ||
+  (EXPO_PUBLIC_ENVIRONMENT === 'production'
+    ? 'phc_uHvfqMBA9txXbTS4ew5Pp9Wqjj5m3LrumphGVbUTZJoj'
+    : '');
 /** `https://eu.i.posthog.com` for a project in the EU: the wrong one drops every event. */
 export const EXPO_PUBLIC_POSTHOG_HOST =
   process.env.EXPO_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com';
