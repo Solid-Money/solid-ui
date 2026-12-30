@@ -14,6 +14,8 @@ jest.mock('@/store/useUserStore', () => ({ useUserStore: { getState: () => state
 const load = (): typeof import('../signupDestination') => {
   let loaded!: typeof import('../signupDestination');
   jest.isolateModules(() => {
+    // Has a `Platform` of its own in here.
+    require('react-native').Platform.OS = Platform.OS;
     loaded = require('../signupDestination');
   });
   return loaded;
@@ -60,6 +62,17 @@ describe('where a finished sign-up goes', () => {
 
     expect(signupDestination(1_000)).toBe(String(path.NOTIFICATIONS));
     expect(signupDestination(60_000)).toBe(String(path.HOME));
+  });
+
+  it('is over soon after, so that the next sign-up is not taken for this one', () => {
+    const { finishSignup, isSignupGoingTo, signupDestination } = load();
+    state.redirectFrom = '/ai-api-3/account';
+    finishSignup();
+    signupDestination(1_000);
+
+    expect(isSignupGoingTo('/ai-api-3/account', 1_400)).toBe(true);
+    expect(isSignupGoingTo(String(path.HOME), 1_400)).toBe(false);
+    expect(isSignupGoingTo('/ai-api-3/account', 60_000)).toBe(false);
   });
 
   it('sends someone who already had an account where they were going, once', () => {
