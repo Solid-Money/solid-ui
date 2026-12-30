@@ -61,10 +61,12 @@ export function compare(family: Family, model: AiApiModel): Quote | undefined {
   return { family, model, ratio: result.ratio, percent: result.percent };
 }
 
+export const MAX_CATALOG_AGE_MS = 24 * 60 * 60 * 1000;
+
 /** A stale or withdrawn offer must leave both the calculator and the catalog. */
 export function currentCatalog(data?: AiApiPublicPricing, now = Date.now()) {
   const updated = Date.parse(data?.updatedAt ?? '');
-  return data?.available && Number.isFinite(updated) && now - updated <= 24 * 60 * 60 * 1000
+  return data?.available && Number.isFinite(updated) && now - updated <= MAX_CATALOG_AGE_MS
     ? data
     : undefined;
 }
@@ -134,12 +136,13 @@ export const rate = (amount: number) =>
     maximumFractionDigits: 8,
   });
 
+export const percentLabel = (percent: number) => {
+  const rounded = Math.round(Math.abs(percent));
+  if (percent > 0 && rounded === 100) return '>99%';
+  return (rounded || '<1') + '%';
+};
+
 export const differenceLabel = (percent: number) => {
   if (Math.abs(percent) < 0.000001) return 'Same price';
-  const rounded = Math.round(Math.abs(percent));
-  return (
-    (percent > 0 && rounded === 100 ? '>99' : rounded || '<1') +
-    '% ' +
-    (percent > 0 ? 'less' : 'more')
-  );
+  return percentLabel(percent) + (percent > 0 ? ' less' : ' more');
 };

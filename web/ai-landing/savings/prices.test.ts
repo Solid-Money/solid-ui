@@ -5,6 +5,7 @@ import {
   currentCatalog,
   differenceLabel,
   monthly,
+  percentLabel,
 } from './prices';
 
 import type { AiApiModel, AiApiPublicPricing } from '@/lib/types/ai-api';
@@ -172,7 +173,10 @@ it('compares media only with a matching live unit and does not round a paid pric
       unitPrices: [{ unit: 'video_seconds', priceUsd: 0.02 }],
     }),
   ).toBeUndefined();
+  expect(percentLabel(99.9)).toBe('>99%');
+  expect(percentLabel(72.56)).toBe('73%');
   expect(differenceLabel(99.998)).toBe('>99% less');
+  expect(differenceLabel(-99.9)).toBe('100% more');
 });
 
 it('keeps the five open families first, with Claude and GPT from the live setup guides', () => {

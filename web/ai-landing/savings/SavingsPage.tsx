@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { useAiKeyFirstPage } from '@/components/AiApi/keyFirst/useAiKeyFirstPage';
-import { useAntseedPopularModels } from '@/components/AiApi/useAntseedPopularModels';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { aiApiAdSource, campaignForAiKey } from '@/lib/aiApiAttribution';
@@ -16,7 +15,8 @@ import { Calculator, Highlights } from './Calculator';
 import { Catalog } from './Catalog';
 import { Flight } from './Flight';
 import { Guide, Questions } from './Guide';
-import { comparisons, currentCatalog, dollars, openFamilies } from './prices';
+import { dollars, openFamilies, percentLabel } from './prices';
+import { useSavingsOffers } from './useSavingsOffers';
 
 function Brand() {
   return (
@@ -43,8 +43,7 @@ function Savings() {
     }
     enter();
   };
-  const catalog = currentCatalog(page.data);
-  const ranked = useAntseedPopularModels(catalog?.models ?? []);
+  const { featured, ranked, updatedAt } = useSavingsOffers(page.data);
   const [spend, setSpend] = useState(1000);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const openModels = () => setCatalogOpen(true);
@@ -60,7 +59,6 @@ function Savings() {
       history.replaceState(history.state, '', location.pathname + location.search);
     setCatalogOpen(false);
   }
-  const { featured } = comparisons(catalog && { ...catalog, models: ranked });
   const openQuotes = featured.filter(q => openFamilies.some(family => family === q.family));
   const best = openQuotes.filter(q => q.percent >= 0.5).sort((a, b) => b.percent - a.percent)[0];
   const names = ['DeepSeek', 'GLM', 'Kimi', 'MiniMax', 'Qwen'].filter(
@@ -132,7 +130,7 @@ function Savings() {
               <h1>
                 {best ? (
                   <>
-                    Save up to <span className="green">{Math.round(best.percent)}%</span>
+                    Save up to <span className="green">{percentLabel(best.percent)}</span>
                   </>
                 ) : (
                   <>
@@ -163,14 +161,14 @@ function Savings() {
           {...{ featured, spend, setSpend, openModels }}
           loading={page.isLoading}
           retry={page.retry}
-          updatedAt={page.data?.updatedAt}
+          updatedAt={updatedAt}
         />
         {catalogOpen && (
           <Catalog
             models={ranked}
             onClose={closeModels}
             {...{ spend, setSpend }}
-            updatedAt={catalog?.updatedAt}
+            updatedAt={updatedAt}
             loading={page.isLoading}
             retry={page.retry}
           />
