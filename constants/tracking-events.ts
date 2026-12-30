@@ -782,6 +782,13 @@ export const TRACKING_EVENTS = {
   AI_API_KEY_LIMIT_CHANGED: 'ai_api_key_limit_changed',
   AI_API_KEY_RENAMED: 'ai_api_key_renamed',
   AI_API_ADD_FUNDS_PRESSED: 'ai_api_add_funds_pressed',
+  // The key-first page (/ai-api-3), in order: the key, an account for it, the money.
+  AI_KEY_CREATED: 'ai_key_created',
+  AI_KEY_CREATE_FAILED: 'ai_key_create_failed',
+  AI_KEY_TOP_UP_PRESSED: 'ai_key_top_up_pressed',
+  AI_KEY_ACCOUNT_FOUND: 'ai_key_account_found',
+  AI_KEY_SAVED: 'ai_key_saved',
+  AI_KEY_SAVE_FAILED: 'ai_key_save_failed',
   AI_KEY_EXTRA_CREATED: 'ai_key_extra_created',
   AI_KEY_EXTRA_DELETED: 'ai_key_extra_deleted',
   AI_KEY_GUIDE_OPENED: 'ai_key_guide_opened',

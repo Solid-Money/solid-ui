@@ -16,11 +16,13 @@ import {
 } from '@/components/AiApi/keyFirst/useAiKeyPayment';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useDimension } from '@/hooks/useDimension';
 import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
 import { useAiChats } from '@/lib/aiChat';
 import { forgetAiKeyTopUp, setBrowserAiKey, useBrowserAiKey } from '@/lib/aiKeyBrowser';
 import { aiKeyRegisterHref } from '@/lib/aiKeyRegistration';
+import { track } from '@/lib/analytics';
 import { type AiKeyOverview, canRetryAiKey } from '@/lib/api/ai-key';
 
 import { WorkspaceIconButton } from './AiWorkspaceParts';
@@ -163,6 +165,7 @@ const AiWorkspace = ({
     // Not before it is known whether they have to register first.
     if (!overview) return;
     const register = aiKeyRegisterHref(overview);
+    track(TRACKING_EVENTS.AI_KEY_TOP_UP_PRESSED, { needs_account: !!register, source: page });
     if (!register) return sheet('top-up');
     setDrawer(false);
     router.push(register);

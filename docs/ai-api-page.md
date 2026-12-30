@@ -50,6 +50,15 @@ Topping up takes a Solid account. `aiKeyRegisterHref` (`lib/aiKeyRegistration.ts
 - A saved key keeps its own credits and stays out of `/rewards/ai-api`. The account's Wallet and other keys don't change. The account's email becomes the key's, so an emailed link can replace it before it is paid for.
 - Only the app requires this. Accounts still opens a checkout for a key without an account.
 
+### PostHog
+
+`lib/posthog.ts` sends these pages' events to PostHog as well as to Amplitude and GTM: `/ai-api-3`, `/ai2`, everything behind the key, and the passkey and setup steps when sign-up began from a key. No other page is sent.
+
+- It is off until `EXPO_PUBLIC_POSTHOG_KEY` holds a project token at build time. A project in the EU also needs `EXPO_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com`. PostHog answers "Ok" to a wrong token or region, so check that events arrive.
+- The funnel: `$pageview` on `/ai-api-3`, `ai_api_get_key_pressed`, `ai_key_created`, `ai_key_top_up_pressed`, `email_submitted` (or `ai_key_account_found`), `ai_key_saved`, `ai_key_checkout_opened`, `ai_key_ready`. The last is the payment landing, as the browser sees it.
+- It calls PostHog's capture API and doesn't use its SDK, so there is no autocapture, heatmap or session replay. Those would record the keys and chats on the page.
+- Only the properties named in the file are sent, so add a new one there. A browser has a random ID until it signs up or logs in, then the account's ID. No email, username or wallet address is sent.
+
 ## Network pricing
 
 Set `AI_API_ANTSEED_PARITY=true` on Accounts to opt into the new offer. Deploy all replicas consistently and refresh any cached pricing responses. With the flag off, existing model pricing and cashback rules remain in force.
@@ -133,5 +142,5 @@ On the web, `/ai-api-3` and `/ai2` (the same page) are not served from the app's
 - It is the same code: `app/ai-api-3.tsx` and its components, on plain HTML stand-ins for React Native in `web/ai-landing/shims`. Change the components as usual and both follow. If one starts to use something the stand-ins lack, the build fails and names it.
 - The app opens on the same address for what only it does: coming back from Stripe (`?credits=`), an emailed key link (`#replace=`) and finding a key (`?view=find`). Everything behind the key is the app.
 - After the page has loaded, it fetches the app's files in the background, so that "Get API key" opens fast. Not with data saver on, or on 2G and 3G.
-- `web/ai-landing/tracking.ts` sends the page view and the button press to Amplitude and GTM, and stores the ad attribution where the app reads it. It does not record session replays.
+- `web/ai-landing/tracking.ts` sends the page view and the button press to Amplitude, GTM and PostHog, and stores the ad attribution where the app reads it. It does not record session replays.
 - To try it: `npx expo export -p web`, copy `assets` into `dist`, then `node scripts/ai-landing.mjs` and `npm run serve:web`.

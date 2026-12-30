@@ -11,10 +11,12 @@ import { useAiKeyOverview } from '@/components/AiApi/keyFirst/useAiKeyOverview';
 import { useStillHere } from '@/components/AiApi/keyFirst/useStillHere';
 import PasskeySupportGate from '@/components/PasskeySupportGate';
 import { path } from '@/constants/path';
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { usePrefetchBotProtection } from '@/hooks/usePrefetchBotProtection';
 import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
 import { useBrowserAiKey } from '@/lib/aiKeyBrowser';
 import { AI_KEY_TOP_UP, aiKeyRegisterHref } from '@/lib/aiKeyRegistration';
+import { track } from '@/lib/analytics';
 import { saveAiKeyToAccount } from '@/lib/api/ai-api';
 import { aiKeyErrorMessage, type AiKeyOverview } from '@/lib/api/ai-key';
 import { Status } from '@/lib/types';
@@ -61,10 +63,12 @@ export default function AiApi3Account() {
     setProblem(null);
     try {
       await withRefreshToken(() => saveAiKeyToAccount(secret));
+      track(TRACKING_EVENTS.AI_KEY_SAVED);
       // The dashboard goes by it: what is kept still says there is no account.
       await refetch();
       if (here.current) router.replace(AI_KEY_TOP_UP);
     } catch (failure) {
+      track(TRACKING_EVENTS.AI_KEY_SAVE_FAILED);
       setProblem(await aiKeyErrorMessage(failure));
     } finally {
       saving.current = false;

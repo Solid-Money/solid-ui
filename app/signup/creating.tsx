@@ -44,7 +44,7 @@ import {
 import { userFacingErrorMessage } from '@/lib/utils/userFacingError';
 import { useAttributionStore } from '@/store/useAttributionStore';
 import { useReferralStore } from '@/store/useReferralStore';
-import { useSignupFlowStore } from '@/store/useSignupFlowStore';
+import { signupStart, useSignupFlowStore } from '@/store/useSignupFlowStore';
 import { useUserStore } from '@/store/useUserStore';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
@@ -121,6 +121,13 @@ function WalletLoadingIcon() {
     </View>
   );
 }
+
+/**
+ * Where the account made here was sent. Storing it gives TurnkeyProvider a new
+ * passkey, which rebuilds the app: this screen opens again with `redirectFrom`
+ * already used, and would send them Home instead.
+ */
+let finished: { userId: string; target: string } | null = null;
 
 type CreatedAccount = Awaited<ReturnType<typeof emailSignUp>>;
 
@@ -222,10 +229,12 @@ export default function SignupCreating() {
     // If a selected user already exists, signup previously succeeded.
     // Redirect to avoid duplicate createAccount() calls on revisit.
     if (hasSelectedUser) {
-      const { redirectFrom, setRedirectFrom } = useUserStore.getState();
-      if (redirectFrom) {
+      const { users, redirectFrom, setRedirectFrom } = useUserStore.getState();
+      const justMade = users.find(user => user.selected)?.userId === finished?.userId;
+      const target = redirectFrom ?? (justMade ? finished?.target : null);
+      if (target) {
         setRedirectFrom(null);
-        router.replace(redirectFrom as any);
+        router.replace(target as any);
       } else {
         // Signup already completed on a previous render/session. Returning to
         // this screen must not replay notification onboarding.
@@ -236,7 +245,7 @@ export default function SignupCreating() {
 
     // Redirect if missing required data
     if (!verificationToken || !email) {
-      router.replace(path.SIGNUP_EMAIL);
+      router.replace(signupStart());
       return;
     }
 
@@ -330,6 +339,8 @@ export default function SignupCreating() {
         credentialId: user.credentialId ?? credentialId,
         hasPasskey: user.hasPasskey ?? !isSharedReviewAccess,
       };
+      const { redirectFrom, setRedirectFrom } = useUserStore.getState();
+      finished = redirectFrom ? { userId: user._id, target: redirectFrom } : null;
       storeUser(selectedUser);
 
       // Track identity with attribution for user profile enrichment
@@ -371,7 +382,6 @@ export default function SignupCreating() {
       // Navigate to home/notifications or redirectFrom page
       setStep('complete');
 
-      const { redirectFrom, setRedirectFrom } = useUserStore.getState();
       if (redirectFrom) {
         setRedirectFrom(null);
         router.replace(redirectFrom as any);
