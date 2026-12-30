@@ -33,6 +33,7 @@ import { getAttributionChannel } from '@/lib/attribution';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { pushSignUp } from '@/lib/gtm';
 import { isSharedReviewAccessEmail } from '@/lib/reviewerAccess';
+import { finishSignup, signupDestination } from '@/lib/signupDestination';
 import { User } from '@/lib/types';
 import {
   AccountCreationRecovery,
@@ -222,15 +223,10 @@ export default function SignupCreating() {
     // If a selected user already exists, signup previously succeeded.
     // Redirect to avoid duplicate createAccount() calls on revisit.
     if (hasSelectedUser) {
-      const { redirectFrom, setRedirectFrom } = useUserStore.getState();
-      if (redirectFrom) {
-        setRedirectFrom(null);
-        router.replace(redirectFrom as any);
-      } else {
-        // Signup already completed on a previous render/session. Returning to
-        // this screen must not replay notification onboarding.
-        router.replace(path.HOME);
-      }
+      // The only place this screen leaves a finished signup from. Storing the
+      // account remounts the app, so this runs again on a new mount; a second
+      // redirect in `createAccount` raced it, and people landed on home.
+      router.replace(signupDestination() as any);
       return;
     }
 
@@ -330,6 +326,8 @@ export default function SignupCreating() {
         credentialId: user.credentialId ?? credentialId,
         hasPasskey: user.hasPasskey ?? !isSharedReviewAccess,
       };
+      // Before the account is stored: that is what sends this screen on.
+      finishSignup();
       storeUser(selectedUser);
 
       // Track identity with attribution for user profile enrichment
@@ -368,18 +366,7 @@ export default function SignupCreating() {
       useReferralStore.getState().clearReferralCode();
       useAttributionStore.getState().clearReferralAttribution();
 
-      // Navigate to home/notifications or redirectFrom page
       setStep('complete');
-
-      const { redirectFrom, setRedirectFrom } = useUserStore.getState();
-      if (redirectFrom) {
-        setRedirectFrom(null);
-        router.replace(redirectFrom as any);
-      } else if (Platform.OS === 'web') {
-        router.replace(path.HOME);
-      } else {
-        router.replace(path.NOTIFICATIONS);
-      }
     } catch (err: any) {
       console.error('Failed to create account:', err);
 
