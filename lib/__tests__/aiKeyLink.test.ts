@@ -1,7 +1,9 @@
 import {
   captureAiKeyLinkFromAddressBar,
   forgetAiKeyLinkToken,
+  forgetAiLoginToken,
   getAiKeyLinkToken,
+  getAiLoginToken,
   subscribeAiKeyLinkToken,
 } from '@/lib/aiKeyLink';
 
@@ -23,6 +25,7 @@ const open = (pathname: string, hash: string) => {
 
 afterEach(() => {
   forgetAiKeyLinkToken();
+  forgetAiLoginToken();
   globals.window = previousWindow;
 });
 
@@ -30,6 +33,18 @@ it.each(['/ai-api-2', '/ai-api-3', '/ai-key'])('keeps the token and clears it fr
   const { replaceState } = open(page, `#replace=${TOKEN}`);
   expect(getAiKeyLinkToken()).toBe(TOKEN);
   expect(replaceState).toHaveBeenCalledWith(null, '', page);
+});
+
+it('takes a log-in token on the account page only', () => {
+  const { replaceState } = open('/ai-api-3/account', `#login=${TOKEN}`);
+  expect(getAiLoginToken()).toBe(TOKEN);
+  expect(getAiKeyLinkToken()).toBeNull();
+  expect(replaceState).toHaveBeenCalledWith(null, '', '/ai-api-3/account');
+  forgetAiLoginToken();
+
+  expect(open('/ai-api-3', `#login=${TOKEN}`).replaceState).not.toHaveBeenCalled();
+  expect(open('/ai-api-3/account', `#replace=${TOKEN}`).replaceState).not.toHaveBeenCalled();
+  expect(getAiLoginToken()).toBeNull();
 });
 
 it('clears a link that was cut short without using it', () => {

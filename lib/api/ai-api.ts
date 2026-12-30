@@ -114,10 +114,6 @@ export const createAiApiKey = (
   },
 ): Promise<CreateAiApiKeyResponse> => request('POST', '/keys', input);
 
-/** Save a key made without an account to the signed-in user's. */
-export const saveAiKeyToAccount = (key: string): Promise<{ saved: true }> =>
-  request('POST', '/saved-keys', { key });
-
 export const updateAiApiKey = (
   id: string,
   input: { name?: string; monthlyLimitUsd?: number },

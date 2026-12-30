@@ -1,8 +1,10 @@
 import { type ReactNode } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, View } from 'react-native';
+import { Image } from 'expo-image';
 import { ArrowUpRight, CreditCard } from 'lucide-react-native';
 
 import {
+  aiApiKeepsMinimum,
   formatAiApiLongDate,
   formatAiApiMonth,
   formatAiApiShortDate,
@@ -13,8 +15,15 @@ import { Problem, useAction } from '@/components/AiApi/AiKeySheets';
 import { DailyBars } from '@/components/Insights/SpendingBars';
 import { Text } from '@/components/ui/text';
 import { type AiKeyPayment, fetchAiKeyReceipt } from '@/lib/api/ai-key';
+import { type AssetPath, getAsset } from '@/lib/assets';
 
-import { WorkspaceHeading, WorkspaceLine, WorkspaceNote, WorkspaceRows } from './AiWorkspaceParts';
+import {
+  webLink,
+  WorkspaceHeading,
+  WorkspaceLine,
+  WorkspaceNote,
+  WorkspaceRows,
+} from './AiWorkspaceParts';
 import { useAiKeyPayments } from './useAiKeyLists';
 
 import type { AiWorkspaceContext } from './AiWorkspace';
@@ -26,6 +35,13 @@ const PAYMENT_LABELS: Record<string, string> = {
   dispute: 'Payment disputed with your bank',
   dispute_won: 'Dispute settled, returned to your balance',
 };
+
+const COINS: [RegExp, AssetPath][] = [
+  [/\bUSDC\b/, 'images/ai-api/pay/usdc.svg'],
+  [/\bUSDT\b/, 'images/ai-api/pay/usdt.svg'],
+  [/\bETH\b/, 'images/ai-api/pay/eth.svg'],
+  [/\bBTC\b/, 'images/ai-api/pay/btc.svg'],
+];
 
 const signed = (amountUsd: number) =>
   `${amountUsd < 0 ? '−' : '+'}${formatAiApiUsd(Math.abs(amountUsd))}`;
@@ -53,11 +69,13 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 );
 
 const Payment = ({ payment, secret }: { payment: AiKeyPayment; secret: string }) => {
+  const { description, url, receiptId } = payment;
+  const coin = COINS.find(([name]) => name.test(description ?? ''))?.[1];
   const receipt = useAction(async () => {
     // Opened first: a browser blocks a tab that comes after waiting.
     const tab = window.open('', '_blank');
     try {
-      const { url } = await fetchAiKeyReceipt(secret, payment.receiptId!);
+      const { url } = await fetchAiKeyReceipt(secret, receiptId!);
       if (!tab) return void (await Linking.openURL(url));
       tab.opener = null;
       tab.location.href = url;
@@ -69,12 +87,18 @@ const Payment = ({ payment, secret }: { payment: AiKeyPayment; secret: string })
   return (
     <View className="gap-2 px-[18px] py-3.5 md:px-6">
       <View className="flex-row items-center gap-3">
-        <View className="h-8 w-8 items-center justify-center rounded-full bg-white/[0.08]">
-          <CreditCard size={16} color="white" />
-        </View>
+        {coin ? (
+          <Image source={getAsset(coin)} style={{ width: 32, height: 32 }} contentFit="contain" />
+        ) : (
+          <View className="h-8 w-8 items-center justify-center rounded-full bg-white/[0.08]">
+            <CreditCard size={16} color="white" />
+          </View>
+        )}
         <View className="flex-1 gap-0.5">
           <Text className="text-[15px] font-medium text-white">
-            {PAYMENT_LABELS[payment.type] ?? 'Balance change'}
+            {payment.type === 'top_up' && description
+              ? `Top up · ${description}`
+              : (PAYMENT_LABELS[payment.type] ?? 'Balance change')}
           </Text>
           <Text className="text-[13px] text-white/55">
             {formatAiApiLongDate(payment.createdAt)}
@@ -87,7 +111,16 @@ const Payment = ({ payment, secret }: { payment: AiKeyPayment; secret: string })
           {signed(payment.amountUsd)}
         </Text>
         <View className="w-[76px] items-end">
-          {payment.receiptId ? (
+          {url ? (
+            <Pressable
+              {...webLink(url)}
+              accessibilityLabel={`Receipt for ${formatAiApiUsd(payment.amountUsd)}`}
+              className="h-10 flex-row items-center gap-1.5 active:opacity-70"
+            >
+              <Text className="text-[14px] font-semibold text-white">Receipt</Text>
+              <ArrowUpRight size={14} color="white" />
+            </Pressable>
+          ) : receiptId ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Receipt for ${formatAiApiUsd(payment.amountUsd)}`}
@@ -135,7 +168,11 @@ const AiWorkspaceUsage = ({
           <Stat
             label="Balance"
             value={formatAiApiUsd(balanceUsd)}
-            note={`Requests stop under ${formatAiApiUsd(minimumUsd)}`}
+            note={
+              aiApiKeepsMinimum(minimumUsd)
+                ? `Requests stop under ${formatAiApiUsd(minimumUsd)}`
+                : 'Requests stop at $0.00'
+            }
           />
           <Stat
             label={`Spent in ${formatAiApiMonth(monthStart)}`}
@@ -156,7 +193,7 @@ const AiWorkspaceUsage = ({
             </View>
           </Section>
         ) : null}
-        <Section title="Top models this month">
+        <Section title="Models">
           <WorkspaceRows>
             {topModels.length ? (
               topModels.map((used, index) => (

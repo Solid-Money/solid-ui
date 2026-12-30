@@ -1,45 +1,37 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 
-import { formatAiApiLimit } from '@/components/AiApi/aiApiFormat';
-import { formatAiApiAmount } from '@/components/AiApi/aiApiPage';
 import { AI_API_BRAND, AiApiCopyField } from '@/components/AiApi/AiApiPrimitives';
 import {
-  Amounts,
   INPUT_STYLE,
   isEmail,
-  leaveFor,
   PLACEHOLDER,
   Problem,
   Sheet,
   Submit,
   useAction,
-  useAmount,
 } from '@/components/AiApi/AiKeySheets';
 import SheetTextInput from '@/components/Card/NewCardDetails/SpendMode/SheetTextInput';
 import ReplayMask from '@/components/Support/ReplayMask';
 import { Text } from '@/components/ui/text';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { clearAiChats } from '@/lib/aiChat';
-import { forgetAiKeyTopUp, markAiKeyTopUp, setBrowserAiKey } from '@/lib/aiKeyBrowser';
+import { setBrowserAiKey } from '@/lib/aiKeyBrowser';
 import { track } from '@/lib/analytics';
-import { addAiKeyCredits, AiKeyProblem, fetchAiKeyOverview, sendAiKeyLink } from '@/lib/api/ai-key';
+import { addExistingAiKey, fetchAiKeyOverview, sendAiKeyLink } from '@/lib/api/ai-key';
 
-import { useAiKeyOverview } from './useAiKeyOverview';
+import { aiKeyOverviewQuery, useAiKeyOverview } from './useAiKeyOverview';
 
 const PAGE = 'ai-api-3';
-const DEFAULT_TOP_UP_USD = 10;
 
-export type AiKeyFirstView = 'top-up' | 'find' | 'remove';
+export type AiKeyFirstView = 'find' | 'add-key' | 'log-out';
 
 type Props = {
   view: AiKeyFirstView | null;
   onView: (view: AiKeyFirstView | null) => void;
   secret: string | null;
-  optionsUsd: number[];
   onDashboard: () => void;
-  onRemoved?: () => void;
 };
 
 const Heading = ({ title, body }: { title: string; body: string }) => (
@@ -51,62 +43,23 @@ const Heading = ({ title, body }: { title: string; body: string }) => (
   </View>
 );
 
-/** An amount, then Stripe. */
-const TopUp = ({ secret, optionsUsd }: Pick<Props, 'optionsUsd'> & { secret: string }) => {
-  const { data } = useAiKeyOverview(secret);
-  const minimumUsd = data?.minimumUsd ?? 0;
-  const [amountUsd, setAmountUsd] = useAmount(optionsUsd, DEFAULT_TOP_UP_USD);
-  const pay = useAction(async () => {
-    // Read now, not when the sheet opened: it is how the payment is told apart
-    // from the ones before it on the way back.
-    const { purchasedUsd } = await fetchAiKeyOverview(secret);
-    if (!markAiKeyTopUp({ purchasedUsd, amountUsd })) {
-      forgetAiKeyTopUp();
-      throw new AiKeyProblem(
-        'Your browser is blocking storage, so your key would be gone when you come back from Stripe. You weren’t charged. Allow storage for this site or try another browser.',
-      );
-    }
-    const { url } = await addAiKeyCredits(secret, amountUsd, PAGE);
-    track(TRACKING_EVENTS.AI_KEY_CHECKOUT_OPENED, {
-      amount_usd: amountUsd,
-      new_key: purchasedUsd === 0,
-    });
-    return leaveFor(url);
-  });
-
-  if (!optionsUsd.length) {
-    return (
-      <Heading
-        title="Top up"
-        body="Paying by card is unavailable right now. Please try again later."
-      />
-    );
-  }
-  return (
-    <>
-      <Heading
-        title="Top up"
-        body="One balance for chat and your API keys. You only pay for what you use."
-      />
-      <Amounts label="Amount" options={optionsUsd} value={amountUsd} onPick={setAmountUsd} />
-      {minimumUsd > 0 ? (
-        <Text className="text-[14px] leading-5 text-white/80">
-          Keep at least {formatAiApiAmount(minimumUsd)} in your balance. Requests stop below that.
-        </Text>
-      ) : null}
-      <Text className="text-[13px] leading-[18px] text-white/50">
-        No subscription. You pay once by card, Apple Pay or Google Pay on Stripe’s secure page.
-      </Text>
-      <Problem>{pay.message}</Problem>
-      <Submit
-        label={`Continue to Stripe · ${formatAiApiLimit(amountUsd)}`}
-        busy={pay.isPending}
-        disabled={false}
-        onPress={() => pay.mutate(undefined)}
-      />
-    </>
-  );
-};
+const KeyInput = ({ value, onChange }: { value: string; onChange: (text: string) => void }) => (
+  <ReplayMask>
+    <SheetTextInput
+      value={value}
+      onChangeText={onChange}
+      placeholder="sk_solid_ai_…"
+      placeholderTextColor={PLACEHOLDER}
+      autoCapitalize="none"
+      autoComplete="off"
+      autoCorrect={false}
+      secureTextEntry
+      selectionColor={AI_API_BRAND}
+      accessibilityLabel="API key"
+      style={INPUT_STYLE}
+    />
+  </ReplayMask>
+);
 
 /** A key from another device, or a link to a new one. */
 const Find = ({ onDashboard }: Pick<Props, 'onDashboard'>) => {
@@ -115,7 +68,6 @@ const Find = ({ onDashboard }: Pick<Props, 'onDashboard'>) => {
   const typed = key.trim();
   const open = useAction(async () => {
     await fetchAiKeyOverview(typed);
-    forgetAiKeyTopUp();
     setBrowserAiKey(typed);
     onDashboard();
   });
@@ -129,7 +81,7 @@ const Find = ({ onDashboard }: Pick<Props, 'onDashboard'>) => {
       <>
         <Heading
           title="Check your email"
-          body={`If ${email.trim()} has a key, a link is on its way. It works for 30 minutes.`}
+          body={`If a key was bought with ${email.trim()}, a link to a new one is on its way. It works for 30 minutes. If you have an account, log in with your email instead.`}
         />
         <Submit
           secondary
@@ -144,21 +96,7 @@ const Find = ({ onDashboard }: Pick<Props, 'onDashboard'>) => {
   return (
     <>
       <Heading title="Welcome back" body="Paste your API key to open its dashboard." />
-      <ReplayMask>
-        <SheetTextInput
-          value={key}
-          onChangeText={setKey}
-          placeholder="sk_solid_ai_…"
-          placeholderTextColor={PLACEHOLDER}
-          autoCapitalize="none"
-          autoComplete="off"
-          autoCorrect={false}
-          secureTextEntry
-          selectionColor={AI_API_BRAND}
-          accessibilityLabel="API key"
-          style={INPUT_STYLE}
-        />
-      </ReplayMask>
+      <KeyInput value={key} onChange={setKey} />
       <Problem>{open.message}</Problem>
       <Submit
         label="Open dashboard"
@@ -169,8 +107,9 @@ const Find = ({ onDashboard }: Pick<Props, 'onDashboard'>) => {
       <View className="gap-3 border-t border-white/[0.08] pt-5">
         <Text className="text-[16px] font-semibold text-white">Lost your key?</Text>
         <Text className="text-[14px] leading-5 text-white/60">
-          Enter the email of your account, or the one you paid with. We’ll send a link to a new key
-          with your balance. Your old keys stop working when you use it.
+          If you have an account, log in with your email: your keys are there. If you bought a key
+          without one, enter the email you paid with. We’ll send a link to a new key with your
+          balance, and your old keys stop working when you use it.
         </Text>
         <SheetTextInput
           value={email}
@@ -183,7 +122,7 @@ const Find = ({ onDashboard }: Pick<Props, 'onDashboard'>) => {
           keyboardType="email-address"
           inputMode="email"
           selectionColor={AI_API_BRAND}
-          accessibilityLabel="Email of your account"
+          accessibilityLabel="Email you paid with"
           style={INPUT_STYLE}
         />
         <Problem>{link.message}</Problem>
@@ -199,45 +138,104 @@ const Find = ({ onDashboard }: Pick<Props, 'onDashboard'>) => {
   );
 };
 
-/** Holding the key is being signed in, so leaving means letting go of it. */
-const Remove = ({
-  secret,
-  onView,
-  onRemoved,
-}: Pick<Props, 'onView' | 'onRemoved'> & { secret: string }) => {
-  const { data } = useAiKeyOverview(secret);
+/** A key from before the account, which takes the place of the one it started with. */
+const AddKey = ({ secret, onView }: Pick<Props, 'onView'> & { secret: string }) => {
   const queries = useQueryClient();
+  const { data } = useAiKeyOverview(secret);
+  const email = data?.email ?? null;
+  const [key, setKey] = useState('');
+  const typed = key.trim();
+  const add = useAction(async () => {
+    await addExistingAiKey(secret, typed);
+    track(TRACKING_EVENTS.AI_KEY_ADDED_TO_ACCOUNT);
+    // The page then changes in place, instead of loading again.
+    await queries
+      .fetchQuery({ ...aiKeyOverviewQuery(typed), staleTime: 0, retry: 1 })
+      .catch(() => undefined);
+    setBrowserAiKey(typed);
+    onView(null);
+  });
+  const link = useAction(async () => {
+    track(TRACKING_EVENTS.AI_KEY_LINK_REQUESTED);
+    return sendAiKeyLink(email!, PAGE);
+  });
   return (
     <>
       <Heading
-        title="Remove your key from this browser?"
-        body={
-          data?.email
-            ? `Your chats here are deleted. The key keeps working: to come back, paste it or get a link at ${data.email}.`
-            : 'Your chats here are deleted. This key isn’t saved to an account, so we can’t send it to you again. Copy it first if you want to keep it.'
-        }
+        title="Add a key you already have"
+        body="It becomes your account’s key, with its balance and payments, and keeps working in your apps. The key you have here now stops working."
       />
-      <ReplayMask>
-        <View className="rounded-twice bg-[#262626] p-4">
-          <AiApiCopyField label="API key" value={secret} />
+      <KeyInput value={key} onChange={setKey} />
+      <Problem>{add.message}</Problem>
+      <Submit
+        label="Add key"
+        busy={add.isPending}
+        disabled={!typed}
+        onPress={() => add.mutate(undefined)}
+      />
+      {email ? (
+        <View className="gap-3 border-t border-white/[0.08] pt-5">
+          <Text className="text-[16px] font-semibold text-white">Lost it?</Text>
+          <Text accessibilityLiveRegion="polite" className="text-[14px] leading-5 text-white/60">
+            {link.data
+              ? `If a key was bought with ${email}, a link to a new one is on its way. It works for 30 minutes.`
+              : `If you bought it with ${email}, we can send a link to a new key with its balance. The old one stops working when you use the link.`}
+          </Text>
+          <Problem>{link.message}</Problem>
+          {link.data ? null : (
+            <Submit
+              secondary
+              label="Email me a link"
+              busy={link.isPending}
+              disabled={false}
+              onPress={() => link.mutate(undefined)}
+            />
+          )}
         </View>
-      </ReplayMask>
+      ) : null}
+    </>
+  );
+};
+
+/** Holding the key is being signed in, so leaving means letting go of it. */
+const LogOut = ({ secret, onView }: Pick<Props, 'onView'> & { secret: string }) => {
+  const { data } = useAiKeyOverview(secret);
+  const queries = useQueryClient();
+  const loggedIn = !!data?.loggedIn && !!data.email;
+  let body =
+    'Your chats here are deleted. This key isn’t saved to an account, so we can’t send it to you again. Copy it first if you want to keep it.';
+  if (loggedIn) {
+    body = `Your keys and balance stay in your account: log in with ${data.email} to come back. Your chats are only in this browser, so they are deleted.`;
+  } else if (data?.email) {
+    body = `Your chats here are deleted. The key keeps working: to come back, paste it or get a link at ${data.email}.`;
+  }
+  return (
+    <>
+      <Heading title={loggedIn ? 'Log out?' : 'Remove your key from this browser?'} body={body} />
+      {loggedIn ? null : (
+        <ReplayMask>
+          <View className="rounded-twice bg-[#262626] p-4">
+            <AiApiCopyField label="API key" value={secret} />
+          </View>
+        </ReplayMask>
+      )}
       <View className="gap-3">
         <Submit
-          label="Remove key"
+          label={loggedIn ? 'Log out' : 'Remove key'}
           busy={false}
           disabled={false}
           onPress={() => {
+            track(TRACKING_EVENTS.AI_KEY_LOGGED_OUT);
             onView(null);
             clearAiChats();
+            // The workspace leaves by itself once the browser has no key.
             setBrowserAiKey(null);
             queries.removeQueries({ queryKey: ['ai-key-overview'] });
-            onRemoved?.();
           }}
         />
         <Submit
           secondary
-          label="Keep it"
+          label={loggedIn ? 'Stay logged in' : 'Keep it'}
           busy={false}
           disabled={false}
           onPress={() => onView(null)}
@@ -248,35 +246,32 @@ const Remove = ({
 };
 
 const TITLES: Record<AiKeyFirstView, string> = {
-  'top-up': 'Top up',
   find: 'Welcome back',
-  remove: 'Remove key',
+  'add-key': 'Add a key',
+  'log-out': 'Log out',
 };
 
-/** Every step of `/ai-api-3` that opens over the page, one sheet at a time. */
-const AiKeyFirstSheet = ({ view, onView, secret, optionsUsd, onDashboard, onRemoved }: Props) => {
+/** What `/ai-api-3` asks about a key over the page, one sheet at a time. */
+const AiKeyFirstSheet = ({ view, onView, secret, onDashboard }: Props) => {
   // The last step stays drawn while the sheet slides away.
   const [shown, setShown] = useState(view);
   if (view && view !== shown) setShown(view);
 
-  const body = () => {
-    if (shown === 'find') return <Find onDashboard={onDashboard} />;
-    if (!secret) return null;
-    if (shown === 'top-up') return <TopUp secret={secret} optionsUsd={optionsUsd} />;
-    if (shown === 'remove') return <Remove secret={secret} onView={onView} onRemoved={onRemoved} />;
-    return null;
-  };
+  let body: ReactNode = null;
+  if (shown === 'find') body = <Find onDashboard={onDashboard} />;
+  else if (secret && shown === 'add-key') body = <AddKey secret={secret} onView={onView} />;
+  else if (secret && shown === 'log-out') body = <LogOut secret={secret} onView={onView} />;
 
   return (
     <Sheet
-      title={shown ? TITLES[shown] : 'Top up'}
+      title={TITLES[shown ?? 'find']}
       contentKey={`ai-key-first-${shown}`}
       isOpen={!!view}
       onOpenChange={open => {
         if (!open) onView(null);
       }}
     >
-      {body()}
+      {body}
     </Sheet>
   );
 };

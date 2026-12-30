@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { ArrowUpRight, Bot, Check, Eye, EyeOff } from 'lucide-react-native';
 
+import { formatAiApiUsd } from '@/components/AiApi/aiApiFormat';
 import { AI_API_DOCS_URL } from '@/components/AiApi/aiApiLinks';
 import {
   AI_API_BRAND,
@@ -28,6 +29,7 @@ import {
   MONO,
   webLink,
   WorkspaceButton,
+  WorkspaceCopyButton,
   WorkspaceHeading,
   WorkspaceIconButton,
 } from './AiWorkspaceParts';
@@ -89,12 +91,14 @@ const Field = ({
   label,
   value,
   copy,
+  desktop,
   action,
   onCopied,
 }: {
   label: string;
   value: string;
   copy: string;
+  desktop: boolean;
   action?: ReactNode;
   onCopied?: () => void;
 }) => (
@@ -106,7 +110,11 @@ const Field = ({
       </Text>
     </View>
     {action}
-    <AiApiCopyPill text={copy} accessibilityLabel={`Copy ${label}`} onCopied={onCopied} />
+    {desktop ? (
+      <AiApiCopyPill text={copy} accessibilityLabel={`Copy ${label}`} onCopied={onCopied} />
+    ) : (
+      <WorkspaceCopyButton size="large" text={copy} label={`Copy ${label}`} onCopied={onCopied} />
+    )}
   </View>
 );
 
@@ -191,7 +199,7 @@ const AiWorkspaceOverview = ({
   context: AiWorkspaceContext;
   notices: ReactNode;
 }) => {
-  const { secret, baseUrl, funded, overview, onTopUp } = context;
+  const { secret, baseUrl, funded, overview, methods, desktop, onTopUp } = context;
   const [shown, setShown] = useState(false);
   const [open, setOpen] = useState(false);
   // Stays drawn while the sheet slides away.
@@ -199,8 +207,10 @@ const AiWorkspaceOverview = ({
   /** The one it was opened on: its tabs then change `app` in place. */
   const [opened, setOpened] = useState(app.id);
   const used = !!overview.key.firstUsedAt;
-  let turnedOn = 'Your balance is ready to use in chat and in your apps.';
+  let turnedOn = `${formatAiApiUsd(overview.balanceUsd)} is ready to use in chat and in your apps.`;
   if (used) turnedOn = 'Your key has made its first request. You’re connected.';
+  // Under the text on a phone, across the whole card.
+  const action = desktop ? undefined : 'w-full';
 
   return (
     <ScrollView className="flex-1" contentContainerClassName="px-4 pb-14 pt-5 md:px-10 md:pt-11">
@@ -219,6 +229,7 @@ const AiWorkspaceOverview = ({
                   label="API key"
                   value={shown ? secret : shortenKey(secret)}
                   copy={secret}
+                  desktop={desktop}
                   onCopied={() => track(TRACKING_EVENTS.AI_API_KEY_COPIED)}
                   action={
                     <WorkspaceIconButton
@@ -229,7 +240,12 @@ const AiWorkspaceOverview = ({
                     </WorkspaceIconButton>
                   }
                 />
-                <Field label="Base URL" value={`${baseUrl}/v1`} copy={`${baseUrl}/v1`} />
+                <Field
+                  label="Base URL"
+                  value={`${baseUrl}/v1`}
+                  copy={`${baseUrl}/v1`}
+                  desktop={desktop}
+                />
               </View>
             </ReplayMask>
           </Step>
@@ -251,17 +267,22 @@ const AiWorkspaceOverview = ({
                 <Step
                   mark="2"
                   title="Top up to switch your key on"
-                  body="Pay by card. No subscription."
+                  body={
+                    methods.crypto
+                      ? 'Card, crypto or your Solid balance. From $10.'
+                      : 'Pay by card. From $10.'
+                  }
                 />
               )}
             </View>
             {funded ? (
               <WorkspaceButton
                 label="Start a chat"
+                className={action}
                 onPress={() => router.replace(path.AI_KEY_CHAT)}
               />
             ) : overview.paused ? null : (
-              <WorkspaceButton primary label="Top up" onPress={onTopUp} />
+              <WorkspaceButton primary label="Top up" className={action} onPress={onTopUp} />
             )}
           </View>
           <Step mark="3" title="Choose your app" body="Each guide shows where the key goes.">
@@ -283,6 +304,7 @@ const AiWorkspaceOverview = ({
                     <Text className="flex-1 text-[14px] font-medium text-white" numberOfLines={1}>
                       {item.label}
                     </Text>
+                    {desktop ? <ArrowUpRight size={14} color="white" opacity={0.4} /> : null}
                   </Pressable>
                 </View>
               ))}
@@ -291,7 +313,7 @@ const AiWorkspaceOverview = ({
         </View>
         <View className="flex-row flex-wrap items-center justify-between gap-3 md:px-7">
           <Text className="text-[14px] leading-5 text-white/60">
-            Building your own app? Use the base URL above with any OpenAI or Anthropic library.
+            Using another app or building your own? Anything that takes a custom base URL works.
           </Text>
           <Pressable {...webLink(AI_API_DOCS_URL)} className="flex-row items-center gap-1.5">
             <Text className="text-[14px] font-semibold text-brand">Read the docs</Text>

@@ -1,6 +1,7 @@
 import * as Linking from 'expo-linking';
 
 import { KNOWN_HOSTS } from '@/constants/deeplink';
+import { isAiWebLink, openAiWebLink } from '@/lib/aiWebLinks';
 import { captureGiftUrl } from '@/lib/gifts/incomingLink';
 import { captureWalletTopUpReturn, isWalletTopUpReturnUrl } from '@/lib/walletTopUpReturn';
 
@@ -22,11 +23,17 @@ import { captureWalletTopUpReturn, isWalletTopUpReturnUrl } from '@/lib/walletTo
  * screen: the top-up screen that launched the checkout is still underneath and
  * reads it from there. Returning an empty path leaves the router where it is;
  * a cold start from the link (the app was closed meanwhile) opens home.
+ *
+ * An AI API link opens no screen either: those pages are the web's.
  */
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }): string {
   try {
     if (isWalletTopUpReturnUrl(path)) {
       captureWalletTopUpReturn(path);
+      return initial ? '/' : '';
+    }
+    if (isAiWebLink(path)) {
+      void openAiWebLink(path);
       return initial ? '/' : '';
     }
     path = captureGiftUrl(path);

@@ -2,362 +2,298 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import AiApi3Account from '@/app/ai-api-3/account';
-import { setBrowserAiKey } from '@/lib/aiKeyBrowser';
-import { emailExists, initSignupOtp, verifySignupOtp } from '@/lib/api';
-import { saveAiKeyToAccount } from '@/lib/api/ai-api';
-import { fetchAiKeyOverview } from '@/lib/api/ai-key';
+import { getBrowserAiKey, setBrowserAiKey } from '@/lib/aiKeyBrowser';
+import {
+  captureAiKeyLinkFromAddressBar,
+  forgetAiLoginToken,
+  getAiLoginToken,
+} from '@/lib/aiKeyLink';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');
 
-/** `/ai-api-3/account`: from a key to an account that has it. */
+/** `/ai-api-3/account`: an email, the link sent to it, and the one way on from there. */
 const mockRouter = { push: jest.fn(), replace: jest.fn() };
-const mockLogin = jest.fn();
-let mockUser: any;
-let mockFlow: any;
-let mockFocused = true;
-
 jest.mock('expo-router', () => ({
-  router: {
-    push: (...a: any[]) => mockRouter.push(...a),
-    replace: (...a: any[]) => mockRouter.replace(...a),
+  get router() {
+    return mockRouter;
   },
   Redirect: 'Redirect',
   Link: 'Link',
-  useIsFocused: () => mockFocused,
 }));
 jest.mock('expo-router/head', () => () => null);
+jest.mock('expo-image', () => ({ Image: 'Image' }));
+jest.mock('lucide-react-native', () => new Proxy({}, { get: (_, name) => String(name) }));
+jest.mock('@/lib/config', () => ({ EXPO_PUBLIC_FLASH_API_BASE_URL: 'https://api.test' }));
 jest.mock('@/lib/aiApiCredits', () => ({ CAN_BUY_AI_API_CREDITS: true }));
-jest.mock('@/lib/types', () => ({ Status: { PENDING: 'pending', IDLE: 'idle' } }));
+jest.mock('@/lib/aiApiAttribution', () => ({ campaignForAiKey: () => ({ utmSource: 'ad' }) }));
+jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
+jest.mock('@/lib/assets', () => ({ getAsset: () => 1 }));
 jest.mock('@/lib/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
-  withRefreshToken: (call: () => unknown) => call(),
 }));
-jest.mock('@/store/useUserStore', () => {
-  const useUserStore: any = (select: any) => select(mockUser);
-  useUserStore.getState = () => mockUser;
-  return { useUserStore };
+jest.mock('@/hooks/useDimension', () => ({ useDimension: () => ({ isDesktop: true }) }));
+jest.mock('@/components/AiApi/AiApiPrimitives', () => ({}));
+jest.mock('@/components/AiApi/workspace/AiWorkspaceParts', () => ({
+  webLink: (href: string) => ({ href }),
+}));
+jest.mock('@/components/AiApi/keyFirst/AiKeyAccountLayout', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { createElement, Fragment } = require('react');
+  return {
+    __esModule: true,
+    default: ({ step, name, children }: any) =>
+      createElement(Fragment, null, `[${step}:${name}]`, children),
+    AiKeyBadge: ({ children }: any) => children,
+    AiKeyTitle: ({ title, children }: any) => createElement(Fragment, null, `${title} `, children),
+  };
 });
-jest.mock('@/store/useSignupFlowStore', () => {
-  const useSignupFlowStore: any = (select: any) => select(mockFlow);
-  useSignupFlowStore.getState = () => mockFlow;
-  return { useSignupFlowStore };
-});
-jest.mock('@/hooks/useUser', () => ({
-  __esModule: true,
-  default: () => ({ handleLogin: mockLogin }),
-}));
-jest.mock('@/hooks/usePrefetchBotProtection', () => ({ usePrefetchBotProtection: jest.fn() }));
-jest.mock('@/lib/api', () => ({
-  emailExists: jest.fn(),
-  initSignupOtp: jest.fn(),
-  verifySignupOtp: jest.fn(),
-}));
-jest.mock('@/lib/api/ai-api', () => ({ saveAiKeyToAccount: jest.fn() }));
-jest.mock('@/lib/api/ai-key', () => ({
-  fetchAiKeyOverview: jest.fn(),
-  canRetryAiKey: () => false,
-  aiKeyErrorMessage: async (error: Error) => error.message,
-}));
-jest.mock('@/lib/turnkeyOtp', () => ({
-  prepareOtpCode: async (code: string) => ({ body: { otpCode: code } }),
-}));
-jest.mock('@/lib/errors', () => ({ getUserErrorMessage: (error: Error) => error.message }));
-jest.mock('@/constants/errors', () => ({
-  loginErrorMessage: () => 'Login was cancelled',
-  isRateLimitedError: () => false,
-  EMAIL_DOMAIN_NOT_ALLOWED_CODE: 'EMAIL_DOMAIN_NOT_ALLOWED',
-  EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE: 'Use another email',
-}));
-jest.mock('@/lib/reviewerAccess', () => ({ isSharedReviewAccessEmail: () => false }));
-jest.mock('@/lib/utils/referral', () => ({ getReferralCodeForSignup: () => 'FRIEND' }));
-jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
-jest.mock('@/assets/images/login_key_icon', () => 'LoginKeyIcon');
-jest.mock('@/components/PasskeySupportGate', () => ({
-  __esModule: true,
-  default: ({ children }: any) => children,
-}));
-jest.mock('@/components/AiApi/keyFirst/AiKeyAccountLayout', () => ({
-  __esModule: true,
-  default: ({ step, children }: any) => [`[${step}]`, children],
-  AiKeyTitle: ({ title, children }: any) => [title, children],
-}));
-jest.mock('@/components/AiApi/AiKeySheets', () => ({
-  isEmail: (text: string) => text.includes('@'),
-  Problem: 'Problem',
-  Submit: 'Submit',
-}));
+jest.mock('@/components/Card/NewCardDetails/SpendMode/CardBottomSheet', () => () => null);
+jest.mock('@/components/Card/NewCardDetails/SpendMode/SheetTextInput', () => 'TextInput');
+jest.mock('@/components/Support/ReplayMask', () => 'ReplayMask');
 jest.mock('@/components/ui/checkbox', () => ({ Checkbox: 'Checkbox' }));
-jest.mock('@/components/ui/input', () => ({ __esModule: true, default: 'Input' }));
-jest.mock('@/components/ui/otp-input', () => ({ OtpInput: 'OtpInput' }));
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 
-const mocked = {
-  exists: emailExists as jest.Mock,
-  send: initSignupOtp as jest.Mock,
-  verify: verifySignupOtp as jest.Mock,
-  save: saveAiKeyToAccount as jest.Mock,
-  overview: fetchAiKeyOverview as jest.Mock,
+const TOKEN = 'a_-'.repeat(14) + 'b';
+const ACCOUNT_KEY = 'sk_solid_ai_account';
+const GUEST_KEY = 'sk_solid_ai_guest';
+const EMAIL = 'maya@gmail.com';
+const overview = {
+  balanceUsd: 0,
+  minimumUsd: 0.01,
+  purchasedUsd: 0,
+  email: EMAIL as string | null,
+  loggedIn: true as boolean | undefined,
+  paused: false,
+  key: { last4: '9xK4', createdAt: '2026-12-29T00:00:00Z', lastUsedAt: null, firstUsedAt: null },
+  month: { key: '2026-12', spentUsd: 0, requests: 0 },
+  daily: [],
+  topModels: [],
 };
-const ACCOUNT = '/ai-api-3/account';
-const TOP_UP = '/ai-api-3/dashboard?topUp=1';
-const globals = globalThis as any;
-const previousWindow = globals.window;
+const GUEST = { ...overview, email: null, loggedIn: false };
+
+const globals = globalThis as unknown as { window?: any; fetch: any };
+const previous = { window: globals.window, fetch: globals.fetch };
+const mockFetch = jest.fn();
+let overviews: Record<string, () => Response>;
+let routes: Record<string, () => Response>;
 let client: QueryClient;
 let tree: any;
 
-const settle = () => act(async () => void (await new Promise(done => setTimeout(done, 20))));
-// A new element each time, as an equal one is not rendered again.
-const app = () => (
-  <QueryClientProvider client={client}>
-    <AiApi3Account />
-  </QueryClientProvider>
-);
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const storageOf = () => {
+  const kept: Record<string, string> = {};
+  return {
+    setItem: (key: string, value: string) => void (kept[key] = value),
+    getItem: (key: string) => kept[key] ?? null,
+    removeItem: (key: string) => void delete kept[key],
+  };
+};
+const settle = () => act(async () => void (await new Promise(done => setTimeout(done, 25))));
 const open = async () => {
   await act(async () => {
-    tree = create(app());
+    tree = create(
+      <QueryClientProvider client={client}>
+        <AiApi3Account />
+      </QueryClientProvider>,
+    );
   });
   await settle();
 };
-const rerender = async () => {
-  await act(async () => tree.update(app()));
-  await settle();
+const followLink = () => {
+  globals.window.location = { ...globals.window.location, hash: `#login=${TOKEN}` };
+  captureAiKeyLinkFromAddressBar();
 };
 const textOf = (node: any): string =>
   node.children.map((c: any) => (typeof c === 'string' ? c : textOf(c))).join('');
 const page = () => textOf(tree.root);
-const byType = (type: string) => tree.root.findAll((n: any) => n.type === type)[0];
-const submit = async () => {
-  await act(async () => byType('Submit').props.onPress());
-  await settle();
-};
+const redirects = () => tree.root.findAll((n: any) => n.type === 'Redirect');
 const press = async (label: string) => {
-  await act(async () =>
-    tree.root
-      .findAll((n: any) => typeof n.props.onPress === 'function' && textOf(n) === label)[0]
-      .props.onPress(),
+  const [found] = tree.root.findAll(
+    (n: any) => typeof n.props.onPress === 'function' && textOf(n) === label,
   );
+  if (!found) throw new Error(`Nothing to press: ${label}`);
+  await act(async () => found.props.onPress());
   await settle();
 };
-const enterEmail = async () => {
-  await act(async () => byType('Input').props.onChangeText(' maya@example.com '));
-  await submit();
-};
+const enter = (email: string) =>
+  act(async () =>
+    tree.root.findAll((n: any) => n.type === 'TextInput')[0].props.onChangeText(email),
+  );
+const bodies = (path: string) =>
+  mockFetch.mock.calls
+    .filter(([url]) => url.endsWith(path))
+    .map(([, { body }]) => JSON.parse(body));
 
 beforeEach(() => {
-  jest.resetAllMocks();
-  mockFocused = true;
-  const storage: Record<string, string> = {};
+  jest.clearAllMocks();
+  client = new QueryClient({
+    defaultOptions: { queries: { retryDelay: 0 }, mutations: { gcTime: Infinity } },
+  });
+  overviews = { [ACCOUNT_KEY]: () => reply(overview), [GUEST_KEY]: () => reply(GUEST) };
+  routes = {
+    '/login-link': () => reply({ sent: true, resendInSeconds: 60 }, 202),
+    '/login': () => reply({ secret: ACCOUNT_KEY, email: EMAIL, isNew: true }),
+    '/existing-key': () => reply({ added: true }),
+  };
+  mockFetch.mockImplementation(async (url: string, { headers }: any) => {
+    const path = url.replace('https://api.test/accounts/v1/ai-api/guest', '');
+    const route =
+      path === '/overview' ? overviews[headers.Authorization.replace('Bearer ', '')] : routes[path];
+    if (!route) throw new Error(`Unexpected request: ${url}`);
+    return route();
+  });
+  globals.fetch = mockFetch;
   globals.window = {
+    location: { pathname: '/ai-api-3/account', search: '', hash: '' },
+    history: { state: null, replaceState: jest.fn() },
     addEventListener: jest.fn(),
     removeEventListener: jest.fn(),
-    localStorage: {
-      setItem: (key: string, value: string) => void (storage[key] = value),
-      getItem: (key: string) => storage[key] ?? null,
-      removeItem: (key: string) => void delete storage[key],
-    },
+    localStorage: storageOf(),
+    sessionStorage: storageOf(),
   };
-  client = new QueryClient();
-  mockUser = {
-    _hasHydrated: true,
-    users: [],
-    loginInfo: { status: 'idle' },
-    setRedirectFrom: jest.fn(),
-  };
-  mockFlow = {
-    otpId: 'otp-1',
-    email: 'maya@example.com',
-    referralCode: 'FRIEND',
-    marketingConsent: false,
-    lastOtpSentAt: null,
-  };
-  for (const name of [
-    'reset',
-    'setReferralCode',
-    'setEmail',
-    'setMarketingConsent',
-    'setOtpId',
-    'setLastOtpSentAt',
-    'setVerificationToken',
-    'setStep',
-  ]) {
-    mockFlow[name] = jest.fn();
-  }
-  setBrowserAiKey('sk_solid_ai_1');
-  mocked.overview.mockResolvedValue({ saved: false, email: null });
-  mocked.save.mockResolvedValue({ saved: true });
-  mocked.send.mockResolvedValue({ otpId: 'otp-1' });
 });
 afterEach(async () => {
   await act(async () => tree?.unmount());
   client.clear();
+  forgetAiLoginToken();
   setBrowserAiKey(null);
-  globals.window = previousWindow;
+  Object.assign(globals, previous);
 });
 
-it('signs up with an emailed code, and comes back here after', async () => {
-  mocked.exists.mockResolvedValue(false);
-  mocked.verify.mockResolvedValue({ verificationToken: 'token' });
+it('asks for an email, sends a link, and says where to open it', async () => {
   await open();
-  expect(page()).toContain('Create your account');
-  await enterEmail();
-  expect(mockFlow.reset).toHaveBeenCalled();
-  expect(mockFlow.setReferralCode).toHaveBeenCalledWith('FRIEND');
-  expect(page()).toContain('6-digit code we sent to maya@example.com');
+  expect(page()).toContain('[1:email]');
+  await enter('not an email');
+  await press('Email me a link');
+  expect(page()).toContain('Enter a valid email address.');
+  expect(bodies('/login-link')).toEqual([]);
 
-  await act(async () => byType('OtpInput').props.onChange('482913'));
-  await settle();
-  expect(mocked.verify).toHaveBeenCalledTimes(1);
-  expect(mockFlow.setVerificationToken).toHaveBeenCalledWith('token');
-  expect(mockUser.setRedirectFrom).toHaveBeenCalledWith(ACCOUNT);
-  expect(mockRouter.push).toHaveBeenCalledWith('/signup/passkey');
-  expect(mocked.save).not.toHaveBeenCalled();
+  await enter(` ${EMAIL} `);
+  await press('Email me a link');
+  expect(bodies('/login-link')).toEqual([
+    { email: EMAIL, marketingConsent: false, utmSource: 'ad' },
+  ]);
+  expect(page()).toContain('[1:sent]');
+  expect(page()).toContain(`We sent a link to ${EMAIL}`);
+  expect(page()).toContain('Open Gmail');
+  // Not before the backend would send another.
+  expect(page()).toMatch(/Send a new link in \d+s/);
+  expect(redirects()).toHaveLength(0);
 });
 
-it('says when a code is wrong, and goes nowhere', async () => {
-  mocked.exists.mockResolvedValue(false);
-  mocked.verify.mockRejectedValue(new Error('Invalid verification code'));
+it('still waits for the link after a reload, and lets the email be changed', async () => {
   await open();
-  await enterEmail();
-  await act(async () => byType('OtpInput').props.onChange('000000'));
-  await settle();
-  expect(page()).toContain('Invalid verification code');
-  expect(mockRouter.push).not.toHaveBeenCalled();
-  expect(mockUser.setRedirectFrom).not.toHaveBeenCalled();
-});
-
-it('logs in an email that has an account, and forgets the way back if that fails', async () => {
-  mocked.exists.mockResolvedValue(true);
-  await open();
-  await enterEmail();
-  expect(page()).toContain('You already have an account');
-  expect(mocked.send).not.toHaveBeenCalled();
-
-  mockLogin.mockRejectedValueOnce(new Error('cancelled'));
-  await submit();
-  expect(page()).toContain('Login was cancelled');
-  expect(mockUser.setRedirectFrom.mock.calls).toEqual([[ACCOUNT], [null]]);
-
-  await press('Use another email');
-  expect(page()).toContain('Create your account');
-});
-
-it('keeps the login step when login empties the cache and is then refused', async () => {
-  mocked.exists.mockResolvedValue(true);
-  await open();
-  await enterEmail();
-  mocked.overview.mockReturnValue(new Promise(() => {}));
-  let refuse = (_: Error) => {};
-  mockLogin.mockImplementationOnce(() => {
-    client.clear();
-    return new Promise((_, reject) => (refuse = reject));
-  });
-  await submit();
-  await rerender();
-  expect(page()).toContain('You already have an account');
-  await act(async () => refuse(new Error('cancelled')));
-  await settle();
-  expect(page()).toContain('Login was cancelled');
-});
-
-it('leaves someone alone who went back while their code was checked', async () => {
-  mocked.exists.mockResolvedValue(false);
-  let verified = (_: unknown) => {};
-  mocked.verify.mockReturnValue(new Promise(done => (verified = done)));
-  await open();
-  await enterEmail();
-  await act(async () => byType('OtpInput').props.onChange('482913'));
-  await settle();
+  await enter(EMAIL);
+  await press('Email me a link');
   await act(async () => tree.unmount());
-  verified({ verificationToken: 'token' });
-  await settle();
-  expect(mockUser.setRedirectFrom).not.toHaveBeenCalled();
-  expect(mockFlow.setStep).not.toHaveBeenCalled();
+  await open();
+  expect(page()).toContain('[1:sent]');
+  await press('Change it');
+  expect(page()).toContain('[1:email]');
+  await act(async () => tree.unmount());
+  await open();
+  expect(page()).toContain('[1:email]');
+});
+
+it('says why a link was not sent, and stays', async () => {
+  routes['/login-link'] = () => reply({ message: 'Use another email address' }, 400);
+  await open();
+  await enter(EMAIL);
+  await press('Email me a link');
+  expect(page()).toContain('[1:email]');
+  expect(page()).toContain('Use another email address');
+});
+
+it('opens the account from the link, with one redirect to its key', async () => {
+  followLink();
+  expect(globals.window.history.replaceState).toHaveBeenCalledWith(null, '', '/ai-api-3/account');
+  await open();
+  expect(bodies('/login')).toEqual([{ token: TOKEN }]);
+  expect(getBrowserAiKey()).toBe(ACCOUNT_KEY);
+  expect(getAiLoginToken()).toBeNull();
+  expect(redirects().map((n: any) => n.props.href)).toEqual(['/ai-api-3/dashboard']);
   expect(mockRouter.push).not.toHaveBeenCalled();
+  expect(mockRouter.replace).not.toHaveBeenCalled();
 });
 
-it('holds the email still while it is looked up', async () => {
-  let found = (_: boolean) => {};
-  mocked.exists.mockReturnValue(new Promise(done => (found = done)));
+it('follows when the link is opened in another tab', async () => {
   await open();
-  expect(byType('Input').props.editable).toBe(true);
-  await enterEmail();
-  expect(byType('Input').props.editable).toBe(false);
-  await act(async () => found(true));
+  await enter(EMAIL);
+  await press('Email me a link');
+  await act(async () => setBrowserAiKey(ACCOUNT_KEY));
   await settle();
-  expect(page()).toContain('maya@example.com is registered with Solid');
+  expect(redirects()).toHaveLength(1);
 });
 
-it('finishes saving for someone who leaves meanwhile, without moving them', async () => {
-  mockUser.users = [{ userId: 'maya', selected: true }];
-  for (const leave of [
-    () => act(async () => tree.unmount()),
-    async () => {
-      mockFocused = false;
-      await rerender();
-    },
-  ]) {
-    mockFocused = true;
-    client.clear();
-    mocked.save.mockClear();
-    let saved = (_: unknown) => {};
-    mocked.save.mockReturnValue(new Promise(done => (saved = done)));
-    await open();
-    expect(mocked.save).toHaveBeenCalledTimes(1);
-    await leave();
-    saved({ saved: true });
-    await settle();
-    expect(mockRouter.replace).not.toHaveBeenCalled();
-  }
-});
-
-it('saves the key of whoever is signed in, then opens the top-up', async () => {
-  mockUser.users = [{ userId: 'maya', selected: true }];
+it('puts the key this browser made before into a new account', async () => {
+  routes['/existing-key'] = () => {
+    overviews[GUEST_KEY] = () => reply(overview);
+    return reply({ added: true });
+  };
+  setBrowserAiKey(GUEST_KEY);
+  followLink();
   await open();
-  expect(mocked.save).toHaveBeenCalledTimes(1);
-  expect(mocked.save).toHaveBeenCalledWith('sk_solid_ai_1');
-  // Read again once saved, or the dashboard would ask for an account again.
-  expect(mocked.overview).toHaveBeenCalledTimes(2);
-  expect(mockRouter.replace).toHaveBeenCalledWith(TOP_UP);
+  expect(bodies('/existing-key')).toEqual([{ key: GUEST_KEY }]);
+  expect(getBrowserAiKey()).toBe(GUEST_KEY);
+  expect(redirects()).toHaveLength(1);
 });
 
-it('leaves the passkey and setup steps open on top of it alone', async () => {
-  mockUser.users = [{ userId: 'maya', selected: true }];
-  mockFocused = false;
+it.each([
+  [
+    'the account is not new',
+    () => reply({ secret: ACCOUNT_KEY, email: EMAIL, isNew: false }),
+    GUEST,
+  ],
+  ['another email paid for it', undefined, { ...GUEST, email: 'someone@else.com' }],
+  ['it is another account’s', undefined, { ...overview, email: 'someone@else.com' }],
+])('leaves an earlier key alone when %s', async (_, login, before) => {
+  if (login) routes['/login'] = login;
+  overviews[GUEST_KEY] = () => reply(before);
+  setBrowserAiKey(GUEST_KEY);
+  followLink();
   await open();
-  expect(mocked.save).not.toHaveBeenCalled();
-  expect(mockRouter.replace).not.toHaveBeenCalled();
+  expect(bodies('/existing-key')).toEqual([]);
+  expect(getBrowserAiKey()).toBe(ACCOUNT_KEY);
 });
 
-it('waits for a login to finish before it saves', async () => {
-  mockUser.users = [{ userId: 'maya', selected: true }];
-  mockUser.loginInfo.status = 'pending';
+it('offers a new link when the old one has expired', async () => {
+  routes['/login'] = () => reply({ code: 'AI_LINK_EXPIRED', email: EMAIL }, 410);
+  followLink();
   await open();
-  expect(mocked.save).not.toHaveBeenCalled();
+  expect(page()).toContain('[1:expired]');
+  await press('Send a new link');
+  expect(bodies('/login-link')).toEqual([{ email: EMAIL, utmSource: 'ad' }]);
+  expect(page()).toContain('[1:sent]');
 });
 
-it('says why a key can’t be saved, and tries again when asked', async () => {
-  mockUser.users = [{ userId: 'eve', selected: true }];
-  mocked.save.mockRejectedValueOnce(new Error('already saved to another Solid account'));
+it('goes on from an expired link when the browser is in that account already', async () => {
+  routes['/login'] = () => reply({ code: 'AI_LINK_EXPIRED', email: EMAIL }, 410);
+  setBrowserAiKey(ACCOUNT_KEY);
+  followLink();
   await open();
-  expect(page()).toContain('already saved to another');
-  expect(mockRouter.replace).not.toHaveBeenCalled();
-  await submit();
-  expect(mockRouter.replace).toHaveBeenCalledWith(TOP_UP);
+  expect(redirects()).toHaveLength(1);
 });
 
-it('goes straight to paying when the key has an account, or none can be asked for', async () => {
-  for (const overview of [
-    { saved: true, email: null },
-    { email: null },
-    // Paid for before an account was asked for.
-    { saved: false, email: 'old@example.com' },
-  ]) {
-    client.clear();
-    mocked.overview.mockResolvedValue(overview);
-    await open();
-    expect(byType('Redirect').props.href).toBe(TOP_UP);
-    await act(async () => tree.unmount());
-  }
-  expect(mocked.save).not.toHaveBeenCalled();
+it('keeps the link when it could not be opened, to try again', async () => {
+  routes['/login'] = () => reply({}, 503);
+  followLink();
+  await open();
+  expect(page()).toContain('[1:failed]');
+  expect(getAiLoginToken()).toBe(TOKEN);
+  routes['/login'] = () => reply({ secret: ACCOUNT_KEY, email: EMAIL, isNew: true });
+  await press('Try again');
+  expect(redirects()).toHaveLength(1);
+});
+
+it('asks a key from before accounts for an email, and lets a paid one be', async () => {
+  setBrowserAiKey(GUEST_KEY);
+  await open();
+  expect(page()).toContain('[1:email]');
+  await act(async () => tree.unmount());
+
+  client.clear();
+  overviews[GUEST_KEY] = () => reply({ ...GUEST, email: EMAIL });
+  await open();
+  expect(redirects()).toHaveLength(1);
 });

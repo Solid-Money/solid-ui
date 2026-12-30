@@ -6,7 +6,6 @@ import { useRouter } from 'expo-router';
 import { useShallow } from 'zustand/react/shallow';
 
 import InfoError from '@/assets/images/info-error';
-import { useIsAiKeySignup } from '@/components/AiApi/keyFirst/AiKeyAccountLayout';
 import { DesktopHero } from '@/components/Onboarding';
 import { BackButton } from '@/components/ui/back-button';
 import { Button } from '@/components/ui/button';
@@ -40,7 +39,6 @@ type Availability =
 export default function SignupUsername() {
   const router = useRouter();
   const { isDesktop } = useDimension();
-  const isAiKeySignup = useIsAiKeySignup();
   const { email, storedUsername, verificationToken, _hasHydrated, setUsername, setStep, setError } =
     useSignupFlowStore(
       useShallow(state => ({
@@ -77,13 +75,7 @@ export default function SignupUsername() {
       router.replace(path.SIGNUP_CREATING);
       return;
     }
-    // Sign-up from an API key asks for no username: the server makes one from
-    // the email. Only seen here after an email had to be verified again.
-    if (isAiKeySignup) {
-      const { challenge, attestation } = useSignupFlowStore.getState();
-      router.replace(challenge && attestation ? path.SIGNUP_CREATING : path.SIGNUP_PASSKEY);
-    }
-  }, [_hasHydrated, verificationToken, email, isSharedReviewAccess, isAiKeySignup, router]);
+  }, [_hasHydrated, verificationToken, email, isSharedReviewAccess, router]);
 
   // Seed once from a previously chosen handle (resuming the flow), otherwise
   // from the email address — the name the account would have been given
@@ -188,7 +180,7 @@ export default function SignupUsername() {
     router.replace(path.SIGNUP_OTP);
   };
 
-  if (!_hasHydrated || isAiKeySignup) {
+  if (!_hasHydrated) {
     return null;
   }
 

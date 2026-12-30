@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
 import { aiApiBaseUrl, aiApiSetupModel, fetchAiApiPricing } from '@/lib/api/ai-api';
-import { fetchAiKeyOffer } from '@/lib/api/ai-key';
+import { type AiKeyPayMethods, fetchAiKeyOffer } from '@/lib/api/ai-key';
 
 /** What both pages of `/ai-api-3` read: the prices, and what can be bought. */
 export const useAiKeyFirstPage = () => {
@@ -22,13 +22,20 @@ export const useAiKeyFirstPage = () => {
     retry: 1,
   });
   const { data } = pricing;
+  // One that doesn't say takes cards only.
+  const methods: AiKeyPayMethods = offer.data?.methods ?? {
+    card: !!offer.data?.available,
+    crypto: false,
+    cashApp: false,
+  };
+  const canBuy = methods.card || methods.crypto || methods.cashApp;
   return {
     data,
     isLoading: pricing.isLoading || offer.isLoading,
     failed: !data || !offer.data,
-    canBuy: !!offer.data?.available,
-    optionsUsd:
-      offer.data?.available && Array.isArray(offer.data.optionsUsd) ? offer.data.optionsUsd : [],
+    canBuy,
+    methods,
+    optionsUsd: canBuy && Array.isArray(offer.data?.optionsUsd) ? offer.data.optionsUsd : [],
     retry: () => {
       void pricing.refetch();
       void offer.refetch();

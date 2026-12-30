@@ -23,32 +23,48 @@
 
 ## Open page with the key first
 
-[Figma](https://www.figma.com/design/5c8C0djno8xYoQkUdOh8Ng/Solid?node-id=33472-23665). `/ai-api-3` is the same landing page with the order turned round: one click makes a key with no credits and opens its workspace, where a card tops it up. Web only. `/ai`, `/ai-api-2` and `/rewards/ai-api` don't change.
+[Figma](https://www.figma.com/design/5c8C0djno8xYoQkUdOh8Ng/Solid?node-id=33490-25498). `/ai-api-3` (and `/ai2`, the same page) is the landing page with the order turned round: an email, a link sent to it, and then the key in its workspace, where it is topped up. No password, passkey or Solid Wallet. Web only. `/ai`, `/ai-api-2` and `/rewards/ai-api` don't change.
 
 | Page                  | What it does                                                           |
 | --------------------- | ---------------------------------------------------------------------- |
+| `/ai-api-3/account`   | Between "Get API key" and the key: an email, and the link sent to it   |
 | `/ai-api-3/dashboard` | Overview: copy the key, a guide per app, top up                        |
 | `/ai-api-3/keys`      | More keys on the same balance, each with an optional monthly limit     |
-| `/ai-api-3/usage`     | Balance, this month's spending, payments with their Stripe receipts    |
+| `/ai-api-3/usage`     | Balance, this month's spending, payments with their receipts           |
 | `/ai-api-3/chat`      | Chat with any text model, paid from the balance like any other request |
 
-- `POST /accounts/v1/ai-api/guest/key` makes the key and asks for nothing. The gateway refuses it, free models included, until its balance reaches the minimum.
-- The key is kept in this browser's local storage (`lib/aiKeyBrowser.ts`). Holding it is being signed in; it opens only its own credits. "Remove key from this browser" deletes it and the chats.
+- The gateway refuses a key, free models included, until its balance reaches the minimum.
+- The key is kept in this browser's local storage (`lib/aiKeyBrowser.ts`). Holding it is being signed in; it opens only its own credits. "Log out" deletes it and the chats here, and another link opens the account again.
 - That first key manages the others. A key made on the keys page only makes requests: every `/guest` read or change refuses it, so one that leaks from a project can't lift its own limit. Accounts never returns a key again after making it.
-- Topping up sends the key to the same `POST …/guest/checkout` as `/ai-api-2`, with `page: 'ai-api-3'`. Stripe returns to `/ai-api-3?credits=…`, which passes it on to the workspace. There the overview is polled until `purchasedUsd` is above what it was before leaving.
 - A lost key is replaced from an emailed link, `/ai-api-3#replace=<token>`, as on `/ai-api-2`. That revokes every key of the account. A key neither saved to an account nor paid for has no email and can't be recovered.
 - Chats are in local storage only (`lib/aiChat.ts`), the newest 50. The browser calls the gateway with the user's key. The cost shown is worked out from the reported tokens and the page's prices, so it says "About". A question asked with too little balance is kept and sent once the balance is there.
 - Images in an answer are shown as links, never loaded: an image address written by a model could carry the chat to someone else's server.
 
-### Registering before the first payment
+### Logging in by email
 
-Topping up takes a Solid account. `aiKeyRegisterHref` (`lib/aiKeyRegistration.ts`) sends a key that has none to `/ai-api-3/account`.
+- `POST /accounts/v1/ai-api/guest/login-link` emails `/ai-api-3/account#login=<token>`. It works once, for 15 minutes. `lib/aiKeyLink.ts` takes the token out of the URL before the router and analytics read it.
+- `POST …/guest/login` trades the token for the account's key, made with the account the first time and the same one after that. An expired link answers 410 with the email, so a new one is a press away.
+- The page only stores the key. One `<Redirect>`, in `app/ai-api-3/account.tsx`, moves on once the browser holds a key whose account is logged in, in this tab or another. Don't add a second way out: two at once is how sign-ups used to end on the home page.
+- A key this browser made before accounts existed goes into the new account (`POST …/existing-key`) if it was paid for with the same email, or never paid for. Otherwise it is left alone and can be added from the account menu, until the account has a balance of its own. Adding one stops the key the account had.
+- A key with neither an account nor an email (`needsAiLogin`) has to log in before it is topped up. One already paid for by card is let be.
+- On a phone with the Solid app, these links belong to the browser: `apple-app-site-association` excludes them, and `app/+native-intent.tsx` hands on any that still open the app.
 
-- The page asks for an email and its code, then hands over to the app's passkey and setup steps, which take this flow's look while `redirectFrom` points back to it. No username is asked for: Accounts makes one from the email. An email that has an account logs in with its passkey.
-- Both return to `/ai-api-3/account`, which calls `POST /accounts/v1/ai-api/saved-keys` and opens the amounts at `/ai-api-3/dashboard?topUp=1`. Someone already signed in goes straight through.
-- `saved` in `GET …/guest/overview` says whether an account has the key. A key that has an email was paid for before this and isn't asked. Without `saved` (Accounts from before this) nobody is asked.
-- A saved key keeps its own credits and stays out of `/rewards/ai-api`. The account's Wallet and other keys don't change. The account's email becomes the key's, so an emailed link can replace it before it is paid for.
-- Only the app requires this. Accounts still opens a checkout for a key without an account.
+### Topping up
+
+`components/AiApi/keyFirst/topUp/TopUpSheet.tsx` is one popup for every way to pay. `methods` in `GET …/guest/offer` says which are on. Without it, only the card is offered.
+
+| Way           | How it is paid                                                            |
+| ------------- | ------------------------------------------------------------------------- |
+| Card          | `POST …/guest/checkout` with `page: 'ai-api-3'`, on Stripe's page         |
+| Crypto        | Sent to the account's own rhino.fi address, by hand or a connected wallet |
+| Solid balance | USDC on Base from the user's Solid account to that same address           |
+| Cash App      | A Lightning invoice paid into the same balance. Only offered in the US    |
+
+- Stripe returns to `/ai-api-3?credits=…`, which passes it on to the workspace. There the overview is polled until `purchasedUsd` has risen by what was bought.
+- Everything else is one kind of payment: `GET …/guest/crypto/deposits` is polled from the moment an address is shown (`useAiKeyDeposits`), on any page of the workspace and after a reload, for three hours. The credits are what arrives after the network fee. Accounts also emails the user when they are added.
+- Accounts turns crypto on with `AI_API_CRYPTO_TOP_UPS_ENABLED` and Cash App with `AI_API_CASH_APP_TOP_UPS_ENABLED`.
+- Logging in to Solid from the popup mounts the whole app again. `solidLoginReturn` in `PayFromSolid.tsx` opens the popup where it was.
+- thirdweb's list of wallets is a dialog of its own, and would close ours if it opened on top. The popup is hidden while it is open.
 
 ## Network pricing
 

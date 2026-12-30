@@ -19,7 +19,7 @@ import {
   searchModels,
   tokenPrice,
 } from '@/components/AiApi/aiApiPage';
-import { AI_API_BRAND, AiApiCopyPill } from '@/components/AiApi/AiApiPrimitives';
+import { AI_API_BRAND } from '@/components/AiApi/AiApiPrimitives';
 import { PLACEHOLDER, Problem, Sheet } from '@/components/AiApi/AiKeySheets';
 import ReplayMask from '@/components/Support/ReplayMask';
 import { Text } from '@/components/ui/text';
@@ -34,7 +34,7 @@ import {
 import { cn } from '@/lib/utils';
 
 import AiChatMarkdown from './AiChatMarkdown';
-import { WorkspaceButton } from './AiWorkspaceParts';
+import { WorkspaceButton, WorkspaceCopyButton } from './AiWorkspaceParts';
 import { useAiChat } from './useAiChat';
 
 import type { AiWorkspaceContext } from './AiWorkspace';
@@ -333,15 +333,16 @@ const AiWorkspaceChat = ({
                     );
                   }
                   const writing = answering && index === messages.length - 1;
-                  return (
-                    <View key={index} className="gap-1">
+                  const by = models.find(({ name }) => name === message.model);
+                  const answer = (
+                    <View className="min-w-0 flex-1 gap-1">
                       <AiChatMarkdown value={message.content} />
                       {writing ? null : (
-                        <View className="flex-row flex-wrap items-center gap-3">
-                          <AiApiCopyPill
-                            compact
+                        <View className="-ml-2 flex-row flex-wrap items-center gap-1">
+                          <WorkspaceCopyButton
+                            size="bare"
                             text={message.content}
-                            accessibilityLabel="Copy the answer"
+                            label="Copy the answer"
                           />
                           <Text className="text-[13px] text-white/55">
                             {[
@@ -354,6 +355,16 @@ const AiWorkspaceChat = ({
                           </Text>
                         </View>
                       )}
+                    </View>
+                  );
+                  return (
+                    <View key={index} className="flex-row gap-3">
+                      {desktop ? (
+                        <View className="w-7 pt-0.5">
+                          {by ? <AiApiModelLogo model={by} size={28} /> : null}
+                        </View>
+                      ) : null}
+                      {answer}
                     </View>
                   );
                 })}
