@@ -5,6 +5,7 @@ import { Address } from 'viem';
 import { fuse } from 'viem/chains';
 
 import { useMovableHoldings } from '@/components/Card/CardFund/WirexMoveFromWallet';
+import CardSplitNote from '@/components/Card/CardSplitNote';
 import WirexCardFundModal from '@/components/Card/WirexCardFundModal';
 import RenderTokenIcon from '@/components/RenderTokenIcon';
 import { Text } from '@/components/ui/text';
@@ -212,6 +213,8 @@ const NotEnoughToPayCard = ({ transaction }: NotEnoughToPayCardProps) => {
           {available ? formatCardCurrency(available.amount, available.currency) : '—'}
         </Text>
       </View>
+      {/* A payment above Available to spend declines even when two networks hold more together. */}
+      {!isCovered && <CardSplitNote />}
 
       {isCovered && available ? (
         <Text className="text-center text-[14px] text-white/60">

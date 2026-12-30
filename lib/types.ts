@@ -729,6 +729,36 @@ interface Balances {
    * what a euro main currency shows. Absent when the backend could not read the EURC price.
    */
   available_in_eur?: CardEurAmount;
+  /**
+   * What each network can put toward one payment, once the cardholder spends from more than one.
+   * `available` is the largest of these, never their sum: one payment is paid from one network.
+   */
+  available_by_network?: CardSpendByNetwork[];
+  /** Set when the balance is split across networks enough to tell the cardholder. */
+  split_across_networks?: CardSplitAcrossNetworks;
+}
+
+/** One network's share of a Wirex card's balance: what it can put toward one payment. */
+export interface CardSpendByNetwork {
+  chain_id: number;
+  /** "Fuse", "Base". */
+  network: string;
+  /** Decimal USD string: "9.17". */
+  amount: string;
+  currency: 'usd';
+}
+
+/**
+ * A Wirex card balance split across networks (the backend decides when, from the admin
+ * dashboard's split notice settings). One payment is paid from one network, so `stranded` is
+ * money the cardholder holds that is not in Available to spend.
+ */
+export interface CardSplitAcrossNetworks {
+  stranded: { amount: string; currency: 'usd' };
+  /** The network Available to spend is paid from. */
+  largest_network: string;
+  /** The networks holding the rest, largest first. */
+  other_networks: { network: string; amount: string; currency: 'usd' }[];
 }
 
 /**
@@ -763,6 +793,8 @@ export interface CardSpendableResponse {
   available: { amount: string; currency: 'usd' };
   available_in_card_currency?: CardCurrencyAmount;
   available_in_eur?: CardEurAmount;
+  available_by_network?: CardSpendByNetwork[];
+  split_across_networks?: CardSplitAcrossNetworks;
   main_currency?: MainCurrency;
 }
 
