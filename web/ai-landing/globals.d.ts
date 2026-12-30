@@ -13,3 +13,9 @@ declare module 'react-dom/client' {
 declare module 'react-dom/server' {
   export const renderToString: (node: React.ReactNode) => string;
 }
+
+/** Only the standalone web build imports these assets by URL. */
+declare module '*?url' {
+  const url: string;
+  export default url;
+}

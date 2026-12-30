@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { EXPO_PUBLIC_POSTHOG_HOST, EXPO_PUBLIC_POSTHOG_KEY } from '@/lib/config';
 
 /**
- * PostHog for the key-first AI pages (`/ai-api-3`, `/ai2`). Web only, and off
+ * PostHog for the key-first AI pages (`/ai-api-3`, `/ai2`, `/ai3`). Web only, and off
  * without a project token. The app's own analytics and the landing page's both
  * send through here.
  *
@@ -122,7 +122,7 @@ const isEnabled = () =>
   !BOT.test(navigator.userAgent);
 
 const isOn = (pathname: string) => {
-  if (/^\/(ai-api-3|ai2)(\/|$)/.test(pathname)) return true;
+  if (/^\/(ai-api-3|ai2|ai3)(\/|$)/.test(pathname)) return true;
   lastPage = null;
   return false;
 };

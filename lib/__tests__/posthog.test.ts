@@ -88,7 +88,7 @@ it('sends what is named, and nothing personal', () => {
 });
 
 it('covers these pages once each, and no others', () => {
-  for (const pathname of ['/ai-api-3', '/ai2', '/ai-api-3/chat']) {
+  for (const pathname of ['/ai-api-3', '/ai2', '/ai3', '/ai-api-3/chat']) {
     at(pathname);
     trackPostHogPage(window.location.pathname);
     trackPostHogPage(window.location.pathname);
@@ -96,6 +96,7 @@ it('covers these pages once each, and no others', () => {
   expect(sent().map(event => event.properties.$pathname)).toEqual([
     '/ai-api-3',
     '/ai2',
+    '/ai3',
     '/ai-api-3/chat',
   ]);
 
