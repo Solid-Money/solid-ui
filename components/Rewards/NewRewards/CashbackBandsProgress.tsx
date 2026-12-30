@@ -108,6 +108,12 @@ const CashbackBandsProgress = ({ bands }: { bands: CashbackBandsSummary }) => {
           </Text>
         </View>
       </View>
+
+      {bands.previousTermsUntilLabel && (
+        <Text className="font-normal text-white/50" style={styles.caption}>
+          {`Your previous terms apply until ${bands.previousTermsUntilLabel}`}
+        </Text>
+      )}
     </View>
   );
 };
