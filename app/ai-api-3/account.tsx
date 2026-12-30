@@ -20,6 +20,7 @@ import { useAiLoginLink } from '@/components/AiApi/keyFirst/useAiLoginLink';
 import { path } from '@/constants/path';
 import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
 import { useBrowserAiKey } from '@/lib/aiKeyBrowser';
+import { leaveForAiLanding } from '@/lib/aiKeyLanding';
 import { type AiLoginWait, keepAiLoginWait, readAiLoginWait } from '@/lib/aiLoginWait';
 
 /** While the link may be opened in another tab: this one then follows. */
@@ -63,7 +64,7 @@ export default function AiApi3Account() {
   if (!CAN_BUY_AI_API_CREDITS) return <Redirect href={path.ONBOARDING} />;
   if (isIn) return <Redirect href={path.AI_KEY_DASHBOARD} />;
 
-  const leave = () => router.replace(secret ? path.AI_KEY_DASHBOARD : path.AI_KEY_FIRST);
+  const leave = () => (secret ? router.replace(path.AI_KEY_DASHBOARD) : leaveForAiLanding());
   const askAgain = () => {
     if (wait) setEmail(wait.email);
     send.clear();

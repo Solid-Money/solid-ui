@@ -37,7 +37,7 @@ import {
 } from '@/lib/api/ai-key';
 import { cn } from '@/lib/utils';
 
-import { WorkspaceButton, WorkspaceIconButton } from './AiWorkspaceParts';
+import { ToAiLanding, WorkspaceButton, WorkspaceIconButton } from './AiWorkspaceParts';
 import AiWorkspaceSidebar, {
   type AiWorkspaceOwner,
   type AiWorkspacePage,
@@ -262,7 +262,7 @@ const AiWorkspace = ({
   });
 
   if (!CAN_BUY_AI_API_CREDITS) return <Redirect href={path.ONBOARDING} />;
-  if (secret === null) return <Redirect href={path.AI_KEY_FIRST} />;
+  if (secret === null) return <ToAiLanding />;
 
   // Refused, not merely unreachable: replaced from an emailed link, or deleted.
   const gone = !!error && !canRetryAiKey(error);

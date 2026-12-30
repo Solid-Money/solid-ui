@@ -40,6 +40,8 @@
 - Chats are in local storage only (`lib/aiChat.ts`), the newest 50. The browser calls the gateway with the user's key. The cost shown is worked out from the reported tokens and the page's prices, so it says "About". A question asked with too little balance is kept and sent once the balance is there.
 - Images in an answer are shown as links, never loaded: an image address written by a model could carry the chat to someone else's server.
 
+- The logo, "Models and prices", Back on the email step and a browser without a key all lead to `/ai3` (`path.AI_KEY_LANDING`). It is not a route of the app, so it is loaded with a link or `leaveForAiLanding`, never the router. Metro alone has no such page.
+
 ### Logging in by email
 
 - `POST /accounts/v1/ai-api/guest/login-link` emails `/ai-api-3/account#login=<token>`. It works once, for 15 minutes. `lib/aiKeyLink.ts` takes the token out of the URL before the router and analytics read it.

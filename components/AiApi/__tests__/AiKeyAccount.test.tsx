@@ -43,7 +43,13 @@ jest.mock('@/components/AiApi/keyFirst/AiKeyAccountLayout', () => {
   return {
     __esModule: true,
     default: ({ step, name, onBack, children }: any) =>
-      createElement(Fragment, null, `[${step}:${name}${onBack ? ':back' : ''}]`, children),
+      createElement(
+        Fragment,
+        null,
+        `[${step}:${name}${onBack ? ':back' : ''}]`,
+        createElement('Back', { onPress: onBack }),
+        children,
+      ),
     AiKeyBadge: ({ children }: any) => children,
     AiKeyTitle: ({ title, children }: any) => createElement(Fragment, null, `${title} `, children),
   };
@@ -145,7 +151,7 @@ beforeEach(() => {
   });
   globals.fetch = mockFetch;
   globals.window = {
-    location: { pathname: '/ai-api-3/account', search: '', hash: '' },
+    location: { pathname: '/ai-api-3/account', search: '', hash: '', replace: jest.fn() },
     history: { state: null, replaceState: jest.fn() },
     addEventListener: jest.fn(),
     removeEventListener: jest.fn(),
@@ -180,6 +186,13 @@ it('asks for an email, sends a link, and says where to open it', async () => {
   // Not before the backend would send another.
   expect(page()).toMatch(/Send a new link in \d+s/);
   expect(redirects()).toHaveLength(0);
+});
+
+it('goes back to the landing page without a key', async () => {
+  await open();
+  await act(async () => tree.root.findByType('Back').props.onPress());
+  expect(globals.window.location.replace.mock.calls).toEqual([['/ai3']]);
+  expect(mockRouter.replace).not.toHaveBeenCalled();
 });
 
 it('still waits for the link after a reload, and lets the email be changed', async () => {
