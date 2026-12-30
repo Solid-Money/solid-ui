@@ -43,6 +43,7 @@ import { path } from '@/constants/path';
 import { getStockVaultByShareSymbol, getStockVaultByStockSymbol } from '@/constants/stockVaults';
 import { getTransactionCategory, TRANSACTION_DETAILS } from '@/constants/transaction';
 import { useActivity } from '@/hooks/useActivity';
+import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
 import useCancelOnchainWithdraw, {
   getCancelWithdrawTarget,
 } from '@/hooks/useCancelOnchainWithdraw';
@@ -51,7 +52,9 @@ import { useCardProvider } from '@/hooks/useCardProvider';
 import { cardTransactionQueryKey, useCardTransactionFromList } from '@/hooks/useCardTransactions';
 import { useCashbacks } from '@/hooks/useCashbacks';
 import { useContactNames } from '@/hooks/useContactNames';
+import { useKnownRecipients } from '@/hooks/useRecipientSafety';
 import { useTransactionReceiptPolling } from '@/hooks/useTransactionReceiptPolling';
+import { findImitatedAddress, formatAddress, isIndexerActivity } from '@/lib/addressPoisoning';
 import { fetchActivityEvent, getCardTransaction } from '@/lib/api';
 import { getAsset } from '@/lib/assets';
 import { cashbackBaseUsd, usedCardCredit } from '@/lib/cardCredit';
@@ -76,12 +79,14 @@ import {
   cardSweepExplorerUrl,
   cardTransactionExplorerUrl,
   formatCardAmount,
+  formatCardFeeRate,
   formatCardRefundPaid,
   formatCardTransactionAmount,
   getCardMerchantMapsUrl,
   getCardMerchantPlace,
   getCardRefundLabel,
   getCashbackAmount,
+  getCreditSpendFee,
   getPurchaseRefundId,
   getRefundedPurchaseId,
   isOutgoingCardTransaction,
@@ -110,6 +115,7 @@ import {
   getTransferSummary,
   getTransferTitle,
 } from '@/lib/utils/transferPresentation';
+import { formatWalletTopUpMoney, readWalletTopUpActivityFee } from '@/lib/walletTopUp';
 import { openSupportDrawer, SupportDrawerRequest } from '@/store/useSupportDrawerStore';
 
 type RowProps = {
@@ -340,6 +346,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
   }, [transaction.usd_amount, transaction.currency, cardProvider, isOutgoing]);
 
   const spend = transaction.spend_details;
+  const creditFee = getCreditSpendFee(transaction);
   const sweepHash = spend?.sweep_tx_hash;
   const sweepUrl = cardSweepExplorerUrl(spend);
   // Money coming back, and what was taken out of it on the way. See `CardRefundDetails`.
@@ -732,7 +739,19 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
             ),
           }
         : null,
-      // No fee row. An FX fee is swept as its own charge rather than folded
+      // The one fee with a row. It is booked as debt together with the purchase
+      // and has no movement of its own, so nothing else here would explain it.
+      creditFee && {
+        key: 'credit-fee',
+        label: <Label>{`Credit fee (${formatCardFeeRate(creditFee.percentage)})`}</Label>,
+        value: <Value>${Number(creditFee.amount).toFixed(2)}</Value>,
+        caption: (
+          <Text className="mt-2 text-[13px] leading-4 text-white/50">
+            Added to what you borrowed, on top of the amount above
+          </Text>
+        ),
+      },
+      // No FX fee row. An FX fee is swept as its own charge rather than folded
       // into this purchase, so it is a movement in its own right and not a term
       // of the figure at the top of this screen — which is what a row in among
       // these made it look like.
@@ -756,6 +775,7 @@ const CardTransactionDetail = memo(function CardTransactionDetail({
     isDeclined,
     cardProvider,
     spend,
+    creditFee,
     transaction.currency,
     declineReason,
     transaction.refunded_amount,
@@ -1138,6 +1158,8 @@ export default function ActivityDetail() {
   const isTransfer =
     finalActivity?.type === TransactionType.SEND || finalActivity?.type === TransactionType.RECEIVE;
   const contacts = useContactNames({ enabled: isTransfer });
+  const poisoningConfig = useAddressPoisoningConfig();
+  const { known: knownRecipients } = useKnownRecipients(cachedActivities);
   const displayTitle = finalActivity ? getTransferTitle(finalActivity, contacts) : '';
   const displayAmount = finalActivity
     ? `${formatDecimalAmount(finalActivity.amount, Infinity)} ${formatActivitySymbol(finalActivity.symbol)}`
@@ -1319,6 +1341,12 @@ export default function ActivityDetail() {
       finalActivity.type === TransactionType.WIREX_BANK_DEPOSIT
         ? readBankDepositFee(metadata)
         : null;
+    // Solid's fee on an Apple Pay / Google Pay top-up: the row's amount is
+    // what arrived, so the whole top-up and the fee say where the rest went.
+    const walletTopUpFee =
+      finalActivity.type === TransactionType.WIREX_WALLET_TOPUP
+        ? readWalletTopUpActivityFee(metadata)
+        : null;
 
     // The other side of a plain send or receive, when nothing names it yet: offer to save it, so
     // this row and every other transfer with that address read "Sent to Alice" from then on.
@@ -1330,12 +1358,26 @@ export default function ActivityDetail() {
           : undefined;
     // Not the zero address (a mint's sender, which names no one) nor Solid's bridge contract
     // (sending to it is always refused): neither is a contact to save.
+    // Nor the recipient of a send the app did not make (an indexer row: a poisoner's zero-value
+    // `transferFrom` reads as the user's own send) unless the app has also paid it, nor an address
+    // that only looks like someone the user pays: saving either would make it trusted.
+    const isUnverifiedSend =
+      finalActivity.type === TransactionType.SEND &&
+      isIndexerActivity(finalActivity) &&
+      !knownRecipients.has(counterparty?.toLowerCase() ?? '');
     const canSaveContact =
       !!counterparty &&
       isEvmAddress(counterparty) &&
       !isAddressEqual(counterparty, zeroAddress) &&
       !isBridgePaymasterAddress(counterparty) &&
-      !contacts.has(counterparty.toLowerCase());
+      !contacts.has(counterparty.toLowerCase()) &&
+      !isUnverifiedSend &&
+      !findImitatedAddress(
+        counterparty,
+        knownRecipients,
+        poisoningConfig.lookalikePrefixLength,
+        poisoningConfig.lookalikeSuffixLength,
+      );
 
     return [
       fromAddress && {
@@ -1343,7 +1385,7 @@ export default function ActivityDetail() {
         label: <Label>Sent from</Label>,
         value: (
           <View className="flex-row items-center gap-1">
-            <Value>{eclipseAddress(fromAddress)}</Value>
+            <Value>{formatAddress(fromAddress, poisoningConfig)}</Value>
             <CopyToClipboard text={fromAddress} />
             {canSaveContact && counterparty === fromAddress && (
               <SaveContactButton address={fromAddress} />
@@ -1356,7 +1398,7 @@ export default function ActivityDetail() {
         label: <Label>Recipient</Label>,
         value: (
           <View className="flex-row items-center gap-1">
-            <Value>{eclipseAddress(toAddress)}</Value>
+            <Value>{formatAddress(toAddress, poisoningConfig)}</Value>
             <CopyToClipboard text={toAddress} />
             {canSaveContact && counterparty === toAddress && (
               <SaveContactButton address={toAddress} />
@@ -1472,6 +1514,28 @@ export default function ActivityDetail() {
           );
         })(),
       },
+      walletTopUpFee && {
+        key: 'topup',
+        label: <Label>Top-up</Label>,
+        value: (
+          <Value>
+            {formatWalletTopUpMoney(walletTopUpFee.topupAmount, walletTopUpFee.currency)}
+          </Value>
+        ),
+      },
+      walletTopUpFee && {
+        key: 'fee',
+        label: <Label>Fee</Label>,
+        value: (() => {
+          const line = bankDepositFeeLine(walletTopUpFee);
+          return (
+            <View className="items-end">
+              <Value>{line.value}</Value>
+              {line.note ? <Text className="text-xs text-brand">{line.note}</Text> : null}
+            </View>
+          );
+        })(),
+      },
       wirexDepositFee?.creditedAmount && {
         key: 'credited',
         label: <Label>You received</Label>,
@@ -1527,6 +1591,8 @@ export default function ActivityDetail() {
   }, [
     finalActivity,
     contacts,
+    poisoningConfig,
+    knownRecipients,
     savingsRows,
     isDeposit,
     isFund,
@@ -1602,7 +1668,7 @@ export default function ActivityDetail() {
         label: <Label>Sent from</Label>,
         value: (
           <View className="flex-row items-center gap-1">
-            <Value>{eclipseAddress(finalActivity.fromAddress)}</Value>
+            <Value>{formatAddress(finalActivity.fromAddress, poisoningConfig)}</Value>
             <CopyToClipboard text={finalActivity.fromAddress} />
           </View>
         ),
@@ -1622,7 +1688,7 @@ export default function ActivityDetail() {
         ),
       },
     ].filter(Boolean) as DetailRow[];
-  }, [finalActivity, depositDestination]);
+  }, [finalActivity, depositDestination, poisoningConfig]);
 
   const depositStatusRows = useMemo(() => {
     if (!finalActivity) return [];

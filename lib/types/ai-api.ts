@@ -28,6 +28,8 @@ export interface AiApiKey {
   tokensThisMonth?: AiApiTokenSplit;
   status: AiApiKeyStatus;
   lastUsedAt: string | null;
+  /** First successful generation. A failed attempt can also update lastUsedAt. */
+  firstUsedAt?: string | null;
   createdAt: string;
 }
 
@@ -83,11 +85,21 @@ export const AI_API_MODEL_CAPABILITIES = [
   'web',
   'long-context',
   'translation',
+  'image-video',
+  'image',
+  'audio',
+  'decision',
 ] as const;
 
 export type AiApiModelCapability = (typeof AI_API_MODEL_CAPABILITIES)[number];
 
-/** One model on the price list. Prices are USD per million tokens. */
+export interface AiApiUnitPrice {
+  unit: 'video_generations' | 'video_seconds' | 'output_images' | 'input_characters';
+  priceUsd: number;
+  match?: Record<string, string>;
+}
+
+/** One model on the price list. Text prices are USD per million tokens. */
 export interface AiApiModel {
   id: string;
   name: string;
@@ -100,11 +112,17 @@ export interface AiApiModel {
   outputUsdPerMTok: number;
   /** What Solid charges for cached input; null (or missing, on an older backend) shows none. */
   cachedInputUsdPerMTok?: number | null;
-  /** Separate benchmark, omitted when the OpenRouter ID or quote is unavailable. */
+  /** Reference prices per 1M tokens. Venice is the fallback for unlisted models. */
   openRouterInputUsdPerMTok?: number;
   openRouterOutputUsdPerMTok?: number;
+  openRouterMinPromptTokens?: number;
+  veniceInputUsdPerMTok?: number;
+  veniceOutputUsdPerMTok?: number;
+  veniceUnitPrice?: AiApiUnitPrice;
   networkPricing?: boolean;
   sellerName?: string;
+  serviceKind?: 'video' | 'image' | 'audio' | 'decision';
+  unitPrices?: AiApiUnitPrice[];
   capabilities?: AiApiModelCapability[];
   /** The model maker's own list price; null when we don't show a discount. */
   officialInputUsdPerMTok: number | null;

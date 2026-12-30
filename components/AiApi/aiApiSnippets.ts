@@ -31,13 +31,26 @@ export interface AiApiSetupGuide {
 /** What the guide shows in place of a key it does not have. */
 export const AI_API_KEY_PLACEHOLDER = '<your-api-key>';
 
+/** A key by its last characters, which is how the key list knows one too. */
+export const maskAiApiKey = (last4: string): string => `sk_solid_ai_…${last4}`;
+
 /**
- * A key as the code blocks show it: the first part and an ellipsis, as the
- * design does. Copy always takes the whole key, so a shortened block is still
- * a working one once pasted.
+ * A key as the guides show it. Copy always takes the whole key, so a block with
+ * a hidden key is still a working one once pasted.
  */
-const shortenKey = (key: string): string =>
-  key === AI_API_KEY_PLACEHOLDER || key.length <= 20 ? key : `${key.slice(0, 18)}…`;
+export const shortenKey = (key: string): string =>
+  key === AI_API_KEY_PLACEHOLDER || key.length <= 20 ? key : maskAiApiKey(key.slice(-4));
+
+/** What the help center's setup article starts each app on. Change both together. */
+const FIRST_MODEL = 'claude-sonnet-5-5';
+const FIRST_CODEX_MODEL = 'gpt-6.1-sol';
+
+/** The model a guide names: the article's, or else the first paid one that can chat. */
+export const guideModel = (models: AiApiModel[], agent?: AiApiAgent): string => {
+  const wanted = agent === 'codex' ? FIRST_CODEX_MODEL : FIRST_MODEL;
+  const { paid, free } = firstCallModels(models, wanted);
+  return (paid ?? free)?.id ?? wanted;
+};
 
 const block = (label: string, lines: (key: string) => string, key: string): AiApiSnippetBlock => ({
   label,

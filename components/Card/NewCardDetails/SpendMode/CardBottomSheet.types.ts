@@ -54,7 +54,13 @@ export interface CardBottomSheetProps {
    */
   stackBehavior?: 'push' | 'switch' | 'replace';
   /** Full-bleed content that draws its own drag indicator. */
-  fullBleed?: { backgroundColor: string; radius: number; title: string };
+  fullBleed?: {
+    backgroundColor: string;
+    radius: number;
+    title: string;
+    /** Of the desktop dialog, when its 419 is too narrow. */
+    maxWidth?: number;
+  };
   children: (body: CardSheetBody) => ReactNode;
 }
 

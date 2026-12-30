@@ -2,6 +2,7 @@ import React from 'react';
 
 import { DeviceCheckHost } from '@/components/DeviceCheckHost.native';
 import { requestDeviceCheckToken, resetDeviceCheckForTests } from '@/lib/deviceCheckFallback';
+import { useStoreUpdateGateStore } from '@/store/useStoreUpdateGateStore';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');
@@ -40,6 +41,7 @@ describe('DeviceCheckHost (iOS and Android)', () => {
 
   beforeEach(() => {
     resetDeviceCheckForTests();
+    useStoreUpdateGateStore.setState({ blocking: false });
     act(() => {
       renderer = create(<DeviceCheckHost />);
     });
@@ -110,6 +112,35 @@ describe('DeviceCheckHost (iOS and Android)', () => {
     ).toBe(true);
     expect(allow({ url: 'https://evil.example/phish', isTopFrame: true })).toBe(false);
     expect(allow({ url: 'https://app.solid.xyz.evil.example/', isTopFrame: true })).toBe(false);
+  });
+
+  it('ends an open check with no token, and shows none, while the update gate is up', async () => {
+    let token!: Promise<string | null>;
+    await act(async () => {
+      token = requestDeviceCheckToken();
+    });
+    expect(texts(renderer)).toContain('Checking your device');
+
+    await act(async () => {
+      useStoreUpdateGateStore.setState({ blocking: true });
+    });
+
+    await expect(token).resolves.toBeNull();
+    expect(renderer.toJSON()).toBeNull();
+  });
+
+  it('takes checks again once the update gate is gone', async () => {
+    await act(async () => {
+      useStoreUpdateGateStore.setState({ blocking: true });
+    });
+    await act(async () => {
+      useStoreUpdateGateStore.setState({ blocking: false });
+    });
+    await act(async () => {
+      requestDeviceCheckToken();
+    });
+
+    expect(texts(renderer)).toContain('Checking your device');
   });
 
   it('gives no token when the page fails to load', async () => {

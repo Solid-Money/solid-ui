@@ -29,10 +29,10 @@ import {
   Snowfall,
   useGiftFrame,
 } from '@/components/Gifts/GiftScreen';
-import { giftArt, openableTheme } from '@/components/Gifts/giftThemes';
+import { giftArt, giftTheme } from '@/components/Gifts/giftThemes';
 import { GiftButton, GiftChip, GiftIcon, GiftIconButton } from '@/components/Gifts/GiftUi';
 import { Text } from '@/components/ui/text';
-import { formatGiftUsd } from '@/lib/gifts/format';
+import { formatGiftValue } from '@/lib/gifts/format';
 
 import type { PublicGift } from '@/lib/gifts/types';
 
@@ -54,7 +54,7 @@ const LID = { left: 72.5 - 89, top: 457.4 - 83.5, width: 178, height: 167 };
 const CARD_WIDTH = 356.04;
 const CARD = { left: 212.8 - CARD_WIDTH / 2, top: 309.7 - 195.04 / 2 };
 /** Where the lid sits on the ajar box, relative to where it lands: measured off the two drawings. */
-const LID_START = { x: 133.5, y: -62, scale: 1.32, rotate: 10 };
+const LID_START = { x: 152.7, y: -53, scale: 1.52, rotate: 4 };
 
 const DEG = 'deg';
 
@@ -77,8 +77,9 @@ export function GiftOpening({
   onCollect,
   onClose,
 }: GiftOpeningProps) {
-  const theme = openableTheme(gift.theme);
-  const { headerTop, frameTop, bottom, scale } = useGiftFrame();
+  // Kept: a gift whose sender's app reports its design late must not change boxes as it opens.
+  const [theme] = useState(() => giftTheme(gift.theme));
+  const { headerTop, frameTop, bottom, scale } = useGiftFrame({ isCentred: true });
   const reduceMotion = useReducedMotion();
   const [phase, setPhase] = useState<'tap' | 'opening' | 'opened'>('tap');
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -260,22 +261,48 @@ export function GiftOpening({
     transform: [{ scale: interpolate(burst.value, [0, 1], [0.3, 1]) }],
   }));
 
-  const amount = formatGiftUsd(gift.amountUsd);
+  const amount = formatGiftValue(gift);
 
   return (
     <GiftScreen
       background={
         <>
           <Animated.View style={[StyleSheet.absoluteFill, tapLights]}>
-            <GiftGlow source={giftArt('tap-glow.svg')} size={600} x={-90} y={170} breathe />
+            <GiftGlow
+              isCentred
+              source={giftArt('tap-glow.svg')}
+              size={600}
+              x={-90}
+              y={170}
+              breathe
+            />
           </Animated.View>
           <Animated.View style={[StyleSheet.absoluteFill, openingLights]}>
-            <GiftGlow source={giftArt('opening-glow-outer.svg')} size={700} x={-140} y={130} />
-            <GiftGlow source={giftArt('opening-glow-inner.svg')} size={440} x={-10} y={250} />
+            <GiftGlow
+              isCentred
+              source={giftArt('opening-glow-outer.svg')}
+              size={700}
+              x={-140}
+              y={130}
+            />
+            <GiftGlow
+              isCentred
+              source={giftArt('opening-glow-inner.svg')}
+              size={440}
+              x={-10}
+              y={250}
+            />
           </Animated.View>
           <Animated.View style={[StyleSheet.absoluteFill, openedLights]}>
-            <GiftGlow source={giftArt('opened-glow-outer.svg')} size={700} x={-140} y={200} />
             <GiftGlow
+              isCentred
+              source={giftArt('opened-glow-outer.svg')}
+              size={700}
+              x={-140}
+              y={200}
+            />
+            <GiftGlow
+              isCentred
               source={giftArt('opened-glow-inner.svg')}
               size={480}
               x={-30}
@@ -400,8 +427,8 @@ export function GiftOpening({
           </Animated.View>
           <Animated.View
             entering={(reduceMotion ? FadeIn : FadeInDown).delay(350).duration(DISSOLVE)}
-            className="absolute inset-x-0 bottom-0 gap-[14px] px-4"
-            style={{ paddingBottom: bottom }}
+            // Not classes: an animated view drops them on web.
+            style={[styles.footer, { paddingBottom: bottom }]}
           >
             <GiftButton
               label={`Add ${amount} to my wallet`}
@@ -438,5 +465,13 @@ const styles = StyleSheet.create({
     width: 200,
   } as ViewStyle,
   tapArea: { height: 440, left: 30, position: 'absolute', top: 250, width: 360 },
+  footer: {
+    bottom: 0,
+    gap: 14,
+    left: 0,
+    paddingHorizontal: 16,
+    position: 'absolute',
+    right: 0,
+  },
   over: { alignItems: 'center', left: 16, position: 'absolute', right: 16 },
 });

@@ -2,6 +2,7 @@
 import { CardProvider, CardStatus, type CardStatusResponse } from '@/lib/types';
 import {
   canReplaceClosedCard,
+  dormantClosureMessage,
   hasCard,
   hasPendingCard,
   resolveCardIssuer,
@@ -216,5 +217,40 @@ describe('resolveCardIssuer', () => {
         issuerOverride: CardProvider.WIREX,
       }),
     ).toBe(CardProvider.WIREX);
+  });
+});
+
+/**
+ * A card Solid closed for going unused says why, in the words the dashboard
+ * set; every other closed card keeps the generic copy.
+ */
+describe('dormantClosureMessage', () => {
+  const closed = (overrides: Partial<CardStatusResponse> = {}) =>
+    cardStatus({
+      status: CardStatus.INACTIVE,
+      provider: CardProvider.WIREX,
+      canRequestNewCard: true,
+      closedReason: 'dormant',
+      closedMessage: ' We closed this card because it was not used for 60 days. ',
+      ...overrides,
+    });
+
+  it('gives the backend line for a card closed for going unused', () => {
+    expect(dormantClosureMessage(closed())).toBe(
+      'We closed this card because it was not used for 60 days.',
+    );
+  });
+
+  it.each([
+    ['no reason', { closedReason: undefined }],
+    ['no line', { closedMessage: '  ' }],
+    ['no replacement on offer', { canRequestNewCard: false }],
+    ['a card already replaced', { status: CardStatus.ACTIVE }],
+  ])('says nothing for %s', (_label, overrides) => {
+    expect(dormantClosureMessage(closed(overrides))).toBeNull();
+  });
+
+  it('says nothing with no card status', () => {
+    expect(dormantClosureMessage(undefined)).toBeNull();
   });
 });

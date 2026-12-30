@@ -14,9 +14,10 @@ interface CoinGeckoAttributionProps {
  * "Data provided by CoinGecko", linked to CoinGecko's API page.
  *
  * CoinGecko's paid plans license their prices on condition that the product
- * shows this wherever it displays them, and token prices here come in part
- * from CoinGecko, through the backend's shared cache. So it sits under every
- * list of priced tokens.
+ * shows this wherever it displays them. So a screen renders it, at its bottom,
+ * only while a price or chart on it is CoinGecko's: a token whose price fell
+ * back to CoinGecko (`hasCoinGeckoPrice`), or a stock's market data and chart.
+ * Most token prices are Alchemy's and need none.
  */
 export default function CoinGeckoAttribution({ className }: CoinGeckoAttributionProps) {
   return (

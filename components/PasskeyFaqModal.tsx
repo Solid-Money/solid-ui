@@ -5,6 +5,7 @@ import { FAQ } from '@/components/FAQ';
 import ResponsiveModal, { ModalState } from '@/components/ResponsiveModal';
 import { Text } from '@/components/ui/text';
 import passkeyFaqs from '@/constants/passkey-faqs';
+import { getAsset } from '@/lib/assets';
 
 const MODAL_STATE: ModalState = { name: 'passkey-faq', number: 1 };
 const CLOSE_STATE: ModalState = { name: 'close', number: 0 };
@@ -30,7 +31,7 @@ const PasskeyFaqModal = ({ isOpen, onOpenChange }: PasskeyFaqModalProps) => {
       <View>
         <View className="items-center">
           <LottieView
-            source={require('@/assets/animations/vault.json')}
+            source={getAsset('animations/vault.json')}
             autoPlay
             loop
             style={{ width: 140, height: 140 }}

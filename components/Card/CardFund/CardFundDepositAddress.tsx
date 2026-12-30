@@ -15,7 +15,7 @@ import {
 import DepositScanningIndicator from '@/components/Card/CardFund/DepositScanningIndicator';
 import CopyToClipboard from '@/components/CopyToClipboard';
 import DepositFeeNotice from '@/components/DepositOption/DepositFeeNotice';
-import MexcDepositWarning from '@/components/DepositOption/MexcDepositWarning';
+import UnsupportedExchangeWarning from '@/components/DepositOption/UnsupportedExchangeWarning';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { useDetectedDirectDeposit } from '@/hooks/useDetectedDirectDeposit';
@@ -90,7 +90,6 @@ const CardFundDepositAddress = ({
 
   return (
     <View className="gap-y-4">
-      <MexcDepositWarning />
       <View className="items-center gap-y-3 rounded-[15px] bg-card px-4 py-6">
         <View className="flex-row items-center justify-center">
           <Text className="text-lg font-medium text-white">
@@ -173,6 +172,8 @@ const CardFundDepositAddress = ({
           {copied ? 'Address copied' : 'Copy address'}
         </Text>
       </Button>
+
+      <UnsupportedExchangeWarning />
     </View>
   );
 };

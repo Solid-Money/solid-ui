@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
@@ -7,7 +14,13 @@ import { router } from 'expo-router';
 import { GiftThumbnail } from '@/components/Gifts/GiftCard';
 import { giftRowCopy } from '@/components/Gifts/giftCopy';
 import { GiftHeader, GiftScreen, useGiftFrame } from '@/components/Gifts/GiftScreen';
-import { GiftButton, GiftChip, GiftIcon, GiftIconButton } from '@/components/Gifts/GiftUi';
+import {
+  chipTextColor,
+  GiftButton,
+  GiftChip,
+  GiftIcon,
+  GiftIconButton,
+} from '@/components/Gifts/GiftUi';
 import { TakeBackSheet } from '@/components/Gifts/TakeBackSheet';
 import { BackButton } from '@/components/ui/back-button';
 import { Text } from '@/components/ui/text';
@@ -15,7 +28,7 @@ import { path } from '@/constants/path';
 import { GiftCancelledError, GiftUnconfirmedError, useTakeBackGift } from '@/hooks/useGiftActions';
 import { useGiftConfig, useSentGifts } from '@/hooks/useGifts';
 import { useShareGift } from '@/hooks/useShareGift';
-import { formatGiftUsd } from '@/lib/gifts/format';
+import { formatGiftMoney, formatGiftValue } from '@/lib/gifts/format';
 import { buildGiftLink } from '@/lib/gifts/link';
 import { readGiftSecret } from '@/lib/gifts/secretStorage';
 import { cn } from '@/lib/utils';
@@ -63,7 +76,7 @@ export default function YourGiftsScreen() {
       setIsAsking(false);
       Toast.show({
         type: 'success',
-        text1: `${formatGiftUsd(asked.amountUsd)} is back in your wallet`,
+        text1: `${formatGiftValue(asked)} is back in your wallet`,
         props: { badgeText: '' },
       });
     } catch (error) {
@@ -148,12 +161,12 @@ export default function YourGiftsScreen() {
               <View className="items-center pt-6">
                 <Text className="text-[16px] text-white/70">Bonus earned</Text>
                 <Text className="mt-1 text-[45px] font-semibold leading-[54px] text-white">
-                  {formatGiftUsd(summary.earnedUsd)}
+                  {formatGiftMoney(summary.earnedUsd)}
                 </Text>
                 {summary.pendingUsd > 0 && (
                   <View className="mt-3">
                     <GiftChip
-                      label={`+${formatGiftUsd(summary.pendingUsd)} on the way`}
+                      label={`+${formatGiftMoney(summary.pendingUsd)} on the way`}
                       tone="green"
                     />
                   </View>
@@ -182,14 +195,12 @@ export default function YourGiftsScreen() {
                       onPress={() => setFilter(key)}
                       className={cn(
                         'h-9 items-center justify-center rounded-full px-4 active:opacity-80',
-                        filter === key ? 'bg-white' : 'bg-[#1C1C1C]',
+                        filter === key ? 'bg-white' : 'bg-white/10',
                       )}
                     >
                       <Text
-                        className={cn(
-                          'text-[14px] font-semibold',
-                          filter === key ? 'text-black' : 'text-white/70',
-                        )}
+                        className="text-[14px] font-semibold"
+                        style={chipTextColor(filter === key)}
                       >
                         {label}
                       </Text>
@@ -201,14 +212,15 @@ export default function YourGiftsScreen() {
             {shown.length > 0 ? (
               <Animated.View
                 layout={LinearTransition.duration(250)}
-                className="mt-4 overflow-hidden rounded-[20px] bg-[#1C1C1C]"
+                // Not classes: an animated view drops them on web.
+                style={styles.list}
               >
                 {shown.map((gift, index) => (
                   <Animated.View
                     key={gift.id}
                     entering={FadeIn.duration(250)}
                     exiting={FadeOut.duration(150)}
-                    className={cn(index < shown.length - 1 && 'border-b border-[#2A2A2A]')}
+                    style={index < shown.length - 1 && styles.divided}
                   >
                     <GiftRow
                       gift={gift}
@@ -271,7 +283,7 @@ function GiftRow({ gift, onTakeBack }: { gift: SentGift; onTakeBack: () => void 
       <View className="min-w-0 flex-1">
         <View className="flex-row items-center justify-between gap-2">
           <Text numberOfLines={1} className="shrink text-[16px] font-semibold text-white">
-            {`${formatGiftUsd(gift.amountUsd)} ${gift.symbol}`}
+            {`${formatGiftValue(gift)} ${gift.symbol}`}
           </Text>
           <GiftChip label={chip.label} tone={chip.tone} />
         </View>
@@ -304,9 +316,14 @@ function RowButton({ label, onPress }: { label: string; onPress: () => void }) {
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      className="h-[38px] items-center justify-center rounded-full bg-[#2F2F2F] px-4 active:opacity-80"
+      className="h-[38px] flex-1 items-center justify-center rounded-full bg-[#2F2F2F] px-4 active:opacity-80"
     >
       <Text className="text-[14px] font-semibold text-white">{label}</Text>
     </Pressable>
   );
 }
+
+const styles = StyleSheet.create({
+  list: { backgroundColor: '#1C1C1C', borderRadius: 20, marginTop: 16, overflow: 'hidden' },
+  divided: { borderBottomColor: '#2A2A2A', borderBottomWidth: 1 },
+});

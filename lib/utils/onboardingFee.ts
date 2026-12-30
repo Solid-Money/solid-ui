@@ -1,4 +1,4 @@
-import { Address, encodeFunctionData, erc20Abi, isAddress } from 'viem';
+import { Address, encodeFunctionData, erc20Abi, formatUnits, isAddress } from 'viem';
 
 /**
  * Paying the one-time Rain onboarding fee.
@@ -50,6 +50,24 @@ export function sizeFeeAmount(feeUsd: number, asset: FeePaymentAsset): bigint {
 
   const scale = 10 ** asset.decimals;
   return BigInt(Math.ceil((feeUsd / asset.usdPerToken) * scale));
+}
+
+/**
+ * How many dollars of a dollar-pegged `asset` (USDC) the user still has to add
+ * to pay `feeUsd` with it, rounded UP to the cent; 0 when it already covers it.
+ *
+ * Counted in the token's smallest unit against `sizeFeeAmount`, the very amount
+ * the payment would send, so it is never 0 while that asset is still short.
+ * Float subtraction would overstate it: $100 less 99.99 USDC is
+ * 0.010000000000005116, which rounds up to $0.02.
+ */
+export function feeShortfallUsd(feeUsd: number, asset: FeePaymentAsset): number {
+  const missing = sizeFeeAmount(feeUsd, asset) - asset.balance;
+  if (missing <= 0n) return 0;
+  const centDecimals = Math.min(asset.decimals, 2);
+  const unitsPerCent = 10n ** BigInt(asset.decimals - centDecimals);
+  const cents = (missing + unitsPerCent - 1n) / unitsPerCent;
+  return Number(formatUnits(cents, centDecimals));
 }
 
 /**

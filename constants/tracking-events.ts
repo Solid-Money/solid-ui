@@ -18,6 +18,9 @@ export const TRACKING_EVENTS = {
   SEND_PAGE_TRANSACTION_INITIATED: 'send_page_transaction_initiated',
   SEND_PAGE_TRANSACTION_COMPLETED: 'send_page_transaction_completed',
   SEND_PAGE_TRANSACTION_FAILED: 'send_page_transaction_failed',
+  // The review screen's address-poisoning check (thresholds set on the dashboard).
+  SEND_LOOKALIKE_WARNING_SHOWN: 'send_lookalike_warning_shown',
+  SEND_LOOKALIKE_WARNING_CONFIRMED: 'send_lookalike_warning_confirmed',
 
   // Transaction Flow Events - Withdraw
   WITHDRAW_TRANSACTION_INITIATED: 'withdraw_transaction_initiated',
@@ -202,6 +205,7 @@ export const TRACKING_EVENTS = {
   BUSINESS_PREORDER_PAY_PRESSED: 'business_preorder_pay_pressed',
   BUSINESS_PREORDER_PAID: 'business_preorder_paid',
   BUSINESS_PREORDER_PAY_FAILED: 'business_preorder_pay_failed',
+  BUSINESS_PREORDER_ADD_FUNDS_PRESSED: 'business_preorder_add_funds_pressed',
   BUSINESS_PREORDER_DETAILS_SUBMITTED: 'business_preorder_details_submitted',
   BUSINESS_PREORDER_ENTRY_PRESSED: 'business_preorder_entry_pressed',
 
@@ -349,12 +353,22 @@ export const TRACKING_EVENTS = {
   WALLET_TOPUP_ATTEMPT_FAILED: 'wallet_topup_attempt_failed',
   /** Desktop web: the QR handed the payment to a phone. */
   WALLET_TOPUP_HANDOFF_STARTED: 'wallet_topup_handoff_started',
+  /** Android: the checkout opened in a Chrome Custom Tab, where Google Pay can run. */
+  WALLET_TOPUP_LAUNCH_OPENED: 'wallet_topup_launch_opened',
+  /**
+   * Android: the Custom Tab is gone. `via`: `return_link` (Wirex's page sent the
+   * user back; `outcome` is what it said) or `closed` (closed without it).
+   */
+  WALLET_TOPUP_LAUNCH_RETURNED: 'wallet_topup_launch_returned',
   WALLET_TOPUP_EXECUTED: 'wallet_topup_executed',
   /** `reason` is Wirex's slug; `action` is what the app did about it. */
   WALLET_TOPUP_EXECUTE_FAILED: 'wallet_topup_execute_failed',
   WALLET_TOPUP_COMPLETED: 'wallet_topup_completed',
   /** Fired for failed, expired and held-for-review alike; `status` says which. */
   WALLET_TOPUP_FAILED: 'wallet_topup_failed',
+  /** A failed top-up's two ways on: the other ways to deposit, or the card again. */
+  WALLET_TOPUP_DEPOSIT_ANOTHER_WAY: 'wallet_topup_deposit_another_way',
+  WALLET_TOPUP_TRY_AGAIN: 'wallet_topup_try_again',
 
   // Deposit Bonus Banner Events
   DEPOSIT_BONUS_BANNER_VIEWED: 'deposit_bonus_banner_viewed',
@@ -768,6 +782,23 @@ export const TRACKING_EVENTS = {
   AI_API_KEY_LIMIT_CHANGED: 'ai_api_key_limit_changed',
   AI_API_KEY_RENAMED: 'ai_api_key_renamed',
   AI_API_ADD_FUNDS_PRESSED: 'ai_api_add_funds_pressed',
+  // The key-first page (/ai-api-3), in order: the key, an account for it, the money.
+  AI_KEY_CREATED: 'ai_key_created',
+  AI_KEY_CREATE_FAILED: 'ai_key_create_failed',
+  AI_KEY_TOP_UP_PRESSED: 'ai_key_top_up_pressed',
+  AI_KEY_ACCOUNT_FOUND: 'ai_key_account_found',
+  AI_KEY_SAVED: 'ai_key_saved',
+  AI_KEY_SAVE_FAILED: 'ai_key_save_failed',
+  AI_KEY_EXTRA_CREATED: 'ai_key_extra_created',
+  AI_KEY_EXTRA_DELETED: 'ai_key_extra_deleted',
+  AI_KEY_GUIDE_OPENED: 'ai_key_guide_opened',
+  AI_KEY_CHAT_SENT: 'ai_key_chat_sent',
+  AI_KEY_CHAT_NEEDS_BALANCE: 'ai_key_chat_needs_balance',
+  AI_KEY_CHECKOUT_OPENED: 'ai_key_checkout_opened',
+  AI_KEY_CHECKOUT_CANCELLED: 'ai_key_checkout_cancelled',
+  AI_KEY_READY: 'ai_key_ready',
+  AI_KEY_LINK_REQUESTED: 'ai_key_link_requested',
+  AI_KEY_REPLACED: 'ai_key_replaced',
 
   // Cashback asset (T-505): the asset cashback and referral rewards are paid
   // in, picked from the Rewards tab or Settings. `asset` / `from` are the

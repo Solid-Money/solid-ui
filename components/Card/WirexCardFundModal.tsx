@@ -27,7 +27,7 @@ import ResponsiveModal, { ModalState } from '@/components/ResponsiveModal';
 import { WalletTopUpFlowContent } from '@/components/WalletTopUp/WalletTopUpFlow';
 import WalletTopUpProbe from '@/components/WalletTopUp/WalletTopUpProbe';
 import { USDC_STARGATE } from '@/constants/addresses';
-import { DEPOSIT_MODAL, SWAP_MODAL } from '@/constants/modals';
+import { SWAP_MODAL } from '@/constants/modals';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useBuyCryptoEntry } from '@/hooks/useBuyCryptoEntry';
 import { useWalletTopUpEntry } from '@/hooks/useCanWalletTopUp';
@@ -47,6 +47,7 @@ import { withRefreshToken } from '@/lib/utils';
 import { MovableHolding, SwappableHolding } from '@/lib/utils/cardFundMove';
 import {
   canGoBackFromWalletTopUp,
+  getEmbeddedWalletTopUpTarget,
   getWalletTopUpBackTarget,
   getWalletTopUpTitle,
   isWalletTopUpRegionModal,
@@ -239,17 +240,23 @@ export default function WirexCardFundModal({
   );
   const { handleBuyCryptoPress } = useBuyCryptoEntry(navigateBuyCrypto);
 
-  // The top-up steps navigate with deposit-modal states; closing leaves this modal.
+  // The top-up steps navigate with deposit-modal states: closing leaves this
+  // modal, and the "Deposit with" chooser is these funding options.
   const navigateWalletTopUp = useCallback(
     (nextModal: DepositModal) => {
-      if (nextModal.name === DEPOSIT_MODAL.CLOSE.name) {
+      const target = getEmbeddedWalletTopUpTarget(nextModal);
+      if (target === 'close') {
         handleOpenChange(false);
         return;
       }
+      if (target === 'entry') {
+        goToStep('options');
+        return;
+      }
       setStepState(prev => ({ ...prev, previous: currentModalRef.current }));
-      setWalletTopUpModal(nextModal);
+      setWalletTopUpModal(target);
     },
-    [handleOpenChange],
+    [goToStep, handleOpenChange],
   );
   const walletTopUp = useWalletTopUpEntry(
     'card_fund',

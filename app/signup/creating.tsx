@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedProps,
@@ -15,6 +15,12 @@ import { mainnet } from 'viem/chains';
 import { useShallow } from 'zustand/react/shallow';
 
 import InfoError from '@/assets/images/info-error';
+import { AI_API_BRAND } from '@/components/AiApi/AiApiPrimitives';
+import AiKeyAccountLayout, {
+  AiKeyBadge,
+  AiKeyTitle,
+  useIsAiKeySignup,
+} from '@/components/AiApi/keyFirst/AiKeyAccountLayout';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE } from '@/constants/errors';
@@ -27,6 +33,7 @@ import { getAttributionChannel } from '@/lib/attribution';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { pushSignUp } from '@/lib/gtm';
 import { isSharedReviewAccessEmail } from '@/lib/reviewerAccess';
+import { finishSignup, signupDestination } from '@/lib/signupDestination';
 import { User } from '@/lib/types';
 import {
   AccountCreationRecovery,
@@ -38,7 +45,7 @@ import {
 import { userFacingErrorMessage } from '@/lib/utils/userFacingError';
 import { useAttributionStore } from '@/store/useAttributionStore';
 import { useReferralStore } from '@/store/useReferralStore';
-import { useSignupFlowStore } from '@/store/useSignupFlowStore';
+import { signupStart, useSignupFlowStore } from '@/store/useSignupFlowStore';
 import { useUserStore } from '@/store/useUserStore';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
@@ -151,6 +158,7 @@ const FAILURE_ACTIONS: Record<CreationFailure['recovery'], string> = {
 export default function SignupCreating() {
   const router = useRouter();
   const { safeAA } = useUser();
+  const isAiKeySignup = useIsAiKeySignup();
   const {
     hasSelectedUser,
     storeUser,
@@ -215,28 +223,24 @@ export default function SignupCreating() {
     // If a selected user already exists, signup previously succeeded.
     // Redirect to avoid duplicate createAccount() calls on revisit.
     if (hasSelectedUser) {
-      const { redirectFrom, setRedirectFrom } = useUserStore.getState();
-      if (redirectFrom) {
-        setRedirectFrom(null);
-        router.replace(redirectFrom as any);
-      } else {
-        // Signup already completed on a previous render/session. Returning to
-        // this screen must not replay notification onboarding.
-        router.replace(path.HOME);
-      }
+      // The only place this screen leaves a finished signup from. Storing the
+      // account remounts the app, so this runs again on a new mount; a second
+      // redirect in `createAccount` raced it, and people landed on home.
+      router.replace(signupDestination() as any);
       return;
     }
 
     // Redirect if missing required data
     if (!verificationToken || !email) {
-      router.replace(path.SIGNUP_EMAIL);
+      router.replace(signupStart());
       return;
     }
 
     // Reached without choosing a handle — the step was skipped, or the flow
     // was resumed from a build that predates it. Ask rather than fall back to
     // a name derived from the email address.
-    if (!isSharedReviewAccess && !username) {
+    // Sign-up from an API key never asks: the server makes one from the email.
+    if (!isSharedReviewAccess && !isAiKeySignup && !username) {
       router.replace(path.SIGNUP_USERNAME);
       return;
     }
@@ -322,6 +326,8 @@ export default function SignupCreating() {
         credentialId: user.credentialId ?? credentialId,
         hasPasskey: user.hasPasskey ?? !isSharedReviewAccess,
       };
+      // Before the account is stored: that is what sends this screen on.
+      finishSignup();
       storeUser(selectedUser);
 
       // Track identity with attribution for user profile enrichment
@@ -360,18 +366,7 @@ export default function SignupCreating() {
       useReferralStore.getState().clearReferralCode();
       useAttributionStore.getState().clearReferralAttribution();
 
-      // Navigate to home/notifications or redirectFrom page
       setStep('complete');
-
-      const { redirectFrom, setRedirectFrom } = useUserStore.getState();
-      if (redirectFrom) {
-        setRedirectFrom(null);
-        router.replace(redirectFrom as any);
-      } else if (Platform.OS === 'web') {
-        router.replace(path.HOME);
-      } else {
-        router.replace(path.NOTIFICATIONS);
-      }
     } catch (err: any) {
       console.error('Failed to create account:', err);
 
@@ -433,7 +428,7 @@ export default function SignupCreating() {
       // A handle claimed between the availability check and this request is
       // fixed by picking another one. The passkey is kept: the username step
       // comes straight back here with it.
-      if (!isSharedReviewAccess && recovery === 'choose_username') {
+      if (!isSharedReviewAccess && !isAiKeySignup && recovery === 'choose_username') {
         setStep('username');
         router.replace(path.SIGNUP_USERNAME);
         return;
@@ -466,8 +461,8 @@ export default function SignupCreating() {
         // The username and passkey are kept, and once the code is in, the
         // username step comes straight back here with them.
         try {
-          const { otpId } = await initSignupOtp(email);
-          setOtpId(otpId);
+          const { otpId, otpEncryptionTargetBundle } = await initSignupOtp(email);
+          setOtpId(otpId, otpEncryptionTargetBundle);
           setLastOtpSentAt(Date.now());
           track(TRACKING_EVENTS.EMAIL_OTP_REQUESTED, { email, context: 'signup_reverify' });
         } catch (otpError) {
@@ -501,48 +496,63 @@ export default function SignupCreating() {
   }
 
   if (failure) {
+    const failureContent = (
+      <View className="w-full max-w-[400px] items-center">
+        <Text className="mb-4 text-center text-[30px] font-semibold leading-[34px] -tracking-[1px] text-white">
+          {FAILURE_TITLES[failure.recovery]}
+        </Text>
+        <View className="mb-3 flex-row items-center gap-2">
+          <InfoError />
+          <Text className="flex-shrink text-sm text-red-400">{failure.message}</Text>
+        </View>
+        {failure.recovery === 'retry' && !isSharedReviewAccess ? (
+          <Text className="mb-8 text-center text-base text-white/60">
+            Your passkey is ready, so you won&apos;t need to create another one.
+          </Text>
+        ) : (
+          <View className="mb-8" />
+        )}
+        <Button variant="brand" className="h-14 w-full rounded-xl" onPress={handleFailureAction}>
+          <Text className="text-base font-semibold text-black">
+            {FAILURE_ACTIONS[failure.recovery]}
+          </Text>
+        </Button>
+        {failure.recovery === 'retry' &&
+        !isSharedReviewAccess &&
+        !failure.accountCreated &&
+        failure.attempt >= NEW_PASSKEY_AFTER_ATTEMPTS ? (
+          <Button variant="ghost" className="mt-3 h-12 w-full" onPress={handleNewPasskey}>
+            <Text className="text-base font-semibold text-white/70">
+              Create a new passkey instead
+            </Text>
+          </Button>
+        ) : null}
+      </View>
+    );
+    if (isAiKeySignup) {
+      return (
+        <AiKeyAccountLayout key="failure" step="Create account">
+          <View className="items-center">{failureContent}</View>
+        </AiKeyAccountLayout>
+      );
+    }
     return (
       // Keyed apart from the progress view below: on web, React reused that
       // view's nodes and the title kept the old line's `text-white/60`.
       <SafeAreaView key="failure" className="flex-1 bg-background text-foreground">
-        <View className="flex-1 items-center justify-center px-6">
-          <View className="w-full max-w-[400px] items-center">
-            <Text className="mb-4 text-center text-[30px] font-semibold leading-[34px] -tracking-[1px] text-white">
-              {FAILURE_TITLES[failure.recovery]}
-            </Text>
-            <View className="mb-3 flex-row items-center gap-2">
-              <InfoError />
-              <Text className="flex-shrink text-sm text-red-400">{failure.message}</Text>
-            </View>
-            {failure.recovery === 'retry' && !isSharedReviewAccess ? (
-              <Text className="mb-8 text-center text-base text-white/60">
-                Your passkey is ready, so you won&apos;t need to create another one.
-              </Text>
-            ) : (
-              <View className="mb-8" />
-            )}
-            <Button
-              variant="brand"
-              className="h-14 w-full rounded-xl"
-              onPress={handleFailureAction}
-            >
-              <Text className="text-base font-semibold text-black">
-                {FAILURE_ACTIONS[failure.recovery]}
-              </Text>
-            </Button>
-            {failure.recovery === 'retry' &&
-            !isSharedReviewAccess &&
-            !failure.accountCreated &&
-            failure.attempt >= NEW_PASSKEY_AFTER_ATTEMPTS ? (
-              <Button variant="ghost" className="mt-3 h-12 w-full" onPress={handleNewPasskey}>
-                <Text className="text-base font-semibold text-white/70">
-                  Create a new passkey instead
-                </Text>
-              </Button>
-            ) : null}
-          </View>
-        </View>
+        <View className="flex-1 items-center justify-center px-6">{failureContent}</View>
       </SafeAreaView>
+    );
+  }
+
+  if (isAiKeySignup) {
+    return (
+      <AiKeyAccountLayout key="creating" step="Create account" canLeave={false}>
+        <AiKeyBadge>
+          <ActivityIndicator color={AI_API_BRAND} />
+        </AiKeyBadge>
+        <AiKeyTitle title="Setting up your account">This takes a few seconds.</AiKeyTitle>
+      </AiKeyAccountLayout>
     );
   }
 

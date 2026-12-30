@@ -60,25 +60,22 @@ export const formatSeasonDate = (iso: string | null | undefined, now: Date = new
 };
 
 /**
- * One line about the season: "Season 2 started on Jan 5", or "Season 2 starts
- * on Jan 5" while it is announced. Undefined when there is no season to talk
- * about.
+ * One line about when the rates apply: "New rates start on Jan 5" while they
+ * are announced, or "These rates apply until Mar 1" when live rates have an
+ * end date. Undefined otherwise: the app calls them points, never a season.
  */
-export const seasonStatusLabel = (
+export const ratesStatusLabel = (
   program: PointsProgramView | undefined,
   now: Date = new Date(),
 ) => {
   const season = program?.season;
   if (!season) return undefined;
-  const startDate = formatSeasonDate(season.startAt, now);
   if (program.live) {
     const endDate = formatSeasonDate(season.endAt, now);
-    if (!startDate) return season.name;
-    return endDate
-      ? `${season.name} started on ${startDate} and ends on ${endDate}`
-      : `${season.name} started on ${startDate}`;
+    return endDate ? `These rates apply until ${endDate}` : undefined;
   }
-  if (program.scheduled && startDate) return `${season.name} starts on ${startDate}`;
+  const startDate = formatSeasonDate(season.startAt, now);
+  if (program.scheduled && startDate) return `New rates start on ${startDate}`;
   return undefined;
 };
 
@@ -136,6 +133,8 @@ const BALANCE_LABELS: Record<keyof PointsProgramBalanceRates, string> = {
   eth: 'ETH vault',
   fuse: 'FUSE in Earn',
   lockedFuse: 'Locked FUSE',
+  stocksVault: 'Stocks in vaults',
+  stocksWallet: 'Stocks in your wallet',
   creditBorrowed: 'Credit borrowed',
   idleCardBalance: 'Card balance',
 };
@@ -186,13 +185,11 @@ const balancesSection = ({ rates }: PointsProgramView): PointsRateSection => ({
   key: 'balances',
   title: 'Balances',
   caption: 'Points per $1 a day, on your lowest balance of the day',
-  lines: (Object.keys(BALANCE_LABELS) as (keyof PointsProgramBalanceRates)[])
-    .filter(key => isPositive(rates.balances[key]))
-    .map(key => ({
-      key,
-      label: BALANCE_LABELS[key],
-      value: formatPoints(rates.balances[key]),
-    })),
+  // A rate of 0, or one an older backend does not send, earns nothing: left out.
+  lines: (Object.keys(BALANCE_LABELS) as (keyof PointsProgramBalanceRates)[]).flatMap(key => {
+    const rate = rates.balances[key];
+    return isPositive(rate) ? [{ key, label: BALANCE_LABELS[key], value: formatPoints(rate) }] : [];
+  }),
 });
 
 const multipliersSection = ({

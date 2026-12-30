@@ -16,34 +16,60 @@ export const ASSETS = {
     module: require('@/assets/ai-brands/aionlabs.png'),
     hash: '3fff75ae',
   },
+  'ai-brands/alibaba-color.png': {
+    module: require('@/assets/ai-brands/alibaba-color.png'),
+    hash: '76a84c56',
+  },
   'ai-brands/aws.png': { module: require('@/assets/ai-brands/aws.png'), hash: 'b52bbeec' },
   'ai-brands/baidu.png': { module: require('@/assets/ai-brands/baidu.png'), hash: '614bfb32' },
   'ai-brands/bytedance.png': {
     module: require('@/assets/ai-brands/bytedance.png'),
     hash: 'ab75ae35',
   },
+  'ai-brands/chroma.png': { module: require('@/assets/ai-brands/chroma.png'), hash: 'db0fa988' },
   'ai-brands/claude.png': { module: require('@/assets/ai-brands/claude.png'), hash: '97b53fb8' },
   'ai-brands/deepseek.png': {
     module: require('@/assets/ai-brands/deepseek.png'),
     hash: 'f358eae7',
   },
+  'ai-brands/flux.png': { module: require('@/assets/ai-brands/flux.png'), hash: 'b3cbf083' },
   'ai-brands/gemini.png': { module: require('@/assets/ai-brands/gemini.png'), hash: '10c628f5' },
   'ai-brands/google.png': { module: require('@/assets/ai-brands/google.png'), hash: 'e7139f81' },
   'ai-brands/grok.png': { module: require('@/assets/ai-brands/grok.png'), hash: 'dbd7bf84' },
   'ai-brands/hunyuan.png': { module: require('@/assets/ai-brands/hunyuan.png'), hash: '0f2f9af0' },
+  'ai-brands/ideogram.png': {
+    module: require('@/assets/ai-brands/ideogram.png'),
+    hash: '49c8cfdc',
+  },
+  'ai-brands/imagineart.png': {
+    module: require('@/assets/ai-brands/imagineart.png'),
+    hash: 'd660cc9e',
+  },
   'ai-brands/kimi.png': { module: require('@/assets/ai-brands/kimi.png'), hash: 'fb460178' },
+  'ai-brands/krea.png': { module: require('@/assets/ai-brands/krea.png'), hash: '713fc35f' },
+  'ai-brands/luma-color.png': {
+    module: require('@/assets/ai-brands/luma-color.png'),
+    hash: 'd43902fd',
+  },
+  'ai-brands/lustify.png': { module: require('@/assets/ai-brands/lustify.png'), hash: 'db8b27e2' },
   'ai-brands/meta.png': { module: require('@/assets/ai-brands/meta.png'), hash: '144fab9b' },
   'ai-brands/minimax.png': { module: require('@/assets/ai-brands/minimax.png'), hash: '9e596627' },
   'ai-brands/mistral.png': { module: require('@/assets/ai-brands/mistral.png'), hash: 'f3b97d58' },
+  'ai-brands/nanobanana-color.png': {
+    module: require('@/assets/ai-brands/nanobanana-color.png'),
+    hash: '696b6e1e',
+  },
   'ai-brands/nvidia.png': { module: require('@/assets/ai-brands/nvidia.png'), hash: '5a059cec' },
   'ai-brands/openai.png': { module: require('@/assets/ai-brands/openai.png'), hash: '37501654' },
   'ai-brands/ovis.png': { module: require('@/assets/ai-brands/ovis.png'), hash: '7bda9a52' },
   'ai-brands/qwen.png': { module: require('@/assets/ai-brands/qwen.png'), hash: '50f7672c' },
+  'ai-brands/recraft.png': { module: require('@/assets/ai-brands/recraft.png'), hash: '4e82a820' },
   'ai-brands/thinkingmachines.png': {
     module: require('@/assets/ai-brands/thinkingmachines.png'),
     hash: 'ef907e01',
   },
   'ai-brands/venice.png': { module: require('@/assets/ai-brands/venice.png'), hash: '6af3e5ec' },
+  'ai-brands/wai.png': { module: require('@/assets/ai-brands/wai.png'), hash: '06824f2a' },
   'ai-brands/xiaomimimo.png': {
     module: require('@/assets/ai-brands/xiaomimimo.png'),
     hash: '060e7cb5',
@@ -51,7 +77,9 @@ export const ASSETS = {
   'ai-brands/zai.png': { module: require('@/assets/ai-brands/zai.png'), hash: '3c66d198' },
   'animations/card.json': {
     get module() {
-      return require('@/assets/animations/card.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/card.json?v=ea9c0b6b' }
+        : require('@/assets/animations/card.json');
     },
     hash: 'ea9c0b6b',
   },
@@ -103,7 +131,9 @@ export const ASSETS = {
   },
   'animations/lightning.json': {
     get module() {
-      return require('@/assets/animations/lightning.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/lightning.json?v=234b6520' }
+        : require('@/assets/animations/lightning.json');
     },
     hash: '234b6520',
   },
@@ -125,7 +155,9 @@ export const ASSETS = {
   },
   'animations/rocket.json': {
     get module() {
-      return require('@/assets/animations/rocket.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/rocket.json?v=48d71bbc' }
+        : require('@/assets/animations/rocket.json');
     },
     hash: '48d71bbc',
   },
@@ -143,19 +175,25 @@ export const ASSETS = {
   },
   'animations/spin-wheel.json': {
     get module() {
-      return require('@/assets/animations/spin-wheel.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/spin-wheel.json?v=180926fd' }
+        : require('@/assets/animations/spin-wheel.json');
     },
     hash: '180926fd',
   },
   'animations/spin.json': {
     get module() {
-      return require('@/assets/animations/spin.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/spin.json?v=9f636075' }
+        : require('@/assets/animations/spin.json');
     },
     hash: '9f636075',
   },
   'animations/spin_with_animation.json': {
     get module() {
-      return require('@/assets/animations/spin_with_animation.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/spin_with_animation.json?v=318699b9' }
+        : require('@/assets/animations/spin_with_animation.json');
     },
     hash: '318699b9',
   },
@@ -173,7 +211,9 @@ export const ASSETS = {
   },
   'animations/vault.json': {
     get module() {
-      return require('@/assets/animations/vault.json');
+      return process.env.EXPO_OS === 'web' && !__DEV__
+        ? { uri: '/assets/animations/vault.json?v=85dffdd4' }
+        : require('@/assets/animations/vault.json');
     },
     hash: '85dffdd4',
   },
@@ -225,6 +265,10 @@ export const ASSETS = {
     module: require('@/assets/images/ai-api/agent-claude-code.svg'),
     hash: '0b202cc5',
   },
+  'images/ai-api/agent-cline.svg': {
+    module: require('@/assets/images/ai-api/agent-cline.svg'),
+    hash: '3bc6a4e1',
+  },
   'images/ai-api/agent-codex.svg': {
     module: require('@/assets/images/ai-api/agent-codex.svg'),
     hash: '0e255260',
@@ -232,6 +276,14 @@ export const ASSETS = {
   'images/ai-api/agent-hermes.svg': {
     module: require('@/assets/images/ai-api/agent-hermes.svg'),
     hash: '98531892',
+  },
+  'images/ai-api/agent-kilo-code.svg': {
+    module: require('@/assets/images/ai-api/agent-kilo-code.svg'),
+    hash: '5851d090',
+  },
+  'images/ai-api/agent-open-webui.svg': {
+    module: require('@/assets/images/ai-api/agent-open-webui.svg'),
+    hash: 'f875a58a',
   },
   'images/ai-api/agent-openclaw.svg': {
     module: require('@/assets/images/ai-api/agent-openclaw.svg'),
@@ -965,55 +1017,99 @@ export const ASSETS = {
   },
   'images/gifts/banner-glow.svg': {
     module: require('@/assets/images/gifts/banner-glow.svg'),
-    hash: 'e3097d7e',
+    hash: '4d9e3dcb',
+  },
+  'images/gifts/card-background.webp': {
+    module: require('@/assets/images/gifts/card-background.webp'),
+    hash: 'a201e1aa',
   },
   'images/gifts/card-glow-christmas.svg': {
     module: require('@/assets/images/gifts/card-glow-christmas.svg'),
-    hash: '271bf242',
+    hash: '2a2b40f5',
   },
   'images/gifts/card-glow-plain.svg': {
     module: require('@/assets/images/gifts/card-glow-plain.svg'),
-    hash: '480cfb64',
+    hash: '9e5a7b38',
   },
   'images/gifts/card-glow-snow.svg': {
     module: require('@/assets/images/gifts/card-glow-snow.svg'),
-    hash: '9686f90e',
+    hash: '83bc4e4a',
   },
   'images/gifts/card-glow-solid.svg': {
     module: require('@/assets/images/gifts/card-glow-solid.svg'),
-    hash: 'edb02361',
+    hash: '5bc0fea9',
   },
-  'images/gifts/gift-christmas-ajar.png': {
-    module: require('@/assets/images/gifts/gift-christmas-ajar.png'),
-    hash: '9e9b3392',
+  'images/gifts/dot-halo.webp': {
+    module: require('@/assets/images/gifts/dot-halo.webp'),
+    hash: '4293f72b',
   },
-  'images/gifts/gift-christmas-lid.png': {
-    module: require('@/assets/images/gifts/gift-christmas-lid.png'),
-    hash: '1751a6c8',
+  'images/gifts/gift-christmas-ajar.webp': {
+    module: require('@/assets/images/gifts/gift-christmas-ajar.webp'),
+    hash: 'b285efec',
   },
-  'images/gifts/gift-christmas-open.png': {
-    module: require('@/assets/images/gifts/gift-christmas-open.png'),
-    hash: '586cf4a1',
+  'images/gifts/gift-christmas-lid.webp': {
+    module: require('@/assets/images/gifts/gift-christmas-lid.webp'),
+    hash: '5eda6914',
   },
-  'images/gifts/gift-christmas.png': {
-    module: require('@/assets/images/gifts/gift-christmas.png'),
-    hash: '07ab9577',
+  'images/gifts/gift-christmas-open.webp': {
+    module: require('@/assets/images/gifts/gift-christmas-open.webp'),
+    hash: '11453371',
   },
-  'images/gifts/gift-empty.png': {
-    module: require('@/assets/images/gifts/gift-empty.png'),
-    hash: '85cf5298',
+  'images/gifts/gift-christmas.webp': {
+    module: require('@/assets/images/gifts/gift-christmas.webp'),
+    hash: 'cd3aa0f6',
   },
-  'images/gifts/gift-plain.png': {
-    module: require('@/assets/images/gifts/gift-plain.png'),
-    hash: '74fac801',
+  'images/gifts/gift-empty.webp': {
+    module: require('@/assets/images/gifts/gift-empty.webp'),
+    hash: '7ab95fa3',
   },
-  'images/gifts/gift-snow.png': {
-    module: require('@/assets/images/gifts/gift-snow.png'),
-    hash: '2f4e91ae',
+  'images/gifts/gift-plain-ajar.webp': {
+    module: require('@/assets/images/gifts/gift-plain-ajar.webp'),
+    hash: '8af35902',
   },
-  'images/gifts/gift-solid.png': {
-    module: require('@/assets/images/gifts/gift-solid.png'),
-    hash: 'd4b3a9f5',
+  'images/gifts/gift-plain-lid.webp': {
+    module: require('@/assets/images/gifts/gift-plain-lid.webp'),
+    hash: 'f925732c',
+  },
+  'images/gifts/gift-plain-open.webp': {
+    module: require('@/assets/images/gifts/gift-plain-open.webp'),
+    hash: '39dccb58',
+  },
+  'images/gifts/gift-plain.webp': {
+    module: require('@/assets/images/gifts/gift-plain.webp'),
+    hash: 'cd30bfe0',
+  },
+  'images/gifts/gift-snow-ajar.webp': {
+    module: require('@/assets/images/gifts/gift-snow-ajar.webp'),
+    hash: 'f2538874',
+  },
+  'images/gifts/gift-snow-lid.webp': {
+    module: require('@/assets/images/gifts/gift-snow-lid.webp'),
+    hash: 'eb6e56e5',
+  },
+  'images/gifts/gift-snow-open.webp': {
+    module: require('@/assets/images/gifts/gift-snow-open.webp'),
+    hash: 'd8a4913a',
+  },
+  'images/gifts/gift-snow.webp': {
+    module: require('@/assets/images/gifts/gift-snow.webp'),
+    hash: '6169b4e9',
+  },
+  'images/gifts/gift-solid-ajar.webp': {
+    module: require('@/assets/images/gifts/gift-solid-ajar.webp'),
+    hash: '887bf414',
+  },
+  'images/gifts/gift-solid-lid.webp': {
+    module: require('@/assets/images/gifts/gift-solid-lid.webp'),
+    hash: '543e56a4',
+  },
+  'images/gifts/gift-solid-open.webp': {
+    module: require('@/assets/images/gifts/gift-solid-open.webp'),
+    hash: '44d4494f',
+  },
+  'images/gifts/gift-solid.webp': {
+    module: require('@/assets/images/gifts/gift-solid.webp'),
+    hash: '8146f675',
   },
   'images/gifts/icon-check-black.svg': {
     module: require('@/assets/images/gifts/icon-check-black.svg'),
@@ -1061,15 +1157,15 @@ export const ASSETS = {
   },
   'images/gifts/opened-card-glow.svg': {
     module: require('@/assets/images/gifts/opened-card-glow.svg'),
-    hash: '816fc9d3',
+    hash: '36cb1b37',
   },
   'images/gifts/opened-glow-inner.svg': {
     module: require('@/assets/images/gifts/opened-glow-inner.svg'),
-    hash: '868bbc97',
+    hash: '3a9e3084',
   },
   'images/gifts/opened-glow-outer.svg': {
     module: require('@/assets/images/gifts/opened-glow-outer.svg'),
-    hash: 'a7bf4d6e',
+    hash: '5b79655d',
   },
   'images/gifts/opened-snow.svg': {
     module: require('@/assets/images/gifts/opened-snow.svg'),
@@ -1077,15 +1173,15 @@ export const ASSETS = {
   },
   'images/gifts/opening-glow-burst.svg': {
     module: require('@/assets/images/gifts/opening-glow-burst.svg'),
-    hash: '547bee5d',
+    hash: 'af2ba2bb',
   },
   'images/gifts/opening-glow-inner.svg': {
     module: require('@/assets/images/gifts/opening-glow-inner.svg'),
-    hash: '13772894',
+    hash: '2ae52d0b',
   },
   'images/gifts/opening-glow-outer.svg': {
     module: require('@/assets/images/gifts/opening-glow-outer.svg'),
-    hash: '92b1b48e',
+    hash: '74cdcfc2',
   },
   'images/gifts/opening-snow.svg': {
     module: require('@/assets/images/gifts/opening-snow.svg'),
@@ -1093,7 +1189,7 @@ export const ASSETS = {
   },
   'images/gifts/page-glow.svg': {
     module: require('@/assets/images/gifts/page-glow.svg'),
-    hash: 'd17bdb5c',
+    hash: '5d7b102c',
   },
   'images/gifts/page-snow.svg': {
     module: require('@/assets/images/gifts/page-snow.svg'),
@@ -1101,7 +1197,7 @@ export const ASSETS = {
   },
   'images/gifts/ready-glow.svg': {
     module: require('@/assets/images/gifts/ready-glow.svg'),
-    hash: '9293689b',
+    hash: '0dd389d4',
   },
   'images/gifts/ready-snow.svg': {
     module: require('@/assets/images/gifts/ready-snow.svg'),
@@ -1109,39 +1205,31 @@ export const ASSETS = {
   },
   'images/gifts/send-glow-christmas.svg': {
     module: require('@/assets/images/gifts/send-glow-christmas.svg'),
-    hash: 'dd2428cd',
+    hash: 'afa510e4',
   },
   'images/gifts/send-glow-plain.svg': {
     module: require('@/assets/images/gifts/send-glow-plain.svg'),
-    hash: '8e1a2c1a',
+    hash: '73c7419b',
   },
   'images/gifts/send-glow-snow.svg': {
     module: require('@/assets/images/gifts/send-glow-snow.svg'),
-    hash: '8d09874b',
+    hash: '1e86c298',
   },
   'images/gifts/send-glow-solid.svg': {
     module: require('@/assets/images/gifts/send-glow-solid.svg'),
-    hash: '99232e9c',
+    hash: '0eff05fc',
   },
   'images/gifts/solid-logo.png': {
     module: require('@/assets/images/gifts/solid-logo.png'),
     hash: '853a5341',
   },
-  'images/gifts/sousd-badge.svg': {
-    module: require('@/assets/images/gifts/sousd-badge.svg'),
-    hash: '2669cfa4',
-  },
-  'images/gifts/sousd-glyph.svg': {
-    module: require('@/assets/images/gifts/sousd-glyph.svg'),
-    hash: '9e03c430',
-  },
   'images/gifts/takeback-glow.svg': {
     module: require('@/assets/images/gifts/takeback-glow.svg'),
-    hash: 'a41c72c5',
+    hash: 'a74ba19e',
   },
   'images/gifts/tap-glow.svg': {
     module: require('@/assets/images/gifts/tap-glow.svg'),
-    hash: 'e9eefd7b',
+    hash: 'f13dfd89',
   },
   'images/gifts/tap-snow.svg': {
     module: require('@/assets/images/gifts/tap-snow.svg'),
@@ -1149,7 +1237,7 @@ export const ASSETS = {
   },
   'images/gifts/tile-glow.svg': {
     module: require('@/assets/images/gifts/tile-glow.svg'),
-    hash: '885dafc0',
+    hash: '4f654d2a',
   },
   'images/gifts/token-usdc.svg': {
     module: require('@/assets/images/gifts/token-usdc.svg'),

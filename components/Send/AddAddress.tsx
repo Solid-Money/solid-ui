@@ -4,7 +4,8 @@ import { useShallow } from 'zustand/react/shallow';
 
 import Plus from '@/assets/images/Plus';
 import { Text } from '@/components/ui/text';
-import { eclipseAddress } from '@/lib/utils';
+import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
+import { formatAddress } from '@/lib/addressPoisoning';
 import { recipientNextModal, useSendStore } from '@/store/useSendStore';
 
 interface AddAddressProps {
@@ -19,8 +20,11 @@ const AddAddress: React.FC<AddAddressProps> = ({ address }) => {
     })),
   );
 
+  const poisoningConfig = useAddressPoisoningConfig();
+
   const handlePress = () => {
     setAddress(address);
+    useSendStore.getState().setRecipientSource('new_address');
     setModal(recipientNextModal());
   };
 
@@ -34,7 +38,7 @@ const AddAddress: React.FC<AddAddressProps> = ({ address }) => {
       </View>
       <View className="flex-1">
         <Text className="text-base font-semibold">New wallet address</Text>
-        <Text className="text-sm opacity-50">{eclipseAddress(address)}</Text>
+        <Text className="text-sm opacity-50">{formatAddress(address, poisoningConfig)}</Text>
       </View>
     </Pressable>
   );

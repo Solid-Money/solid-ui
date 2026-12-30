@@ -5,7 +5,7 @@ import CardBottomSheet from '@/components/Card/NewCardDetails/SpendMode/CardBott
 import { giftArt, giftTheme } from '@/components/Gifts/giftThemes';
 import { GiftButton } from '@/components/Gifts/GiftUi';
 import { Text } from '@/components/ui/text';
-import { formatGiftUsd } from '@/lib/gifts/format';
+import { formatGiftValue } from '@/lib/gifts/format';
 
 import type { SentGift } from '@/lib/gifts/types';
 
@@ -59,7 +59,7 @@ export function TakeBackSheet({
               Take it back?
             </Text>
             <Text className="mt-3 max-w-[340px] text-center text-[16px] leading-[23px] text-white/70">
-              {`${formatGiftUsd(gift.amountUsd)} comes back to your wallet and the link stops working. If your friend opens it first, the gift is theirs.`}
+              {`${formatGiftValue(gift)} comes back to your wallet and the link stops working. If your friend opens it first, the gift is theirs.`}
             </Text>
             <View className="mt-7 gap-3 self-stretch">
               <GiftButton label="Take it back" isLoading={isPending} onPress={onConfirm} />

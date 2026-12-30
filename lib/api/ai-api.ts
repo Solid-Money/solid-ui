@@ -4,6 +4,7 @@ import { getJWTToken, getPlatformHeaders } from '@/lib/api';
 import { EXPO_PUBLIC_FLASH_API_BASE_URL } from '@/lib/config';
 import { AI_API_MODEL_CAPABILITIES } from '@/lib/types/ai-api';
 
+import type { AiApiAdSource } from '@/lib/aiApiAttribution';
 import type {
   AiApiBilling,
   AiApiFirstRequest,
@@ -39,6 +40,11 @@ const request = async <T>(method: string, path: string, body?: unknown): Promise
 
 const amount = z.number().nonnegative();
 const modelCapability = z.enum(AI_API_MODEL_CAPABILITIES);
+const unitPrice = z.object({
+  unit: z.enum(['video_generations', 'video_seconds', 'output_images', 'input_characters']),
+  priceUsd: amount,
+  match: z.record(z.string(), z.string()).optional(),
+});
 const publicPricing = z.object({
   available: z.boolean(),
   baseUrl: z.string().nullable(),
@@ -60,10 +66,16 @@ const publicPricing = z.object({
       cachedInputUsdPerMTok: amount.nullish(),
       openRouterInputUsdPerMTok: amount.optional(),
       openRouterOutputUsdPerMTok: amount.optional(),
+      openRouterMinPromptTokens: amount.int().positive().optional().catch(undefined),
+      veniceInputUsdPerMTok: amount.optional(),
+      veniceOutputUsdPerMTok: amount.optional(),
+      veniceUnitPrice: unitPrice.optional().catch(undefined),
       officialInputUsdPerMTok: amount.nullable(),
       officialOutputUsdPerMTok: amount.nullable(),
       networkPricing: z.boolean().optional(),
       sellerName: z.string().optional(),
+      serviceKind: z.enum(['video', 'image', 'audio', 'decision']).optional().catch(undefined),
+      unitPrices: z.array(unitPrice).optional().catch(undefined),
       capabilities: z
         .array(z.unknown())
         .transform(tags =>
@@ -80,7 +92,9 @@ const publicPricing = z.object({
 
 /** Cacheable catalog, deliberately sent without an account, cookies or JWT. */
 export const fetchAiApiPricing = async (): Promise<AiApiPublicPricing> => {
-  const response = await fetch(endpoint('/public/pricing'), { credentials: 'omit' });
+  const response = await fetch(endpoint('/public/pricing?video=1&media=1'), {
+    credentials: 'omit',
+  });
   if (!response.ok) throw response;
   return publicPricing.parse(await response.json());
 };
@@ -91,12 +105,18 @@ export const fetchAiApiFirstRequest = (id: string) =>
     `/keys/${encodeURIComponent(id)}/first-request`,
   );
 
-export const fetchAiApiOverview = (): Promise<AiApiOverview> => request('GET', '');
+export const fetchAiApiOverview = (): Promise<AiApiOverview> => request('GET', '?video=1&media=1');
 
-export const createAiApiKey = (input: {
-  name: string;
-  monthlyLimitUsd: number;
-}): Promise<CreateAiApiKeyResponse> => request('POST', '/keys', input);
+export const createAiApiKey = (
+  input: Partial<AiApiAdSource> & {
+    name: string;
+    monthlyLimitUsd: number;
+  },
+): Promise<CreateAiApiKeyResponse> => request('POST', '/keys', input);
+
+/** Save a key made without an account to the signed-in user's. */
+export const saveAiKeyToAccount = (key: string): Promise<{ saved: true }> =>
+  request('POST', '/saved-keys', { key });
 
 export const updateAiApiKey = (
   id: string,

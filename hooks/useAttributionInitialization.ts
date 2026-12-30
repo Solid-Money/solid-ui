@@ -1,12 +1,14 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import * as Linking from 'expo-linking';
 import * as Sentry from '@sentry/react-native';
 
+import { aiApiAdSource, campaignForAiKey } from '@/lib/aiApiAttribution';
 import { formatAttributionForLogging, getCurrentURL, getReferrer } from '@/lib/attribution';
 import { stripGiftSecret } from '@/lib/gifts/incomingLink';
 import { useAttributionStore } from '@/store/useAttributionStore';
 import { useReferralStore } from '@/store/useReferralStore';
+import { useUserStore } from '@/store/useUserStore';
 
 /**
  * Hook to initialize attribution tracking on app launch
@@ -27,6 +29,17 @@ import { useReferralStore } from '@/store/useReferralStore';
  * }
  */
 export const useAttributionInitialization = () => {
+  // Read before the signed-in /ai redirect can strip the campaign parameters.
+  const [arrival] = useState(() => aiApiAdSource(getCurrentURL()));
+  const capturedArrival = useRef(false);
+  const hydrated = useUserStore(state => state._hasHydrated);
+  const owner = useUserStore(state => state.users.find(user => user.selected)?.userId);
+  useEffect(() => {
+    if (!hydrated) return;
+    campaignForAiKey(owner, capturedArrival.current ? undefined : arrival);
+    capturedArrival.current = true;
+  }, [arrival, hydrated, owner]);
+
   const attributionStore = useAttributionStore();
   const _hasHydrated = useAttributionStore(state => state._hasHydrated);
   const _referralHasHydrated = useReferralStore(state => state._hasHydrated);

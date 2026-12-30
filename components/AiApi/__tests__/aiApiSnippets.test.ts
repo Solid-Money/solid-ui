@@ -4,6 +4,7 @@ import {
   buildAiApiRequest,
   buildAiApiSetupGuide,
   firstCallModels,
+  guideModel,
 } from '@/components/AiApi/aiApiSnippets';
 
 import type { AiApiModel } from '@/lib/types/ai-api';
@@ -82,7 +83,7 @@ describe('buildAiApiSetupGuide', () => {
       expect(withKey.length).toBeGreaterThan(0);
       for (const block of withKey) {
         expect(block.display).not.toContain(KEY);
-        expect(block.display).toContain(KEY.slice(0, 18));
+        expect(block.display).toContain('sk_solid_ai_…wxyz');
       }
     }
   });
@@ -150,5 +151,21 @@ describe('buildAiApiSetupGuide', () => {
     const [terminal] = guideFor('claude-code', AI_API_KEY_PLACEHOLDER).blocks;
     expect(terminal.display).toContain(AI_API_KEY_PLACEHOLDER);
     expect(terminal.copy).toContain(AI_API_KEY_PLACEHOLDER);
+  });
+});
+
+describe('guideModel', () => {
+  const model = (id: string, usd = 1) =>
+    ({ id, name: id, inputUsdPerMTok: usd, outputUsdPerMTok: usd }) as AiApiModel;
+  const listed = ['gpt-6-luna', 'gpt-6.1-sol', 'claude-sonnet-5-5'].map(id => model(id));
+
+  it('names the models of the help article, whatever the order of the list', () => {
+    expect(guideModel(listed, 'codex')).toBe('gpt-6.1-sol');
+    expect(guideModel(listed, 'claude-code')).toBe('claude-sonnet-5-5');
+    expect(guideModel(listed)).toBe('claude-sonnet-5-5');
+  });
+
+  it('takes the first paid model when that one is gone', () => {
+    expect(guideModel([model('free', 0), model('kimi-k3')], 'codex')).toBe('kimi-k3');
   });
 });

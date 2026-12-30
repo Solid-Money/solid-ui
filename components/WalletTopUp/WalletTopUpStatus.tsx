@@ -18,9 +18,24 @@ import { refreshWalletActivity } from '@/lib/refreshWalletActivity';
 import {
   formatWalletTopUpTokenAmount,
   getWalletTopUpProgress,
+  WALLET_TOPUP_ENTRY,
   WALLET_TOPUP_METHOD_LABEL,
 } from '@/lib/walletTopUp';
 import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
+
+/**
+ * What to try after a failed top-up. Wirex does not pass on why a payment was
+ * refused, and what it has told us about the declines so far comes down to the
+ * card: one issued in another country than the account's, one from a country
+ * its card processor does not accept, or the bank stopping the payment.
+ *
+ * No "try again in a few minutes": the same card is declined again far more
+ * often than not, so the screen leads to another way to deposit instead.
+ */
+const FAILED_TIPS = (label: string) => [
+  `Use a card issued in the country you live in. You can change the card in ${label}.`,
+  'Ask your bank to allow the payment, then try again.',
+];
 
 /**
  * Last step: where the top-up is, read from our backend every few seconds until
@@ -28,7 +43,7 @@ import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
  *
  * A finished Pay sheet only means the card was charged. "Confirmed by Wirex"
  * turns on when Wirex completes the top-up, and "Added to your wallet" when our
- * payout of the same amount lands in the Safe on Base.
+ * payout lands in the Safe on Base: the top-up, less Solid's fee when one was charged.
  */
 export const WalletTopUpStatus = () => {
   const navigate = useWalletTopUpNavigation();
@@ -52,17 +67,21 @@ export const WalletTopUpStatus = () => {
   const isFailed = status === 'failed' || status === 'expired';
   const isInReview = status === 'review';
 
+  // What arrives, after Solid's fee; the whole top-up from a backend older than the fee.
   const received = topUp
-    ? formatWalletTopUpTokenAmount(topUp.amount, topUp.token)
+    ? formatWalletTopUpTokenAmount(topUp.receiveAmount ?? topUp.amount, topUp.token)
     : receipt
       ? formatWalletTopUpTokenAmount(receipt.amount, receipt.currency)
       : null;
 
-  // Polled, so the outcome is reported (and balances refreshed) once per screen.
-  const reportedRef = useRef(false);
+  // Polled, so each top-up's outcome is reported (and balances refreshed) once.
+  // Per top-up, not per screen: a checkout that returns late can move this
+  // screen on from an earlier payment that already finished here.
+  const reportedRef = useRef(new Set<string>());
   useEffect(() => {
-    if (reportedRef.current || !status || !(isCompleted || isFailed || isInReview)) return;
-    reportedRef.current = true;
+    if (!estimationId || !status || !(isCompleted || isFailed || isInReview)) return;
+    if (reportedRef.current.has(estimationId)) return;
+    reportedRef.current.add(estimationId);
     const analytics = {
       estimation_id: estimationId,
       status,
@@ -102,8 +121,27 @@ export const WalletTopUpStatus = () => {
   };
 
   const startAgain = () => {
+    if (status === 'failed') {
+      track(TRACKING_EVENTS.WALLET_TOPUP_TRY_AGAIN, {
+        estimation_id: estimationId,
+        payment_method: method,
+        source,
+      });
+    }
     restart();
     navigate(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT);
+  };
+
+  // Back to where the row was — the "Deposit with" chooser, or the card's
+  // funding options — with this top-up done with.
+  const depositAnotherWay = () => {
+    track(TRACKING_EVENTS.WALLET_TOPUP_DEPOSIT_ANOTHER_WAY, {
+      estimation_id: estimationId,
+      payment_method: method,
+      source,
+    });
+    navigate(WALLET_TOPUP_ENTRY);
+    reset();
   };
 
   if (isFailed) {
@@ -120,16 +158,42 @@ export const WalletTopUpStatus = () => {
           <Text className="text-center text-base text-muted-foreground">
             {isExpired
               ? 'Nothing was charged. Start again to get a new price.'
-              : `${label} couldn't complete this top-up, so nothing was added to your wallet.`}
+              : `The payment wasn't approved, so nothing was added to your wallet.`}
           </Text>
         </View>
+        {isExpired ? null : (
+          <View className="w-full gap-2 rounded-2xl bg-card p-4">
+            <Text className="text-sm font-semibold text-primary">What you can try</Text>
+            {FAILED_TIPS(label).map(tip => (
+              <Text key={tip} className="text-sm leading-5 text-muted-foreground">
+                {`\u2022 ${tip}`}
+              </Text>
+            ))}
+          </View>
+        )}
         <View className="mt-auto w-full gap-3">
-          <Button className="h-14 rounded-full" variant="brand" onPress={startAgain}>
-            <Text className="text-base font-bold text-primary-foreground">Start again</Text>
-          </Button>
+          {isExpired ? (
+            <Button className="h-14 rounded-full" variant="brand" onPress={startAgain}>
+              <Text className="text-base font-bold text-primary-foreground">Start again</Text>
+            </Button>
+          ) : (
+            // A declined card is usually declined again, so another way to
+            // deposit leads, and trying the card again comes second.
+            <>
+              <Button className="h-14 rounded-full" variant="brand" onPress={depositAnotherWay}>
+                <Text className="text-base font-bold text-primary-foreground">
+                  Deposit another way
+                </Text>
+              </Button>
+              <Button className="h-12 rounded-full" variant="ghost" onPress={startAgain}>
+                <Text className="text-base font-semibold text-muted-foreground">Try again</Text>
+              </Button>
+            </>
+          )}
           <Button className="h-12 rounded-full" variant="ghost" onPress={close}>
             <Text className="text-base font-semibold text-muted-foreground">Close</Text>
           </Button>
+          {isExpired ? null : <NeedHelp />}
         </View>
       </View>
     );

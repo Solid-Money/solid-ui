@@ -1163,6 +1163,16 @@ export interface CardStatusResponse {
    * Rain card is replaced by support. See `canReplaceClosedCard`.
    */
   canRequestNewCard?: boolean;
+  /**
+   * Why a closed card was closed, when Solid closed it: `dormant` for a Wirex
+   * card closed for going unused (an admin's dormant card run). Only with
+   * `canRequestNewCard`; absent for a card closed any other way.
+   */
+  closedReason?: 'dormant';
+  /** When it was closed (ISO), with `closedReason`. */
+  closedAt?: string | null;
+  /** The line to show the cardholder about it, as the dashboard words it. */
+  closedMessage?: string;
   /** Internal KYC status (covers Didit rejection before Rain is reached) */
   kycStatus?: KycStatus;
   /** Warning entries from Didit verification (e.g. DOCUMENT_EXPIRED) and Rain forward failures. */
@@ -2703,12 +2713,22 @@ export interface TokenBalance {
   tokenIcon?: TokenIcon;
   commonId?: string;
   tokenId?: string;
+  /**
+   * Set when `quoteRate` is CoinGecko's price (or is worked out from one), so the
+   * screen showing it can carry CoinGecko's attribution. Unset for every other source.
+   */
+  priceSource?: PriceSource;
 }
+
+/** A price provider whose licence asks for attribution where its price is shown. */
+export type PriceSource = 'coingecko';
 
 export enum RewardsType {
   DEPOSIT = 'holding_deposited_funds',
   /** Holding points a past deposit award paid short, credited by a correction. */
   DEPOSIT_CORRECTION = 'holding_points_correction',
+  /** Holding points for hours no deposit award paid, credited by a backfill. */
+  DEPOSIT_BACKFILL = 'holding_points_backfill',
   CARD_BALANCE = 'holding_card_balance',
   CARD_SPEND = 'card_spend',
   SWAP = 'swap',
@@ -2813,6 +2833,23 @@ export interface RewardsUserData {
    * hides every pending label.
    */
   cashbackPendingThisMonth?: number;
+  /**
+   * All the dollar cashback this cardholder has earned, in USD: everything
+   * paid on any card they have held, plus what is still in escrow, held to the
+   * monthly caps. The "Lifetime cashback" figure — read it through
+   * `resolveLifetimeCashback`, which falls back when this is absent (an older
+   * backend, or a paid total the backend couldn't read). Euro cashback has its
+   * own, in `cashbackLifetimeEur`.
+   */
+  cashbackLifetime?: number;
+  /**
+   * All the euro cashback this cardholder has earned, in EUR: paid on any card,
+   * plus euro escrow for a euro cardholder. Reported whatever the currency now,
+   * so euros earned before a switch to dollars still count. Kept apart from
+   * `cashbackLifetime`; the app converts the two into one total to show.
+   * Absent on older backends.
+   */
+  cashbackLifetimeEur?: number;
   /**
    * The monthly cap of the tier the user holds now — what the tier advertises.
    * For "how much can this month pay", read `monthlyCashbackCap` instead.
@@ -3318,7 +3355,10 @@ export interface PointsEarningConfig {
   holdingFundsMultiplier: number;
   /** Points per $1 of card balance held, per HOUR. */
   cardBalancePointsPerDollarPerHour?: number;
-  /** The vaults whose savings earn holding points (soUsd, soEth, soFuse, soEur, soBtc). */
+  /**
+   * The vaults whose savings earn holding points (soUsd, soEth, soFuse, soEur, soBtc), and
+   * soFuseLocked: soFUSE locked for a tier.
+   */
   holdingFundsCountedVaults?: string[];
 }
 
@@ -3549,6 +3589,8 @@ export enum CardFeeCategory {
   FX = 'fx',
   /** Funds moved off the card. */
   OFF_RAMP = 'offramp',
+  /** Purchase paid with Credit. Added to the debt it opened, not to its amount. */
+  CREDIT_SPEND = 'credit_spend',
 }
 
 export enum CardFeeStatus {
@@ -3827,6 +3869,13 @@ export interface PointsProgramBalanceRates {
   creditBorrowed: number;
   /** Balance left on the card. */
   idleCardBalance: number;
+  /**
+   * Stock savings vaults (soAAPL…). Absent from a backend that does not read
+   * stocks held yet.
+   */
+  stocksVault?: number;
+  /** Stock tokens (AAPLc…) in the wallet. Absent like {@link stocksVault}. */
+  stocksWallet?: number;
 }
 
 export type PointsProgramBonusKey =
@@ -4778,9 +4827,16 @@ export type StockVaultType =
   | VaultType.ANT;
 
 export interface SavingsDataQuality {
-  balanceSource: 'on-chain' | 'cached' | 'fallback';
+  /** '-partial', here and below: a chain or a principal source could not be read. */
+  balanceSource: 'on-chain' | 'on-chain-partial' | 'cached' | 'fallback';
   rateSource: 'on-chain' | 'cached' | 'fallback';
-  depositedAccuracy: 'historical-rates' | 'current-rate-fallback' | 'explorer' | 'subgraph';
+  depositedAccuracy:
+    | 'historical-rates'
+    | 'historical-rates-partial'
+    | 'current-rate-fallback'
+    | 'explorer'
+    | 'subgraph'
+    | 'subgraph-partial';
 }
 
 export interface SavingsSummaryResponse {

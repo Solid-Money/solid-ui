@@ -1,5 +1,6 @@
 import { constructActivity } from '@/lib/activityEvents';
 import { fetchActivityEvent, fetchActivityEvents } from '@/lib/api';
+import { syncDeletedActivity } from '@/lib/syncDeletedActivity';
 import { TransactionStatus } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
 import { useActivityStore } from '@/store/useActivityStore';
@@ -16,6 +17,8 @@ export async function refreshWalletActivity(
   const store = useActivityStore.getState();
   const events = page.docs.filter(Boolean).map(tx => constructActivity(tx, safeAddress));
   store.bulkUpsertEvent(userId, events);
+  // Rows hidden while the app was closed (poisoning sweeps among them). Never throws.
+  await syncDeletedActivity(userId, isSelected);
 
   const latestIds = new Set(events.map(event => event.clientTxId));
   const outstanding = (store.events[userId] ?? []).filter(

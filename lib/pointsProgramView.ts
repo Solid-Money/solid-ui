@@ -20,6 +20,12 @@ const BALANCE_KEYS: readonly (keyof PointsProgramBalanceRates)[] = [
   'idleCardBalance',
 ];
 
+/** Rates a backend sends only once it reads them; a number when present. */
+const LATER_BALANCE_KEYS: readonly (keyof PointsProgramBalanceRates)[] = [
+  'stocksVault',
+  'stocksWallet',
+];
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -30,6 +36,9 @@ const isDateOrNull = (value: unknown) => value === null || typeof value === 'str
 
 const numbers = (value: unknown, keys: readonly string[]) =>
   isRecord(value) && keys.every(key => isNumber(value[key]));
+
+const numbersIfAny = (value: unknown, keys: readonly string[]) =>
+  isRecord(value) && keys.every(key => value[key] === undefined || isNumber(value[key]));
 
 const isSeason = (value: unknown) =>
   value === null ||
@@ -47,7 +56,9 @@ const isRates = (value: unknown) =>
     'swapDailyCapUsd',
     'aiApiPerUsd',
     'membershipPerUsd',
-  ]) && numbers((value as Record<string, unknown>).balances, BALANCE_KEYS);
+  ]) &&
+  numbers((value as Record<string, unknown>).balances, BALANCE_KEYS) &&
+  numbersIfAny((value as Record<string, unknown>).balances, LATER_BALANCE_KEYS);
 
 const isReferral = (value: unknown) =>
   isRecord(value) &&

@@ -1,4 +1,5 @@
-// 0. A gift link's secret out of the address bar, before anything records the URL
+// 0. The secrets in a gift link and an AI key link out of the address bar, before anything records the URL
+import "./lib/aiKeyLink";
 import { captureGiftFromAddressBar } from "./lib/gifts/incomingLink";
 
 // 1. Reanimated FIRST - required for all animations/worklets

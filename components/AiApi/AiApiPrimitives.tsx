@@ -235,17 +235,20 @@ export const AiApiCopyPill = ({
 export const AiApiCopyField = ({
   label,
   value,
+  display = value,
   onCopied,
 }: {
   label: string;
   value: string;
+  /** Shown in its place, for a value that shouldn't be read over a shoulder. */
+  display?: string;
   onCopied?: () => void;
 }) => (
   <View className="flex-row items-center gap-3">
     <View className="flex-1 gap-1">
       <Text className="text-[13px] text-white/55">{label}</Text>
-      <Text className="font-mono text-[14px] leading-5 text-white" selectable>
-        {value}
+      <Text className="!font-mono text-[14px] leading-5 text-white" selectable>
+        {display}
       </Text>
     </View>
     <AiApiCopyPill text={value} accessibilityLabel={`Copy ${label}`} onCopied={onCopied} />
@@ -274,7 +277,7 @@ export const AiApiCodeBlock = ({
       </View>
       <AiApiCopyPill text={copy} compact accessibilityLabel={`Copy ${label}`} onCopied={onCopied} />
     </View>
-    <Text className="font-mono text-[12px] leading-5 text-[#E6E6E6]" selectable>
+    <Text className="!font-mono text-[12px] leading-5 text-[#E6E6E6]" selectable>
       {display}
     </Text>
   </View>

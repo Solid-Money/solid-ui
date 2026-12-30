@@ -1,12 +1,12 @@
 <svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
 <g id="Glow" style="mix-blend-mode:screen">
-<circle cx="100" cy="100" r="100" fill="url(#paint0_radial_0_19)"/>
+<circle cx="100" cy="100" r="100" fill="url(#paint0_radial_0_21)"/>
 </g>
 <defs>
-<radialGradient id="paint0_radial_0_19" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(100 100) scale(100)">
-<stop stop-color="#FFE2A6" stop-opacity="0.55"/>
-<stop offset="0.5" stop-color="#FFE2A6" stop-opacity="0.1925"/>
-<stop offset="1" stop-color="#FFE2A6" stop-opacity="0"/>
+<radialGradient id="paint0_radial_0_21" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(100 100) scale(100)">
+<stop stop-color="#C4FFB4" stop-opacity="0.33"/>
+<stop offset="0.5" stop-color="#C4FFB4" stop-opacity="0.1155"/>
+<stop offset="1" stop-color="#C4FFB4" stop-opacity="0"/>
 </radialGradient>
 </defs>
 </svg>

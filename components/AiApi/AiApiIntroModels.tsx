@@ -27,7 +27,14 @@ import {
 } from './aiApiModelList';
 import AiApiModelLogo from './AiApiModelLogo';
 import AiApiModelSearch from './AiApiModelSearch';
-import { chargedPair, savingsPercent, searchModels } from './aiApiPage';
+import {
+  benchmarkPair,
+  chargedPair,
+  priceReference,
+  referenceLabel,
+  savingsLabel,
+  searchModels,
+} from './aiApiPage';
 import { AiApiCopyPill, AiApiIntroChevron } from './AiApiPrimitives';
 import { useAntseedPopularModels } from './useAntseedPopularModels';
 
@@ -422,7 +429,7 @@ const CompanyModels = ({
   };
 
   return (
-    <View className="gap-1 rounded-twice bg-card px-4 pb-4 pt-[18px]">
+    <View nativeID="ai-models" className="gap-1 rounded-twice bg-card px-4 pb-4 pt-[18px]">
       <View className="gap-0.5 pb-2.5">
         <Text className="text-[16px] font-semibold leading-[22px] text-white">Models</Text>
         <Text className="text-[13px] leading-[18px] text-white/50">
@@ -480,7 +487,6 @@ function NetworkModels({
   cashbackRate,
   isCapped,
 }: ComponentProps<typeof CompanyModels>) {
-  const [chosen, setChosen] = useState<AiApiModelTab>('paid');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [query, setQuery] = useState('');
@@ -490,36 +496,23 @@ function NetworkModels({
   const results = filterAiApiModels(searched, filters);
   const paid = results.filter(m => !aiApiModelIsFree(m)),
     free = results.filter(aiApiModelIsFree);
-  const tab = free.length && (!paid.length || chosen === 'free') ? 'free' : 'paid';
-  const list = tab === 'paid' ? paid : free;
-  const rate = tab === 'paid' ? cashbackRate : 0;
+  const list = [...paid, ...free];
+  const rate = cashbackRate;
   const shown = all ? list : list.slice(0, 9);
   return (
-    <View className="gap-3">
+    <View nativeID="ai-models" className="gap-3">
       <View>
         <Text className="text-[26px] font-semibold text-white">Compare model prices</Text>
         <Text className="text-[13px] text-white/60">
-          Input / output per 1M tokens{rate ? ' after ' + formatAiApiRate(rate) + ' cashback' : ''}
+          {models.some(model => model.unitPrices?.length)
+            ? 'Token prices are per 1M tokens. Other prices show their billing unit.'
+            : 'Input / output per 1M tokens'}
+          {rate ? ' · ' + formatAiApiRate(rate) + ' cashback' : ''}
         </Text>
       </View>
-      {query.length ||
-      filters.maker ||
-      filters.capabilities.length ||
-      (paid.length && free.length) ? (
-        <AiApiModelTabs
-          showFreeDot={false}
-          tab={tab}
-          counts={{ paid: paid.length, free: free.length }}
-          onSelect={t => {
-            setChosen(t);
-            setExpanded(null);
-            setAll(false);
-          }}
-        />
-      ) : null}
       <AiApiModelSearch
-        models={models}
-        labScope={searched.filter(model => aiApiModelIsFree(model) === (tab === 'free'))}
+        models={rankedModels}
+        labScope={searched}
         filters={filters}
         onFiltersChange={next => {
           setFilters(next);
@@ -536,16 +529,21 @@ function NetworkModels({
       />
       {list.length ? (
         <Text className="text-[12px] text-white/60">
-          {tab === 'paid'
-            ? 'Badges show input savings vs OpenRouter before cashback'
-            : freeRequestsPerDay
-              ? 'Up to ' + freeRequestsPerDay + ' free requests per account each day.'
-              : 'No charge for input or output.'}
+          {(paid.length
+            ? 'Savings compare prices' +
+              (rate ? ' after cashback' : '') +
+              ' with OpenRouter, Venice or fal. Video prices use the lowest seller quote.'
+            : 'No charge for input or output.') +
+            (!paid.length && free.length && freeRequestsPerDay
+              ? ' Free models allow up to ' + freeRequestsPerDay + ' requests per account each day.'
+              : '')}
         </Text>
       ) : null}
       {shown.map(model => {
         const open = expanded === model.id,
-          saving = savingsPercent(model);
+          isFree = aiApiModelIsFree(model),
+          saving = savingsLabel(model, rate);
+        const source = referenceLabel(model);
         return (
           <View
             key={model.id}
@@ -562,20 +560,31 @@ function NetworkModels({
                 <Text className="text-[16px] font-semibold text-white">{model.name}</Text>
                 {open ? (
                   <Text className="text-[13px] text-white/65">{model.provider || model.name}</Text>
-                ) : tab === 'paid' ? (
+                ) : !isFree ? (
                   <Text className="text-[13px] font-semibold text-brand">
                     {chargedPair(model, rate)}
                   </Text>
                 ) : null}
               </View>
-              {tab === 'free' ? (
+              {isFree ? (
                 <Pill label="Free" />
-              ) : saving ? (
-                <Pill label={formatAiApiDiscount(saving)} />
-              ) : null}
+              ) : (
+                <View className="items-end gap-1">
+                  {saving.startsWith('−') || saving === '<1% less' ? (
+                    <Pill label={saving} />
+                  ) : (
+                    <Text className="text-[13px] text-white/65">{saving}</Text>
+                  )}
+                  {!open && source ? (
+                    <Text className="text-right text-[12px] text-white/60">
+                      {model.serviceKind === 'video' ? 'fal · ' + benchmarkPair(model) : source}
+                    </Text>
+                  ) : null}
+                </View>
+              )}
               <PriceChevron open={open} />
             </Pressable>
-            {open ? <AiApiModelDetails model={model} rate={rate} /> : null}
+            {open ? <AiApiModelDetails model={model} rate={isFree ? 0 : rate} /> : null}
           </View>
         );
       })}
@@ -602,7 +611,7 @@ function NetworkModels({
 
 // Keep the configured company list for older Accounts deployments.
 export default function AiApiIntroModels(props: ComponentProps<typeof CompanyModels>) {
-  return props.models.some(m => m.networkPricing || m.openRouterInputUsdPerMTok != null) ? (
+  return props.models.some(m => m.networkPricing || priceReference(m) != null) ? (
     <NetworkModels {...props} />
   ) : (
     <CompanyModels {...props} />

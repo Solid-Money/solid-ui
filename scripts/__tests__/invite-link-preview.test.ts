@@ -67,7 +67,7 @@ describe('applyInvitePreview', () => {
 
 it('uses the AI page title, description and canonical URL on the exported HTML', () => {
   const result = applyAiPreview(EXPORTED_HEAD);
-  expect(result).toContain('<title>Solid AI API | One key for Claude, GPT and Gemini</title>');
+  expect(result).toContain('<title>Solid AI API | Up to 70% off paid AI models</title>');
   expect(result).toContain('rel="canonical" href="https://app.solid.xyz/ai"');
   expect(result).toContain('property="og:url" content="https://app.solid.xyz/ai"');
   expect(result).toContain('name="twitter:description" content="Compare AI model prices');
@@ -80,4 +80,10 @@ it('gives the gift page its own preview', () => {
   expect(out).toContain('<title>You’ve got a gift</title>');
   expect(out).toContain(`<meta property="og:description" content="${GIFT_PREVIEW.description}"/>`);
   expect(out).not.toContain('Solid - The Savings Super-App');
+});
+
+it('points the standalone key page at its own address', () => {
+  const result = applyAiPreview(EXPORTED_HEAD, 'ai-api-2');
+  expect(result).toContain('<link rel="canonical" href="https://app.solid.xyz/ai-api-2"/>');
+  expect(result).toContain('<meta property="og:url" content="https://app.solid.xyz/ai-api-2"/>');
 });

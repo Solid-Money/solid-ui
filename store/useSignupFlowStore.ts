@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
+import { path } from '@/constants/path';
 import { USER } from '@/lib/config';
 import mmkvStorage from '@/lib/mmvkStorage';
 
@@ -15,9 +16,17 @@ interface SignupFlowState {
   username: string;
   marketingConsent: boolean;
   referralCode: string;
+  /** Begun from an AI API key, at `/ai-api-3/account`, which it goes back to. */
+  fromAiKey: boolean;
 
   // OTP verification data
   otpId: string;
+  /**
+   * What the code for `otpId` gets encrypted to before it is sent. Absent for
+   * the App Store reviewer account and from a backend that predates encrypted
+   * codes, where the code goes as typed.
+   */
+  otpEncryptionTargetBundle?: string;
   verificationToken: string;
 
   // Passkey data (from WebAuthn creation before account creation)
@@ -47,7 +56,9 @@ interface SignupFlowActions {
   setUsername: (username: string) => void;
   setMarketingConsent: (consent: boolean) => void;
   setReferralCode: (code: string) => void;
-  setOtpId: (otpId: string) => void;
+  setFromAiKey: (fromAiKey: boolean) => void;
+  /** A new code: its id and what it gets encrypted to, always replaced together. */
+  setOtpId: (otpId: string, otpEncryptionTargetBundle?: string) => void;
   setVerificationToken: (token: string) => void;
   setPasskeyData: (data: { challenge: string; attestation: any; credentialId: string }) => void;
 
@@ -70,7 +81,9 @@ const initialState: SignupFlowState = {
   username: '',
   marketingConsent: false,
   referralCode: '',
+  fromAiKey: false,
   otpId: '',
+  otpEncryptionTargetBundle: undefined,
   verificationToken: '',
   challenge: '',
   attestation: null,
@@ -112,7 +125,8 @@ export const useSignupFlowStore = create<SignupFlowState & SignupFlowActions>()(
       setUsername: username => set({ username }),
       setMarketingConsent: marketingConsent => set({ marketingConsent }),
       setReferralCode: referralCode => set({ referralCode }),
-      setOtpId: otpId => set({ otpId }),
+      setFromAiKey: fromAiKey => set({ fromAiKey }),
+      setOtpId: (otpId, otpEncryptionTargetBundle) => set({ otpId, otpEncryptionTargetBundle }),
       setVerificationToken: verificationToken => set({ verificationToken }),
       setPasskeyData: ({ challenge, attestation, credentialId }) =>
         set({ challenge, attestation, credentialId }),
@@ -143,7 +157,11 @@ export const useSignupFlowStore = create<SignupFlowState & SignupFlowActions>()(
         username: state.username,
         marketingConsent: state.marketingConsent,
         referralCode: state.referralCode,
+        fromAiKey: state.fromAiKey,
         otpId: state.otpId,
+        // Kept with the id so a code typed after an app restart can still be
+        // encrypted. A signed public key: nothing secret is stored.
+        otpEncryptionTargetBundle: state.otpEncryptionTargetBundle,
         step: state.step,
         lastOtpSentAt: state.lastOtpSentAt,
       }),
@@ -153,3 +171,10 @@ export const useSignupFlowStore = create<SignupFlowState & SignupFlowActions>()(
     },
   ),
 );
+
+/**
+ * Where to begin again when a step has lost what came before it: the verified
+ * email isn't stored, so a reload does that.
+ */
+export const signupStart = () =>
+  useSignupFlowStore.getState().fromAiKey ? path.AI_KEY_ACCOUNT : path.SIGNUP_EMAIL;

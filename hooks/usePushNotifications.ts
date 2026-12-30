@@ -17,6 +17,7 @@ import {
 } from '@/lib/registerForPushNotifications';
 import { SUPPORT_PUSH_TYPE } from '@/lib/support/focus';
 import { VaultType } from '@/lib/types';
+import { DORMANT_CARD_CLOSED_PUSH_TYPE } from '@/lib/utils/cardStatusRouting';
 import { WIREX_QUESTIONNAIRE_REMINDER_PUSH_TYPE } from '@/lib/utils/wirexQuestionnaire';
 import { useAttributionStore } from '@/store/useAttributionStore';
 import { useUserStore } from '@/store/useUserStore';
@@ -169,6 +170,7 @@ const PUSH_LINK_DENIED_PREFIXES: readonly string[] = [
   '/welcome',
   '/recovery',
   '/passkey-not-supported',
+  '/wallet-return',
   '/notifications',
   '/rescue-token',
   '/qr-scanner',
@@ -342,6 +344,10 @@ function getNotificationRoute(data?: NotificationData): Href {
 
   // A Wirex questionnaire reminder opens the questions; this covers a link this build cannot read.
   if (type === WIREX_QUESTIONNAIRE_REMINDER_PUSH_TYPE) return path.CARD_QUESTIONNAIRE;
+
+  // A card closed for going unused links `/card`, where its holder orders the
+  // next one; this covers a link this build cannot read.
+  if (type === DORMANT_CARD_CLOSED_PUSH_TYPE) return path.CARD_INFO;
 
   // AI API pushes (limit warning, limit reached, paused, cashback credited) all
   // carry a link; this covers one whose link this build cannot read.

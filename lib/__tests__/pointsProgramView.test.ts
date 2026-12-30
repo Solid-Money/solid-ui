@@ -65,6 +65,33 @@ describe('parsePointsProgramView', () => {
     );
   });
 
+  it('accepts the stock rates, and a reply from a backend that has none yet', () => {
+    const withStocks = {
+      ...valid(),
+      rates: {
+        ...valid().rates,
+        balances: { ...valid().rates.balances, stocksVault: 1, stocksWallet: 0 },
+      },
+    };
+    expect(parsePointsProgramView(withStocks).rates.balances).toMatchObject({
+      stocksVault: 1,
+      stocksWallet: 0,
+    });
+    expect(parsePointsProgramView(valid()).rates.balances.stocksVault).toBeUndefined();
+  });
+
+  it('refuses a stock rate that is not a number', () => {
+    expect(() =>
+      parsePointsProgramView({
+        ...valid(),
+        rates: {
+          ...valid().rates,
+          balances: { ...valid().rates.balances, stocksWallet: '1' },
+        },
+      }),
+    ).toThrow('Malformed points program response');
+  });
+
   it('refuses something that is not an object', () => {
     expect(() => parsePointsProgramView(null)).toThrow();
     expect(() => parsePointsProgramView([])).toThrow();

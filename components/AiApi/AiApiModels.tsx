@@ -149,7 +149,7 @@ const ModelsSheetBody = ({
         {network ? null : (
           <Text className="text-[14px] leading-[19px] text-white/60">
             {formatAiApiCount(count)} {count === 1 ? 'model' : 'models'} on one API key. Prices are
-            per 1M tokens and paid from your Wallet.
+            per 1M tokens.
             {anyTag ? ' The green tag shows how much less you pay than the official price.' : ''}
           </Text>
         )}

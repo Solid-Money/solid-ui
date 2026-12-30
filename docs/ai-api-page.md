@@ -10,6 +10,55 @@
 - The new key appears once on `/rewards/ai-api-key`. Only the key ID is used for authenticated first-request polling. The response contains the model, token count and billed USD, with no prompt content. The setup guide and the reminder link use `/rewards/ai-api-setup`.
 - The mobile model cards include the work from [solid-ui #2971](https://github.com/Solid-Money/solid-ui/pull/2971). Check for overlap if that PR lands first. The playground remains out of scope.
 
+## Open page with card payments
+
+`/ai` and `/rewards/ai-api` are paid from the Wallet and never mention card. `/ai-api-2` is a copy of the page that sells a key with no Solid account: an email, a card on Stripe's page, a key. Web only. It never mentions USDC, the Wallet or cashback, and it looks the same whoever is signed in.
+
+- It offers a purchase only while `GET /accounts/v1/ai-api/guest/offer` says so, which needs a live Stripe key on Accounts. Any email can buy; there is no team-only mode for card. To stop sales, set `AI_API_COHORT_ONLY=true` on Accounts, which also limits the Wallet-paid AI API to the team, or use the admin "AI API on" switch, which turns off the whole AI API.
+- `inviteOnly` in that answer comes only from Accounts versions before solid-backend #2598, which limited buying to listed emails.
+- The browser that pays keeps a claim token in local storage, by Stripe session ID. Stripe returns to `/ai-api-2?session_id=…`, where the token gets the key. A reload shows the same key until the buyer says they saved it.
+- `/ai-key`, its first address, shows the same page. Keep it for payment pages and emailed links made before the move.
+- "Manage your key" checks a pasted key's balance, adds credits to it, or emails a link that replaces a lost key.
+- The link is `/ai-api-2#replace=<token>`. `lib/aiKeyLink.ts` takes the token out of the URL as it is imported, before the router and analytics read it. Keep it the first import in `index.js`.
+
+## Open page with the key first
+
+[Figma](https://www.figma.com/design/5c8C0djno8xYoQkUdOh8Ng/Solid?node-id=33472-23665). `/ai-api-3` is the same landing page with the order turned round: one click makes a key with no credits and opens its workspace, where a card tops it up. Web only. `/ai`, `/ai-api-2` and `/rewards/ai-api` don't change.
+
+| Page                  | What it does                                                           |
+| --------------------- | ---------------------------------------------------------------------- |
+| `/ai-api-3/dashboard` | Overview: copy the key, a guide per app, top up                        |
+| `/ai-api-3/keys`      | More keys on the same balance, each with an optional monthly limit     |
+| `/ai-api-3/usage`     | Balance, this month's spending, payments with their Stripe receipts    |
+| `/ai-api-3/chat`      | Chat with any text model, paid from the balance like any other request |
+
+- `POST /accounts/v1/ai-api/guest/key` makes the key and asks for nothing. The gateway refuses it, free models included, until its balance reaches the minimum.
+- The key is kept in this browser's local storage (`lib/aiKeyBrowser.ts`). Holding it is being signed in; it opens only its own credits. "Remove key from this browser" deletes it and the chats.
+- That first key manages the others. A key made on the keys page only makes requests: every `/guest` read or change refuses it, so one that leaks from a project can't lift its own limit. Accounts never returns a key again after making it.
+- Topping up sends the key to the same `POST …/guest/checkout` as `/ai-api-2`, with `page: 'ai-api-3'`. Stripe returns to `/ai-api-3?credits=…`, which passes it on to the workspace. There the overview is polled until `purchasedUsd` is above what it was before leaving.
+- A lost key is replaced from an emailed link, `/ai-api-3#replace=<token>`, as on `/ai-api-2`. That revokes every key of the account. A key neither saved to an account nor paid for has no email and can't be recovered.
+- Chats are in local storage only (`lib/aiChat.ts`), the newest 50. The browser calls the gateway with the user's key. The cost shown is worked out from the reported tokens and the page's prices, so it says "About". A question asked with too little balance is kept and sent once the balance is there.
+- Images in an answer are shown as links, never loaded: an image address written by a model could carry the chat to someone else's server.
+
+### Registering before the first payment
+
+Topping up takes a Solid account. `aiKeyRegisterHref` (`lib/aiKeyRegistration.ts`) sends a key that has none to `/ai-api-3/account`.
+
+- The page asks for an email and its code, then hands over to the app's passkey and setup steps, which take this flow's look while `redirectFrom` points back to it. No username is asked for: Accounts makes one from the email. An email that has an account logs in with its passkey.
+- Both return to `/ai-api-3/account`, which calls `POST /accounts/v1/ai-api/saved-keys` and opens the amounts at `/ai-api-3/dashboard?topUp=1`. Someone already signed in goes straight through.
+- `saved` in `GET …/guest/overview` says whether an account has the key. A key that has an email was paid for before this and isn't asked. Without `saved` (Accounts from before this) nobody is asked.
+- A saved key keeps its own credits and stays out of `/rewards/ai-api`. The account's Wallet and other keys don't change. The account's email becomes the key's, so an emailed link can replace it before it is paid for.
+- Only the app requires this. Accounts still opens a checkout for a key without an account.
+
+### PostHog
+
+`lib/posthog.ts` sends these pages' events to PostHog as well as to Amplitude and GTM: `/ai-api-3`, `/ai2`, everything behind the key, and the passkey and setup steps when sign-up began from a key. No other page is sent.
+
+- Production sends to Solid's project, in the US region: its token, public by design, is in `lib/config.ts`. Other builds send nothing unless `EXPO_PUBLIC_POSTHOG_KEY` holds a token, which also replaces the built-in one. A project in the EU also needs `EXPO_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com`. PostHog answers "Ok" to a wrong token or region, so check that events arrive.
+- The funnel: `$pageview` on `/ai-api-3`, `ai_api_get_key_pressed`, `ai_key_created`, `ai_key_top_up_pressed`, `email_submitted` (or `ai_key_account_found`), `ai_key_saved`, `ai_key_checkout_opened`, `ai_key_ready`. The last is the payment landing, as the browser sees it.
+- It calls PostHog's capture API and doesn't use its SDK, so there is no autocapture, heatmap or session replay. Those would record the keys and chats on the page.
+- Only the properties named in the file are sent, so add a new one there. A browser has a random ID until it signs up or logs in, then the account's ID. No email, username or wallet address is sent.
+
 ## Network pricing
 
 Set `AI_API_ANTSEED_PARITY=true` on Accounts to opt into the new offer. Deploy all replicas consistently and refresh any cached pricing responses. With the flag off, existing model pricing and cashback rules remain in force.
@@ -28,10 +77,10 @@ Set `AI_API_ANTSEED_PARITY=true` on Accounts to opt into the new offer. Deploy a
 2. Deploy the UI including the public email assets. Check a direct load of `https://app.solid.xyz/ai`, the signed-in dashboard, a first request with a test account, and the email setup link. Check the browser title, canonical URL and social preview on the static export.
 3. Decide the free quota and whether to enable reminders. Set the same flags on all Accounts replicas. Leaving both at their defaults preserves current behavior.
 
-| Accounts setting | Default | Behavior when enabled |
-| --- | --- | --- |
-| `AI_API_FREE_REQUESTS_PER_DAY` | `0` | Positive integer per user across all keys. Free generation attempts consume a slot just before relay, including failed relays. Token counting and paid models are excluded. Resets at 00:00 UTC. Exhaustion returns HTTP 429 with Retry-After. |
-| `AI_API_KEY_REMINDER_ENABLED` | `false` | Only new keys created while enabled are scheduled. A five-minute worker checks for an active, unused key and an eligible user with marketing consent 24–48 hours after creation. It claims at most one handoff per key and skips retries after ambiguous email delivery. Disabling the flag stops the worker. |
+| Accounts setting               | Default | Behavior when enabled                                                                                                                                                                                                                                                                                         |
+| ------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AI_API_FREE_REQUESTS_PER_DAY` | `0`     | Positive integer per user across all keys. Free generation attempts consume a slot just before relay, including failed relays. Token counting and paid models are excluded. Resets at 00:00 UTC. Exhaustion returns HTTP 429 with Retry-After.                                                                |
+| `AI_API_KEY_REMINDER_ENABLED`  | `false` | Only new keys created while enabled are scheduled. A five-minute worker checks for an active, unused key and an eligible user with marketing consent 24–48 hours after creation. It claims at most one handoff per key and skips retries after ambiguous email delivery. Disabling the flag stops the worker. |
 
 ## Optional marketing redirect
 
@@ -81,3 +130,17 @@ node scripts/ai-live-preview.mjs /tmp/solid-live-public
 Open http://localhost:8100/ai. The loopback server fetches only the public Solid catalog. Missing OpenRouter comparisons use exact ID aliases from the Accounts comparison utility in scripts/ai-openrouter-ids.json. No Solid charge or tier settings are overridden. The public page uses Core benefits. The login, setup and key buttons navigate to the production Solid domain, where normal account protections and tier settings apply. This does not test the redesigned protected pages with a live session.
 
 Expand a model to copy its ID, check the selected seller and see the Wallet rates before cashback. The seller link opens AntSeed’s model page or a network search for an unfamiliar ID. Only the Solid catalog determines which models are free and what users pay.
+
+## Setup guides
+
+The workspace's guides start each app on the model the help center's setup article names (`FIRST_MODEL` and `FIRST_CODEX_MODEL` in `aiApiSnippets.ts`), or on the first paid chat model if that one is gone from the list. Change the article and the constants together.
+
+## The landing page's own build
+
+On the web, `/ai-api-3` and `/ai2` (the same page) are not served from the app's bundle, which is several megabytes. `scripts/ai-landing.mjs` runs after the export and replaces both with a page of about 180 KB, drawn into the HTML ahead of time.
+
+- It is the same code: `app/ai-api-3.tsx` and its components, on plain HTML stand-ins for React Native in `web/ai-landing/shims`. Change the components as usual and both follow. If one starts to use something the stand-ins lack, the build fails and names it.
+- The app opens on the same address for what only it does: coming back from Stripe (`?credits=`), an emailed key link (`#replace=`) and finding a key (`?view=find`). Everything behind the key is the app.
+- After the page has loaded, it fetches the app's files in the background, so that "Get API key" opens fast. Not with data saver on, or on 2G and 3G.
+- `web/ai-landing/tracking.ts` sends the page view and the button press to Amplitude, GTM and PostHog, and stores the ad attribution where the app reads it. It does not record session replays.
+- To try it: `npx expo export -p web`, copy `assets` into `dist`, then `node scripts/ai-landing.mjs` and `npm run serve:web`.

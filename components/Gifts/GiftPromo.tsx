@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useQueries } from '@tanstack/react-query';
 
@@ -22,6 +21,17 @@ import type { Href } from 'expo-router';
 /** Christmas 2026. Shares Home's promotion storage with the other banners. */
 const PROMO_STORAGE = 'home-promotions';
 const DISMISSED = 'christmas-gifts-2026-dismissed';
+
+/** The green dots behind the gift, thickest around it. */
+const DotHalo = () => (
+  <Image
+    source={giftArt('dot-halo.webp')}
+    alt=""
+    contentFit="cover"
+    contentPosition="right"
+    style={StyleSheet.absoluteFill}
+  />
+);
 
 function GiftBanner({
   title,
@@ -45,13 +55,7 @@ function GiftBanner({
         style={StyleSheet.absoluteFill}
         className="active:opacity-90"
       >
-        <LinearGradient
-          colors={['#1C1C1C', '#2A1215', '#6E121B']}
-          locations={[0, 0.45, 1]}
-          start={{ x: 0, y: 0.5 }}
-          end={{ x: 1, y: 0.5 }}
-          style={StyleSheet.absoluteFill}
-        />
+        <DotHalo />
         <Image
           source={giftArt('banner-glow.svg')}
           alt=""
@@ -59,7 +63,7 @@ function GiftBanner({
           style={styles.bannerGlow}
         />
         <Image
-          source={giftArt('gift-christmas.png')}
+          source={giftArt('gift-solid.webp')}
           alt=""
           contentFit="contain"
           style={styles.bannerGift}
@@ -190,16 +194,10 @@ export function GiftSendTile({ onOpen }: { onOpen: () => void }) {
       style={styles.tile}
       className="active:opacity-80"
     >
-      <LinearGradient
-        colors={['#1C1C1C', '#251214', '#5E1018']}
-        locations={[0, 0.4, 1]}
-        start={{ x: 0, y: 0.3 }}
-        end={{ x: 1, y: 0.7 }}
-        style={StyleSheet.absoluteFill}
-      />
+      <DotHalo />
       <Image source={giftArt('tile-glow.svg')} alt="" contentFit="fill" style={styles.tileGlow} />
       <Image
-        source={giftArt('gift-christmas.png')}
+        source={giftArt('gift-solid.webp')}
         alt=""
         contentFit="contain"
         style={styles.tileGift}
@@ -229,14 +227,16 @@ export function GiftSendTile({ onOpen }: { onOpen: () => void }) {
 const styles = StyleSheet.create({
   banner: {
     alignSelf: 'stretch',
-    backgroundColor: '#1C1C1C',
+    backgroundColor: '#0A0B0A',
+    borderColor: '#FFFFFF0F',
     borderRadius: HOME_BANNER_RADIUS,
+    borderWidth: 1,
     height: 98,
     overflow: 'hidden',
   },
-  bannerGlow: { height: 240, position: 'absolute', right: -68, top: -70, width: 240 },
-  bannerGift: { height: 115, position: 'absolute', right: 37, top: 2, width: 104 },
-  bannerCopy: { gap: 6, left: 21, position: 'absolute', right: 130, top: 26 },
+  bannerGlow: { height: 240, position: 'absolute', right: -69, top: -71, width: 240 },
+  bannerGift: { height: 115, position: 'absolute', right: 36, top: 1, width: 104 },
+  bannerCopy: { gap: 6, left: 20, position: 'absolute', right: 130, top: 25 },
   dismiss: {
     alignItems: 'center',
     backgroundColor: '#00000080',
@@ -244,20 +244,22 @@ const styles = StyleSheet.create({
     height: 24,
     justifyContent: 'center',
     position: 'absolute',
-    right: 10,
-    top: 10,
+    right: 9,
+    top: 9,
     width: 24,
   },
   tile: {
     alignSelf: 'stretch',
-    backgroundColor: '#1C1C1C',
+    backgroundColor: '#0A0B0A',
+    borderColor: '#FFFFFF0F',
     borderRadius: 20,
+    borderWidth: 1,
     minHeight: 150,
     overflow: 'hidden',
-    paddingBottom: 16,
-    paddingLeft: 16,
-    paddingTop: 18,
+    paddingBottom: 15,
+    paddingLeft: 15,
+    paddingTop: 17,
   },
-  tileGlow: { height: 270, position: 'absolute', right: -63, top: -60, width: 270 },
-  tileGift: { height: 158, position: 'absolute', right: 23, top: 8, width: 142 },
+  tileGlow: { height: 270, position: 'absolute', right: -64, top: -61, width: 270 },
+  tileGift: { height: 158, position: 'absolute', right: 22, top: 7, width: 142 },
 });

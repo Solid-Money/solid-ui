@@ -3,12 +3,21 @@
 const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { applyInvitePreview: applySocialTags } = require('./invite-link-preview');
 
-const url = 'https://app.solid.xyz/ai';
-function applyAiPreview(html) {
+// `/ai-api-2` sells the same key without a Solid account. `/ai-key` is its first address.
+// `/ai-api-3` gives the key first and takes the card after; `/ai2` is the same page.
+const PAGES = {
+  ai: 'ai',
+  ai2: 'ai2',
+  'ai-api-2': 'ai-api-2',
+  'ai-api-3': 'ai-api-3',
+  'ai-key': 'ai-api-2',
+};
+function applyAiPreview(html, page = 'ai') {
+  const url = `https://app.solid.xyz/${page}`;
   return applySocialTags(html, {
-    title: 'Solid AI API | One key for Claude, GPT and Gemini',
+    title: 'Solid AI API | Up to 70% off paid AI models',
     description:
-      'Compare AI model prices, get your API key and connect Claude Code, Codex or your own agent. Pay as you go from your Solid Wallet.',
+      'Compare AI model prices and save on select paid models. Connect Claude Code, Codex or your own agent with one API key.',
     image: 'https://app.solid.xyz/assets/images/solid-open-graph-v2.jpg',
   })
     .replace(/<link rel="canonical" href="[^"]*"\s*\/?>/, `<link rel="canonical" href="${url}"/>`)
@@ -20,6 +29,8 @@ function applyAiPreview(html) {
 
 module.exports = { applyAiPreview };
 if (require.main === module) {
-  const file = process.argv[2] ?? 'dist/ai.html';
-  if (existsSync(file)) writeFileSync(file, applyAiPreview(readFileSync(file, 'utf8')));
+  for (const [route, page] of Object.entries(PAGES)) {
+    const file = `dist/${route}.html`;
+    if (existsSync(file)) writeFileSync(file, applyAiPreview(readFileSync(file, 'utf8'), page));
+  }
 }

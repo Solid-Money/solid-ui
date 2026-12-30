@@ -18,8 +18,8 @@ import {
   legacyRatesFromConfig,
   type PointsRateLine,
   type PointsRateSection,
+  ratesStatusLabel,
   seasonRateSections,
-  seasonStatusLabel,
 } from './pointsProgram';
 import { ReferralsIcon } from './tierBenefitIcons';
 import { getPointsProgressPercent, PointsProgress } from './TierUpgradeCard';
@@ -236,14 +236,6 @@ const PointsBalance = ({ totalPoints, progress }: TierPointsSummary) => (
   </View>
 );
 
-/** The user's points in the season that is running. */
-const SeasonPoints = ({ name, points }: { name: string; points: number }) => (
-  <View className="w-full max-w-[352px] flex-row items-center justify-between gap-3 rounded-2xl bg-white/5 px-4 py-3">
-    <Text className="flex-1 text-sm font-medium text-white">Your {name} points</Text>
-    <Text className="text-base font-semibold text-white">{formatNumber(points, 2, 0)}</Text>
-  </View>
-);
-
 const TierPointsSheetContent = ({
   animationSession,
   onClose,
@@ -253,7 +245,7 @@ const TierPointsSheetContent = ({
   // No program (an older backend, or it failed): Season 1's two rows, as before.
   const { data: program } = usePointsProgram();
   const isLive = Boolean(program?.live && program.season);
-  const seasonLabel = seasonStatusLabel(program);
+  const ratesLabel = ratesStatusLabel(program);
   // A live season lists many more rates, so the layout grows with them rather
   // than keeping the fixed spacing of the two-row design.
   const isCompact = Boolean(summary) || isLive;
@@ -303,13 +295,12 @@ const TierPointsSheetContent = ({
         </>
       )}
 
-      {seasonLabel ? (
-        <Text className="mt-2 max-w-[352px] text-center text-sm text-white/70">{seasonLabel}</Text>
+      {ratesLabel ? (
+        <Text className="mt-2 max-w-[352px] text-center text-sm text-white/70">{ratesLabel}</Text>
       ) : null}
 
-      {isLive && program?.season ? (
+      {isLive && program ? (
         <View className="mt-3 w-full items-center gap-3">
-          <SeasonPoints name={program.season.name} points={program.seasonPoints} />
           <SeasonRates program={program} />
         </View>
       ) : (

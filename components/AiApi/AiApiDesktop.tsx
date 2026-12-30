@@ -1,30 +1,33 @@
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 
+import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { type AssetPath, getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
 
-import { formatAiApiRate, formatAiApiTierCaps } from './aiApiFormat';
 import AiApiHeroOrbit from './AiApiHeroOrbit';
 import { AiApiIntroFaq } from './AiApiIntroDetails';
+import { ANTSEED_DOCS_URL } from './aiApiLinks';
 import {
   type AiApiOffer,
+  type AiApiPayWith,
   billingAsset,
   catalogForPage,
-  chargedPair,
   formatAiApiAmount,
   heroCopy,
   minimumNotice,
+  modelHasSaving,
   pricePair,
-  routerPair,
-  tokenPair,
+  priceReference,
+  referenceLabel,
+  savingsLabel,
   tokenPrice,
 } from './aiApiPage';
-import AiApiPriceTable, { ModelLabel, Saving } from './AiApiPriceTable';
+import AiApiPriceTable, { ModelLabel } from './AiApiPriceTable';
 import { useAntseedPopularModels } from './useAntseedPopularModels';
 
 import type { AiApiModel } from '@/lib/types/ai-api';
@@ -88,12 +91,10 @@ function Action({
   );
 }
 
-function Receipt({ model, rate }: { model: AiApiModel; rate: number }) {
+function Receipt({ model }: { model: AiApiModel }) {
   const billed = pricePair(model);
-  const list =
-    model.openRouterInputUsdPerMTok != null && model.openRouterOutputUsdPerMTok != null
-      ? model.openRouterInputUsdPerMTok + model.openRouterOutputUsdPerMTok
-      : null;
+  const reference = priceReference(model);
+  const list = reference?.output != null ? reference.input + reference.output : null;
   const row = (label: string, value: string) => (
     <View className="flex-row items-center justify-between border-t border-white/[0.07] py-4">
       <Text className="text-[16px] text-white/65">{label}</Text>
@@ -105,30 +106,45 @@ function Receipt({ model, rate }: { model: AiApiModel; rate: number }) {
       <View className="flex-row pb-5">
         <ModelLabel model={model} caption="1M tokens in + 1M tokens out" large />
       </View>
-      {list != null ? row('OpenRouter', tokenPrice(list)) : null}
-      {row('Solid charge', tokenPrice(billed))}
-      {list != null && list > billed ? row('Saved on tokens', tokenPrice(list - billed)) : null}
-      {rate > 0 ? (
-        <View className="flex-row items-center justify-between rounded-2xl bg-brand/10 p-4">
-          <Text className="font-medium text-brand">{formatAiApiRate(rate)} cashback later</Text>
-          <Text className="text-[24px] font-semibold text-brand">+{tokenPrice(billed * rate)}</Text>
-        </View>
-      ) : null}
+      {reference && list != null
+        ? row(referenceLabel(model) ?? reference.source, tokenPrice(list))
+        : null}
+      {list != null && list > billed ? row('You save', tokenPrice(list - billed)) : null}
+      <View className="flex-row items-center justify-between rounded-2xl bg-brand/10 p-4">
+        <Text className="font-medium text-brand">You pay on Solid</Text>
+        <Text className="text-[24px] font-semibold text-brand">{tokenPrice(billed)}</Text>
+      </View>
     </View>
   );
 }
 
-type Section = 'models' | 'steps' | 'questions' | 'top';
+export type AiApiSection = 'models' | 'steps' | 'questions' | 'top';
+type Section = AiApiSection;
 type Props = {
   offer: AiApiOffer;
   billingTokens?: string[];
   onCreate?: () => void;
   onSetup: () => void;
   onLogin?: () => void;
+  /** Sold with no Solid account: an email and a card. `onLogin` then manages a key. */
+  standalone?: boolean;
+  /** Standalone, with the key made before anything is paid. */
+  keyFirst?: boolean;
+  /** Replaces what `onLogin` is called in the header. */
+  loginLabel?: string;
   username?: string;
   dashboard?: ReactNode;
   capReached?: boolean;
-  onShowIntro?: () => void;
+  /** What usage is paid with. */
+  pay?: AiApiPayWith;
+  /** Shown above the page, whichever part of it is open. */
+  notice?: ReactNode;
+  /** Given the section asked for, for a page that shows the intro elsewhere. */
+  onShowIntro?: (section: AiApiSection) => void;
+  /** The models are still loading: the rest of the page doesn't wait for them. */
+  loadingModels?: boolean;
+  /** The section to open at. */
+  initialSection?: AiApiSection;
   onReturn?: () => void;
 };
 
@@ -139,45 +155,66 @@ export default function AiApiDesktop({
   onCreate,
   onSetup,
   onLogin,
+  standalone = false,
+  keyFirst = false,
+  loginLabel,
   username,
   dashboard,
-  capReached,
+  pay = 'wallet',
+  notice,
   onShowIntro,
+  loadingModels = false,
+  initialSection,
   onReturn,
 }: Props) {
-  const {
-    cashbackRate: tierRate,
-    cashbackSettlementDays: days,
-    freeRequestsPerDay: limit,
-    walletMinimumUsd: minimum = 1,
-  } = offer;
+  const { freeRequestsPerDay: limit, walletMinimumUsd: minimum = 1 } = offer;
   const models = useAntseedPopularModels(offer.models);
-  const rate = capReached ? 0 : tierRate;
-  const { popular, example, free } = catalogForPage(models);
-  const copy = heroCopy({ ...offer, cashbackRate: rate });
-  const percent = formatAiApiRate(rate);
-  const tiers = offer.cashbackTiers ?? [];
-  const caps = formatAiApiTierCaps(tiers.filter(tier => tier.rate === rate));
+  // Cashback is still earned, but this page shows the price the Wallet is
+  // charged: every price and saving here is before cashback.
+  const { example } = catalogForPage(models);
+  // The comparison cards only show models that save against their reference.
+  const { popular } = catalogForPage(models.filter(model => modelHasSaving(model, 0)));
+  const copy = heroCopy(offer);
+  const network = models.some(m => m.networkPricing);
   const scroll = useRef<ScrollView>(null);
   const offsets = useRef<Partial<Record<Section, number>>>({ top: 0 });
-  const [pending, setPending] = useState<Section | null>(null);
+  const nodes = useRef<Partial<Record<Section, View | null>>>({});
+  const [pending, setPending] = useState<Section | null>(initialSection ?? null);
+  /** Where it is now: `onLayout` only tells when its size changes, not when it is moved. */
+  const topOf = (section: Section) =>
+    (nodes.current[section] as unknown as HTMLElement | null | undefined)?.offsetTop ??
+    offsets.current[section] ??
+    0;
+  useEffect(() => {
+    if (!pending || loadingModels || !nodes.current[pending]) return;
+    const frame = requestAnimationFrame(() => {
+      setPending(null);
+      scroll.current?.scrollTo({ y: Math.max(0, topOf(pending) - 24), animated: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pending, loadingModels]);
   const jump = (section: Section) => {
     if (dashboard && (section === 'steps' || section === 'questions')) {
       setPending(section);
-      onShowIntro?.();
+      onShowIntro?.(section);
       return;
     }
+    // While the models load, go now and again once they have moved it.
+    setPending(loadingModels ? section : null);
     scroll.current?.scrollTo({
-      y: Math.max(0, (offsets.current[section] ?? 0) - 24),
+      y: Math.max(0, topOf(section) - 24),
       animated: true,
     });
   };
   const anchor = (section: Section, content: ReactNode) => (
     <View
+      ref={node => {
+        nodes.current[section] = node;
+      }}
       onLayout={e => {
         offsets.current[section] = e.nativeEvent.layout.y;
-        if (pending === section) {
-          setPending(null);
+        // Once the models are in, as they move everything below them.
+        if (pending === section && !loadingModels) {
           jump(section);
         }
       }}
@@ -191,21 +228,37 @@ export default function AiApiDesktop({
       <Text className="text-[16px] font-medium text-[#faf6f0cc] web:hover:text-white">{label}</Text>
     </Pressable>
   );
-  const steps = [
-    ['account', 'Create your account', 'Sign up with your email. It takes about a minute.'],
+  const steps: readonly (readonly [IconName, string, string])[] = [
+    keyFirst
+      ? ['key', 'Get your key', 'One click. No sign-up, no email and no card needed to create it.']
+      : standalone
+        ? [
+            'account',
+            'Enter your email',
+            'No account to set up. Your email is how you recover your key.',
+          ]
+        : ['account', 'Create your account', 'Sign up with your email. It takes about a minute.'],
     [
       'wallet',
-      `Fund your Wallet with ${billingAsset(billingTokens)}`,
+      keyFirst
+        ? 'Top up by card'
+        : pay === 'card'
+          ? 'Buy credits by card'
+          : `Fund your Wallet with ${billingAsset(billingTokens)}`,
       minimum
-        ? `All models require a ${formatAiApiAmount(minimum)} balance. Only paid models use these funds.`
+        ? `All models require a ${formatAiApiAmount(minimum)} balance. Only paid models use ${
+            pay === 'wallet' ? 'these funds' : 'it'
+          }.`
         : 'Only paid models use these funds.',
     ],
     [
       'terminal',
       'Paste the key into your agent',
-      'Copy the setup lines into Claude Code, Codex or your own agent. We’ll show you when the first request arrives.',
+      standalone
+        ? 'Copy the setup lines into Claude Code, Codex or your own agent.'
+        : 'Copy the setup lines into Claude Code, Codex or your own agent. We’ll show you when the first request arrives.',
     ],
-  ] as const;
+  ];
   return (
     <ScrollView
       ref={scroll}
@@ -235,7 +288,9 @@ export default function AiApiDesktop({
             {nav('Questions', () => jump('questions'))}
           </View>
           <View className="flex-row items-center gap-5">
-            {onLogin ? nav('Log in', onLogin) : null}
+            {onLogin
+              ? nav(loginLabel ?? (standalone ? 'Manage your key' : 'Log in'), onLogin)
+              : null}
             {onReturn ? nav('My usage', onReturn) : null}
             {onLogin && onCreate ? <Action label="Get API key" onPress={onCreate} compact /> : null}
             {!onLogin ? (
@@ -255,6 +310,7 @@ export default function AiApiDesktop({
             ) : null}
           </View>
         </View>
+        {notice ? <View className="mx-auto w-full max-w-[640px] pt-6">{notice}</View> : null}
         {dashboard ? (
           <View className="pb-[112px] pt-12">{dashboard}</View>
         ) : (
@@ -267,7 +323,13 @@ export default function AiApiDesktop({
                 >
                   {copy.headline}
                 </Text>
-                <Text className="text-[20px] leading-[30px] text-[#faf6f0ad]">
+                <Text
+                  className={cn(
+                    'text-[20px] leading-[30px] text-[#faf6f0ad]',
+                    // The room its loaded text takes, so the button under it stays put.
+                    loadingModels && 'min-h-[90px]',
+                  )}
+                >
                   {copy.description}
                 </Text>
                 <View className="flex-row flex-wrap items-center gap-6">
@@ -286,7 +348,11 @@ export default function AiApiDesktop({
                     {copy.cap}
                   </Text>
                   <Text className="text-[15px] leading-[22px] text-white/55">
-                    {minimum ? minimumNotice(minimum, billingTokens) : 'Ready in about a minute.'}
+                    {keyFirst
+                      ? 'No sign-up. Your key is ready in one click.'
+                      : minimum
+                        ? minimumNotice(minimum, billingTokens, pay)
+                        : 'Ready in about a minute.'}
                   </Text>
                 </View>
               </View>
@@ -294,72 +360,71 @@ export default function AiApiDesktop({
                 <AiApiHeroOrbit maxScale={1.3} />
               </View>
             </View>
+            {loadingModels ? (
+              <View className="flex-row flex-wrap gap-5 pb-[120px]">
+                {[0, 1, 2, 3].map(card => (
+                  <Skeleton
+                    key={card}
+                    className="h-[210px] min-w-[230px] grow basis-[40%] rounded-3xl bg-card xl:basis-0"
+                  />
+                ))}
+              </View>
+            ) : null}
             {popular.length ? (
               <View className="gap-8 pb-[120px]">
                 <View className="gap-2.5">
-                  <View className="flex-row items-center justify-between">
-                    <Text accessibilityRole="header" className={title}>
-                      Solid vs OpenRouter
-                    </Text>
+                  <Text accessibilityRole="header" className={title}>
+                    Compare savings on paid models
+                  </Text>
+                  <View className="flex-row flex-wrap items-center justify-between gap-3">
+                    <Text className={description}>Savings compare input prices per 1M tokens.</Text>
                     <Pressable
                       accessibilityRole="link"
-                      onPress={() => Linking.openURL('https://antseedstats.com/network')}
+                      accessibilityLabel="Powered by AntSeed. Learn more"
+                      onPress={() => void Linking.openURL(ANTSEED_DOCS_URL).catch(() => undefined)}
+                      className="flex-row items-center gap-2"
                     >
-                      <Text className="text-[16px] text-white/60 web:hover:text-white">
-                        Powered by AntSeed
+                      <Image
+                        source={getAsset('images/ai-api/antseed-ant.svg')}
+                        style={{ width: 24, height: 24 }}
+                        contentFit="contain"
+                      />
+                      <Text className="text-[16px] text-white/60">Powered by AntSeed</Text>
+                      <Text className="text-[16px] text-white/60">·</Text>
+                      <Text className="text-[16px] font-semibold text-brand web:hover:underline">
+                        Learn more →
                       </Text>
                     </Pressable>
                   </View>
-                  <Text className={description}>
-                    {rate
-                      ? 'Solid prices include ' +
-                        percent +
-                        (offer.cashbackMonthlyCapUsd > 0
-                          ? ' cashback up to your cap. '
-                          : ' cashback. ')
-                      : ''}
-                    Badges compare input prices before cashback.
-                  </Text>
                 </View>
                 <View className="flex-row flex-wrap gap-5">
-                  {popular.map(model => (
-                    <View
-                      key={model.id}
-                      className="min-w-[230px] grow basis-[40%] gap-4 rounded-3xl bg-card p-5 xl:basis-0 xl:p-6"
-                    >
-                      <View className="flex-row">
-                        <ModelLabel model={model} large />
-                      </View>
-                      <View className="flex-row flex-wrap justify-between gap-1">
-                        <Text className="text-[13px] text-white/60">OpenRouter</Text>
-                        <Text className="text-[13px] font-medium text-white">
-                          {routerPair(model)}
-                        </Text>
-                      </View>
-                      <View className="flex-row flex-wrap items-center justify-between gap-1 rounded-xl bg-brand/10 p-3">
-                        <View className="gap-0.5">
-                          <Text className="text-[12px] text-brand">
-                            {rate ? 'Solid after ' + percent + ' back' : 'Solid'}
-                          </Text>
-                          <Text className="text-[14px] font-semibold text-brand">
-                            {tokenPair(model, rate)}
-                          </Text>
-                          {rate > 0 ? (
-                            <Text className="text-[12px] text-white/65">
-                              Charged {chargedPair(model)}
-                            </Text>
-                          ) : null}
+                  {popular.map(model => {
+                    const saving = savingsLabel(model, 0);
+                    const source = priceReference(model)?.source ?? 'the reference price';
+                    return (
+                      <View
+                        key={model.id}
+                        className="min-w-[230px] grow basis-[40%] gap-4 rounded-3xl bg-card p-5 xl:basis-0 xl:p-6"
+                      >
+                        <View className="flex-row">
+                          <ModelLabel model={model} large />
                         </View>
-                        <Saving model={model} />
+                        <View
+                          accessibilityLabel={`${saving.replace('−', '')} cheaper than ${source}`}
+                          className="gap-0.5 rounded-xl bg-brand/10 px-4 pb-4 pt-3.5"
+                        >
+                          <Text className="text-[44px] font-semibold leading-[50px] tracking-[-0.9px] text-brand">
+                            {saving === '<1% less' ? '<1%' : saving}
+                          </Text>
+                          <Text className="text-[15px] text-white/70">cheaper than {source}</Text>
+                        </View>
                       </View>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </View>
                 <View className="flex-row items-center justify-between gap-5 rounded-3xl bg-brand/10 p-4 pl-8">
                   <Text className="flex-1 text-[20px] font-medium text-brand">
-                    {rate
-                      ? percent + ' cashback arrives in USD Yield after ' + days + ' days.'
-                      : 'Pay only for what you use.'}
+                    No subscription. Pay only for what you use.
                   </Text>
                   {cta}
                 </View>
@@ -369,13 +434,15 @@ export default function AiApiDesktop({
         )}
         {anchor(
           'models',
-          <AiApiPriceTable
-            models={models}
-            rate={capReached ? 0 : rate}
-            capReached={capReached}
-            capped={offer.cashbackMonthlyCapUsd > 0}
-            freeRequestsPerDay={limit}
-          />,
+          loadingModels ? (
+            <Skeleton className="h-[760px] w-full rounded-3xl bg-card" />
+          ) : (
+            <AiApiPriceTable
+              models={models}
+              capped={offer.cashbackMonthlyCapUsd > 0}
+              freeRequestsPerDay={limit}
+            />
+          ),
         )}
         {!dashboard ? (
           <>
@@ -408,15 +475,20 @@ export default function AiApiDesktop({
               <View className="flex-row items-center gap-10 pt-[120px] xl:gap-16">
                 <View className="flex-1 gap-6">
                   <Text accessibilityRole="header" className={title}>
-                    {rate ? 'Get ' + percent + ' cashback' : 'Pay as you go'}
+                    Pay as you go.
                   </Text>
                   {[
-                    'Paid models are charged to your Solid Wallet a few dollars at a time.',
-                    rate
-                      ? `${percent} of each eligible charge comes back ${days} days later.`
+                    {
+                      wallet:
+                        'Paid models are charged to your Solid Wallet a few dollars at a time.',
+                      card: 'Paid models are charged to your credits.',
+                    }[pay],
+                    network
+                      ? 'Each model comes from the lowest-priced reliable seller. No markup.'
                       : null,
-                    caps ? caps[0].toUpperCase() + caps.slice(1) + '.' : null,
-                    'No subscription. Set a monthly limit on each key.',
+                    standalone
+                      ? 'No subscription. You never spend more than the credits you buy.'
+                      : 'No subscription. Set a monthly limit on each key.',
                   ].map(line =>
                     line ? (
                       <View key={line} className="flex-row items-start gap-3">
@@ -429,7 +501,7 @@ export default function AiApiDesktop({
                   )}
                 </View>
                 <View className="w-[44%] max-w-[520px]">
-                  <Receipt model={example} rate={rate} />
+                  <Receipt model={example} />
                 </View>
               </View>
             ) : null}
@@ -456,10 +528,14 @@ export default function AiApiDesktop({
                 <View className="flex-1">
                   <AiApiIntroFaq
                     desktop
-                    networkPricing={models.some(m => m.networkPricing)}
-                    cashbackRate={rate}
+                    networkPricing={network}
+                    cashbackRate={0}
+                    hideCashback
+                    pay={pay}
+                    standalone={standalone}
+                    keyFirst={keyFirst}
                     cashbackMonthlyCapUsd={offer.cashbackMonthlyCapUsd}
-                    settlementDays={days}
+                    settlementDays={offer.cashbackSettlementDays}
                     billingTokens={billingTokens}
                     freeRequestsPerDay={limit}
                     maxConcurrentRequestsPerKey={offer.maxConcurrentRequestsPerKey}
@@ -472,14 +548,7 @@ export default function AiApiDesktop({
               <Text className="text-center text-[52px] font-semibold tracking-[-1.2px] text-[#faf6f0]">
                 Spend less on AI with Solid.
               </Text>
-              <Text className={description}>
-                {free.length} free models.{' '}
-                {rate
-                  ? percent +
-                    ' back on paid usage' +
-                    (offer.cashbackMonthlyCapUsd > 0 ? ' up to your monthly cap.' : '.')
-                  : 'No subscription.'}
-              </Text>
+              <Text className={description}>Pay for what you use. No subscription.</Text>
               {cta}
             </View>
           </>
@@ -493,7 +562,7 @@ export default function AiApiDesktop({
             ))}
           </View>
           <Text className="text-[14px] text-white/50">
-            {dashboard ? 'Powered by AntSeed · ' : ''}Solid is not a bank.
+            Powered by AntSeed · Solid is not a bank.
           </Text>
         </View>
       </View>

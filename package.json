@@ -84,6 +84,8 @@
     "@sumsub/websdk": "^2.3.7",
     "@tanstack/react-query": "^5.90.21",
     "@thirdweb-dev/react-native-adapter": "^1.5.5",
+    "@turnkey/api-key-stamper": "^0.6.21",
+    "@turnkey/crypto": "^2.15.0",
     "@turnkey/react-native-wallet-kit": "^1.5.2",
     "@turnkey/sdk-browser": "^5.16.1",
     "@turnkey/viem": "^0.14.28",

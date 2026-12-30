@@ -244,6 +244,7 @@ const pushConversion = (data: { event: string } & Record<string, unknown>) => {
   try {
     window.dataLayer = window.dataLayer || [];
     window.dataLayer.push(data);
+    return true;
   } catch (error) {
     console.error('Error pushing to GTM dataLayer:', error);
   }
@@ -254,12 +255,59 @@ const pushConversion = (data: { event: string } & Record<string, unknown>) => {
  * Google Ads de-duplicates on `key_id`, and GTM hashes `user_email` before it
  * sends it for enhanced conversions.
  */
-export const pushApiKeyCreated = (keyId: string, userEmail?: string) =>
-  pushConversion({
-    event: 'api_key_created',
-    key_id: keyId,
-    ...(userEmail ? { user_email: userEmail } : {}),
-  });
+export const pushApiKeyCreated = (keyId: string, userEmail?: string) => {
+  if (
+    pushConversion({
+      event: 'api_key_created',
+      key_id: keyId,
+      ...(userEmail ? { user_email: userEmail } : {}),
+    })
+  ) {
+    savePending(keyId, Date.now());
+  }
+};
+
+// Only keys created in this production browser are eligible for the follow-up.
+// Keep non-secret database IDs, never the API credentials. Google also dedupes
+// by this ID if two tabs notice the same success.
+// Independent entries prevent one tab from overwriting another key's marker.
+const PENDING = 'solid.ai.pendingFirstUse.';
+const unsaved = new Map<string, number | null>();
+
+function savePending(keyId: string, at: number | null) {
+  try {
+    if (at === null) window.localStorage.removeItem(PENDING + keyId);
+    else window.localStorage.setItem(PENDING + keyId, String(at));
+    unsaved.delete(keyId);
+  } catch {
+    // Keep failed removals as well as writes authoritative in this tab.
+    unsaved.set(keyId, at);
+  }
+}
+
+function pendingSince(keyId: string) {
+  if (unsaved.has(keyId)) return unsaved.get(keyId);
+  try {
+    const stored = window.localStorage.getItem(PENDING + keyId);
+    return stored === null ? null : Number(stored);
+  } catch {
+    return null;
+  }
+}
+
+export function pushApiKeyFirstRequest(keyId: string) {
+  if (Platform.OS !== 'web' || !isProduction || typeof window === 'undefined') return;
+  const at = pendingSince(keyId);
+  if (at == null) return;
+  const age = Date.now() - at;
+  if (!(age >= 0 && age < 90 * 86400000)) {
+    savePending(keyId, null);
+    return;
+  }
+  if (pushConversion({ event: 'api_key_first_request', key_id: keyId })) {
+    savePending(keyId, null);
+  }
+}
 
 /** A new Solid account exists. */
 export const pushSignUp = () => pushConversion({ event: 'sign_up' });

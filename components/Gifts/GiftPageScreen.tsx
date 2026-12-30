@@ -10,15 +10,15 @@ import {
   Snowfall,
   useGiftFrame,
 } from '@/components/Gifts/GiftScreen';
-import { giftArt, openableTheme } from '@/components/Gifts/giftThemes';
-import { GiftButton, SolidLogo } from '@/components/Gifts/GiftUi';
+import { giftArt, giftTheme } from '@/components/Gifts/giftThemes';
+import { BonusText, GiftButton, SolidLogo } from '@/components/Gifts/GiftUi';
 import { GiftUnavailable } from '@/components/Gifts/GiftUnavailable';
 import { Text } from '@/components/ui/text';
 import { openGiftPath, path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { forgetSpentGift, usePublicGift, useReceivedLink } from '@/hooks/useGifts';
 import { track } from '@/lib/analytics';
-import { formatGiftUsd, formatGiftUsdShort } from '@/lib/gifts/format';
+import { formatGiftMoneyShort, formatGiftValue } from '@/lib/gifts/format';
 import { isAnyHTTPError } from '@/lib/utils';
 import { useUserStore } from '@/store/useUserStore';
 
@@ -29,7 +29,7 @@ export const parseGiftIndex = (raw: string | undefined): number | null =>
 /** The lights and snow behind an unopened gift. */
 const PageLights = () => (
   <>
-    <GiftGlow source={giftArt('page-glow.svg')} size={560} x={-70} y={130} breathe />
+    <GiftGlow isCentred source={giftArt('page-glow.svg')} size={560} x={-70} y={130} breathe />
     <Snowfall scene="page" />
   </>
 );
@@ -50,7 +50,7 @@ export function GiftLoading() {
  */
 export default function GiftPageScreen({ rawIndex }: { rawIndex: string | undefined }) {
   const index = parseGiftIndex(rawIndex);
-  const { headerTop, bottom, scale } = useGiftFrame();
+  const { headerTop, bottom, scale } = useGiftFrame({ isCentred: true });
   const usersHydrated = useUserStore(state => state._hasHydrated);
   const isSignedIn = useUserStore(state => state.users.some(user => user.selected));
   const link = useReceivedLink(index);
@@ -102,7 +102,8 @@ export default function GiftPageScreen({ rawIndex }: { rawIndex: string | undefi
           <Text className="text-[15px] font-semibold text-white">Log in</Text>
         </Pressable>
       </View>
-      <Animated.View entering={FadeIn.duration(300)} className="flex-1">
+      {/* Not a class: an animated view drops them on web. */}
+      <Animated.View entering={FadeIn.duration(300)} style={{ flex: 1 }}>
         <ScrollView
           className="flex-1"
           showsVerticalScrollIndicator={false}
@@ -116,27 +117,28 @@ export default function GiftPageScreen({ rawIndex }: { rawIndex: string | undefi
             You’ve got a gift
           </Text>
           <Text className="mt-[7px] text-center text-[17px] font-medium text-white/75">
-            {`${formatGiftUsd(gift.amountUsd)} is waiting inside`}
+            {`${formatGiftValue(gift)} is waiting inside`}
           </Text>
           <View className="flex-1 items-center justify-center py-5">
             <FloatingGift
-              source={openableTheme(gift.theme).box}
+              source={giftTheme(gift.theme).box}
               width={261 * scale}
               height={290 * scale}
             />
           </View>
           {!!gift.message && (
-            <View className="rounded-[20px] bg-[#1C1C1CD9] px-4 py-[14px]">
+            <View className="items-center rounded-[20px] bg-[#1C1C1CD9] px-4 pb-4 pt-[14px]">
               <Text className="text-[13px] text-white/55">Message</Text>
-              <Text className="mt-[3px] text-[18px] font-semibold leading-6 text-white">
+              <Text className="mt-[3px] text-center text-[18px] font-semibold leading-6 text-white">
                 {gift.message}
               </Text>
             </View>
           )}
           {gift.bonusUsd > 0 && (
-            <Text className="mt-4 px-4 text-center text-[14px] leading-5 text-white/65">
-              {`New to Solid? Get ${formatGiftUsdShort(gift.bonusUsd)} in FUSE too, after your first card purchase.`}
-            </Text>
+            <BonusText
+              className="mt-4 px-4 text-center text-[14px] leading-5 text-white/70"
+              text={`New to Solid? Get ${formatGiftMoneyShort(gift.bonusUsd)} in FUSE too, after your first card purchase.`}
+            />
           )}
         </ScrollView>
         <View className="gap-[14px] px-4 pt-4" style={{ paddingBottom: bottom }}>

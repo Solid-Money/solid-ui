@@ -3,6 +3,7 @@ import React from 'react';
 import WirexCardFundModal from '@/components/Card/WirexCardFundModal';
 import { DEPOSIT_MODAL } from '@/constants/modals';
 import { CardProvider } from '@/lib/types';
+import { WALLET_TOPUP_ENTRY } from '@/lib/walletTopUp';
 import { useWalletTopUpStore } from '@/store/useWalletTopUpStore';
 
 import type { DepositModal } from '@/lib/types';
@@ -209,5 +210,18 @@ describe('the region step', () => {
 
     act(() => root.root.findByType('WalletTopUpFlowContent').props.navigate(DEPOSIT_MODAL.CLOSE));
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('takes "Deposit another way" after a decline to these funding options', () => {
+    const onOpenChange = jest.fn();
+    act(() => {
+      root = create(<WirexCardFundModal isOpen onOpenChange={onOpenChange} />);
+    });
+    act(() => mockOpenWalletTopUp.current?.(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS));
+
+    act(() => root.root.findByType('WalletTopUpFlowContent').props.navigate(WALLET_TOPUP_ENTRY));
+    expect(modal()).toMatchObject({ contentKey: 'options' });
+    expect(root.root.findAllByType('WalletTopUpFlowContent')).toHaveLength(0);
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });

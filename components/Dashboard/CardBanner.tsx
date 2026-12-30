@@ -11,7 +11,7 @@ import { useCardStatus } from '@/hooks/useCardStatus';
 import { useDimension } from '@/hooks/useDimension';
 import { getAsset } from '@/lib/assets';
 import { CardStatus } from '@/lib/types';
-import { canReplaceClosedCard, hasCard } from '@/lib/utils';
+import { canReplaceClosedCard, dormantClosureMessage, hasCard } from '@/lib/utils';
 
 import SwipeableBanner from './SwipeableBanner';
 
@@ -34,7 +34,9 @@ const CardBanner = () => {
     if (canReplaceClosedCard(cardStatus)) {
       return {
         title: 'Your card was closed',
-        description: 'Get a new virtual card with a new number.',
+        // A card closed for going unused says why, in the dashboard's words.
+        description:
+          dormantClosureMessage(cardStatus) ?? 'Get a new virtual card with a new number.',
         ctaText: 'Get new card',
         action: () => router.push(path.CARD_ACTIVATE),
         showPromo: false,

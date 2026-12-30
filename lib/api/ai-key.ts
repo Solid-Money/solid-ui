@@ -1,0 +1,190 @@
+import { z } from 'zod';
+
+import { EXPO_PUBLIC_FLASH_API_BASE_URL } from '@/lib/config';
+
+import type { AiApiAdSource } from '@/lib/aiApiAttribution';
+
+/**
+ * Buying and keeping an AI API key without a Solid account.
+ *
+ * Sent without cookies or a session, whoever is signed in: what lets a request
+ * in is the claim token, API key or emailed token it carries.
+ */
+const request = async <T>(
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  { body, apiKey }: { body?: unknown; apiKey?: string } = {},
+): Promise<T> => {
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/ai-api/guest${path}`,
+    {
+      method,
+      credentials: 'omit',
+      headers: {
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+  );
+  if (!response.ok) throw response;
+  return response.status === 204 ? (undefined as T) : response.json();
+};
+
+export type AiKeyClaim =
+  | { status: 'pending' }
+  | { status: 'ready'; secret: string; balanceUsd: number };
+
+export const fetchAiKeyOffer = () =>
+  request<{ available: boolean; inviteOnly?: boolean; optionsUsd: number[] }>('GET', '/offer');
+
+/** A key with no credits yet: nothing is asked for until it is topped up. */
+export const createFreeAiKey = (ad: Partial<AiApiAdSource> = {}) =>
+  request<{ secret: string }>('POST', '/key', { body: ad });
+
+const overview = z.object({
+  balanceUsd: z.number(),
+  /** Below this the key is refused, free models included. */
+  minimumUsd: z.number(),
+  /** Everything ever bought: it only goes up, so a rise is a payment landing. */
+  purchasedUsd: z.number(),
+  /** Of the account the key is saved to, or given on Stripe; null before either. */
+  email: z.string().nullable(),
+  /** Whether a Solid account has the key. Absent from a backend that can't save one. */
+  saved: z.boolean().optional(),
+  paused: z.boolean(),
+  key: z.object({
+    last4: z.string(),
+    createdAt: z.string(),
+    lastUsedAt: z.string().nullable(),
+    firstUsedAt: z.string().nullable(),
+  }),
+  month: z.object({
+    key: z.string().regex(/^\d{4}-\d{2}$/),
+    spentUsd: z.number(),
+    requests: z.number(),
+  }),
+  daily: z.array(z.object({ day: z.string(), spentUsd: z.number() })),
+  topModels: z.array(
+    z.object({
+      model: z.string(),
+      name: z.string(),
+      tokens: z.number(),
+      requests: z.number(),
+      spentUsd: z.number(),
+    }),
+  ),
+});
+
+export type AiKeyOverview = z.infer<typeof overview>;
+
+export const fetchAiKeyOverview = async (apiKey: string): Promise<AiKeyOverview> =>
+  overview.parse(await request<unknown>('GET', '/overview', { apiKey }));
+
+const key = z.object({
+  id: z.string(),
+  name: z.string(),
+  last4: z.string(),
+  /** The one this browser holds. It manages the others and can't be deleted. */
+  main: z.boolean(),
+  /** Null: no limit of its own, only the balance. */
+  monthlyLimitUsd: z.number().nullable(),
+  spentThisMonthUsd: z.number(),
+  totalSpentUsd: z.number(),
+  status: z.string(),
+  createdAt: z.string(),
+});
+const keyList = z.object({
+  keys: z.array(key),
+  maxKeys: z.number(),
+  maxMonthlyLimitUsd: z.number(),
+});
+const paymentList = z.object({
+  payments: z.array(
+    z.object({
+      id: z.string(),
+      type: z.string(),
+      amountUsd: z.number(),
+      createdAt: z.string(),
+      receiptId: z.string().nullable(),
+    }),
+  ),
+});
+
+export type AiKeyRow = z.infer<typeof key>;
+export type AiKeyPayment = z.infer<typeof paymentList>['payments'][number];
+/** A null limit is no limit. */
+export type AiKeyInput = { name: string; monthlyLimitUsd: number | null };
+
+export const fetchAiKeys = async (apiKey: string) =>
+  keyList.parse(await request<unknown>('GET', '/keys', { apiKey }));
+
+/** The secret is in this answer only. */
+export const createAiKey = async (apiKey: string, input: AiKeyInput) =>
+  z
+    .object({ key, secret: z.string() })
+    .parse(await request<unknown>('POST', '/keys', { apiKey, body: input }));
+
+export const updateAiKey = (apiKey: string, id: string, input: Partial<AiKeyInput>) =>
+  request<unknown>('PATCH', `/keys/${encodeURIComponent(id)}`, { apiKey, body: input });
+
+export const deleteAiKey = (apiKey: string, id: string) =>
+  request<void>('DELETE', `/keys/${encodeURIComponent(id)}`, { apiKey });
+
+export const fetchAiKeyPayments = async (apiKey: string) =>
+  paymentList.parse(await request<unknown>('GET', '/payments', { apiKey })).payments;
+
+export const fetchAiKeyReceipt = (apiKey: string, receiptId: string) =>
+  request<{ url: string }>('GET', `/payments/${encodeURIComponent(receiptId)}/receipt`, {
+    apiKey,
+  });
+
+/** The page Stripe and an emailed link come back to. The backend knows these by name. */
+export type AiKeyPage = 'ai-api-2' | 'ai-api-3';
+
+export const buyAiKey = (input: { email: string; amountUsd: number } & Partial<AiApiAdSource>) =>
+  request<{ url: string; sessionId: string; claimToken: string }>('POST', '/checkout', {
+    body: input,
+  });
+
+export const addAiKeyCredits = (apiKey: string, amountUsd: number, page?: AiKeyPage) =>
+  request<{ url: string }>('POST', '/checkout', { apiKey, body: { amountUsd, page } });
+
+export const claimAiKey = async (input: { sessionId: string; claimToken: string }) => {
+  const claim = await request<AiKeyClaim>('POST', '/claim', { body: input });
+  // Anything else would leave the buyer waiting on a page with no way out.
+  if (claim?.status !== 'pending' && claim?.status !== 'ready') {
+    throw new Error('Unexpected claim response');
+  }
+  return claim;
+};
+
+export const fetchAiKeyBalance = (apiKey: string) =>
+  request<{ balanceUsd: number }>('GET', '/balance', { apiKey });
+
+export const sendAiKeyLink = (email: string, page?: AiKeyPage) =>
+  request<{ sent: true }>('POST', '/key-link', { body: { email, page } });
+
+export const replaceAiKey = (token: string) =>
+  request<{ secret: string; balanceUsd: number }>('POST', '/replace-key', { body: { token } });
+
+/** A problem found in the browser, worded for the user. */
+export class AiKeyProblem extends Error {}
+
+/** Whether the same request could still work: it never arrived, or the backend was busy. */
+export const canRetryAiKey = (error: unknown): boolean =>
+  !(error instanceof Response) || error.status === 429 || error.status >= 500;
+
+/** What went wrong, when it is written for the user. */
+export const aiKeyErrorMessage = async (error: unknown): Promise<string> => {
+  const fallback = 'Something went wrong. Please try again.';
+  if (error instanceof AiKeyProblem) return error.message;
+  if (!(error instanceof Response)) return fallback;
+  if (error.status === 429) return 'Too many tries. Wait a minute, then try again.';
+  if (error.status === 500) return fallback;
+  const body = await error
+    .clone()
+    .json()
+    .catch(() => null);
+  return typeof body?.message === 'string' ? body.message : fallback;
+};

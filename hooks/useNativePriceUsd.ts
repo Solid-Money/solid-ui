@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { NATIVE_COINGECKO_TOKENS, NATIVE_TOKENS } from '@/constants/tokens';
 import { fetchCoinPricesById, fetchTokenPriceUsd } from '@/lib/api';
+import { type PriceSource } from '@/lib/types';
 
 /**
  * How often native-token prices refresh. The lookups behind them are cached for
@@ -30,11 +31,21 @@ export class PriceUnavailableError extends Error {
  * through the backend's shared cache). Shared by useTotalSavingsUSD (FUSE + ETH
  * terms) and the per-vault savings card. Resolves to a positive price or throws.
  */
-export const makeNativePriceFetcher = (chainId: number) => async (): Promise<string> => {
+export const makeNativePriceFetcher = (chainId: number) => async (): Promise<string> =>
+  (await fetchNativePrice(chainId)).price;
+
+/** A price and, when it is CoinGecko's, the source to attribute it to. */
+export type SourcedPrice = { price: string; source?: PriceSource };
+
+/**
+ * The same lookup as {@link makeNativePriceFetcher}, also saying when the price is
+ * CoinGecko's, for the screens that must show CoinGecko's attribution next to it.
+ */
+export const fetchNativePrice = async (chainId: number): Promise<SourcedPrice> => {
   const symbol = NATIVE_TOKENS[chainId];
   try {
     const price = await fetchTokenPriceUsd(symbol);
-    if (price != null && Number(price) > 0) return price;
+    if (price != null && Number(price) > 0) return { price };
   } catch {
     // fall through to CoinGecko
   }
@@ -42,7 +53,7 @@ export const makeNativePriceFetcher = (chainId: number) => async (): Promise<str
   const coinId = NATIVE_COINGECKO_TOKENS[chainId];
   if (coinId) {
     const usd = (await fetchCoinPricesById([coinId]))[coinId];
-    if (usd != null && usd > 0) return String(usd);
+    if (usd != null && usd > 0) return { price: String(usd), source: 'coingecko' };
   }
   throw new PriceUnavailableError(symbol ?? `chain ${chainId}`);
 };

@@ -1,6 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { NATIVE_PRICE_REFRESH_MS, PriceUnavailableError } from '@/hooks/useNativePriceUsd';
+import {
+  NATIVE_PRICE_REFRESH_MS,
+  PriceUnavailableError,
+  type SourcedPrice,
+} from '@/hooks/useNativePriceUsd';
 import { fetchCoinPricesById, fetchTokenPriceUsd } from '@/lib/api';
 
 /**
@@ -9,15 +13,18 @@ import { fetchCoinPricesById, fetchTokenPriceUsd } from '@/lib/api';
  * and on Base) is valued at it 1:1. Resolves to a positive price or throws (see
  * {@link PriceUnavailableError}).
  */
-export const fetchBtcPriceUsd = async (): Promise<string> => {
+export const fetchBtcPriceUsd = async (): Promise<string> => (await fetchBtcPrice()).price;
+
+/** The same lookup, also saying when the price is CoinGecko's (see `fetchNativePrice`). */
+export const fetchBtcPrice = async (): Promise<SourcedPrice> => {
   try {
     const price = await fetchTokenPriceUsd('BTC');
-    if (price != null && Number(price) > 0) return price;
+    if (price != null && Number(price) > 0) return { price };
   } catch {
     // fall through to CoinGecko
   }
   const usd = (await fetchCoinPricesById(['bitcoin'])).bitcoin;
-  if (usd != null && usd > 0) return String(usd);
+  if (usd != null && usd > 0) return { price: String(usd), source: 'coingecko' };
   throw new PriceUnavailableError('BTC');
 };
 

@@ -53,6 +53,8 @@ type ActivityTransactionsProps = {
   /** Content rendered above the list via FlashList's ListHeaderComponent.
    * Use this instead of nesting FlashList inside a ScrollView. */
   listHeaderComponent?: React.ReactElement;
+  /** Content rendered at the very bottom of the list, under the rows and "Load More". */
+  listFooterComponent?: React.ReactElement;
   /** Tighter space above the first date heading, for a list under its own heading. */
   compactFirstHeader?: boolean;
 };
@@ -67,6 +69,7 @@ export default function ActivityTransactions({
   symbol,
   showTimestamp = true,
   listHeaderComponent,
+  listFooterComponent,
   compactFirstHeader = false,
 }: ActivityTransactionsProps) {
   const { setModal, setBankTransferData, setDirectDepositSession } = useDepositStore(
@@ -346,27 +349,31 @@ export default function ActivityTransactions({
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const renderFooter = useCallback(() => {
-    if (hasNextPage) {
-      return (
-        <View className="items-center py-7">
-          <Pressable
-            onPress={handleLoadMore}
-            disabled={isFetchingNextPage}
-            className={cn(
-              'flex-row items-center gap-2 rounded-lg bg-card px-6 py-3',
-              isFetchingNextPage ? 'opacity-70' : 'active:opacity-70',
-            )}
-          >
-            {isFetchingNextPage && <ActivityIndicator size="small" color="gray" />}
-            <Text className="text-base font-medium text-foreground">
-              {isFetchingNextPage ? 'Loading...' : 'Load More'}
-            </Text>
-          </Pressable>
-        </View>
-      );
-    }
-    return null;
-  }, [hasNextPage, isFetchingNextPage, handleLoadMore]);
+    const loadMore = hasNextPage ? (
+      <View className="items-center py-7">
+        <Pressable
+          onPress={handleLoadMore}
+          disabled={isFetchingNextPage}
+          className={cn(
+            'flex-row items-center gap-2 rounded-lg bg-card px-6 py-3',
+            isFetchingNextPage ? 'opacity-70' : 'active:opacity-70',
+          )}
+        >
+          {isFetchingNextPage && <ActivityIndicator size="small" color="gray" />}
+          <Text className="text-base font-medium text-foreground">
+            {isFetchingNextPage ? 'Loading...' : 'Load More'}
+          </Text>
+        </Pressable>
+      </View>
+    ) : null;
+    if (!listFooterComponent) return loadMore;
+    return (
+      <>
+        {loadMore}
+        {listFooterComponent}
+      </>
+    );
+  }, [hasNextPage, isFetchingNextPage, handleLoadMore, listFooterComponent]);
 
   // Memoized key extractor for FlashList - stable reference improves performance
   const keyExtractor = useCallback((item: TimeGroup, index: number) => {

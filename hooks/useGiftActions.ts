@@ -23,7 +23,7 @@ import {
   readDepositIndex,
   takeBackCall,
 } from '@/lib/gifts/link';
-import { giftUnits } from '@/lib/gifts/rules';
+import { giftAmountUsd, giftUnits } from '@/lib/gifts/rules';
 import { readGiftSecret, saveGiftSecret } from '@/lib/gifts/secretStorage';
 import {
   findUserOperation,
@@ -122,15 +122,21 @@ export const useCreateGift = () => {
   const create = useCallback(
     async (input: {
       token: GiftToken;
-      usd: number;
+      /** In the token's currency. */
+      amount: number;
       theme: string;
       message?: string;
     }): Promise<CreatedGift> => {
       if (!user) throw new Error('User not found');
       setIsPending(true);
-      const { token, usd, theme } = input;
+      const { token, amount, theme } = input;
       const store = useGiftStore.getState();
-      const properties = { amount_usd: usd, token_symbol: token.symbol, theme };
+      const properties = {
+        amount_usd: giftAmountUsd(amount, token),
+        currency: token.currency,
+        token_symbol: token.symbol,
+        theme,
+      };
       const secret = createGiftSecret();
       const key = giftKeyOf(secret);
       let isOut = false;
@@ -152,7 +158,7 @@ export const useCreateGift = () => {
         };
 
         const result = await operate({
-          calls: depositCalls({ token: token.address, amount: giftUnits(usd, token), key }),
+          calls: depositCalls({ token: token.address, amount: giftUnits(amount, token), key }),
           failure: 'We couldn’t create your gift.',
           beforeSend: async () => {
             await confirmTotp();

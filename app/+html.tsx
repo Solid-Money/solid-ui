@@ -67,49 +67,6 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="dns-prefetch" href="https://li.quest" />
         <link rel="dns-prefetch" href="https://www.googletagmanager.com" />
 
-        {/* Preload critical onboarding images - starts loading immediately, parallel to JS */}
-        <link
-          rel="preload"
-          href="/assets/images/purple_onboarding_bg.png"
-          as="image"
-          type="image/png"
-        />
-        <link
-          rel="preload"
-          href="/assets/images/green_onboarding_bg.png"
-          as="image"
-          type="image/png"
-        />
-        <link
-          rel="preload"
-          href="/assets/images/yellow_onboarding_bg.png"
-          as="image"
-          type="image/png"
-        />
-
-        {/* Preload Lottie animations used in onboarding */}
-        <link
-          rel="preload"
-          href="/assets/animations/rocket.json"
-          as="fetch"
-          type="application/json"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="preload"
-          href="/assets/animations/card.json"
-          as="fetch"
-          type="application/json"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="preload"
-          href="/assets/animations/vault.json"
-          as="fetch"
-          type="application/json"
-          crossOrigin="anonymous"
-        />
-
         <style
           dangerouslySetInnerHTML={{
             __html: `

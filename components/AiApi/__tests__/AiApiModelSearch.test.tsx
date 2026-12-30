@@ -16,6 +16,45 @@ jest.mock('@/lib/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
 }));
 
+it('replaces the active capability and lets the user clear it without clearing the lab', () => {
+  const models: AiApiModel[] = [
+    {
+      id: 'media',
+      name: 'Media',
+      provider: 'Lab',
+      logoUrl: null,
+      inputUsdPerMTok: 1,
+      outputUsdPerMTok: 1,
+      officialInputUsdPerMTok: null,
+      officialOutputUsdPerMTok: null,
+      capabilities: ['image', 'image-video'],
+    },
+  ];
+  const onFiltersChange = jest.fn();
+  const render = (capabilities: AiApiModel['capabilities'] = []) => (
+    <AiApiModelSearch
+      models={models}
+      labScope={models}
+      filters={{ maker: 'Lab', capabilities }}
+      onFiltersChange={onFiltersChange}
+      value=""
+      onChange={jest.fn()}
+      empty={false}
+    />
+  );
+  let root: ReturnType<typeof create>;
+  act(() => {
+    root = create(render(['image']));
+  });
+  const pressVideo = () => root.root.findByProps({ accessibilityLabel: 'Video' }).props.onPress();
+  act(pressVideo);
+  expect(onFiltersChange).toHaveBeenLastCalledWith({ maker: 'Lab', capabilities: ['image-video'] });
+  act(() => root.update(render(['image-video'])));
+  act(pressVideo);
+  expect(onFiltersChange).toHaveBeenLastCalledWith({ maker: 'Lab', capabilities: [] });
+  act(() => root.unmount());
+});
+
 it('can reveal the eighth matching lab while keeping a selected lab with zero results', () => {
   const models: AiApiModel[] = Array.from({ length: 9 }, (_, index) => ({
     id: `model-${index}`,

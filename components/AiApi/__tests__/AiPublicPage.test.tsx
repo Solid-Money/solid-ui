@@ -84,6 +84,29 @@ it('pushes the Google Ads click conversion when a Get your API key button is pre
   );
 });
 
+it('follows the price sitelink once the catalog appears, without recording a key click', async () => {
+  const globals = globalThis as unknown as { window?: unknown; document?: unknown };
+  const previous = { window: globals.window, document: globals.document };
+  const scrollIntoView = jest.fn();
+  const getElementById = jest.fn(() => ({ scrollIntoView }));
+  try {
+    globals.window = { location: { hash: '#ai-models' } };
+    globals.document = { getElementById };
+    mockPricing.available = false;
+    await act(async () => root.update(<AiPage />));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    mockPricing.available = true;
+    await act(async () => root.update(<AiPage />));
+    await act(async () => root.update(<AiPage />));
+    expect(getElementById).toHaveBeenCalledWith('ai-models');
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(pushGetApiKeyClick).not.toHaveBeenCalled();
+  } finally {
+    mockPricing.available = true;
+    Object.assign(globals, previous);
+  }
+});
+
 it('pushes nothing when the visitor only logs in', async () => {
   await act(async () => mockDesktopProps.onLogin!());
 

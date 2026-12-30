@@ -78,7 +78,11 @@ export default function RewardsScreenNew() {
   const isFocused = useIsFocused();
   const uiRefresh = useUiRefresh();
   const selectedUserId = useUserStore(state => state.users.find(user => user.selected)?.userId);
-  const { data: userRewards, isLoading } = useRewardsUserData({ enabled: !isLocalRewardsPreview });
+  const {
+    data: userRewards,
+    isLoading,
+    isError: isRewardsError,
+  } = useRewardsUserData({ enabled: !isLocalRewardsPreview });
   const rewardsData = isLocalRewardsPreview ? localRewardsData : userRewards;
   const { data: referralSummary } = useReferralSummary();
   // Referral v4's switch: while it is off — or its summary can't be read — the
@@ -90,12 +94,15 @@ export default function RewardsScreenNew() {
   const { data: cardDetails } = useQuery(
     cardDetailsQueryOptions(isLocalRewardsPreview ? undefined : selectedUserId),
   );
-  const cashbackDetails = useCashbackDetails(rewardsData, cardDetails ?? undefined);
+  const cashbackDetails = useCashbackDetails(rewardsData, cardDetails ?? undefined, {
+    rewardsFailed: isRewardsError,
+  });
   const { data: spinStatus } = useSpinStatus();
   const { data: membership } = useTierMembership({ enabled: !isLocalRewardsPreview });
   const { promotion: blackFridayPromotion } = useBlackFridayPromotion();
   const { data: aiApi } = useAiApiOverview({ enabled: !isLocalRewardsPreview });
-  const { data: pointsProgram } = usePointsProgram({ enabled: !isLocalRewardsPreview });
+  // Loaded ahead so the "How to earn" sheet opens with its rates ready.
+  usePointsProgram({ enabled: !isLocalRewardsPreview });
   const { points } = usePoints();
   const openSpinWinModal = useSpinWinModalStore(state => state.setModal);
   const { mutate: joinRewards, isPending: isJoining } = useOptInToRewards();
@@ -399,7 +406,6 @@ export default function RewardsScreenNew() {
 
         <View className="mt-8">
           <PointsSeasonCards
-            program={pointsProgram}
             leaderboardPosition={isLocalRewardsPreview ? undefined : points.leaderboardPosition}
             onHowToEarn={() => setIsPointsSheetOpen(true)}
             onLeaderboard={() => router.push(path.POINTS_LEADERBOARD)}
@@ -421,8 +427,6 @@ export default function RewardsScreenNew() {
             aiApi={
               aiApi?.available
                 ? {
-                    cashbackRate: aiApi.cashbackRate,
-                    isNew: aiApi.keys.length === 0,
                     onPress: () => {
                       track(TRACKING_EVENTS.AI_API_BENEFIT_PRESSED, {
                         has_keys: aiApi.keys.length > 0,
