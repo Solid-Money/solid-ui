@@ -23,6 +23,13 @@ const isRefusal = (error: unknown) =>
     String((error as Error | null)?.message ?? error),
   );
 
+/** To read, not to pay with: cut after the first digits that say something, never rounded up. */
+const readable = (units: bigint, decimals: number) => {
+  const [whole, part = ''] = formatUnits(units, decimals).split('.');
+  const cut = part.slice(0, Math.max(5, part.search(/[1-9]/) + 2)).replace(/0+$/, '');
+  return cut ? `${whole}.${cut}` : whole;
+};
+
 /** The coin's decimals on this network (USDC has 18 on BNB Chain) and what the wallet holds. */
 const useWalletBalance = ({ chainId, tokenAddress }: AiCryptoAddress, owner: string | undefined) =>
   useQuery({
@@ -115,8 +122,7 @@ const PayFromWallet = ({
   let status = problem;
   if (!status && !account) status = 'This wallet is no longer connected.';
   else if (!status && held && enough === false) {
-    const left = Number(formatUnits(held.balance, held.decimals));
-    status = `This wallet has ${Number(left.toFixed(5))} ${symbol} on ${networkName}, which isn’t enough.`;
+    status = `This wallet has ${readable(held.balance, held.decimals)} ${symbol} on ${networkName}, which isn’t enough.`;
   } else if (!status && unread) status = 'We couldn’t read this wallet’s balance.';
 
   let label = amount ? `Pay ${amount} ${symbol}` : 'Pay';

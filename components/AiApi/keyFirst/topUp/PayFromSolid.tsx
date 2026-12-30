@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { type Address, erc20Abi, formatUnits } from 'viem';
+import { type Address, erc20Abi, formatUnits, parseUnits } from 'viem';
 import { base } from 'viem/chains';
 
 import LoginKeyIcon from '@/assets/images/login_key_icon';
@@ -27,6 +27,11 @@ const USDC_DECIMALS = 6;
 /** What is paid with: rhino.fi's names for USDC on Base. */
 const FROM = { chain: 'BASE', symbol: 'USDC' };
 
+/** An amount in dollars, in USDC's own units. */
+export const usdcOf = (amountUsd: number) => parseUnits(amountUsd.toFixed(2), USDC_DECIMALS);
+export const formatUsdc = (units: bigint) =>
+  formatAiApiUsd(Number(formatUnits(units, USDC_DECIMALS)));
+
 /** USDC on Base of the Solid user signed in here; null when nobody is. */
 export const useSolidUsdc = (enabled: boolean) => {
   const user = useUserStore(state => state.users.find(({ selected }) => selected));
@@ -45,8 +50,8 @@ export const useSolidUsdc = (enabled: boolean) => {
   });
   return {
     signedIn: !!safeAddress,
-    /** Undefined until it is read. */
-    balanceUsd: data === undefined ? undefined : Number(formatUnits(data, USDC_DECIMALS)),
+    /** In USDC's own units. Undefined until it is read. */
+    balance: data,
   };
 };
 
@@ -113,13 +118,13 @@ const LogIn = ({ amountUsd, onBack }: { amountUsd: number; onBack: () => void })
 const Confirm = ({
   secret,
   amountUsd,
-  balanceUsd,
+  balance,
   onSent,
   onBack,
 }: {
   secret: string;
   amountUsd: number;
-  balanceUsd: number | undefined;
+  balance: bigint | undefined;
   onSent: (payment: SentPayment, before: string[]) => void;
   onBack: () => void;
 }) => {
@@ -133,7 +138,7 @@ const Confirm = ({
     tokenType: TokenType.ERC20,
   });
   const amount = amountUsd.toFixed(2);
-  const enough = balanceUsd !== undefined && balanceUsd >= amountUsd;
+  const enough = balance !== undefined && balance >= usdcOf(amountUsd);
 
   const pay = async () => {
     if (busy) return;
@@ -188,8 +193,8 @@ const Confirm = ({
   };
 
   let hint = 'You’ll confirm with your Solid passkey.';
-  if (balanceUsd !== undefined && !enough) {
-    hint = `You have ${formatAiApiUsd(balanceUsd)} in USDC on Base. Go back and pay another way, or add USDC in Solid first.`;
+  if (balance !== undefined && !enough) {
+    hint = `You have ${formatUsdc(balance)} in USDC on Base. Go back and pay another way, or add USDC in Solid first.`;
   }
   return (
     <>
@@ -199,7 +204,7 @@ const Confirm = ({
         <InfoRow label="Added to AI balance" value={`About ${formatAiApiUsd(amountUsd)}`} />
         <InfoRow
           label="Left in Solid"
-          value={enough ? formatAiApiUsd(balanceUsd - amountUsd) : '—'}
+          value={enough ? formatUsdc(balance - usdcOf(amountUsd)) : '—'}
         />
       </InfoCard>
       <Problem>{problem}</Problem>

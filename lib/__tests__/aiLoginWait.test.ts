@@ -40,7 +40,11 @@ it.each([
   ['a@hotmail.co.uk', 'Outlook'],
   ['a@pm.me', 'Proton Mail'],
   ['a@solid.xyz', undefined],
+  ['a@yahoo.com.br', 'Yahoo Mail'],
+  ['a@live.fr', 'Outlook'],
   ['a@gmail.com.evil.test', undefined],
+  ['a@yahoo.com.evil.test', undefined],
+  ['a@live.evil.test', undefined],
 ])('knows where %s reads its mail', (email, name) => {
   expect(mailboxOf(email)?.name).toBe(name);
 });

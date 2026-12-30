@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
@@ -41,12 +41,22 @@ const PayWithCashApp = ({
   onBack: () => void;
 }) => {
   const { isDesktop } = useDimension();
+  // On a phone without the app, or whose browser won't open it.
+  const [unopened, setUnopened] = useState(false);
+  const isHere = useRef(false);
+  useEffect(() => {
+    isHere.current = true;
+    return () => {
+      isHere.current = false;
+    };
+  }, []);
   const start = useAction(async () => {
     const [invoice, before] = await Promise.all([
       payAiKeyWithCashApp(secret, { amountUsd, countryCode }),
       startAiKeyDeposit(secret),
     ]);
-    onStarted(before);
+    // Not over what was gone on to: another way to pay has its own address.
+    if (isHere.current) onStarted(before);
     return invoice;
   });
   const { mutate, data } = start;
@@ -98,8 +108,17 @@ const PayWithCashApp = ({
             label="Open Cash App"
             busy={false}
             disabled={false}
-            onPress={() => void Linking.openURL(cashAppUrl).catch(() => undefined)}
+            onPress={() => {
+              setUnopened(false);
+              void Linking.openURL(cashAppUrl).catch(() => setUnopened(true));
+            }}
           />
+        ) : null}
+        {cashAppUrl && !isDesktop && unopened ? (
+          <>
+            <Problem>We couldn’t open Cash App. Copy the link and open it yourself.</Problem>
+            <CopyField label="Payment link" value="cash.app" copy={cashAppUrl} />
+          </>
         ) : null}
         <Waiting>Waiting for your payment. It takes about 3 minutes.</Waiting>
       </View>

@@ -52,13 +52,18 @@ export const fetchAiKeyOffer = () =>
   }>('GET', '/offer');
 
 /** Email a link that opens the account of this address, new or not. */
-export const sendAiLoginLink = (
+export const sendAiLoginLink = async (
   input: { email: string; marketingConsent?: boolean } & Partial<AiApiAdSource>,
-) => request<{ sent: true; resendInSeconds: number }>('POST', '/login-link', { body: input });
+) =>
+  z
+    .object({ resendInSeconds: z.number() })
+    .parse(await request<unknown>('POST', '/login-link', { body: input }));
 
 /** Open the account a link was sent for. `secret` is its key, the same one each time. */
-export const openAiLoginLink = (token: string) =>
-  request<{ secret: string; email: string; isNew: boolean }>('POST', '/login', { body: { token } });
+export const openAiLoginLink = async (token: string) =>
+  z
+    .object({ secret: z.string().min(1), email: z.string(), isNew: z.boolean() })
+    .parse(await request<unknown>('POST', '/login', { body: { token } }));
 
 /** The address a link that has expired was sent to; null when `error` is something else. */
 export const expiredAiLoginLink = async (

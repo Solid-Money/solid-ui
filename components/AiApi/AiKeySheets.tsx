@@ -113,6 +113,7 @@ export const Amounts = ({
   large = false,
   options,
   value,
+  disabled = false,
   onPick,
 }: {
   label?: string;
@@ -120,6 +121,7 @@ export const Amounts = ({
   large?: boolean;
   options: number[];
   value: number;
+  disabled?: boolean;
   onPick: (amount: number) => void;
 }) => (
   <View className="gap-2">
@@ -131,14 +133,18 @@ export const Amounts = ({
           <Pressable
             key={option}
             accessibilityRole="radio"
-            accessibilityState={{ checked }}
+            accessibilityState={{ checked, disabled }}
             aria-checked={checked}
+            disabled={disabled}
             onPress={() => onPick(option)}
             className={cn(
               'flex-1 items-center justify-center rounded-full active:opacity-80',
               large ? 'h-[46px]' : 'py-2.5',
             )}
-            style={{ backgroundColor: checked ? '#FFFFFF' : large ? '#2B2B2B' : '#262626' }}
+            style={{
+              backgroundColor: checked ? '#FFFFFF' : large ? '#2B2B2B' : '#262626',
+              opacity: disabled ? 0.5 : 1,
+            }}
           >
             {/* Inline, not classes: see LIMIT_LABEL in AiApiPrimitives.tsx. */}
             <Text

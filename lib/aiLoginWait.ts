@@ -35,10 +35,16 @@ export const keepAiLoginWait = (wait: AiLoginWait | null): void => {
   }
 };
 
+/** Of a provider with an address per country: `.com`, `.fr`, `.co.uk`, `.com.br`. */
+const COUNTRY = '(com|[a-z]{2}|com?\\.[a-z]{2})';
 const MAILBOXES: [domains: RegExp, name: string, url: string][] = [
   [/^(gmail|googlemail)\.com$/, 'Gmail', 'https://mail.google.com/mail/'],
-  [/^(outlook|hotmail|live|msn)\.[a-z.]+$/, 'Outlook', 'https://outlook.live.com/mail/'],
-  [/^(yahoo|ymail|rocketmail)\.[a-z.]+$/, 'Yahoo Mail', 'https://mail.yahoo.com/'],
+  [
+    new RegExp(`^(outlook|hotmail|live|msn)\\.${COUNTRY}$`),
+    'Outlook',
+    'https://outlook.live.com/mail/',
+  ],
+  [new RegExp(`^(yahoo|ymail|rocketmail)\\.${COUNTRY}$`), 'Yahoo Mail', 'https://mail.yahoo.com/'],
   [/^(icloud|me|mac)\.com$/, 'iCloud Mail', 'https://www.icloud.com/mail/'],
   [/^(proton|protonmail|pm)\.(me|com|ch)$/, 'Proton Mail', 'https://mail.proton.me/'],
 ];

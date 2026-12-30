@@ -77,7 +77,7 @@ jest.mock('@/components/AiApi/keyFirst/topUp/PayFromSolid', () => ({
   default: () => 'Pay from Solid',
   forgetSolidLogin: () => undefined,
   solidLoginReturn: () => mockSolidReturn,
-  useSolidUsdc: () => ({ signedIn: false, balanceUsd: undefined }),
+  useSolidUsdc: () => ({ signedIn: false, balance: undefined }),
 }));
 jest.mock('@/components/AiApi/AiApiModelLogo', () => 'AiApiModelLogo');
 jest.mock('@/components/AiApi/AiApiSetupGuide', () => 'AiApiSetupGuide');
@@ -349,6 +349,16 @@ it('opens the popup from a link that asks for it, once', async () => {
   await openOverview();
   expect(page()).toContain('Continue to Stripe · $10');
   expect(mockRouter.setParams).toHaveBeenCalledWith({ topUp: undefined });
+});
+
+it('starts the popup over when another tab goes to another account', async () => {
+  await openOverview();
+  await press('Top up');
+  await press('$25');
+  expect(page()).toContain('Continue to Stripe · $25');
+  await act(async () => setBrowserAiKey('sk_solid_ai_other'));
+  await settle();
+  expect(page()).toContain('Continue to Stripe · $10');
 });
 
 it('is back in the popup after logging in to Solid', async () => {

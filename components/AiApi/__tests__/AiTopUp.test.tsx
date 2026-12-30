@@ -1,4 +1,6 @@
 import React from 'react';
+import { Linking } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import TopUpSheet from '@/components/AiApi/keyFirst/topUp/TopUpSheet';
@@ -48,7 +50,8 @@ jest.mock('@/hooks/useUser', () => ({
 jest.mock('@/hooks/useCashAppDepositAvailability', () => ({
   useCashAppDepositAvailability: () => mockGeo,
 }));
-jest.mock('@/hooks/useDimension', () => ({ useDimension: () => ({ isDesktop: true }) }));
+let mockDesktop = true;
+jest.mock('@/hooks/useDimension', () => ({ useDimension: () => ({ isDesktop: mockDesktop }) }));
 jest.mock('@/store/useUserStore', () => {
   const useUserStore: any = (select: any) => select({ users: mockUsers });
   useUserStore.getState = () => ({ setRedirectFrom: mockSetRedirectFrom });
@@ -113,13 +116,19 @@ const globals = globalThis as unknown as { window?: any; fetch: any };
 const previous = { window: globals.window, fetch: globals.fetch };
 const mockFetch = jest.fn();
 const assign = jest.fn();
-let routes: Record<string, () => Response>;
+let routes: Record<string, () => Response | Promise<Response>>;
 let storage: Record<string, string>;
 let client: QueryClient;
 let tree: any;
 let onClose: jest.Mock;
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+/** An answer that comes when it is told to. */
+const later = (response: () => Response) => {
+  let answer: () => void = () => undefined;
+  const waiting = new Promise<Response>(done => (answer = () => done(response())));
+  return { route: () => waiting, answer: () => answer() };
+};
 const settle = () => act(async () => void (await new Promise(done => setTimeout(done, 25))));
 /** What the page behind the popup does with a payment. */
 const Behind = () => {
@@ -176,6 +185,7 @@ beforeEach(() => {
   storage = {};
   onClose = jest.fn();
   mockUsers = [];
+  mockDesktop = true;
   Object.assign(mockGeo, { isAvailable: false, countryCode: 'IN' });
   client = new QueryClient({
     defaultOptions: { queries: { retryDelay: 0 }, mutations: { gcTime: Infinity } },
@@ -248,6 +258,29 @@ describe('by card', () => {
     await open();
     await press('Continue to Stripe · $10');
     expect(page()).toContain('blocking storage');
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('keeps to what was picked while Stripe is opening', async () => {
+    const checkout = later(() => reply({ url: 'https://stripe.test/pay' }));
+    routes['/checkout'] = checkout.route;
+    await open();
+    await press('Continue to Stripe · $10');
+    expect(find('$25')[0].props.disabled).toBe(true);
+    expect(find('Crypto')[0].props.disabled).toBe(true);
+    checkout.answer();
+    await settle();
+    expect(assign).toHaveBeenCalledWith('https://stripe.test/pay');
+  });
+
+  it('does not leave for Stripe once the popup is closed', async () => {
+    const checkout = later(() => reply({ url: 'https://stripe.test/pay' }));
+    routes['/checkout'] = checkout.route;
+    await open();
+    await press('Continue to Stripe · $10');
+    await act(async () => tree.unmount());
+    checkout.answer();
+    await settle();
     expect(assign).not.toHaveBeenCalled();
   });
 
@@ -332,6 +365,35 @@ describe('with crypto', () => {
     await press('Show address');
     // 10 × 1.02 / 4000
     expect(page()).toContain('0.00255 ETH');
+  });
+
+  it('stays where the user went back to, when the address comes late', async () => {
+    const address = later(() =>
+      reply({
+        ...{ address: ADDRESS, chain: 'BASE', networkName: 'Base', symbol: 'USDC' },
+        ...{ minimumUsd: 1, chainId: 8453, tokenAddress: '0x8335' },
+      }),
+    );
+    routes['/crypto/address'] = address.route;
+    await open();
+    await press('Crypto');
+    await press('Show address');
+    await press('Back');
+    address.answer();
+    await settle();
+    expect(page()).toContain('Pay with');
+    expect(page()).not.toContain('Send USDC on Base');
+  });
+
+  it('says so when the address could not be copied', async () => {
+    jest.mocked(Clipboard.setStringAsync).mockResolvedValueOnce(false);
+    await open();
+    await press('Crypto');
+    await press('Show address');
+    await press('Copy the address');
+    expect(find('Couldn’t copy. Try again')).not.toHaveLength(0);
+    await press('Couldn’t copy. Try again');
+    expect(find('Copied')).not.toHaveLength(0);
   });
 
   it('goes back a step at a time, and stays when an address can’t be had', async () => {
@@ -459,6 +521,35 @@ describe('with Cash App', () => {
     routes['/crypto/deposits'] = () => reply({ deposits: [{ ...deposit, symbol: 'BTC' }] });
     await refetch();
     expect(page()).toContain('Payment found');
+  });
+
+  it('leaves the address of another way to pay alone, when its code comes late', async () => {
+    Object.assign(mockGeo, { isAvailable: true, countryCode: 'US' });
+    const invoice = later(() => reply({ invoice: 'lnbc1', cashAppUrl: null, expiresAt: null }));
+    routes['/cash-app'] = invoice.route;
+    await open();
+    await press('Cash App');
+    await press('Back');
+    await press('Crypto');
+    await press('Show address');
+    invoice.answer();
+    await settle();
+    expect(page()).toContain('Send USDC on Base');
+  });
+
+  it('gives the link to copy when a phone can’t open Cash App', async () => {
+    Object.assign(mockGeo, { isAvailable: true, countryCode: 'US' });
+    mockDesktop = false;
+    const openURL = jest.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error('no app'));
+    routes['/cash-app'] = () =>
+      reply({ invoice: 'lnbc1', cashAppUrl: 'https://cash.app/x', expiresAt: null });
+    await open();
+    await press('Cash App');
+    await press('Open Cash App');
+    expect(page()).toContain('We couldn’t open Cash App.');
+    await press('Copy the payment link');
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith('https://cash.app/x');
+    openURL.mockRestore();
   });
 
   it('offers another try once the request has expired', async () => {

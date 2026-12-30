@@ -182,3 +182,20 @@ it('adds an older key to the account, which this browser then holds', async () =
   expect(getBrowserAiKey()).toBe('sk_solid_ai_old');
   expect(props.onView).toHaveBeenCalledWith(null);
 });
+
+it('stays logged out when a key is added too late', async () => {
+  setBrowserAiKey('sk_solid_ai_1');
+  let answer: () => void = () => undefined;
+  const added = new Promise<Response>(done => (answer = () => done(reply({ added: true }))));
+  mockFetch.mockImplementation(async (url: string) =>
+    url.endsWith('/existing-key') ? added : reply({ ...overview, loggedIn: true }),
+  );
+  await show('add-key');
+  await type('API key', 'sk_solid_ai_old');
+  await press('Add key');
+  await act(async () => setBrowserAiKey(null));
+  answer();
+  await settle();
+  expect(getBrowserAiKey()).toBeNull();
+  expect(props.onView).not.toHaveBeenCalled();
+});

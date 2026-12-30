@@ -104,7 +104,12 @@ export default function AiApi3Account() {
     );
   } else if (wait) {
     content = (
-      <AiKeyAccountLayout step={1} name="sent" onBack={askAgain}>
+      <AiKeyAccountLayout
+        step={1}
+        name="sent"
+        // A new link being sent would bring this step back over the email.
+        onBack={send.isPending ? undefined : askAgain}
+      >
         <CheckEmail wait={wait} send={send} onChange={askAgain} />
       </AiKeyAccountLayout>
     );

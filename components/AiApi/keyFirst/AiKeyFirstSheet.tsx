@@ -17,7 +17,7 @@ import ReplayMask from '@/components/Support/ReplayMask';
 import { Text } from '@/components/ui/text';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { clearAiChats } from '@/lib/aiChat';
-import { setBrowserAiKey } from '@/lib/aiKeyBrowser';
+import { getBrowserAiKey, setBrowserAiKey } from '@/lib/aiKeyBrowser';
 import { track } from '@/lib/analytics';
 import { addExistingAiKey, fetchAiKeyOverview, sendAiKeyLink } from '@/lib/api/ai-key';
 
@@ -152,6 +152,8 @@ const AddKey = ({ secret, onView }: Pick<Props, 'onView'> & { secret: string }) 
     await queries
       .fetchQuery({ ...aiKeyOverviewQuery(typed), staleTime: 0, retry: 1 })
       .catch(() => undefined);
+    // Logged out meanwhile, here or in another tab: it must stay that way.
+    if (getBrowserAiKey() !== secret) return;
     setBrowserAiKey(typed);
     onView(null);
   });

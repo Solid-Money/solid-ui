@@ -1,6 +1,7 @@
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { useQuery } from '@tanstack/react-query';
+import { formatUnits, parseUnits } from 'viem';
 
 import { formatAiApiUsd } from '@/components/AiApi/aiApiFormat';
 import { AI_API_BRAND } from '@/components/AiApi/AiApiPrimitives';
@@ -46,8 +47,11 @@ const NETWORK_ICONS: Record<string, AssetPath> = {
 const STABLE = ['USDC', 'USDT'];
 /** Decimals worth typing by hand. */
 const DECIMALS: Record<string, number> = { ETH: 5, BTC: 6 };
-/** A price moves between sending and arriving. What isn't needed is credited too. */
-const PRICE_ROOM = 1.02;
+const PRICE_DECIMALS = 8;
+/** Per cent. A price moves between sending and arriving; what isn't needed is credited too. */
+const PRICE_ROOM = 102n;
+/** Dollars with that room, in units of 0.0001. */
+const withRoom = (amountUsd: number) => parseUnits(amountUsd.toFixed(2), 2) * PRICE_ROOM;
 
 const wholeUsd = (usd: number) => `$${usd}`;
 
@@ -75,10 +79,12 @@ export const useCoinAmount = (symbol: string, amountUsd: number) => {
     queryFn: async () => (await fetchTokenPricesBySymbol([symbol]))[symbol] ?? null,
   });
   if (stable) return amountUsd.toFixed(2);
-  if (!price) return null;
-  const unit = 10 ** (DECIMALS[symbol] ?? 6);
+  const perCoin = price ? parseUnits(price.toFixed(PRICE_DECIMALS), PRICE_DECIMALS) : 0n;
+  if (perCoin <= 0n) return null;
+  const decimals = DECIMALS[symbol] ?? 6;
+  const usd = withRoom(amountUsd) * 10n ** BigInt(PRICE_DECIMALS - 4 + decimals);
   // Up, never down: rounded down, it could fall under the network's minimum.
-  return String(Math.ceil(((amountUsd * PRICE_ROOM) / price) * unit) / unit);
+  return formatUnits((usd + perCoin - 1n) / perCoin, decimals);
 };
 
 /** A coin, then the network it is sent on. */
@@ -216,7 +222,11 @@ export const SendCrypto = ({
         </View>
         <CopyField label="Address" value={eclipseAddress(address)} copy={address} />
         <CopyField
-          label={stable ? 'Amount' : `Amount, about ${formatAiApiUsd(amountUsd * PRICE_ROOM)}`}
+          label={
+            stable
+              ? 'Amount'
+              : `Amount, about ${formatAiApiUsd(Number(formatUnits(withRoom(amountUsd), 4)))}`
+          }
           value={amount ? `${amount} ${symbol}` : `${formatAiApiUsd(amountUsd)} in ${symbol}`}
           copy={amount ?? undefined}
         />

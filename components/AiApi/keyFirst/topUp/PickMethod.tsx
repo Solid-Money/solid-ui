@@ -1,14 +1,11 @@
 import { View } from 'react-native';
 
-import {
-  aiApiKeepsMinimum,
-  formatAiApiLimit,
-  formatAiApiUsd,
-} from '@/components/AiApi/aiApiFormat';
+import { aiApiKeepsMinimum, formatAiApiLimit } from '@/components/AiApi/aiApiFormat';
 import { formatAiApiAmount } from '@/components/AiApi/aiApiPage';
 import { Amounts, Problem, Submit } from '@/components/AiApi/AiKeySheets';
 import { Text } from '@/components/ui/text';
 
+import { formatUsdc, usdcOf } from './PayFromSolid';
 import { Label, OptionRow, PayTile, SheetImage, StepTitle } from './TopUpParts';
 
 export type TopUpMethod = 'card' | 'crypto' | 'solid' | 'cash-app';
@@ -52,24 +49,26 @@ const PickMethod = ({
   amountUsd: number;
   minimumUsd: number;
   email: string | null;
-  solid: { signedIn: boolean; balanceUsd: number | undefined };
+  solid: { signedIn: boolean; balance: bigint | undefined };
+  /** Leaving for Stripe, with what is picked now. */
   busy: boolean;
   problem: string | null;
   onAmount: (amountUsd: number) => void;
   onMethod: (method: TopUpMethod) => void;
   onContinue: () => void;
 }) => {
-  const { signedIn, balanceUsd } = solid;
-  const short = signedIn && balanceUsd !== undefined && balanceUsd < amountUsd;
+  const { signedIn, balance } = solid;
+  const short = signedIn && balance !== undefined && balance < usdcOf(amountUsd);
   let solidLine = 'Log in to use it';
   if (signedIn) {
     solidLine =
-      balanceUsd === undefined
+      balance === undefined
         ? 'USDC on Base'
-        : `${formatAiApiUsd(balanceUsd)} available${short ? ', not enough' : ''}`;
+        : `${formatUsdc(balance)} available${short ? ', not enough' : ''}`;
   }
   const row = (id: TopUpMethod) => ({
     checked: method === id,
+    disabled: busy,
     onPress: () => onMethod(id),
   });
   return (
@@ -77,7 +76,14 @@ const PickMethod = ({
       <StepTitle title="Top up">
         One balance for chat and your API key. You only pay for what you use.
       </StepTitle>
-      <Amounts large label="Amount" options={optionsUsd} value={amountUsd} onPick={onAmount} />
+      <Amounts
+        large
+        label="Amount"
+        options={optionsUsd}
+        value={amountUsd}
+        disabled={busy}
+        onPick={onAmount}
+      />
       <View className="gap-2">
         <Label>Pay with</Label>
         <View accessibilityRole="radiogroup" className="gap-2">
@@ -115,7 +121,7 @@ const PickMethod = ({
               }
               title="Solid balance"
               subtitle={solidLine}
-              disabled={short}
+              disabled={busy || short}
             />
           ) : null}
           {methods.includes('cash-app') ? (

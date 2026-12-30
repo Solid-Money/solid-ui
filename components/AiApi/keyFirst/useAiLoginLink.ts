@@ -8,6 +8,7 @@ import { track } from '@/lib/analytics';
 import {
   addExistingAiKey,
   aiKeyErrorMessage,
+  canRetryAiKey,
   expiredAiLoginLink,
   fetchAiKeyOverview,
   openAiLoginLink,
@@ -43,12 +44,22 @@ const keyAfterLogin = async (login: {
     if (loggedIn !== false) return login.secret;
     const theirs = email ? sameEmail(email, login.email) : login.isNew && purchasedUsd === 0;
     if (!theirs) return login.secret;
-    await addExistingAiKey(login.secret, before);
-    return before;
   } catch {
-    // Refused or unreachable: the account's own key works either way.
+    // Refused or unreachable, with nothing changed: the account's own key works.
     return login.secret;
   }
+  try {
+    await addExistingAiKey(login.secret, before);
+    return before;
+  } catch (error) {
+    if (!canRetryAiKey(error)) return login.secret;
+  }
+  // The answer got lost. Had the key been added, the account's own would have
+  // stopped, while this one works either way: so that one has to prove itself.
+  return fetchAiKeyOverview(login.secret).then(
+    () => login.secret,
+    () => before,
+  );
 };
 
 /** Whether this browser is in the account an old link was for, and needs no new one. */
@@ -75,31 +86,38 @@ export const useAiLoginLink = () => {
     async (link: string) => {
       if (opening.current === link) return;
       opening.current = link;
+      /** Another link was opened meanwhile, and is the one that counts. */
+      const superseded = () => opening.current !== link;
       setResult(null);
       try {
         const login = await openAiLoginLink(link);
+        if (superseded()) return;
         const secret = await keyAfterLogin(login);
         // The workspace is then drawn at once. Without it, it loads by itself.
         await queries
           .fetchQuery({ ...aiKeyOverviewQuery(secret), staleTime: 0, retry: 1 })
           .catch(() => undefined);
+        if (superseded()) return;
         track(TRACKING_EVENTS.AI_KEY_LOGGED_IN, { new_account: login.isNew });
         setBrowserAiKey(secret);
         forgetAiLoginToken();
       } catch (error) {
         const expired = await expiredAiLoginLink(error);
         if (!expired) {
+          const message = await aiKeyErrorMessage(error);
           // The link stays, to try again with.
-          setResult({ step: 'failed', message: await aiKeyErrorMessage(error) });
+          if (!superseded()) setResult({ step: 'failed', message });
           return;
         }
-        if (!(await alreadyIn(expired.email))) {
+        const inside = await alreadyIn(expired.email);
+        if (superseded()) return;
+        if (!inside) {
           track(TRACKING_EVENTS.AI_KEY_LOGIN_LINK_EXPIRED);
           setResult({ step: 'expired', email: expired.email });
         }
         forgetAiLoginToken();
       } finally {
-        opening.current = null;
+        if (!superseded()) opening.current = null;
       }
     },
     [queries],

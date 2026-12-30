@@ -487,7 +487,8 @@ const AiWorkspace = ({
       />
       {secret && topUpSheet ? (
         <TopUpSheet
-          key={topUpSheet.session}
+          // And over for another account: the address on it is the last one's.
+          key={`${topUpSheet.session}:${secret}`}
           // Not before it is known what can be paid with.
           isOpen={topUpSheet.isOpen && !terms.isLoading}
           onClose={() => setTopUpSheet({ ...topUpSheet, isOpen: false })}

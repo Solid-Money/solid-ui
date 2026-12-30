@@ -42,8 +42,8 @@ jest.mock('@/components/AiApi/keyFirst/AiKeyAccountLayout', () => {
   const { createElement, Fragment } = require('react');
   return {
     __esModule: true,
-    default: ({ step, name, children }: any) =>
-      createElement(Fragment, null, `[${step}:${name}]`, children),
+    default: ({ step, name, onBack, children }: any) =>
+      createElement(Fragment, null, `[${step}:${name}${onBack ? ':back' : ''}]`, children),
     AiKeyBadge: ({ children }: any) => children,
     AiKeyTitle: ({ title, children }: any) => createElement(Fragment, null, `${title} `, children),
   };
@@ -76,7 +76,7 @@ const globals = globalThis as unknown as { window?: any; fetch: any };
 const previous = { window: globals.window, fetch: globals.fetch };
 const mockFetch = jest.fn();
 let overviews: Record<string, () => Response>;
-let routes: Record<string, () => Response>;
+let routes: Record<string, () => Response | Promise<Response>>;
 let client: QueryClient;
 let tree: any;
 
@@ -100,8 +100,8 @@ const open = async () => {
   });
   await settle();
 };
-const followLink = () => {
-  globals.window.location = { ...globals.window.location, hash: `#login=${TOKEN}` };
+const followLink = (token = TOKEN) => {
+  globals.window.location = { ...globals.window.location, hash: `#login=${token}` };
   captureAiKeyLinkFromAddressBar();
 };
 const textOf = (node: any): string =>
@@ -163,7 +163,7 @@ afterEach(async () => {
 
 it('asks for an email, sends a link, and says where to open it', async () => {
   await open();
-  expect(page()).toContain('[1:email]');
+  expect(page()).toContain('[1:email:back]');
   await enter('not an email');
   await press('Email me a link');
   expect(page()).toContain('Enter a valid email address.');
@@ -174,7 +174,7 @@ it('asks for an email, sends a link, and says where to open it', async () => {
   expect(bodies('/login-link')).toEqual([
     { email: EMAIL, marketingConsent: false, utmSource: 'ad' },
   ]);
-  expect(page()).toContain('[1:sent]');
+  expect(page()).toContain('[1:sent:back]');
   expect(page()).toContain(`We sent a link to ${EMAIL}`);
   expect(page()).toContain('Open Gmail');
   // Not before the backend would send another.
@@ -188,12 +188,28 @@ it('still waits for the link after a reload, and lets the email be changed', asy
   await press('Email me a link');
   await act(async () => tree.unmount());
   await open();
-  expect(page()).toContain('[1:sent]');
+  expect(page()).toContain('[1:sent:back]');
   await press('Change it');
-  expect(page()).toContain('[1:email]');
+  expect(page()).toContain('[1:email:back]');
   await act(async () => tree.unmount());
   await open();
-  expect(page()).toContain('[1:email]');
+  expect(page()).toContain('[1:email:back]');
+});
+
+it('can’t go back from a new link while it is being sent', async () => {
+  await open();
+  await enter(EMAIL);
+  routes['/login-link'] = () => reply({ sent: true, resendInSeconds: 0 }, 202);
+  await press('Email me a link');
+  expect(page()).toContain('[1:sent:back]');
+  let answer: () => void = () => undefined;
+  routes['/login-link'] = () =>
+    new Promise(done => (answer = () => done(reply({ sent: true, resendInSeconds: 60 }, 202))));
+  await press('Send a new link');
+  expect(page()).toContain('[1:sent]');
+  answer();
+  await settle();
+  expect(page()).toContain('[1:sent:back]');
 });
 
 it('says why a link was not sent, and stays', async () => {
@@ -201,7 +217,7 @@ it('says why a link was not sent, and stays', async () => {
   await open();
   await enter(EMAIL);
   await press('Email me a link');
-  expect(page()).toContain('[1:email]');
+  expect(page()).toContain('[1:email:back]');
   expect(page()).toContain('Use another email address');
 });
 
@@ -240,6 +256,44 @@ it('puts the key this browser made before into a new account', async () => {
 });
 
 it.each([
+  ['it was added', () => reply({ message: 'That API key is not valid' }, 401), GUEST_KEY],
+  ['it was not', () => reply(overview), ACCOUNT_KEY],
+])('keeps the key that works when adding one gets no answer, and %s', async (_, account, kept) => {
+  routes['/existing-key'] = () => reply({}, 503);
+  overviews[ACCOUNT_KEY] = account;
+  setBrowserAiKey(GUEST_KEY);
+  followLink();
+  await open();
+  expect(getBrowserAiKey()).toBe(kept);
+});
+
+it('opens the last of two links, whichever answers first', async () => {
+  const OTHER = 'b_-'.repeat(14) + 'c';
+  const answers: ((response: Response) => void)[] = [];
+  routes['/login'] = () => new Promise(done => answers.push(done));
+  followLink();
+  await open();
+  await act(async () => followLink(OTHER));
+  await settle();
+  answers[1](reply({ secret: ACCOUNT_KEY, email: EMAIL, isNew: false }));
+  await settle();
+  answers[0](reply({ secret: 'sk_solid_ai_first', email: 'someone@else.com', isNew: false }));
+  await settle();
+  expect(bodies('/login')).toEqual([{ token: TOKEN }, { token: OTHER }]);
+  expect(getBrowserAiKey()).toBe(ACCOUNT_KEY);
+  expect(redirects()).toHaveLength(1);
+});
+
+it('does not take an answer without a key for a log-in', async () => {
+  routes['/login'] = () => reply({ email: EMAIL, isNew: true });
+  followLink();
+  await open();
+  expect(page()).toContain('[1:failed');
+  expect(getBrowserAiKey()).toBeNull();
+  expect(getAiLoginToken()).toBe(TOKEN);
+});
+
+it.each([
   [
     'the account is not new',
     () => reply({ secret: ACCOUNT_KEY, email: EMAIL, isNew: false }),
@@ -261,10 +315,10 @@ it('offers a new link when the old one has expired', async () => {
   routes['/login'] = () => reply({ code: 'AI_LINK_EXPIRED', email: EMAIL }, 410);
   followLink();
   await open();
-  expect(page()).toContain('[1:expired]');
+  expect(page()).toContain('[1:expired:back]');
   await press('Send a new link');
   expect(bodies('/login-link')).toEqual([{ email: EMAIL, utmSource: 'ad' }]);
-  expect(page()).toContain('[1:sent]');
+  expect(page()).toContain('[1:sent:back]');
 });
 
 it('goes on from an expired link when the browser is in that account already', async () => {
@@ -279,7 +333,7 @@ it('keeps the link when it could not be opened, to try again', async () => {
   routes['/login'] = () => reply({}, 503);
   followLink();
   await open();
-  expect(page()).toContain('[1:failed]');
+  expect(page()).toContain('[1:failed:back]');
   expect(getAiLoginToken()).toBe(TOKEN);
   routes['/login'] = () => reply({ secret: ACCOUNT_KEY, email: EMAIL, isNew: true });
   await press('Try again');
@@ -289,7 +343,7 @@ it('keeps the link when it could not be opened, to try again', async () => {
 it('asks a key from before accounts for an email, and lets a paid one be', async () => {
   setBrowserAiKey(GUEST_KEY);
   await open();
-  expect(page()).toContain('[1:email]');
+  expect(page()).toContain('[1:email:back]');
   await act(async () => tree.unmount());
 
   client.clear();

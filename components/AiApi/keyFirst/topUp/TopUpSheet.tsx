@@ -1,4 +1,4 @@
-import { type ReactNode, Suspense, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 
 import { AI_API_BRAND } from '@/components/AiApi/AiApiPrimitives';
@@ -104,7 +104,12 @@ const TopUpSheet = ({
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [choosing, setChoosing] = useState<{ another: boolean } | null>(null);
 
+  // Counts the steps left behind, so that an answer which comes after the user
+  // went back, or closed the popup, doesn't take them anywhere.
+  const turn = useRef(0);
+  useEffect(() => () => void (turn.current += 1), []);
   const go = useCallback((next: Step, isBack = false) => {
+    turn.current += 1;
     forgetSolidLogin();
     setPlace({ step: next, back: isBack });
   }, []);
@@ -119,9 +124,11 @@ const TopUpSheet = ({
   }, [found, go]);
 
   const card = useAction(async () => {
+    const started = turn.current;
     // Read now, not when the popup opened: it is how the payment is told apart
     // from the ones before it on the way back.
     const { purchasedUsd } = await fetchAiKeyOverview(secret);
+    if (turn.current !== started) return;
     if (!markAiKeyTopUp({ purchasedUsd, amountUsd })) {
       forgetAiKeyTopUp();
       throw new AiKeyProblem(
@@ -129,6 +136,7 @@ const TopUpSheet = ({
       );
     }
     const { url } = await addAiKeyCredits(secret, amountUsd, PAGE);
+    if (turn.current !== started) return;
     track(TRACKING_EVENTS.AI_KEY_CHECKOUT_OPENED, {
       amount_usd: amountUsd,
       new_key: purchasedUsd === 0,
@@ -136,10 +144,12 @@ const TopUpSheet = ({
     return leaveFor(url);
   });
   const show = useAction(async (input: { chain: string; symbol: string }) => {
+    const started = turn.current;
     const [address, known] = await Promise.all([
       fetchAiCryptoAddress(secret, input),
       startAiKeyDeposit(secret),
     ]);
+    if (turn.current !== started) return;
     track(TRACKING_EVENTS.AI_KEY_CRYPTO_ADDRESS_SHOWN, { ...input, amount_usd: amountUsd });
     setTarget(address);
     setSent(null);
@@ -160,6 +170,7 @@ const TopUpSheet = ({
     if (next !== 'card') open(next);
   };
   const close = () => {
+    turn.current += 1;
     forgetSolidLogin();
     // Told here how it ended: the page has no need to tell it again.
     if (step === 'progress' && deposit && isDepositOver(deposit)) {
