@@ -118,7 +118,7 @@ type Path = {
   REWARDS_BENEFITS: Href;
   AI_API: Href;
   AI_API_KEY: Href;
-  AI_KEY_FIRST: Href;
+  AI_KEY_LANDING: string;
   AI_KEY_DASHBOARD: Href;
   AI_KEY_ACCOUNT: Href;
   AI_KEY_KEYS: Href;
@@ -230,8 +230,9 @@ export const path: Path = {
   // The new key, shown once. Never carries the key itself — see useAiApiRevealStore.
   AI_API_KEY: '/rewards/ai-api-key' as Href,
   AI_API_SETUP: '/rewards/ai-api-setup' as Href,
-  // The open page where the key comes before the card, and that key's dashboard.
-  AI_KEY_FIRST: '/ai-api-3' as Href,
+  // The landing page in front of the key's workspace. A page of its own, not a
+  // route of the app: load it with a link or `leaveForAiLanding`, never the router.
+  AI_KEY_LANDING: '/ai3',
   AI_KEY_DASHBOARD: '/ai-api-3/dashboard' as Href,
   AI_KEY_ACCOUNT: '/ai-api-3/account' as Href,
   AI_KEY_KEYS: '/ai-api-3/keys' as Href,

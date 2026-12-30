@@ -2,7 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { Platform, Pressable, ScrollView, TextInput, type TextStyle, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Image } from 'expo-image';
-import { type Href, router } from 'expo-router';
+import { type Href } from 'expo-router';
 import {
   ArrowUpRight,
   BookOpen,
@@ -41,7 +41,7 @@ export type AiWorkspacePage = 'overview' | 'keys' | 'usage' | 'chat';
 
 const SUPPORT = 'mailto:support@solid.xyz';
 /** The price list is on the landing page. */
-const PRICES = `${String(path.AI_KEY_FIRST)}?section=models`;
+const PRICES = `${path.AI_KEY_LANDING}#models`;
 
 const ICON = { size: 18, color: 'white', strokeWidth: AI_API_ICON_STROKE } as const;
 
@@ -354,9 +354,8 @@ const AiWorkspaceSidebar = ({
   <View className="h-full w-full gap-4 bg-[#181818] px-3 pb-4 pt-4">
     <View className="flex-row items-center justify-between pl-2">
       <Pressable
-        accessibilityRole="button"
+        {...webLink(path.AI_KEY_LANDING)}
         accessibilityLabel="Solid AI home"
-        onPress={() => router.push(path.AI_KEY_FIRST)}
         className="flex-row items-center gap-1.5"
       >
         <Image

@@ -5,6 +5,7 @@ import { Check, Copy, X } from 'lucide-react-native';
 
 import { AI_API_BRAND, AI_API_DANGER } from '@/components/AiApi/AiApiPrimitives';
 import { Text } from '@/components/ui/text';
+import { leaveForAiLanding } from '@/lib/aiKeyLanding';
 import { cn } from '@/lib/utils';
 
 /** Keys and code. Important, as global.css sets every Text's own font that way on the web. */
@@ -20,6 +21,12 @@ export const webLink = (href: string) =>
     accessibilityRole: 'link',
     hrefAttrs: href.startsWith('http') ? { target: '_blank', rel: 'noopener' } : undefined,
   }) as { accessibilityRole: 'link' };
+
+/** A `<Redirect>` to the landing page. */
+export const ToAiLanding = () => {
+  useEffect(leaveForAiLanding, []);
+  return null;
+};
 
 /** A pill button at the size the workspace's pages use. */
 export const WorkspaceButton = ({

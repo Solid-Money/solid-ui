@@ -238,7 +238,7 @@ beforeEach(() => {
   });
   globals.fetch = mockFetch;
   globals.window = {
-    location: { assign: jest.fn(), origin: 'https://app.test' },
+    location: { assign: jest.fn(), replace: jest.fn(), origin: 'https://app.test' },
     addEventListener: jest.fn(),
     removeEventListener: jest.fn(),
     localStorage: {
@@ -260,8 +260,20 @@ afterEach(async () => {
 it('sends a browser without a key back to the landing page', async () => {
   setBrowserAiKey(null);
   await openOverview();
-  expect(tree.root.findByType('Redirect').props.href).toBe('/ai-api-3');
+  // Loaded, not routed to: the app has no such page.
+  expect(globals.window.location.replace.mock.calls).toEqual([['/ai3']]);
+  expect(tree.root.findAllByType('Redirect')).toHaveLength(0);
   expect(requests('GET', '/overview')).toHaveLength(0);
+});
+
+it('links the logo and the prices to the landing page', async () => {
+  await openOverview();
+  const hrefs = tree.root
+    .findAll((n: any) => typeof n.props.href === 'string')
+    .map((n: any) => n.props.href);
+  expect(hrefs).toEqual(expect.arrayContaining(['/ai3', '/ai3#models']));
+  expect(hrefs.filter((href: string) => href.startsWith('/ai-api-3'))).toEqual([]);
+  expect(globals.window.location.replace).not.toHaveBeenCalled();
 });
 
 it('hides the key until asked, and asks for a top-up while there is nothing', async () => {
@@ -409,7 +421,7 @@ it('logs out from the menu, leaving by one redirect', async () => {
   expect(getBrowserAiKey()).toBe(SECRET);
   await press('Log out');
   expect(getBrowserAiKey()).toBeNull();
-  expect(tree.root.findAllByType('Redirect')).toHaveLength(1);
+  expect(globals.window.location.replace.mock.calls).toEqual([['/ai3']]);
   expect(mockRouter.replace).not.toHaveBeenCalled();
   expect(mockRouter.push).not.toHaveBeenCalled();
 });
