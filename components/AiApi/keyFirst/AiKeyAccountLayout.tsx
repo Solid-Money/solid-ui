@@ -13,6 +13,7 @@ import { useDimension } from '@/hooks/useDimension';
 import { getAsset } from '@/lib/assets';
 import { isSignupGoingTo } from '@/lib/signupDestination';
 import { cn } from '@/lib/utils';
+import { useSignupFlowStore } from '@/store/useSignupFlowStore';
 import { useUserStore } from '@/store/useUserStore';
 
 const POINTS = [
@@ -84,6 +85,7 @@ export const useIsAiKeySignup = () =>
 const backToKey = () => {
   // A later login, from anywhere else, must not end in this flow.
   useUserStore.getState().setRedirectFrom(null);
+  useSignupFlowStore.getState().setFromAiKey(false);
   router.replace(path.AI_KEY_DASHBOARD);
 };
 

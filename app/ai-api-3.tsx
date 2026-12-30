@@ -110,8 +110,10 @@ export default function AiApi3Page() {
       // They may have opened a key of their own meanwhile, which has the credits.
       if (getBrowserAiKey()) return;
       setBrowserAiKey(made.secret);
+      track(TRACKING_EVENTS.AI_KEY_CREATED);
       router.push(path.AI_KEY_DASHBOARD);
     } catch (error) {
+      track(TRACKING_EVENTS.AI_KEY_CREATE_FAILED);
       setProblem(await aiKeyErrorMessage(error));
     } finally {
       making.current = false;

@@ -45,7 +45,7 @@ import {
 import { userFacingErrorMessage } from '@/lib/utils/userFacingError';
 import { useAttributionStore } from '@/store/useAttributionStore';
 import { useReferralStore } from '@/store/useReferralStore';
-import { useSignupFlowStore } from '@/store/useSignupFlowStore';
+import { signupStart, useSignupFlowStore } from '@/store/useSignupFlowStore';
 import { useUserStore } from '@/store/useUserStore';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
@@ -232,7 +232,7 @@ export default function SignupCreating() {
 
     // Redirect if missing required data
     if (!verificationToken || !email) {
-      router.replace(path.SIGNUP_EMAIL);
+      router.replace(signupStart());
       return;
     }
 

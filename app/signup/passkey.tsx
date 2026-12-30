@@ -44,7 +44,7 @@ import {
   readBrowserEnvironment,
 } from '@/lib/utils/passkeySupport';
 import { redactSecrets } from '@/lib/utils/userFacingError';
-import { useSignupFlowStore } from '@/store/useSignupFlowStore';
+import { signupStart, useSignupFlowStore } from '@/store/useSignupFlowStore';
 
 const LEARN_MORE_URL = 'https://help.solid.xyz/passkeys';
 
@@ -124,7 +124,7 @@ export default function SignupPasskey() {
     if (!_hasHydrated) return;
     // Redirect if no verification token (user hasn't completed OTP)
     if (!verificationToken || !email) {
-      router.replace(path.SIGNUP_EMAIL);
+      router.replace(signupStart());
     }
   }, [_hasHydrated, verificationToken, email, router]);
 

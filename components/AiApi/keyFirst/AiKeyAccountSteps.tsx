@@ -147,6 +147,7 @@ const AiKeyAccountSteps = () => {
       const exists = await emailExists(address);
       if (!here.current) return;
       if (exists && !isSharedReviewAccessEmail(address)) {
+        track(TRACKING_EVENTS.AI_KEY_ACCOUNT_FOUND);
         go('existing');
         return;
       }
@@ -157,6 +158,7 @@ const AiKeyAccountSteps = () => {
       if (referral) flow.setReferralCode(referral);
       flow.setEmail(address);
       flow.setMarketingConsent(consent);
+      flow.setFromAiKey(true);
       await send();
       track(TRACKING_EVENTS.EMAIL_SUBMITTED, { email: address, ...SOURCE });
       go('code');

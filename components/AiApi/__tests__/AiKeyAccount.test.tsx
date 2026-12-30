@@ -176,6 +176,7 @@ beforeEach(() => {
     'setReferralCode',
     'setEmail',
     'setMarketingConsent',
+    'setFromAiKey',
     'setOtpId',
     'setLastOtpSentAt',
     'setVerificationToken',
@@ -203,6 +204,7 @@ it('signs up with an emailed code, and comes back here after', async () => {
   await enterEmail();
   expect(mockFlow.reset).toHaveBeenCalled();
   expect(mockFlow.setReferralCode).toHaveBeenCalledWith('FRIEND');
+  expect(mockFlow.setFromAiKey).toHaveBeenCalledWith(true);
   expect(page()).toContain('6-digit code we sent to maya@example.com');
 
   await act(async () => byType('OtpInput').props.onChange('482913'));
