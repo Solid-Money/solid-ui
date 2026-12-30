@@ -3,7 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 
 /** The AI API pages, which only the web has: the app stores don't let an app sell this by card. */
 const AI_WEB_PAGE =
-  /^https:\/\/(www\.)?(app\.)?solid\.xyz\/(ai2|ai-key|ai-api-2|ai-api-3)([/?#]|$)/i;
+  /^https:\/\/(www\.)?(app\.)?solid\.xyz\/(ai2|ai3|ai-key|ai-api-2|ai-api-3)([/?#]|$)/i;
 
 export const isAiWebLink = (url: string): boolean => AI_WEB_PAGE.test(url);
 

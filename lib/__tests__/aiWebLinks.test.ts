@@ -18,6 +18,9 @@ afterEach(() => {
 it.each([
   [LINK, true],
   ['https://app.solid.xyz/ai2', true],
+  ['https://app.solid.xyz/ai3', true],
+  ['https://app.solid.xyz/ai3?ref=campaign#savings', true],
+  ['https://app.solid.xyz/ai30', false],
   ['https://solid.xyz/ai-api-2#replace=token', true],
   ['https://app.solid.xyz/ai', false],
   ['https://app.solid.xyz/ai-api-30', false],
