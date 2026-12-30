@@ -3,9 +3,9 @@ import { Platform } from 'react-native';
 import { EXPO_PUBLIC_POSTHOG_HOST, EXPO_PUBLIC_POSTHOG_KEY } from '@/lib/config';
 
 /**
- * PostHog for the key-first AI pages (`/ai-api-3`, `/ai2`) and the sign-up that
- * begins there. Web only, and off without a project token. The app's own
- * analytics and the landing page's both send through here.
+ * PostHog for the key-first AI pages (`/ai-api-3`, `/ai2`). Web only, and off
+ * without a project token. The app's own analytics and the landing page's both
+ * send through here.
  *
  * Straight to its capture API, not with its SDK: that records what is clicked
  * and shown, and these pages show API keys and chats. Only what is named in
@@ -13,6 +13,7 @@ import { EXPO_PUBLIC_POSTHOG_HOST, EXPO_PUBLIC_POSTHOG_KEY } from '@/lib/config'
  * username or wallet address does.
  */
 const SENT = new Set([
+  'added_usd',
   'agent',
   'amount_usd',
   'app',
@@ -20,6 +21,7 @@ const SENT = new Set([
   'attribution_channel',
   'balance_usd',
   'block',
+  'chain',
   'context',
   'error_kind',
   'error_type',
@@ -27,13 +29,16 @@ const SENT = new Set([
   'is_cancelled',
   'key_count',
   'limited',
+  'method',
   'model',
   'needs_account',
+  'new_account',
   'new_key',
   'recovery',
   'source',
   'status',
   'step',
+  'symbol',
   'utm_campaign',
   'utm_content',
   'utm_medium',
@@ -107,8 +112,6 @@ const visit = (now: number): Visitor => {
   });
 };
 
-/** Whether the sign-up pages, which everyone shares, were reached from a key. */
-let fromKey = false;
 let lastPage: string | null = null;
 
 const isEnabled = () =>
@@ -119,12 +122,7 @@ const isEnabled = () =>
   !BOT.test(navigator.userAgent);
 
 const isOn = (pathname: string) => {
-  if (/^\/(ai-api-3|ai2)(\/|$)/.test(pathname)) {
-    fromKey = /\/account\/?$/.test(pathname);
-    return true;
-  }
-  if (/^\/signup\/(username|passkey|creating)\/?$/.test(pathname)) return fromKey;
-  fromKey = false;
+  if (/^\/(ai-api-3|ai2)(\/|$)/.test(pathname)) return true;
   lastPage = null;
   return false;
 };

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedProps,
@@ -15,12 +15,6 @@ import { mainnet } from 'viem/chains';
 import { useShallow } from 'zustand/react/shallow';
 
 import InfoError from '@/assets/images/info-error';
-import { AI_API_BRAND } from '@/components/AiApi/AiApiPrimitives';
-import AiKeyAccountLayout, {
-  AiKeyBadge,
-  AiKeyTitle,
-  useIsAiKeySignup,
-} from '@/components/AiApi/keyFirst/AiKeyAccountLayout';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE } from '@/constants/errors';
@@ -45,7 +39,7 @@ import {
 import { userFacingErrorMessage } from '@/lib/utils/userFacingError';
 import { useAttributionStore } from '@/store/useAttributionStore';
 import { useReferralStore } from '@/store/useReferralStore';
-import { signupStart, useSignupFlowStore } from '@/store/useSignupFlowStore';
+import { useSignupFlowStore } from '@/store/useSignupFlowStore';
 import { useUserStore } from '@/store/useUserStore';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
@@ -158,7 +152,6 @@ const FAILURE_ACTIONS: Record<CreationFailure['recovery'], string> = {
 export default function SignupCreating() {
   const router = useRouter();
   const { safeAA } = useUser();
-  const isAiKeySignup = useIsAiKeySignup();
   const {
     hasSelectedUser,
     storeUser,
@@ -232,15 +225,14 @@ export default function SignupCreating() {
 
     // Redirect if missing required data
     if (!verificationToken || !email) {
-      router.replace(signupStart());
+      router.replace(path.SIGNUP_EMAIL);
       return;
     }
 
     // Reached without choosing a handle — the step was skipped, or the flow
     // was resumed from a build that predates it. Ask rather than fall back to
     // a name derived from the email address.
-    // Sign-up from an API key never asks: the server makes one from the email.
-    if (!isSharedReviewAccess && !isAiKeySignup && !username) {
+    if (!isSharedReviewAccess && !username) {
       router.replace(path.SIGNUP_USERNAME);
       return;
     }
@@ -428,7 +420,7 @@ export default function SignupCreating() {
       // A handle claimed between the availability check and this request is
       // fixed by picking another one. The passkey is kept: the username step
       // comes straight back here with it.
-      if (!isSharedReviewAccess && !isAiKeySignup && recovery === 'choose_username') {
+      if (!isSharedReviewAccess && recovery === 'choose_username') {
         setStep('username');
         router.replace(path.SIGNUP_USERNAME);
         return;
@@ -529,30 +521,12 @@ export default function SignupCreating() {
         ) : null}
       </View>
     );
-    if (isAiKeySignup) {
-      return (
-        <AiKeyAccountLayout key="failure" step="Create account">
-          <View className="items-center">{failureContent}</View>
-        </AiKeyAccountLayout>
-      );
-    }
     return (
       // Keyed apart from the progress view below: on web, React reused that
       // view's nodes and the title kept the old line's `text-white/60`.
       <SafeAreaView key="failure" className="flex-1 bg-background text-foreground">
         <View className="flex-1 items-center justify-center px-6">{failureContent}</View>
       </SafeAreaView>
-    );
-  }
-
-  if (isAiKeySignup) {
-    return (
-      <AiKeyAccountLayout key="creating" step="Create account" canLeave={false}>
-        <AiKeyBadge>
-          <ActivityIndicator color={AI_API_BRAND} />
-        </AiKeyBadge>
-        <AiKeyTitle title="Setting up your account">This takes a few seconds.</AiKeyTitle>
-      </AiKeyAccountLayout>
     );
   }
 

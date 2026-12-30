@@ -18,10 +18,6 @@ let finished: { to: string; usedAt?: number } | null = null;
 /** How long the remounted screen may still ask. A later visit goes home. */
 const REMOUNT_WINDOW_MS = 5_000;
 
-/** Whether the move is still on: what is kept must not outlive it. */
-const isMoving = (now: number): boolean =>
-  !!finished && (finished.usedAt === undefined || now - finished.usedAt < REMOUNT_WINDOW_MS);
-
 function takeRedirectFrom(): string | null {
   const { redirectFrom, setRedirectFrom } = useUserStore.getState();
   if (redirectFrom) setRedirectFrom(null);
@@ -41,14 +37,10 @@ export function finishSignup(): void {
  * screen later must not replay the notification step.
  */
 export function signupDestination(now = Date.now()): string {
-  if (finished && isMoving(now)) {
+  if (finished && (finished.usedAt === undefined || now - finished.usedAt < REMOUNT_WINDOW_MS)) {
     finished.usedAt ??= now;
     return finished.to;
   }
   finished = null;
   return takeRedirectFrom() ?? String(path.HOME);
 }
-
-/** Whether a sign-up is on its way to `to`, for a screen drawn during the move. */
-export const isSignupGoingTo = (to: string, now = Date.now()): boolean =>
-  isMoving(now) && finished?.to === to;

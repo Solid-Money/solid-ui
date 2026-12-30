@@ -168,6 +168,36 @@ const subscribe = (listener: () => void) => {
 
 export const useAiChats = (): AiChat[] => useSyncExternalStore(subscribe, getAiChats, () => NONE);
 
+/** Chats with every word of `query` in their title or messages. */
+export const searchAiChats = (all: AiChat[], query: string): AiChat[] => {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return all;
+  return all.filter(({ title, messages }) => {
+    const text = [title, ...messages.map(({ content }) => content)].join('\n').toLowerCase();
+    return words.every(word => text.includes(word));
+  });
+};
+
+/** Chats under the day they were last used, in the order they come. */
+export const groupAiChats = (
+  all: AiChat[],
+  now = Date.now(),
+): { label: string; chats: AiChat[] }[] => {
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const daysAgo = (days: number) => new Date(today).setDate(new Date(today).getDate() - days);
+  const starts: [string, number][] = [
+    ['Today', today],
+    ['Yesterday', daysAgo(1)],
+    ['Last 7 days', daysAgo(7)],
+    ['Older', -Infinity],
+  ];
+  const groups = starts.map(([label]) => ({ label, chats: [] as AiChat[] }));
+  for (const chat of all) {
+    groups[starts.findIndex(([, start]) => chat.updatedAt >= start)].chats.push(chat);
+  }
+  return groups.filter(({ chats: group }) => group.length);
+};
+
 /** The chat whose first message is waiting for a top-up, if there is one. */
 export const waitingAiChat = (): AiChat | undefined => getAiChats().find(chat => chat.waiting);
 

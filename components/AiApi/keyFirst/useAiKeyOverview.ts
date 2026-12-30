@@ -1,6 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { canRetryAiKey, fetchAiKeyOverview } from '@/lib/api/ai-key';
+import { type AiKeyOverview, canRetryAiKey, fetchAiKeyOverview } from '@/lib/api/ai-key';
+
+export const aiKeyOverviewQuery = (secret: string | null | undefined) => ({
+  queryKey: ['ai-key-overview', secret],
+  queryFn: () => fetchAiKeyOverview(secret!),
+  // Kept in memory between the workspace's pages; logging out clears it.
+  gcTime: 60_000,
+});
 
 /**
  * What the key in this browser has and has used. Read again every `everyMs`
@@ -8,13 +15,20 @@ import { canRetryAiKey, fetchAiKeyOverview } from '@/lib/api/ai-key';
  */
 export const useAiKeyOverview = (secret: string | null | undefined, everyMs = 30_000) =>
   useQuery({
-    queryKey: ['ai-key-overview', secret],
+    ...aiKeyOverviewQuery(secret),
     enabled: !!secret,
-    queryFn: () => fetchAiKeyOverview(secret!),
     refetchInterval: query =>
       // A key that was replaced or removed stays that way.
       query.state.error && !canRetryAiKey(query.state.error) ? false : everyMs,
     retry: (count, error) => count < 2 && canRetryAiKey(error),
-    // Kept in memory between the workspace's pages; signing out clears it.
-    gcTime: 60_000,
   });
+
+/**
+ * Whether a key's owner has to log in before paying: a key from when none was
+ * asked for, which nothing but this browser could open again. One paid for by
+ * card has its email from Stripe, and is let be.
+ *
+ * Only a plain no counts: a backend that can't send log-in links says nothing.
+ */
+export const needsAiLogin = ({ loggedIn, email }: Pick<AiKeyOverview, 'loggedIn' | 'email'>) =>
+  loggedIn === false && !email;

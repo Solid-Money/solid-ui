@@ -113,7 +113,7 @@ export const AiApiIntroSteps = ({
     {
       title: 'Get your API key',
       body: keyFirst
-        ? 'One click. No sign-up, no email and no card.'
+        ? 'Enter your email and open the link we send. No password and no card.'
         : 'One key for every model. Takes a few seconds.',
     },
     {
@@ -122,9 +122,9 @@ export const AiApiIntroSteps = ({
       hasSetupLink: true,
     },
     {
-      title: keyFirst ? 'Top up by card' : cashbackRate ? `Get ${rate} back` : 'Pay as you go',
+      title: keyFirst ? 'Top up' : cashbackRate ? `Get ${rate} back` : 'Pay as you go',
       body: keyFirst
-        ? 'Pick an amount and pay on Stripe. Your key works as soon as the payment lands.'
+        ? 'Pick an amount and pay. Your key works as soon as the payment lands.'
         : !cashbackRate
           ? `Paid usage comes from ${PAID_FROM[pay]}.`
           : `What your agents use is paid from your Wallet. ${
@@ -172,6 +172,7 @@ export const AiApiIntroFaq = ({
   pay = 'wallet',
   standalone = false,
   keyFirst = false,
+  crypto = false,
   onOpenSetup,
 }: {
   cashbackRate: number;
@@ -182,6 +183,8 @@ export const AiApiIntroFaq = ({
   standalone?: boolean;
   /** Standalone, with the key made before anything is paid. */
   keyFirst?: boolean;
+  /** Whether a key-first balance can be topped up with more than a card. */
+  crypto?: boolean;
   pay?: AiApiPayWith;
   networkPricing?: boolean;
   cashbackMonthlyCapUsd: number;
@@ -218,10 +221,16 @@ export const AiApiIntroFaq = ({
     {
       question: 'How do I pay for it?',
       answer: [
-        pay === 'card'
-          ? 'With credits you buy by card. Your usage is taken from them.'
-          : `Only ${billingAsset(billingTokens)} counts toward your API balance. ETH doesn’t count.`,
-        'Free models require the minimum balance but don’t spend it.',
+        keyFirst
+          ? `Top up your balance ${
+              crypto ? 'by card, with crypto or from your Solid balance' : 'by card'
+            }. Your usage is taken from it.`
+          : pay === 'card'
+            ? 'With credits you buy by card. Your usage is taken from them.'
+            : `Only ${billingAsset(billingTokens)} counts toward your API balance. ETH doesn’t count.`,
+        keyFirst
+          ? 'Free models need a balance too, but don’t spend it.'
+          : 'Free models require the minimum balance but don’t spend it.',
         standalone ? null : 'You can set a monthly limit for each key.',
       ]
         .filter(Boolean)
@@ -249,7 +258,7 @@ export const AiApiIntroFaq = ({
           {
             question: 'Do I need a Solid account?',
             answer:
-              'No. Your key is made in one click. The email you give Stripe when you first pay is how you get back in.',
+              'No. Enter your email and open the link we send you: that’s your account. If you already use Solid, enter the same email.',
           },
         ]
       : []),
@@ -259,7 +268,7 @@ export const AiApiIntroFaq = ({
           {
             question: 'What if I lose my key?',
             answer: keyFirst
-              ? 'Choose “My key” and enter the email you paid with. We’ll send you a link to a new key with your remaining credits. A key that was never paid for can’t be recovered, but it’s free to make another.'
+              ? 'Choose “Log in” and enter your email. The link we send opens your account, with the same key and balance, on any device.'
               : 'Choose “Manage your key” and enter the email you paid with. We’ll send you a link to a new key with your remaining credits.',
           },
         ]
@@ -268,16 +277,21 @@ export const AiApiIntroFaq = ({
       question: 'Do you see my prompts?',
       answer: 'Solid doesn’t store your prompts or answers. We keep usage data for billing.',
     },
-    {
-      question:
-        pay === 'card'
-          ? 'What if I run out of credits?'
-          : `What if my Wallet runs out of ${walletFunds}?`,
-      answer:
-        pay === 'card'
-          ? 'New requests stop until you have enough credits to cover the charges.'
-          : 'New requests stop until your Wallet has enough to cover the charges. Add funds to start using your keys again.',
-    },
+    keyFirst
+      ? {
+          question: 'What if my balance runs out?',
+          answer: 'New requests stop until you top up. Your keys then work again right away.',
+        }
+      : {
+          question:
+            pay === 'card'
+              ? 'What if I run out of credits?'
+              : `What if my Wallet runs out of ${walletFunds}?`,
+          answer:
+            pay === 'card'
+              ? 'New requests stop until you have enough credits to cover the charges.'
+              : 'New requests stop until your Wallet has enough to cover the charges. Add funds to start using your keys again.',
+        },
   ];
 
   return (

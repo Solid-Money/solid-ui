@@ -32,7 +32,6 @@ jest.mock('@/components/AiApi/AiApiPrimitives', () => ({
 const globals = globalThis as unknown as { window?: any; fetch: any };
 const previous = { window: globals.window, fetch: globals.fetch };
 const mockFetch = jest.fn();
-const assign = jest.fn();
 let storage: Record<string, string>;
 let client: QueryClient;
 let tree: any;
@@ -57,8 +56,6 @@ const settle = () => act(async () => void (await new Promise(done => setTimeout(
 const props = {
   onView: jest.fn(),
   onDashboard: jest.fn(),
-  onRemoved: jest.fn(),
-  optionsUsd: [10, 25, 50],
 };
 const show = async (view: any, secret: string | null = 'sk_solid_ai_1') => {
   await act(async () => {
@@ -97,7 +94,6 @@ beforeEach(() => {
   });
   globals.fetch = mockFetch;
   globals.window = {
-    location: { assign },
     addEventListener: jest.fn(),
     removeEventListener: jest.fn(),
     localStorage: {
@@ -112,46 +108,6 @@ afterEach(async () => {
   client.clear();
   setBrowserAiKey(null);
   Object.assign(globals, previous);
-});
-
-it('sends the amount and the page to come back to, then leaves for Stripe', async () => {
-  answer({
-    '/overview': () => reply({ ...overview, purchasedUsd: 10 }),
-    '/checkout': () => reply({ url: 'https://stripe.test/pay' }),
-  });
-  setBrowserAiKey('sk_solid_ai_1');
-  await show('top-up');
-  await press('$25');
-  await press('Continue to Stripe · $25');
-  const [, request] = mockFetch.mock.calls.find(([url]) => url.endsWith('/checkout'))!;
-  expect(JSON.parse(request.body)).toEqual({ amountUsd: 25, page: 'ai-api-3' });
-  expect(request.headers.Authorization).toBe('Bearer sk_solid_ai_1');
-  expect(JSON.parse(storage['solid-ai-key-top-up'])).toEqual({ purchasedUsd: 10, amountUsd: 25 });
-  expect(assign).toHaveBeenCalledWith('https://stripe.test/pay');
-});
-
-it('stays when Stripe can’t be opened, and says why', async () => {
-  answer({
-    '/overview': () => reply(overview),
-    '/checkout': () => reply({ message: 'You can buy up to $200 of credits a day.' }, 400),
-  });
-  setBrowserAiKey('sk_solid_ai_1');
-  await show('top-up');
-  await press('Continue to Stripe · $10');
-  expect(page()).toContain('up to $200');
-  expect(assign).not.toHaveBeenCalled();
-});
-
-it('stays off Stripe when the browser would lose the key', async () => {
-  globals.window.localStorage.setItem = () => {
-    throw new Error('blocked');
-  };
-  setBrowserAiKey('sk_solid_ai_1');
-  answer({ '/overview': () => reply(overview) });
-  await show('top-up');
-  await press('Continue to Stripe · $10');
-  expect(page()).toContain('blocking storage');
-  expect(assign).not.toHaveBeenCalled();
 });
 
 it('lets go of the key when another tab signs out', async () => {
@@ -186,12 +142,60 @@ it('keeps a pasted key only once the backend knows it', async () => {
 it('warns before letting go of a key nobody can send again', async () => {
   setBrowserAiKey('sk_solid_ai_1');
   answer({ '/overview': () => reply(overview) });
-  await show('remove');
+  await show('log-out');
   expect(page()).toContain('can’t send it to you again');
   storage['solid-ai-chats'] = '[]';
   await press('Remove key');
   // The next person at this browser finds neither the key nor what was asked.
   expect(storage['solid-ai-chats']).toBeUndefined();
   expect(getBrowserAiKey()).toBeNull();
-  expect(props.onRemoved).toHaveBeenCalled();
+  expect(props.onView).toHaveBeenCalledWith(null);
+});
+
+it('logs out of an account, saying how to come back', async () => {
+  setBrowserAiKey('sk_solid_ai_1');
+  answer({ '/overview': () => reply({ ...overview, email: 'a@example.com', loggedIn: true }) });
+  await show('log-out');
+  expect(page()).toContain('log in with a@example.com to come back');
+  await press('Log out');
+  expect(getBrowserAiKey()).toBeNull();
+});
+
+it('adds an older key to the account, which this browser then holds', async () => {
+  setBrowserAiKey('sk_solid_ai_1');
+  const account = () => reply({ ...overview, email: 'a@example.com', loggedIn: true });
+  answer({
+    '/overview': account,
+    '/existing-key': () => reply({ message: 'We couldn’t find that key' }, 404),
+  });
+  await show('add-key');
+  await type('API key', ' sk_solid_ai_old ');
+  await press('Add key');
+  expect(page()).toContain('We couldn’t find that key');
+  expect(getBrowserAiKey()).toBe('sk_solid_ai_1');
+
+  answer({ '/overview': account, '/existing-key': () => reply({ added: true }) });
+  await press('Add key');
+  const [, request] = mockFetch.mock.calls.findLast(([url]) => url.endsWith('/existing-key'))!;
+  expect(JSON.parse(request.body)).toEqual({ key: 'sk_solid_ai_old' });
+  expect(request.headers.Authorization).toBe('Bearer sk_solid_ai_1');
+  expect(getBrowserAiKey()).toBe('sk_solid_ai_old');
+  expect(props.onView).toHaveBeenCalledWith(null);
+});
+
+it('stays logged out when a key is added too late', async () => {
+  setBrowserAiKey('sk_solid_ai_1');
+  let answer: () => void = () => undefined;
+  const added = new Promise<Response>(done => (answer = () => done(reply({ added: true }))));
+  mockFetch.mockImplementation(async (url: string) =>
+    url.endsWith('/existing-key') ? added : reply({ ...overview, loggedIn: true }),
+  );
+  await show('add-key');
+  await type('API key', 'sk_solid_ai_old');
+  await press('Add key');
+  await act(async () => setBrowserAiKey(null));
+  answer();
+  await settle();
+  expect(getBrowserAiKey()).toBeNull();
+  expect(props.onView).not.toHaveBeenCalled();
 });

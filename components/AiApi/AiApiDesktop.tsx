@@ -130,6 +130,8 @@ type Props = {
   standalone?: boolean;
   /** Standalone, with the key made before anything is paid. */
   keyFirst?: boolean;
+  /** Whether a key-first balance can be topped up with more than a card. */
+  crypto?: boolean;
   /** Replaces what `onLogin` is called in the header. */
   loginLabel?: string;
   username?: string;
@@ -157,6 +159,7 @@ export default function AiApiDesktop({
   onLogin,
   standalone = false,
   keyFirst = false,
+  crypto = false,
   loginLabel,
   username,
   dashboard,
@@ -230,7 +233,7 @@ export default function AiApiDesktop({
   );
   const steps: readonly (readonly [IconName, string, string])[] = [
     keyFirst
-      ? ['key', 'Get your key', 'One click. No sign-up, no email and no card needed to create it.']
+      ? ['key', 'Get your key', 'Enter your email and open the link we send. No password, no card.']
       : standalone
         ? [
             'account',
@@ -241,15 +244,17 @@ export default function AiApiDesktop({
     [
       'wallet',
       keyFirst
-        ? 'Top up by card'
+        ? 'Top up'
         : pay === 'card'
           ? 'Buy credits by card'
           : `Fund your Wallet with ${billingAsset(billingTokens)}`,
-      minimum
-        ? `All models require a ${formatAiApiAmount(minimum)} balance. Only paid models use ${
-            pay === 'wallet' ? 'these funds' : 'it'
-          }.`
-        : 'Only paid models use these funds.',
+      keyFirst
+        ? `${crypto ? 'Card, crypto or your Solid balance' : 'Pay by card'}. From $10, with free models included.`
+        : minimum
+          ? `All models require a ${formatAiApiAmount(minimum)} balance. Only paid models use ${
+              pay === 'wallet' ? 'these funds' : 'it'
+            }.`
+          : 'Only paid models use these funds.',
     ],
     [
       'terminal',
@@ -349,7 +354,7 @@ export default function AiApiDesktop({
                   </Text>
                   <Text className="text-[15px] leading-[22px] text-white/55">
                     {keyFirst
-                      ? 'No sign-up. Your key is ready in one click.'
+                      ? 'No password and no card. All you need is your email.'
                       : minimum
                         ? minimumNotice(minimum, billingTokens, pay)
                         : 'Ready in about a minute.'}
@@ -534,6 +539,7 @@ export default function AiApiDesktop({
                     pay={pay}
                     standalone={standalone}
                     keyFirst={keyFirst}
+                    crypto={crypto}
                     cashbackMonthlyCapUsd={offer.cashbackMonthlyCapUsd}
                     settlementDays={offer.cashbackSettlementDays}
                     billingTokens={billingTokens}

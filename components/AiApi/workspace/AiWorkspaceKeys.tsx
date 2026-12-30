@@ -36,6 +36,7 @@ import { cn } from '@/lib/utils';
 import {
   MONO,
   WorkspaceButton,
+  WorkspaceCopyButton,
   WorkspaceHeading,
   WorkspaceIconButton,
   WorkspaceLine,
@@ -279,7 +280,7 @@ const AiWorkspaceKeys = ({
         <WorkspaceRows>
           <View className="hidden flex-row items-center gap-4 bg-white/[0.03] px-6 py-3.5 md:flex">
             <Text className="flex-1 text-[13px] font-medium text-white/50">API key</Text>
-            {['This month / limit', 'Total spent', 'Created'].map(label => (
+            {['Spent / monthly limit', 'Total spent', 'Created'].map(label => (
               <Text key={label} className="w-[140px] text-[13px] font-medium text-white/50">
                 {label}
               </Text>
@@ -296,16 +297,26 @@ const AiWorkspaceKeys = ({
                     <View className="flex-1 gap-1">
                       <View className="flex-row flex-wrap items-center gap-2">
                         <Text className="text-[15px] font-semibold text-white">{key.name}</Text>
-                        {key.main ? <AiApiChip label="This browser" tone="brand" /> : null}
-                        {chip ? <AiApiChip label={chip} tone="warning" /> : null}
+                        <AiApiChip label={chip ?? 'On'} tone={chip ? 'warning' : 'brand'} />
                       </View>
-                      <Text className={cn('text-[13px] text-white/60', MONO)}>
-                        {maskAiApiKey(key.last4)}
-                      </Text>
+                      <View className="flex-row items-center gap-1">
+                        <Text className={cn('text-[13px] text-white/60', MONO)}>
+                          {maskAiApiKey(key.last4)}
+                        </Text>
+                        {/* The others were shown once, when they were made. */}
+                        {key.main ? (
+                          <WorkspaceCopyButton
+                            size="bare"
+                            text={secret}
+                            label={`Copy ${key.name}`}
+                            onCopied={() => track(TRACKING_EVENTS.AI_API_KEY_COPIED)}
+                          />
+                        ) : null}
+                      </View>
                     </View>
                     <View className="flex-row flex-wrap gap-4">
                       <Cell
-                        label="This month / limit"
+                        label="Spent / monthly limit"
                         value={`${formatAiApiUsd(key.spentThisMonthUsd)} / ${limitLabel(key.monthlyLimitUsd)}`}
                       />
                       <Cell label="Total spent" value={formatAiApiUsd(key.totalSpentUsd)} />
@@ -344,8 +355,7 @@ const AiWorkspaceKeys = ({
           {full
             ? `You have the most keys allowed, ${data.maxKeys}. Delete one to make another. `
             : ''}
-          All keys and chat use the same balance. Keep keys private: anyone who has one can spend
-          it.
+          All keys use the same balance. Keep them private: anyone with a key can spend it.
         </Text>
       </View>
       <Sheet

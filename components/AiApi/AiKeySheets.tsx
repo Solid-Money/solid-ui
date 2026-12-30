@@ -61,7 +61,7 @@ export const useAction = <Input, Output>(run: (input: Input) => Promise<Output>)
     onMutate: () => setError(null),
     onError: async failure => setError(await aiKeyErrorMessage(failure)),
   });
-  return { ...mutation, message: error };
+  return { ...mutation, message: error, clear: () => setError(null) };
 };
 
 export const Submit = ({
@@ -110,13 +110,18 @@ export const Problem = ({ children }: { children: string | null }) =>
 
 export const Amounts = ({
   label = 'Credits',
+  large = false,
   options,
   value,
+  disabled = false,
   onPick,
 }: {
   label?: string;
+  /** As in the top up popup. */
+  large?: boolean;
   options: number[];
   value: number;
+  disabled?: boolean;
   onPick: (amount: number) => void;
 }) => (
   <View className="gap-2">
@@ -128,11 +133,18 @@ export const Amounts = ({
           <Pressable
             key={option}
             accessibilityRole="radio"
-            accessibilityState={{ checked }}
+            accessibilityState={{ checked, disabled }}
             aria-checked={checked}
+            disabled={disabled}
             onPress={() => onPick(option)}
-            className="flex-1 items-center justify-center rounded-full py-2.5 active:opacity-80"
-            style={{ backgroundColor: checked ? '#FFFFFF' : '#262626' }}
+            className={cn(
+              'flex-1 items-center justify-center rounded-full active:opacity-80',
+              large ? 'h-[46px]' : 'py-2.5',
+            )}
+            style={{
+              backgroundColor: checked ? '#FFFFFF' : large ? '#2B2B2B' : '#262626',
+              opacity: disabled ? 0.5 : 1,
+            }}
           >
             {/* Inline, not classes: see LIMIT_LABEL in AiApiPrimitives.tsx. */}
             <Text
@@ -168,12 +180,15 @@ export const Sheet = ({
   isOpen,
   onOpenChange,
   maxWidth,
+  roomy = false,
   children,
 }: {
   title: string;
   contentKey: string;
   /** On a desktop, for more than a form. */
   maxWidth?: number;
+  /** The wider margins of the top up popup, whose title is a 36pt row. */
+  roomy?: boolean;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
@@ -185,17 +200,31 @@ export const Sheet = ({
       onOpenChange={onOpenChange}
       contentKey={contentKey}
       fullBleed={
-        isDesktop ? { title, radius: 30, backgroundColor: '#1C1C1C', maxWidth } : undefined
+        isDesktop
+          ? {
+              title,
+              radius: roomy ? 28 : 30,
+              backgroundColor: '#1C1C1C',
+              maxWidth,
+              borderColor: roomy ? 'rgba(255,255,255,0.1)' : undefined,
+            }
+          : undefined
       }
-      designTop={isDesktop ? 24 : 37}
-      designBottom={34}
+      designTop={isDesktop ? (roomy ? 28 : 24) : 37}
+      designBottom={isDesktop && roomy ? 20 : 34}
       scrollable
     >
       {({ topPadding, presentation }: CardSheetBody) => (
         <View
           style={{
             paddingTop: topPadding,
-            paddingHorizontal: presentation === 'modal' ? 17 : sheetBodyInset(presentation),
+            paddingHorizontal: roomy
+              ? isDesktop
+                ? 28
+                : 16
+              : presentation === 'modal'
+                ? 17
+                : sheetBodyInset(presentation),
           }}
           className="w-full gap-5 pb-2"
         >
@@ -206,8 +235,11 @@ export const Sheet = ({
             accessibilityLabel="Close"
             onPress={() => onOpenChange(false)}
             hitSlop={6}
-            className="absolute right-3 h-9 w-9 items-center justify-center rounded-full bg-white/[0.08] active:opacity-70 web:hover:bg-white/[0.14]"
-            style={{ top: topPadding - 5 }}
+            className="absolute h-9 w-9 items-center justify-center rounded-full bg-white/[0.08] active:opacity-70 web:hover:bg-white/[0.14]"
+            style={{
+              top: roomy ? topPadding : topPadding - 5,
+              right: roomy ? (isDesktop ? 28 : 16) : 12,
+            }}
           >
             <X size={18} color="white" />
           </Pressable>

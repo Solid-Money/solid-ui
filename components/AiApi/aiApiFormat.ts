@@ -27,6 +27,9 @@ const upToOneDecimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1
 /** `$42.80` — every spend and cashback figure. */
 export const formatAiApiUsd = (value: number): string => `$${usd.format(Math.max(0, value || 0))}`;
 
+/** Whether a balance has to stay above more than nothing for requests to be let in. */
+export const aiApiKeepsMinimum = (minimumUsd: number): boolean => minimumUsd > 0.01;
+
 /** `+$21.40` — cashback, which is always money coming back. */
 export const formatAiApiCashback = (value: number): string => `+${formatAiApiUsd(value)}`;
 

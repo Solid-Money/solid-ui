@@ -1,15 +1,21 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, View } from 'react-native';
+import Animated, { FadeInDown, SlideInLeft } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { type Href, Redirect, router, useLocalSearchParams } from 'expo-router';
 import Head from 'expo-router/head';
-import { CircleCheck, CirclePause, Menu, PanelLeft, X } from 'lucide-react-native';
+import { useQuery } from '@tanstack/react-query';
+import { CircleCheck, CirclePause, KeyRound, Menu, PanelLeft, X } from 'lucide-react-native';
 
-import { formatAiApiUsd } from '@/components/AiApi/aiApiFormat';
+import { aiApiKeepsMinimum, formatAiApiUsd } from '@/components/AiApi/aiApiFormat';
 import { AI_API_AMBER, AI_API_BRAND, AiApiBanner } from '@/components/AiApi/AiApiPrimitives';
 import AiKeyFirstSheet, { type AiKeyFirstView } from '@/components/AiApi/keyFirst/AiKeyFirstSheet';
+import { solidLoginReturn } from '@/components/AiApi/keyFirst/topUp/PayFromSolid';
+import { paymentTime } from '@/components/AiApi/keyFirst/topUp/PayWithCrypto';
+import TopUpSheet from '@/components/AiApi/keyFirst/topUp/TopUpSheet';
+import { isDepositOver, useAiKeyDepositNotice } from '@/components/AiApi/keyFirst/useAiKeyDeposits';
 import { useAiKeyFirstPage } from '@/components/AiApi/keyFirst/useAiKeyFirstPage';
-import { useAiKeyOverview } from '@/components/AiApi/keyFirst/useAiKeyOverview';
+import { needsAiLogin, useAiKeyOverview } from '@/components/AiApi/keyFirst/useAiKeyOverview';
 import {
   type AiKeyPaymentState,
   useAiKeyPayment,
@@ -20,13 +26,23 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useDimension } from '@/hooks/useDimension';
 import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
 import { useAiChats } from '@/lib/aiChat';
-import { forgetAiKeyTopUp, setBrowserAiKey, useBrowserAiKey } from '@/lib/aiKeyBrowser';
-import { aiKeyRegisterHref } from '@/lib/aiKeyRegistration';
+import { forgetAiKeyTopUp, useBrowserAiKey } from '@/lib/aiKeyBrowser';
 import { track } from '@/lib/analytics';
-import { type AiKeyOverview, canRetryAiKey } from '@/lib/api/ai-key';
+import {
+  type AiCryptoDeposit,
+  type AiKeyOverview,
+  type AiKeyPayMethods,
+  canRetryAiKey,
+  fetchOlderAiKeys,
+} from '@/lib/api/ai-key';
+import { cn } from '@/lib/utils';
 
-import { WorkspaceIconButton } from './AiWorkspaceParts';
-import AiWorkspaceSidebar, { type AiWorkspacePage, WorkspaceTabs } from './AiWorkspaceSidebar';
+import { WorkspaceButton, WorkspaceIconButton } from './AiWorkspaceParts';
+import AiWorkspaceSidebar, {
+  type AiWorkspaceOwner,
+  type AiWorkspacePage,
+  WorkspaceTabs,
+} from './AiWorkspaceSidebar';
 
 import type { AiApiModel } from '@/lib/types/ai-api';
 
@@ -46,6 +62,8 @@ export interface AiWorkspaceContext {
   /** The model the setup guides name. */
   model: string;
   models: AiApiModel[];
+  /** The ways to top up. */
+  methods: AiKeyPayMethods;
   desktop: boolean;
   onTopUp: () => void;
 }
@@ -53,7 +71,51 @@ export interface AiWorkspaceContext {
 /** Whether the menu is hidden, for as long as the page is open. */
 let collapsedMenu = false;
 
-const PaymentNotice = ({
+const Notice = ({
+  state,
+  title,
+  body,
+  onClose,
+}: {
+  state: 'busy' | 'done' | 'plain';
+  title?: string;
+  body: string;
+  /** Without it, the notice stays until there is news. */
+  onClose?: () => void;
+}) => (
+  // Its look is on the inner view: on the web an animated one drops classes.
+  <Animated.View key={state} entering={FadeInDown.duration(260)}>
+    <View
+      accessibilityLiveRegion="polite"
+      className={cn(
+        'flex-row items-center gap-3.5 rounded-[18px] py-3.5 pl-[18px] pr-3.5',
+        state === 'plain' ? 'bg-card' : 'bg-brand/10',
+      )}
+    >
+      {state === 'done' ? <CircleCheck size={22} color={AI_API_BRAND} /> : null}
+      {state === 'busy' ? <ActivityIndicator size="small" color={AI_API_BRAND} /> : null}
+      <View className="flex-1 gap-0.5">
+        {title ? (
+          <Text
+            className="text-[16px] font-semibold"
+            style={{ color: state === 'plain' ? '#FFFFFF' : AI_API_BRAND }}
+          >
+            {title}
+          </Text>
+        ) : null}
+        <Text className="text-[14px] leading-5 text-white/70">{body}</Text>
+      </View>
+      {onClose ? (
+        <WorkspaceIconButton bare label="Close" onPress={onClose}>
+          <X size={18} color="white" opacity={0.6} />
+        </WorkspaceIconButton>
+      ) : null}
+    </View>
+  </Animated.View>
+);
+
+/** A card payment, on its way back from Stripe. */
+const CardNotice = ({
   state,
   email,
   onClose,
@@ -63,42 +125,71 @@ const PaymentNotice = ({
   onClose: () => void;
 }) => {
   if (state.step === 'none') return null;
-  const added = state.step === 'added';
-  let body = 'This usually takes a few seconds.';
-  if (added) {
-    body = email
-      ? `Your key is on. If you lose it, we can send a new one to ${email}.`
-      : 'Your key is on.';
-  } else if (state.slow) {
-    body =
-      'This can take a few minutes. Your balance updates by itself, and you won’t be charged twice.';
+  if (state.step === 'added') {
+    return (
+      <Notice
+        state="done"
+        title={`${formatAiApiUsd(state.amountUsd)} added`}
+        body={email ? `We sent your receipt to ${email}.` : 'Your key is on.'}
+        onClose={onClose}
+      />
+    );
+  }
+  return state.slow ? (
+    <Notice
+      state="busy"
+      title="Still waiting for Stripe"
+      body="This can take a few minutes. Your balance updates by itself, and you won’t be charged twice."
+    />
+  ) : (
+    <Notice state="busy" title="Confirming your payment" body="This usually takes a few seconds." />
+  );
+};
+
+/** A payment to the account's own address, on its way into the balance. */
+const DepositNotice = ({
+  deposit,
+  email,
+  onClose,
+}: {
+  deposit: AiCryptoDeposit | null;
+  email: string | null;
+  onClose: () => void;
+}) => {
+  if (!deposit) return null;
+  const { state, amount, symbol, networkName, addedUsd } = deposit;
+  const what = `${[amount, symbol ?? 'crypto'].filter(Boolean).join(' ')} on ${networkName}`;
+  const usd = addedUsd === null ? null : formatAiApiUsd(addedUsd);
+  if (state === 'added') {
+    return (
+      <Notice
+        state="done"
+        title={usd ? `${usd} added` : 'Payment added'}
+        body={email ? `We sent a confirmation to ${email}.` : 'Your key is on.'}
+        onClose={onClose}
+      />
+    );
+  }
+  if (state === 'returned') {
+    return (
+      <Notice
+        state="plain"
+        title="Payment sent back"
+        body={`We couldn’t add your ${what}, so it’s going back to where it came from.`}
+        onClose={onClose}
+      />
+    );
   }
   return (
-    <View
-      accessibilityLiveRegion="polite"
-      className="flex-row items-center gap-3.5 rounded-[18px] bg-brand/10 py-3.5 pl-4 pr-2.5"
-    >
-      {added ? (
-        <CircleCheck size={22} color={AI_API_BRAND} />
-      ) : (
-        <ActivityIndicator size="small" color={AI_API_BRAND} />
-      )}
-      <View className="flex-1 gap-0.5">
-        <Text className="text-[16px] font-semibold text-brand">
-          {added
-            ? `${formatAiApiUsd(state.amountUsd)} added`
-            : state.slow
-              ? 'Still waiting for Stripe'
-              : 'Confirming your payment'}
-        </Text>
-        <Text className="text-[14px] leading-5 text-white/70">{body}</Text>
-      </View>
-      {added ? (
-        <WorkspaceIconButton bare label="Close" onPress={onClose}>
-          <X size={18} color="white" opacity={0.6} />
-        </WorkspaceIconButton>
-      ) : null}
-    </View>
+    <Notice
+      state="busy"
+      title={usd ? `Adding ${usd} to your balance` : 'Payment found'}
+      body={
+        state === 'delayed'
+          ? `Your ${what} is taking longer than usual to confirm. It’s safe, and your balance updates by itself.`
+          : `We received your ${what}. It takes ${paymentTime(networkName)}, and you can close this page.`
+      }
+    />
   );
 };
 
@@ -127,8 +218,16 @@ const AiWorkspace = ({
   const [settling, setSettling] = useState(false);
   const { data: overview, error, refetch } = useAiKeyOverview(secret, settling ? 4_000 : undefined);
   const payment = useAiKeyPayment(credits === 'success', secret, overview);
+  const crypto = useAiKeyDepositNotice(secret, overview);
   const chats = useAiChats();
   const [view, setView] = useState<AiKeyFirstView | null>(null);
+  /** Each time it opens it starts over, so each has a name. Null until the first. */
+  const [topUpSheet, setTopUpSheet] = useState<{ session: number; isOpen: boolean } | null>(() =>
+    // Back from logging in to Solid, which the popup asked for.
+    solidLoginReturn() ? { session: 0, isOpen: true } : null,
+  );
+  const openTopUp = () =>
+    setTopUpSheet(last => ({ session: (last?.session ?? 0) + 1, isOpen: true }));
   const [drawer, setDrawer] = useState(false);
   const [menu, setMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(collapsedMenu);
@@ -140,18 +239,31 @@ const AiWorkspace = ({
     setCancelled(true);
     forgetAiKeyTopUp();
   }, [credits]);
-  // Back from registering, to pay. Taken off the address, so a reload doesn't ask again.
+  // From a link that asks for it. Taken off the address, so a reload doesn't ask again.
   const wantsTopUp = topUp === '1' && !!overview;
+  const needsLogin = !!overview && needsAiLogin(overview);
   useEffect(() => {
     if (!wantsTopUp) return;
     router.setParams({ topUp: undefined });
-    setView('top-up');
-  }, [wantsTopUp]);
+    if (needsLogin) router.push(path.AI_KEY_ACCOUNT);
+    else openTopUp();
+  }, [wantsTopUp, needsLogin]);
+
+  const loggedIn = !!overview?.loggedIn;
+  // One that was bought with the email before it had an account. It can be
+  // added until the account has a balance of its own.
+  const { data: older } = useQuery({
+    queryKey: ['ai-key-overview', secret, 'older'],
+    enabled: !!secret && loggedIn && overview?.purchasedUsd === 0,
+    queryFn: () => fetchOlderAiKeys(secret!),
+    staleTime: 60_000,
+    gcTime: 60_000,
+    retry: 1,
+  });
 
   if (!CAN_BUY_AI_API_CREDITS) return <Redirect href={path.ONBOARDING} />;
   if (secret === null) return <Redirect href={path.AI_KEY_FIRST} />;
 
-  const landing = () => router.replace(path.AI_KEY_FIRST);
   // Refused, not merely unreachable: replaced from an emailed link, or deleted.
   const gone = !!error && !canRetryAiKey(error);
   const ready = overview && terms.data ? { overview, data: terms.data } : null;
@@ -161,14 +273,19 @@ const AiWorkspace = ({
     setMenu(false);
     setView(next);
   };
-  const onTopUp = () => {
-    // Not before it is known whether they have to register first.
-    if (!overview) return;
-    const register = aiKeyRegisterHref(overview);
-    track(TRACKING_EVENTS.AI_KEY_TOP_UP_PRESSED, { needs_account: !!register, source: page });
-    if (!register) return sheet('top-up');
+  const logIn = () => {
     setDrawer(false);
-    router.push(register);
+    setMenu(false);
+    router.push(path.AI_KEY_ACCOUNT);
+  };
+  const onTopUp = () => {
+    // Not before it is known whether they have to log in first.
+    if (!overview) return;
+    track(TRACKING_EVENTS.AI_KEY_TOP_UP_PRESSED, { needs_account: needsLogin, source: page });
+    if (needsLogin) return logIn();
+    setDrawer(false);
+    setMenu(false);
+    openTopUp();
   };
   const go = (href: Href) => {
     setDrawer(false);
@@ -186,10 +303,13 @@ const AiWorkspace = ({
   };
 
   const balance = overview ? formatAiApiUsd(overview.balanceUsd) : '—';
+  let owner: AiWorkspaceOwner | null = null;
+  if (overview) owner = loggedIn ? 'account' : overview.email ? 'card' : 'guest';
   const sidebar = (
     <AiWorkspaceSidebar
       page={page}
       balance={balance}
+      owner={owner}
       email={overview?.email ?? null}
       chats={chats}
       chatId={chatId}
@@ -199,8 +319,10 @@ const AiWorkspace = ({
       onNewChat={() => openChat(null)}
       onChat={openChat}
       onTopUp={onTopUp}
+      onLogIn={logIn}
+      onAddKey={() => sheet('add-key')}
       onFind={() => sheet('find')}
-      onRemove={() => sheet('remove')}
+      onLogOut={() => sheet('log-out')}
       onCollapse={() => (isDesktop ? collapse(true) : setDrawer(false))}
     />
   );
@@ -211,56 +333,46 @@ const AiWorkspace = ({
       <View className="flex-1 items-center justify-center gap-6 px-6">
         <Text className="max-w-[420px] text-center text-lg text-white">
           {gone
-            ? 'This key no longer works. It may have been replaced from a link sent to your email. If you just paid, your balance is on the new key.'
+            ? 'This key no longer works. It may have been replaced from a link sent to your email. Log in to open your account and its balance.'
             : 'We couldn’t load your key.'}
         </Text>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            if (gone) return setView('find');
-            void refetch();
-            terms.retry();
-          }}
-        >
-          <Text className="font-semibold text-brand">{gone ? 'Find my key' : 'Try again'}</Text>
-        </Pressable>
         {gone ? (
-          <Pressable
-            accessibilityRole="button"
+          <View className="flex-row flex-wrap justify-center gap-3">
+            <WorkspaceButton primary label="Log in with your email" onPress={logIn} />
+            <WorkspaceButton label="Use another key" onPress={() => sheet('find')} />
+          </View>
+        ) : (
+          <WorkspaceButton
+            label="Try again"
             onPress={() => {
-              setBrowserAiKey(null);
-              landing();
+              void refetch();
+              terms.retry();
             }}
-          >
-            <Text className="text-white">Start again with a new key</Text>
-          </Pressable>
-        ) : null}
+          />
+        )}
       </View>
     );
   } else if (!ready || !secret) {
     content = <ActivityIndicator className="flex-1" color={AI_API_BRAND} />;
   } else {
     const { balanceUsd, minimumUsd, purchasedUsd, paused } = ready.overview;
-    const funded = !paused && balanceUsd >= minimumUsd;
+    const funded = !paused && balanceUsd >= minimumUsd && balanceUsd > 0;
+    const arriving = !!crypto.deposit && !isDepositOver(crypto.deposit);
+    const olderKey = older?.find(key => key.balanceUsd > 0);
     const notices = (
       <>
-        <PaymentNotice
-          state={payment.state}
+        <CardNotice state={payment.state} email={ready.overview.email} onClose={payment.dismiss} />
+        <DepositNotice
+          deposit={crypto.deposit}
           email={ready.overview.email}
-          onClose={payment.dismiss}
+          onClose={crypto.dismiss}
         />
         {cancelled ? (
-          <View
-            accessibilityLiveRegion="polite"
-            className="flex-row items-center gap-3 rounded-[18px] bg-card py-2.5 pl-4 pr-2.5"
-          >
-            <Text className="flex-1 text-[14px] leading-5 text-white/80">
-              Payment cancelled. You weren’t charged.
-            </Text>
-            <WorkspaceIconButton bare label="Close" onPress={() => setCancelled(false)}>
-              <X size={18} color="white" opacity={0.6} />
-            </WorkspaceIconButton>
-          </View>
+          <Notice
+            state="plain"
+            body="Payment cancelled. You weren’t charged."
+            onClose={() => setCancelled(false)}
+          />
         ) : null}
         {paused ? (
           <AiApiBanner
@@ -268,13 +380,25 @@ const AiWorkspace = ({
             title="Your keys are paused"
             body="Our team paused them. Contact support to find out more."
           />
-        ) : purchasedUsd > 0 && balanceUsd < minimumUsd && !payment.waiting ? (
+        ) : purchasedUsd > 0 && !funded && !payment.waiting && !arriving ? (
           <AiApiBanner
             icon={<CirclePause size={20} color={AI_API_AMBER} />}
             title="Your keys stopped"
-            body={`They need at least ${formatAiApiUsd(minimumUsd)}. Top up and they start again right away.`}
+            body={`${
+              aiApiKeepsMinimum(minimumUsd)
+                ? `They need at least ${formatAiApiUsd(minimumUsd)}.`
+                : 'Your balance is used up.'
+            } Top up and they start again right away.`}
             actionLabel="Top up"
             onAction={onTopUp}
+          />
+        ) : olderKey && purchasedUsd === 0 && !payment.waiting && !arriving ? (
+          <AiApiBanner
+            icon={<KeyRound size={20} color={AI_API_AMBER} />}
+            title="You already have a key"
+            body={`Your key ••••${olderKey.last4} has ${formatAiApiUsd(olderKey.balanceUsd)}. Add it to use it here.`}
+            actionLabel="Add key"
+            onAction={() => sheet('add-key')}
           />
         ) : null}
       </>
@@ -287,6 +411,7 @@ const AiWorkspace = ({
         baseUrl: terms.setup.baseUrl,
         model: terms.setup.model,
         models: terms.setup.models,
+        methods: terms.methods,
         desktop: isDesktop,
         onTopUp,
       },
@@ -319,8 +444,8 @@ const AiWorkspace = ({
             <WorkspaceIconButton label="Open the menu" onPress={() => setDrawer(true)}>
               <Menu size={18} color="white" />
             </WorkspaceIconButton>
-            <View className="w-[180px]">
-              <WorkspaceTabs page={page} onNavigate={go} />
+            <View className="w-[146px]">
+              <WorkspaceTabs plain page={page} onNavigate={go} />
             </View>
             <Pressable
               accessibilityRole="button"
@@ -342,7 +467,12 @@ const AiWorkspace = ({
           onRequestClose={() => setDrawer(false)}
         >
           <View className="flex-1 flex-row bg-black/70">
-            <View className="w-[304px] max-w-[85%]">{sidebar}</View>
+            <Animated.View
+              entering={SlideInLeft.duration(220)}
+              style={{ width: 304, maxWidth: '85%' }}
+            >
+              {sidebar}
+            </Animated.View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close the menu"
@@ -356,10 +486,20 @@ const AiWorkspace = ({
         view={view}
         onView={setView}
         secret={secret ?? null}
-        optionsUsd={terms.optionsUsd}
         onDashboard={() => setView(null)}
-        onRemoved={landing}
       />
+      {secret && topUpSheet ? (
+        <TopUpSheet
+          // And over for another account: the address on it is the last one's.
+          key={`${topUpSheet.session}:${secret}`}
+          // Not before it is known what can be paid with.
+          isOpen={topUpSheet.isOpen && !terms.isLoading}
+          onClose={() => setTopUpSheet({ ...topUpSheet, isOpen: false })}
+          secret={secret}
+          optionsUsd={terms.optionsUsd}
+          methods={terms.methods}
+        />
+      ) : null}
     </SafeAreaView>
   );
 };

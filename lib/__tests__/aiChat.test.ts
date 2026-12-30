@@ -9,7 +9,9 @@ import {
   clearAiChats,
   formatAiChatCost,
   getAiChats,
+  groupAiChats,
   saveAiChat,
+  searchAiChats,
   setWaitingAiChatModel,
   streamAiChat,
 } from '@/lib/aiChat';
@@ -216,5 +218,38 @@ describe('chats in a browser that ran out of room', () => {
     kept[KEY] = JSON.stringify([{ ...chat('a', Date.now() + 60_000), waiting: false }]);
     expect(await setWaitingAiChatModel('a', 'n')).toBeNull();
     expect(getAiChats()[0]).toMatchObject({ modelId: 'm', waiting: false });
+  });
+});
+
+describe('finding a chat', () => {
+  const chat = (id: string, content: string, updatedAt = 0) => ({
+    id,
+    title: id,
+    modelId: 'm',
+    messages: [{ role: 'user' as const, content }],
+    updatedAt,
+  });
+
+  it('looks for every word, in titles and messages', () => {
+    const all = [chat('Webhook retries', 'in Node'), chat('Prices', 'rename the columns')];
+    expect(searchAiChats(all, ' node  WEBHOOK ').map(({ id }) => id)).toEqual(['Webhook retries']);
+    expect(searchAiChats(all, 'node columns')).toEqual([]);
+    expect(searchAiChats(all, ' ')).toEqual(all);
+  });
+
+  it('groups them by the day they were last used', () => {
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime();
+    const all = [at(30, 0), at(29, 23), at(23, 0), at(22, 23)].map(time =>
+      chat(String(time), '', time),
+    );
+    const groups = groupAiChats(all, at(30, 9));
+    expect(groups.map(({ label }) => label)).toEqual([
+      'Today',
+      'Yesterday',
+      'Last 7 days',
+      'Older',
+    ]);
+    expect(groups.flatMap(({ chats }) => chats)).toEqual(all);
+    expect(groupAiChats([], at(30, 9))).toEqual([]);
   });
 });

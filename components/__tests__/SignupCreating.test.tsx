@@ -2,7 +2,7 @@ import React from 'react';
 
 import SignupCreating from '@/app/signup/creating';
 import { emailSignUp } from '@/lib/api';
-import { signupStart, useSignupFlowStore } from '@/store/useSignupFlowStore';
+import { useSignupFlowStore } from '@/store/useSignupFlowStore';
 import { useUserStore } from '@/store/useUserStore';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -30,14 +30,6 @@ jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView
 jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path' }));
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('@/assets/images/info-error', () => 'InfoError');
-jest.mock('@/components/AiApi/AiApiPrimitives', () => ({ AI_API_BRAND: '#fff' }));
-jest.mock('@/components/AiApi/keyFirst/AiKeyAccountLayout', () => ({
-  __esModule: true,
-  default: 'AiKeyAccountLayout',
-  AiKeyBadge: 'AiKeyBadge',
-  AiKeyTitle: 'AiKeyTitle',
-  useIsAiKeySignup: () => true,
-}));
 jest.mock('@/components/ui/button', () => ({ Button: 'Button' }));
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/constants/errors', () => ({ EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE: '' }));
@@ -70,7 +62,7 @@ jest.mock('@/store/useReferralStore', () => ({
   useReferralStore: { getState: () => ({ clearReferralCode: () => undefined }) },
 }));
 
-const ACCOUNT = '/ai-api-3/account';
+const CARD = '/card';
 let tree: any;
 const open = async () => {
   await act(async () => {
@@ -97,16 +89,16 @@ afterEach(async () => {
 });
 
 it('ends where sign-up began, through the rebuild that a new passkey causes', async () => {
-  useUserStore.setState({ redirectFrom: ACCOUNT });
+  useUserStore.setState({ redirectFrom: CARD });
   await open();
   expect(emailSignUp).toHaveBeenCalledTimes(1);
   expect(useUserStore.getState().users).toHaveLength(1);
-  expect(mockRouter.replace).toHaveBeenLastCalledWith(ACCOUNT);
+  expect(mockRouter.replace).toHaveBeenLastCalledWith(CARD);
   await act(async () => tree.unmount());
   mockRouter.replace.mockClear();
   await open();
   expect(emailSignUp).toHaveBeenCalledTimes(1);
-  expect(mockRouter.replace.mock.calls).toEqual([[ACCOUNT]]);
+  expect(mockRouter.replace.mock.calls).toEqual([[CARD]]);
 });
 
 it('goes Home when sign-up began nowhere in particular', async () => {
@@ -114,13 +106,9 @@ it('goes Home when sign-up began nowhere in particular', async () => {
   expect(new Set(mockRouter.replace.mock.calls.flat())).toEqual(new Set(['/']));
 });
 
-it('begins again where it began, once a reload has lost the verified email', async () => {
+it('asks for the email again, once a reload has lost the verified one', async () => {
   useSignupFlowStore.setState({ verificationToken: '' });
-  expect(signupStart()).toBe('/signup/email');
-  useSignupFlowStore.getState().setFromAiKey(true);
   await open();
-  expect(mockRouter.replace.mock.calls).toEqual([[ACCOUNT]]);
-  // A sign-up from anywhere else starts from nothing.
-  useSignupFlowStore.getState().reset();
-  expect(signupStart()).toBe('/signup/email');
+  expect(mockRouter.replace.mock.calls).toEqual([['/signup/email']]);
+  expect(emailSignUp).not.toHaveBeenCalled();
 });
