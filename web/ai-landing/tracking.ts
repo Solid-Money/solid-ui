@@ -15,6 +15,7 @@ import {
 import { getAttributionChannel } from '@/lib/attribution';
 import { EXPO_PUBLIC_AMPLITUDE_API_KEY, EXPO_PUBLIC_AMPLITUDE_PROXY_URL } from '@/lib/config';
 import { trackGTMEvent } from '@/lib/gtm';
+import { trackPostHog, trackPostHogPage } from '@/lib/posthog';
 import { useAttributionStore } from '@/store/useAttributionStore';
 import { useReferralStore } from '@/store/useReferralStore';
 
@@ -53,6 +54,7 @@ export const start = async () => {
   // Before anything is sent, so the first events carry it.
   useAttributionStore.getState().captureFromURL(window.location.href);
 
+  trackPostHogPage(window.location.pathname, enrich({}));
   if (EXPO_PUBLIC_AMPLITUDE_API_KEY) {
     const proxy = EXPO_PUBLIC_AMPLITUDE_PROXY_URL;
     await init(EXPO_PUBLIC_AMPLITUDE_API_KEY, undefined, proxy ? { serverUrl: proxy } : undefined)
@@ -70,6 +72,7 @@ export const start = async () => {
       const enriched = enrich(params);
       trackAmplitude(title(event), enriched);
       trackGTMEvent(event, enriched);
+      trackPostHog(event, enriched);
     },
     flush: () => flush().promise,
   };

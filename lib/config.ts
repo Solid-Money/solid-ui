@@ -141,6 +141,15 @@ export const EXPO_PUBLIC_FIREBASE_DATABASE_URL =
   process.env.EXPO_PUBLIC_FIREBASE_DATABASE_URL ?? '';
 export const EXPO_PUBLIC_AMPLITUDE_API_KEY = process.env.EXPO_PUBLIC_AMPLITUDE_API_KEY ?? '';
 export const EXPO_PUBLIC_AMPLITUDE_PROXY_URL = process.env.EXPO_PUBLIC_AMPLITUDE_PROXY_URL ?? '';
+/** The project token, public by design: it can only send events. Off outside production. */
+export const EXPO_PUBLIC_POSTHOG_KEY =
+  process.env.EXPO_PUBLIC_POSTHOG_KEY ||
+  (EXPO_PUBLIC_ENVIRONMENT === 'production'
+    ? 'phc_uHvfqMBA9txXbTS4ew5Pp9Wqjj5m3LrumphGVbUTZJoj'
+    : '');
+/** `https://eu.i.posthog.com` for a project in the EU: the wrong one drops every event. */
+export const EXPO_PUBLIC_POSTHOG_HOST =
+  process.env.EXPO_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com';
 export const EXPO_PUBLIC_MERKL_CAMPAIGN_ID = process.env.EXPO_PUBLIC_MERKL_CAMPAIGN_ID ?? '';
 export const EXPO_PUBLIC_FLASH_VAULT_MANAGER_API_BASE_URL =
   process.env.EXPO_PUBLIC_FLASH_VAULT_MANAGER_API_BASE_URL ?? '';

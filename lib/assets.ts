@@ -377,6 +377,82 @@ export const ASSETS = {
     module: require('@/assets/images/ai-api/page/wallet.svg'),
     hash: '9fcba583',
   },
+  'images/ai-api/pay/base.svg': {
+    module: require('@/assets/images/ai-api/pay/base.svg'),
+    hash: '52cea64f',
+  },
+  'images/ai-api/pay/bnb.svg': {
+    module: require('@/assets/images/ai-api/pay/bnb.svg'),
+    hash: 'da8897e4',
+  },
+  'images/ai-api/pay/btc.svg': {
+    module: require('@/assets/images/ai-api/pay/btc.svg'),
+    hash: 'ff78880b',
+  },
+  'images/ai-api/pay/credit-card.svg': {
+    module: require('@/assets/images/ai-api/pay/credit-card.svg'),
+    hash: '5e995595',
+  },
+  'images/ai-api/pay/dot.svg': {
+    module: require('@/assets/images/ai-api/pay/dot.svg'),
+    hash: 'd0c61837',
+  },
+  'images/ai-api/pay/eth-tile.svg': {
+    module: require('@/assets/images/ai-api/pay/eth-tile.svg'),
+    hash: '44f8a95b',
+  },
+  'images/ai-api/pay/eth.svg': {
+    module: require('@/assets/images/ai-api/pay/eth.svg'),
+    hash: '4f041d8c',
+  },
+  'images/ai-api/pay/ethereum.svg': {
+    module: require('@/assets/images/ai-api/pay/ethereum.svg'),
+    hash: '729f3901',
+  },
+  'images/ai-api/pay/mail.svg': {
+    module: require('@/assets/images/ai-api/pay/mail.svg'),
+    hash: '7181896a',
+  },
+  'images/ai-api/pay/polygon.svg': {
+    module: require('@/assets/images/ai-api/pay/polygon.svg'),
+    hash: 'afd2e09e',
+  },
+  'images/ai-api/pay/radio-on.svg': {
+    module: require('@/assets/images/ai-api/pay/radio-on.svg'),
+    hash: '6aa0d54a',
+  },
+  'images/ai-api/pay/sol.svg': {
+    module: require('@/assets/images/ai-api/pay/sol.svg'),
+    hash: '7027721a',
+  },
+  'images/ai-api/pay/solid-mark.svg': {
+    module: require('@/assets/images/ai-api/pay/solid-mark.svg'),
+    hash: 'b9d8b7af',
+  },
+  'images/ai-api/pay/step-done.svg': {
+    module: require('@/assets/images/ai-api/pay/step-done.svg'),
+    hash: '2f632f9a',
+  },
+  'images/ai-api/pay/step-next.svg': {
+    module: require('@/assets/images/ai-api/pay/step-next.svg'),
+    hash: '459c013e',
+  },
+  'images/ai-api/pay/step-now.svg': {
+    module: require('@/assets/images/ai-api/pay/step-now.svg'),
+    hash: '7f0fe594',
+  },
+  'images/ai-api/pay/usdc-tile.svg': {
+    module: require('@/assets/images/ai-api/pay/usdc-tile.svg'),
+    hash: 'b3ddc0a9',
+  },
+  'images/ai-api/pay/usdc.svg': {
+    module: require('@/assets/images/ai-api/pay/usdc.svg'),
+    hash: '3c17a2e9',
+  },
+  'images/ai-api/pay/usdt.svg': {
+    module: require('@/assets/images/ai-api/pay/usdt.svg'),
+    hash: '7fee9dd4',
+  },
   'images/ai-api/saving-help.svg': {
     module: require('@/assets/images/ai-api/saving-help.svg'),
     hash: 'd1f86286',

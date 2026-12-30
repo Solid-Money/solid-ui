@@ -83,6 +83,9 @@ const CardBottomSheet = ({
                 borderBottomLeftRadius: isScreenMedium ? fullBleed.radius : 0,
                 borderBottomRightRadius: isScreenMedium ? fullBleed.radius : 0,
                 ...(isScreenMedium && fullBleed.maxWidth ? { maxWidth: fullBleed.maxWidth } : {}),
+                ...(isScreenMedium && fullBleed.borderColor
+                  ? { borderWidth: 1, borderColor: fullBleed.borderColor }
+                  : {}),
               }
             : undefined
         }

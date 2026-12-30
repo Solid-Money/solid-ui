@@ -58,7 +58,7 @@ import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useTrackingTransparency } from '@/hooks/useTrackingTransparency';
 import { useTrackUserPlatform } from '@/hooks/useTrackUserPlatform';
 import { useWhatsNew } from '@/hooks/useWhatsNew';
-import { initAnalytics, track, trackScreen } from '@/lib/analytics';
+import { initAnalytics, track, trackPostHogScreen, trackScreen } from '@/lib/analytics';
 import { startBotProtection } from '@/lib/botProtection';
 import {
   EXPO_PUBLIC_ENVIRONMENT,
@@ -91,6 +91,7 @@ import { ensureFreshAccessToken } from '@/lib/utils';
 import { isCancelledByUser } from '@/lib/utils/passkeyErrors';
 import { redactSecretsDeep } from '@/lib/utils/userFacingError';
 import { config } from '@/lib/wagmi';
+import { useAttributionStore } from '@/store/useAttributionStore';
 import { useStoreUpdateGateStore } from '@/store/useStoreUpdateGateStore';
 import { useUserStore } from '@/store/useUserStore';
 import { useWhatsNewStore } from '@/store/useWhatsNewStore';
@@ -260,6 +261,12 @@ function RouteTracking({ analyticsReady }: { analyticsReady: boolean }) {
     // Wait for the analytics SDK so the first page view has the configured endpoint.
     if (analyticsReady) trackScreen(pathname, params);
   }, [pathname, params, analyticsReady]);
+
+  // Once the ad they came from is known, which goes with it.
+  const attributionReady = useAttributionStore(state => state._hasHydrated);
+  useEffect(() => {
+    if (attributionReady) trackPostHogScreen(pathname);
+  }, [pathname, attributionReady]);
 
   useEffect(() => {
     setCurrentScreen(pathname);

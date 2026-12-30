@@ -60,6 +60,8 @@ export interface CardBottomSheetProps {
     title: string;
     /** Of the desktop dialog, when its 419 is too narrow. */
     maxWidth?: number;
+    /** Web only: a line around the desktop dialog. */
+    borderColor?: string;
   };
   children: (body: CardSheetBody) => ReactNode;
 }

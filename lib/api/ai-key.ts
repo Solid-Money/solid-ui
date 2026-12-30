@@ -35,12 +35,57 @@ export type AiKeyClaim =
   | { status: 'pending' }
   | { status: 'ready'; secret: string; balanceUsd: number };
 
-export const fetchAiKeyOffer = () =>
-  request<{ available: boolean; inviteOnly?: boolean; optionsUsd: number[] }>('GET', '/offer');
+/** The ways a balance can be topped up. A connected wallet and Solid balance are crypto. */
+export interface AiKeyPayMethods {
+  card: boolean;
+  crypto: boolean;
+  cashApp: boolean;
+}
 
-/** A key with no credits yet: nothing is asked for until it is topped up. */
-export const createFreeAiKey = (ad: Partial<AiApiAdSource> = {}) =>
-  request<{ secret: string }>('POST', '/key', { body: ad });
+export const fetchAiKeyOffer = () =>
+  request<{
+    available: boolean;
+    inviteOnly?: boolean;
+    optionsUsd: number[];
+    /** Absent from a backend that only takes cards. */
+    methods?: AiKeyPayMethods;
+  }>('GET', '/offer');
+
+/** Email a link that opens the account of this address, new or not. */
+export const sendAiLoginLink = async (
+  input: { email: string; marketingConsent?: boolean } & Partial<AiApiAdSource>,
+) =>
+  z
+    .object({ resendInSeconds: z.number() })
+    .parse(await request<unknown>('POST', '/login-link', { body: input }));
+
+/** Open the account a link was sent for. `secret` is its key, the same one each time. */
+export const openAiLoginLink = async (token: string) =>
+  z
+    .object({ secret: z.string().min(1), email: z.string(), isNew: z.boolean() })
+    .parse(await request<unknown>('POST', '/login', { body: { token } }));
+
+/** The address a link that has expired was sent to; null when `error` is something else. */
+export const expiredAiLoginLink = async (
+  error: unknown,
+): Promise<{ email: string | null } | null> => {
+  if (!(error instanceof Response) || error.status !== 410) return null;
+  const body = await error
+    .clone()
+    .json()
+    .catch(() => null);
+  return { email: typeof body?.email === 'string' ? body.email : null };
+};
+
+/** Keys bought with the account's email before it had an account. */
+export const fetchOlderAiKeys = async (apiKey: string) =>
+  z
+    .object({ keys: z.array(z.object({ last4: z.string(), balanceUsd: z.number() })) })
+    .parse(await request<unknown>('GET', '/older-keys', { apiKey })).keys;
+
+/** Put a key made before the account in it. That key is then the account's own. */
+export const addExistingAiKey = (apiKey: string, key: string) =>
+  request<{ added: true }>('POST', '/existing-key', { apiKey, body: { key } });
 
 const overview = z.object({
   balanceUsd: z.number(),
@@ -48,10 +93,10 @@ const overview = z.object({
   minimumUsd: z.number(),
   /** Everything ever bought: it only goes up, so a rise is a payment landing. */
   purchasedUsd: z.number(),
-  /** Of the account the key is saved to, or given on Stripe; null before either. */
+  /** Of the account, or given on Stripe before there was one; null before either. */
   email: z.string().nullable(),
-  /** Whether a Solid account has the key. Absent from a backend that can't save one. */
-  saved: z.boolean().optional(),
+  /** Opened with a link sent to `email`. Absent from a backend that can't send one. */
+  loggedIn: z.boolean().optional(),
   paused: z.boolean(),
   key: z.object({
     last4: z.string(),
@@ -107,6 +152,9 @@ const paymentList = z.object({
       amountUsd: z.number(),
       createdAt: z.string(),
       receiptId: z.string().nullable(),
+      /** "10.00 USDC on Base", for one paid with crypto, and where to look it up. */
+      description: z.string().nullish(),
+      url: z.string().nullish(),
     }),
   ),
 });
@@ -138,6 +186,72 @@ export const fetchAiKeyReceipt = (apiKey: string, receiptId: string) =>
   request<{ url: string }>('GET', `/payments/${encodeURIComponent(receiptId)}/receipt`, {
     apiKey,
   });
+
+const coins = z.object({
+  coins: z.array(
+    z.object({
+      symbol: z.string(),
+      networks: z.array(z.object({ chain: z.string(), name: z.string(), minimumUsd: z.number() })),
+    }),
+  ),
+});
+const cryptoAddress = z.object({
+  address: z.string(),
+  chain: z.string(),
+  networkName: z.string(),
+  symbol: z.string(),
+  minimumUsd: z.number(),
+  /** Of an EVM network, which a connected wallet can pay on. */
+  chainId: z.number().nullable(),
+  /** Null for the network's own coin. */
+  tokenAddress: z.string().nullable(),
+});
+const deposits = z.object({
+  deposits: z.array(
+    z.object({
+      id: z.string(),
+      state: z.enum(['confirming', 'delayed', 'added', 'returned']),
+      networkName: z.string(),
+      symbol: z.string().nullable(),
+      amount: z.string().nullable(),
+      /** What it adds, once known: the network fee comes out of what was sent. */
+      addedUsd: z.number().nullable(),
+      createdAt: z.string(),
+    }),
+  ),
+});
+
+export type AiCryptoCoin = z.infer<typeof coins>['coins'][number];
+export type AiCryptoNetwork = AiCryptoCoin['networks'][number];
+export type AiCryptoAddress = z.infer<typeof cryptoAddress>;
+export type AiCryptoDeposit = z.infer<typeof deposits>['deposits'][number];
+
+export const fetchAiCryptoCoins = async () =>
+  coins.parse(await request<unknown>('GET', '/crypto')).coins;
+
+/** The account's own address on a network. The same one each time. */
+export const fetchAiCryptoAddress = async (
+  apiKey: string,
+  input: { chain: string; symbol: string },
+) =>
+  cryptoAddress.parse(await request<unknown>('POST', '/crypto/address', { apiKey, body: input }));
+
+/** Payments seen on the account's addresses since `sinceMs`, newest first. */
+export const fetchAiCryptoDeposits = async (apiKey: string, sinceMs: number) =>
+  deposits.parse(await request<unknown>('GET', `/crypto/deposits?since=${sinceMs}`, { apiKey }))
+    .deposits;
+
+export const payAiKeyWithCashApp = async (
+  apiKey: string,
+  input: { amountUsd: number; countryCode: string },
+) =>
+  z
+    .object({
+      invoice: z.string(),
+      cashAppUrl: z.string().nullable(),
+      expiresAt: z.string().nullish(),
+    })
+    .parse(await request<unknown>('POST', '/cash-app', { apiKey, body: input }));
 
 /** The page Stripe and an emailed link come back to. The backend knows these by name. */
 export type AiKeyPage = 'ai-api-2' | 'ai-api-3';
@@ -180,11 +294,15 @@ export const aiKeyErrorMessage = async (error: unknown): Promise<string> => {
   const fallback = 'Something went wrong. Please try again.';
   if (error instanceof AiKeyProblem) return error.message;
   if (!(error instanceof Response)) return fallback;
-  if (error.status === 429) return 'Too many tries. Wait a minute, then try again.';
   if (error.status === 500) return fallback;
   const body = await error
     .clone()
     .json()
     .catch(() => null);
-  return typeof body?.message === 'string' ? body.message : fallback;
+  const message = typeof body?.message === 'string' ? body.message : null;
+  // The rate limiter names itself; anything else that says to wait says it better.
+  if (error.status === 429 && (!message || message.startsWith('ThrottlerException'))) {
+    return 'Too many tries. Wait a minute, then try again.';
+  }
+  return message ?? fallback;
 };

@@ -1,115 +1,130 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import { Redirect, router, useIsFocused } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import Head from 'expo-router/head';
-import { useShallow } from 'zustand/react/shallow';
 
-import { Problem, Submit } from '@/components/AiApi/AiKeySheets';
-import AiKeyAccountLayout from '@/components/AiApi/keyFirst/AiKeyAccountLayout';
-import AiKeyAccountSteps from '@/components/AiApi/keyFirst/AiKeyAccountSteps';
-import { useAiKeyOverview } from '@/components/AiApi/keyFirst/useAiKeyOverview';
-import { useStillHere } from '@/components/AiApi/keyFirst/useStillHere';
-import PasskeySupportGate from '@/components/PasskeySupportGate';
+import { AI_API_BRAND } from '@/components/AiApi/AiApiPrimitives';
+import AiKeyAccountLayout, {
+  AiKeyBadge,
+  AiKeyTitle,
+} from '@/components/AiApi/keyFirst/AiKeyAccountLayout';
+import {
+  CheckEmail,
+  EnterEmail,
+  LinkExpired,
+  LinkFailed,
+  useSendAiLoginLink,
+} from '@/components/AiApi/keyFirst/AiKeyLoginSteps';
+import { needsAiLogin, useAiKeyOverview } from '@/components/AiApi/keyFirst/useAiKeyOverview';
+import { useAiLoginLink } from '@/components/AiApi/keyFirst/useAiLoginLink';
 import { path } from '@/constants/path';
-import { usePrefetchBotProtection } from '@/hooks/usePrefetchBotProtection';
 import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
 import { useBrowserAiKey } from '@/lib/aiKeyBrowser';
-import { AI_KEY_TOP_UP, aiKeyRegisterHref } from '@/lib/aiKeyRegistration';
-import { saveAiKeyToAccount } from '@/lib/api/ai-api';
-import { aiKeyErrorMessage, type AiKeyOverview } from '@/lib/api/ai-key';
-import { Status } from '@/lib/types';
-import { withRefreshToken } from '@/lib/utils';
-import { useUserStore } from '@/store/useUserStore';
+import { type AiLoginWait, keepAiLoginWait, readAiLoginWait } from '@/lib/aiLoginWait';
+
+/** While the link may be opened in another tab: this one then follows. */
+const WAITING_MS = 5_000;
 
 /**
- * Between a key and its first top-up: a Solid account to keep it in. Sign-up
- * and login both finish back here, and whoever is signed in has the key saved
- * to their account at once, so this page is passed through more than it is seen.
+ * Between "Get API key" and the key: an email, and the link we send to it. The
+ * link opens this page too, with its token (lib/aiKeyLink.ts).
+ *
+ * Every step is this one page, and the only way on from it is the redirect
+ * below: whatever puts the account's key in this browser, here or in another
+ * tab, is noticed there.
  */
 export default function AiApi3Account() {
-  const focused = useIsFocused();
-  const here = useStillHere();
-  usePrefetchBotProtection(CAN_BUY_AI_API_CREDITS);
   const secret = useBrowserAiKey();
-  const { data, error, refetch } = useAiKeyOverview(CAN_BUY_AI_API_CREDITS ? secret : null);
-  // Login empties the query cache before its passkey prompt. The steps must stay
-  // open through that, to say so when the prompt is refused.
-  const [last, setLast] = useState<{ secret: string; overview: AiKeyOverview } | null>(null);
-  useEffect(() => {
-    if (secret && data) setLast({ secret, overview: data });
-  }, [secret, data]);
-  const overview = data ?? (last?.secret === secret ? last?.overview : undefined);
-  const { hydrated, userId, loggingIn } = useUserStore(
-    useShallow(state => ({
-      hydrated: state._hasHydrated,
-      userId: state.users.find(user => user.selected)?.userId,
-      // The user is stored before login is over, and login then moves the page.
-      loggingIn: state.loginInfo.status === Status.PENDING,
-    })),
+  const { link, retry, dismiss } = useAiLoginLink();
+  const [wait, setWait] = useState<AiLoginWait | null>(null);
+  // A reload keeps what was sent. Not known while the page is drawn ahead of time.
+  useEffect(() => setWait(readAiLoginWait()), []);
+  const [email, setEmail] = useState('');
+  const { data: overview, error } = useAiKeyOverview(
+    CAN_BUY_AI_API_CREDITS ? secret : null,
+    wait ? WAITING_MS : undefined,
   );
-  const [problem, setProblem] = useState<string | null>(null);
-  const saving = useRef(false);
 
-  const needsAccount = !!overview && !!aiKeyRegisterHref(overview);
-  // This page stays open under the passkey and setup steps, which store the
-  // user before they are done: it has to wait until they come back to it.
-  const canSave = focused && needsAccount && hydrated && !!userId && !loggingIn;
+  const waitFor = (next: AiLoginWait | null) => {
+    keepAiLoginWait(next);
+    setWait(next);
+  };
+  const send = useSendAiLoginLink(sent => {
+    setEmail(sent.email);
+    dismiss();
+    waitFor(sent);
+  });
 
-  const save = useCallback(async () => {
-    if (!secret || saving.current) return;
-    saving.current = true;
-    setProblem(null);
-    try {
-      await withRefreshToken(() => saveAiKeyToAccount(secret));
-      // The dashboard goes by it: what is kept still says there is no account.
-      await refetch();
-      if (here.current) router.replace(AI_KEY_TOP_UP);
-    } catch (failure) {
-      setProblem(await aiKeyErrorMessage(failure));
-    } finally {
-      saving.current = false;
-    }
-  }, [secret, refetch, here]);
-
+  const isIn = link.step === 'none' && !!overview && !needsAiLogin(overview);
   useEffect(() => {
-    if (canSave) void save();
-  }, [canSave, save]);
+    if (isIn) keepAiLoginWait(null);
+  }, [isIn]);
 
   if (!CAN_BUY_AI_API_CREDITS) return <Redirect href={path.ONBOARDING} />;
-  if (secret === null) return <Redirect href={path.AI_KEY_FIRST} />;
-  // The dashboard says what is wrong with a key, and can find another.
-  if (error && !overview) return <Redirect href={path.AI_KEY_DASHBOARD} />;
-  if (overview && !needsAccount) return <Redirect href={AI_KEY_TOP_UP} />;
+  if (isIn) return <Redirect href={path.AI_KEY_DASHBOARD} />;
+
+  const leave = () => router.replace(secret ? path.AI_KEY_DASHBOARD : path.AI_KEY_FIRST);
+  const askAgain = () => {
+    if (wait) setEmail(wait.email);
+    send.clear();
+    dismiss();
+    waitFor(null);
+  };
 
   let content;
-  if (canSave && problem) {
+  if (link.step === 'expired') {
     content = (
-      <AiKeyAccountLayout step="Save your key">
-        <View className="gap-4">
-          <Problem>{problem}</Problem>
-          <Submit label="Try again" busy={false} disabled={false} onPress={() => void save()} />
+      <AiKeyAccountLayout step={1} name="expired" onBack={leave}>
+        <LinkExpired email={link.email} send={send} onAnother={askAgain} />
+      </AiKeyAccountLayout>
+    );
+  } else if (link.step === 'failed') {
+    content = (
+      <AiKeyAccountLayout step={1} name="failed" onBack={leave}>
+        <LinkFailed message={link.message} onRetry={retry} onAnother={askAgain} />
+      </AiKeyAccountLayout>
+    );
+  } else if (link.step === 'opening') {
+    content = (
+      <AiKeyAccountLayout step={2} name="opening">
+        <AiKeyBadge>
+          <ActivityIndicator color={AI_API_BRAND} />
+        </AiKeyBadge>
+        <AiKeyTitle title="Opening your account">This takes a few seconds.</AiKeyTitle>
+      </AiKeyAccountLayout>
+    );
+  } else if (secret === undefined || (secret && !overview && !error)) {
+    // Which step this is isn't known yet: the wrong one must not flash by.
+    content = (
+      <AiKeyAccountLayout step={1} name="loading">
+        <View className="h-[300px] items-center justify-center">
+          <ActivityIndicator color={AI_API_BRAND} />
         </View>
       </AiKeyAccountLayout>
     );
-  } else if (needsAccount && hydrated && !userId) {
-    // Kept while logging in, so a refused passkey is answered where it was asked.
+  } else if (wait) {
     content = (
-      <PasskeySupportGate>
-        <AiKeyAccountSteps />
-      </PasskeySupportGate>
+      <AiKeyAccountLayout
+        step={1}
+        name="sent"
+        // A new link being sent would bring this step back over the email.
+        onBack={send.isPending ? undefined : askAgain}
+      >
+        <CheckEmail wait={wait} send={send} onChange={askAgain} />
+      </AiKeyAccountLayout>
     );
   } else {
     content = (
-      <View className="flex-1 items-center justify-center bg-[#111]">
-        <ActivityIndicator color="#94F27F" />
-      </View>
+      <AiKeyAccountLayout step={1} name="email" onBack={leave}>
+        <EnterEmail initialEmail={email} send={send} />
+      </AiKeyAccountLayout>
     );
   }
 
   return (
     <>
       <Head>
-        <title>Solid AI API | Create your account</title>
+        <title>Solid AI API | Get your API key</title>
         <meta name="robots" content="noindex" />
       </Head>
       {content}

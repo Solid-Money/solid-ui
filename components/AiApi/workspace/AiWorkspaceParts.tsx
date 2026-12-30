@@ -1,6 +1,9 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import { Check, Copy, X } from 'lucide-react-native';
 
+import { AI_API_BRAND, AI_API_DANGER } from '@/components/AiApi/AiApiPrimitives';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 
@@ -24,12 +27,14 @@ export const WorkspaceButton = ({
   icon,
   primary = false,
   busy = false,
+  className,
   onPress,
 }: {
   label: string;
   icon?: ReactNode;
   primary?: boolean;
   busy?: boolean;
+  className?: string;
   onPress: () => void;
 }) => (
   <Pressable
@@ -40,6 +45,7 @@ export const WorkspaceButton = ({
     className={cn(
       'min-h-[44px] flex-row items-center justify-center gap-2 rounded-full px-5 active:opacity-80',
       primary ? 'bg-brand web:hover:opacity-90' : 'bg-white/[0.08] web:hover:bg-white/[0.12]',
+      className,
     )}
   >
     {busy ? <ActivityIndicator size="small" color={primary ? 'black' : 'white'} /> : icon}
@@ -75,6 +81,64 @@ export const WorkspaceIconButton = ({
     {children}
   </Pressable>
 );
+
+const COPIED_MS = 1600;
+const COPY_SIZES = {
+  disc: 'h-9 w-9 bg-white/[0.08]',
+  large: 'h-11 w-11 bg-white/[0.08]',
+  bare: 'h-8 w-8',
+};
+
+/** Copy as an icon, turning into a tick for a moment once used, or a cross when it failed. */
+export const WorkspaceCopyButton = ({
+  text,
+  label,
+  size = 'disc',
+  onCopied,
+}: {
+  text: string;
+  /** What a screen reader calls it. */
+  label: string;
+  size?: keyof typeof COPY_SIZES;
+  onCopied?: () => void;
+}) => {
+  const [result, setResult] = useState<'copied' | 'failed' | null>(null);
+  const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (reset.current) clearTimeout(reset.current);
+    },
+    [],
+  );
+  const press = useCallback(async () => {
+    const copied = await Clipboard.setStringAsync(text).catch(() => false);
+    if (copied) onCopied?.();
+    setResult(copied ? 'copied' : 'failed');
+    if (reset.current) clearTimeout(reset.current);
+    reset.current = setTimeout(() => setResult(null), COPIED_MS);
+  }, [text, onCopied]);
+  const icon = size === 'bare' ? 14 : size === 'large' ? 18 : 16;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={
+        result === null ? label : result === 'copied' ? 'Copied' : 'Couldn’t copy. Try again'
+      }
+      onPress={() => void press()}
+      hitSlop={6}
+      className={cn(
+        'items-center justify-center rounded-full active:opacity-70 web:hover:bg-white/[0.14]',
+        COPY_SIZES[size],
+      )}
+    >
+      {result === 'copied' ? <Check size={icon} color={AI_API_BRAND} /> : null}
+      {result === 'failed' ? <X size={icon} color={AI_API_DANGER} /> : null}
+      {result === null ? (
+        <Copy size={icon} color="white" opacity={size === 'bare' ? 0.7 : 1} />
+      ) : null}
+    </Pressable>
+  );
+};
 
 export const WorkspaceHeading = ({
   title,

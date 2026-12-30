@@ -6,9 +6,9 @@ import AiWorkspaceChat from '@/components/AiApi/workspace/AiWorkspaceChat';
 import AiWorkspaceKeys from '@/components/AiApi/workspace/AiWorkspaceKeys';
 import AiWorkspaceOverview from '@/components/AiApi/workspace/AiWorkspaceOverview';
 import AiWorkspaceUsage from '@/components/AiApi/workspace/AiWorkspaceUsage';
-import { clearAiChats, getAiChats } from '@/lib/aiChat';
-import { setBrowserAiKey } from '@/lib/aiKeyBrowser';
-import { aiKeyRegisterHref } from '@/lib/aiKeyRegistration';
+import { clearAiChats, getAiChats, saveAiChat } from '@/lib/aiChat';
+import { getBrowserAiKey, setBrowserAiKey, watchAiKeyDeposits } from '@/lib/aiKeyBrowser';
+import { track } from '@/lib/analytics';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');
@@ -25,6 +25,20 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('expo-router/head', () => () => null);
 jest.mock('expo-image', () => ({ Image: 'Image' }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
+jest.mock('react-native-qrcode-svg', () => 'QRCode');
+jest.mock('react-native-reanimated', () => {
+  const entering = { duration: () => entering };
+  return {
+    __esModule: true,
+    default: { View: 'AnimatedView' },
+    FadeIn: entering,
+    FadeInDown: entering,
+    FadeInLeft: entering,
+    FadeInRight: entering,
+    SlideInLeft: entering,
+  };
+});
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
 jest.mock('@/lib/config', () => ({ EXPO_PUBLIC_FLASH_API_BASE_URL: 'https://api.test' }));
 jest.mock('@/lib/api/ai-api', () => ({
@@ -53,6 +67,19 @@ jest.mock('@/components/Support/ReplayMask', () => 'ReplayMask');
 jest.mock('@/components/Insights/SpendingBars', () => ({ DailyBars: 'DailyBars' }));
 jest.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('@/hooks/useDimension', () => ({ useDimension: () => ({ isDesktop: true }) }));
+jest.mock('@/hooks/useCashAppDepositAvailability', () => ({
+  useCashAppDepositAvailability: () => ({ isAvailable: false, countryCode: null }),
+}));
+jest.mock('@/lib/api', () => ({ fetchTokenPricesBySymbol: async () => ({}) }));
+// Tested with the popup itself, in AiTopUp.test.tsx.
+let mockSolidReturn: { amountUsd: number } | null = null;
+jest.mock('@/components/AiApi/keyFirst/topUp/PayFromSolid', () => ({
+  __esModule: true,
+  default: () => 'Pay from Solid',
+  forgetSolidLogin: () => undefined,
+  solidLoginReturn: () => mockSolidReturn,
+  useSolidUsdc: () => ({ signedIn: false, balance: undefined }),
+}));
 jest.mock('@/components/AiApi/AiApiModelLogo', () => 'AiApiModelLogo');
 jest.mock('@/components/AiApi/AiApiSetupGuide', () => 'AiApiSetupGuide');
 jest.mock('@/components/AiApi/workspace/AiChatMarkdown', () => ({
@@ -60,7 +87,16 @@ jest.mock('@/components/AiApi/workspace/AiChatMarkdown', () => ({
   default: ({ value }: { value: string }) => value,
 }));
 jest.mock('@/components/AiApi/AiApiPrimitives', () => ({
-  AiApiBanner: ({ title }: { title: string }) => title,
+  AiApiBanner: ({ title, body, actionLabel, onAction }: any) => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { createElement, Fragment } = require('react');
+    return createElement(
+      Fragment,
+      null,
+      `${title} ${body}`,
+      actionLabel && createElement('Button', { onPress: onAction }, actionLabel),
+    );
+  },
   AiApiChip: ({ label }: { label: string }) => label,
   AiApiCopyField: ({ value, display = value }: { value: string; display?: string }) => display,
   AiApiCopyPill: 'AiApiCopyPill',
@@ -77,11 +113,13 @@ const mockModel = {
   officialInputUsdPerMTok: null,
   officialOutputUsdPerMTok: null,
 };
+const EMAIL = 'maya@gmail.com';
 const overview = {
   balanceUsd: 0,
-  minimumUsd: 1,
+  minimumUsd: 0.01,
   purchasedUsd: 0,
-  email: null as string | null,
+  email: EMAIL as string | null,
+  loggedIn: true,
   paused: false,
   key: { last4: '9xK4', createdAt: '2026-12-29T00:00:00Z', lastUsedAt: null, firstUsedAt: null },
   month: { key: '2026-12', spentUsd: 0, requests: 0 },
@@ -98,6 +136,18 @@ const main = {
   totalSpentUsd: 0,
   status: 'active',
   createdAt: '2026-12-29T00:00:00Z',
+};
+
+/** A key from before one had to log in. */
+const GUEST = { ...overview, email: null, loggedIn: false };
+const deposit = {
+  id: 'd1',
+  state: 'confirming',
+  networkName: 'Base',
+  symbol: 'USDC',
+  amount: '10.00',
+  addedUsd: null as number | null,
+  createdAt: '2026-12-30T00:00:00Z',
 };
 
 const globals = globalThis as unknown as { window?: any; fetch: any };
@@ -122,7 +172,7 @@ const find = (label: string) =>
   tree.root.findAll(
     (n: any) =>
       typeof n.props.onPress === 'function' &&
-      (n.props.accessibilityLabel === label || textOf(n) === label),
+      (n.props.accessibilityLabel === label || n.props.label === label || textOf(n) === label),
   );
 const press = async (label: string) => {
   const matches = find(label);
@@ -167,6 +217,7 @@ const openOverview = () =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = {};
+  mockSolidReturn = null;
   storage = {};
   client = new QueryClient({
     defaultOptions: { queries: { retryDelay: 0 }, mutations: { gcTime: Infinity } },
@@ -174,10 +225,13 @@ beforeEach(() => {
   routes = {
     'GET /ai-api/guest/offer': () => reply({ available: true, optionsUsd: [10, 25] }),
     'GET /ai-api/guest/overview': () => reply(overview),
+    'GET /ai-api/guest/older-keys': () => reply({ keys: [] }),
     'GET /ai-api/guest/keys': () => reply({ keys: [main], maxKeys: 3, maxMonthlyLimitUsd: 1000 }),
   };
   mockFetch.mockImplementation(async (url: string, options?: { method?: string }) => {
-    const to = String(url).replace(/^.*\/accounts\/v1/, '');
+    const to = String(url)
+      .replace(/^.*\/accounts\/v1/, '')
+      .split('?')[0];
     const route = routes[`${options?.method ?? 'GET'} ${to}`];
     if (!route) throw new Error(`Unexpected request: ${options?.method} ${url}`);
     return route();
@@ -213,7 +267,8 @@ it('sends a browser without a key back to the landing page', async () => {
 it('hides the key until asked, and asks for a top-up while there is nothing', async () => {
   await openOverview();
   expect(page()).toContain('Top up to switch your key on');
-  expect(page()).toContain('Guest');
+  expect(page()).toContain(EMAIL);
+  expect(page()).toContain('Solid account');
   expect(page()).not.toContain(SECRET);
   // Shown the way the key list shows it.
   expect(page()).toContain('sk_solid_ai_…9xK4');
@@ -249,11 +304,11 @@ it('waits for the payment, and shows only what this one added', async () => {
   expect(page()).not.toContain('Your keys stopped');
 
   routes['GET /ai-api/guest/overview'] = () =>
-    reply({ ...overview, purchasedUsd: 85, balanceUsd: 78, email: 'a@example.com' });
+    reply({ ...overview, purchasedUsd: 85, balanceUsd: 78 });
   await refetch();
   expect(page()).toContain('$25.00 added');
   expect(page()).toContain('Your key is on');
-  expect(page()).toContain('a@example.com');
+  expect(page()).toContain(`We sent your receipt to ${EMAIL}.`);
   expect(storage['solid-ai-key-top-up']).toBeUndefined();
 });
 
@@ -277,28 +332,153 @@ it('still sees the payment land on another page, but never on another key', asyn
 });
 
 it('says when the key was replaced, instead of waiting for the payment', async () => {
+  // Its own key: a payment that never lands is remembered for the next test too.
+  setBrowserAiKey('sk_solid_ai_replaced');
   mockParams = { credits: 'success' };
   storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 0, amountUsd: 10 });
   routes['GET /ai-api/guest/overview'] = () => reply({ message: 'not valid' }, 401);
   await openOverview();
   expect(page()).toContain('This key no longer works');
-  await press('Find my key');
+  await press('Use another key');
   expect(page()).toContain('Lost your key?');
+  await press('Log in with your email');
+  expect(mockRouter.push).toHaveBeenCalledWith('/ai-api-3/account');
 });
 
-it('opens the amounts when registering sends the guest back', async () => {
+it('opens the popup from a link that asks for it, once', async () => {
   mockParams = { topUp: '1' };
   await openOverview();
   expect(page()).toContain('Continue to Stripe · $10');
   expect(mockRouter.setParams).toHaveBeenCalledWith({ topUp: undefined });
 });
 
-it('sends only a key without an account to register', () => {
-  expect(aiKeyRegisterHref({ saved: false, email: null })).toBe('/ai-api-3/account');
-  expect(aiKeyRegisterHref({ saved: true, email: null })).toBeNull();
-  // Paid for before an account was asked for, or an Accounts that can't save one.
-  expect(aiKeyRegisterHref({ saved: false, email: 'a@example.com' })).toBeNull();
-  expect(aiKeyRegisterHref({ email: null })).toBeNull();
+it('starts the popup over when another tab goes to another account', async () => {
+  await openOverview();
+  await press('Top up');
+  await press('$25');
+  expect(page()).toContain('Continue to Stripe · $25');
+  await act(async () => setBrowserAiKey('sk_solid_ai_other'));
+  await settle();
+  expect(page()).toContain('Continue to Stripe · $10');
+});
+
+it('is back in the popup after logging in to Solid', async () => {
+  mockSolidReturn = { amountUsd: 25 };
+  await openOverview();
+  expect(page()).toContain('Pay from Solid');
+});
+
+describe('a key from before one had to log in', () => {
+  it('has to log in before paying, and only then', async () => {
+    routes['GET /ai-api/guest/overview'] = () => reply(GUEST);
+    mockParams = { topUp: '1' };
+    await openOverview();
+    expect(mockRouter.push.mock.calls).toEqual([['/ai-api-3/account']]);
+    expect(page()).not.toContain('Continue to Stripe');
+    await press('Top up');
+    expect(track).toHaveBeenCalledWith('ai_key_top_up_pressed', {
+      needs_account: true,
+      source: 'overview',
+    });
+    expect(mockRouter.push).toHaveBeenCalledTimes(2);
+    expect(page()).not.toContain('Continue to Stripe');
+
+    await press('Your account');
+    expect(page()).toContain('You’re a guest');
+    await press('Log in with your email');
+    expect(mockRouter.push).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['one paid for by card', { ...GUEST, email: EMAIL }],
+    ['one of a backend without log-in links', { ...GUEST, loggedIn: undefined }],
+  ])('lets %s pay as it is', async (_, body) => {
+    routes['GET /ai-api/guest/overview'] = () => reply(body);
+    await openOverview();
+    await press('Top up');
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    expect(page()).toContain('Continue to Stripe · $10');
+  });
+});
+
+it('logs out from the menu, leaving by one redirect', async () => {
+  await openOverview();
+  await press('Your account');
+  expect(page()).toContain('Add a key you already have');
+  await press('Log out');
+  expect(getBrowserAiKey()).toBe(SECRET);
+  await press('Log out');
+  expect(getBrowserAiKey()).toBeNull();
+  expect(tree.root.findAllByType('Redirect')).toHaveLength(1);
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+});
+
+it('offers the key bought with the email before it had an account', async () => {
+  routes['GET /ai-api/guest/older-keys'] = () =>
+    reply({
+      keys: [
+        { last4: 'aaaa', balanceUsd: 0 },
+        { last4: 'bbbb', balanceUsd: 7.5 },
+      ],
+    });
+  await openOverview();
+  expect(page()).toContain('You already have a key');
+  expect(page()).toContain('••••bbbb has $7.50');
+  await press('Add key');
+  expect(page()).toContain('Add a key you already have');
+
+  // It can't be added once the account has a balance of its own.
+  routes['GET /ai-api/guest/overview'] = () =>
+    reply({ ...overview, purchasedUsd: 10, balanceUsd: 10 });
+  await refetch();
+  expect(page()).not.toContain('You already have a key');
+});
+
+it('follows a payment to the account’s address, on any page, until it is closed', async () => {
+  routes['GET /ai-api/guest/crypto/deposits'] = () => reply({ deposits: [deposit] });
+  await openOverview();
+  // Nothing is asked for until a payment is awaited.
+  expect(mockFetch.mock.calls.filter(([to]) => to.includes('/crypto/deposits'))).toEqual([]);
+  expect(page()).not.toContain('Payment found');
+
+  await act(async () => watchAiKeyDeposits());
+  await settle();
+  expect(page()).toContain('Payment found');
+  expect(page()).toContain('We received your 10.00 USDC on Base.');
+
+  routes['GET /ai-api/guest/overview'] = () =>
+    reply({ ...overview, purchasedUsd: 9.98, balanceUsd: 9.98 });
+  routes['GET /ai-api/guest/crypto/deposits'] = () =>
+    reply({ deposits: [{ ...deposit, state: 'added', addedUsd: 9.98 }] });
+  await refetch();
+  expect(page()).toContain('$9.98 added');
+  expect(page()).toContain('Your key is on');
+  await press('Close');
+  expect(page()).not.toContain('$9.98 added');
+  await refetch();
+  expect(page()).not.toContain('$9.98 added');
+});
+
+it.each([
+  ['delayed', 'Your 10.00 USDC on Base is taking longer than usual'],
+  ['returned', 'We couldn’t add your 10.00 USDC on Base'],
+])('says when a payment is %s', async (state, text) => {
+  routes['GET /ai-api/guest/crypto/deposits'] = () => reply({ deposits: [{ ...deposit, state }] });
+  watchAiKeyDeposits();
+  await openOverview();
+  expect(page()).toContain(text);
+});
+
+it('says when the balance is used up, but not while a payment is on its way', async () => {
+  routes['GET /ai-api/guest/overview'] = () => reply({ ...overview, purchasedUsd: 10 });
+  routes['GET /ai-api/guest/crypto/deposits'] = () => reply({ deposits: [deposit] });
+  await openOverview();
+  expect(page()).toContain('Your keys stopped');
+  expect(page()).toContain('Your balance is used up.');
+  await act(async () => watchAiKeyDeposits());
+  await settle();
+  expect(page()).not.toContain('Your keys stopped');
 });
 
 it('makes a limited key and shows it once, and keeps the main key', async () => {
@@ -330,6 +510,7 @@ it('makes a limited key and shows it once, and keeps the main key', async () => 
   await press('I’ve saved it');
   await refetch();
   expect(page()).not.toContain('sk_solid_ai_new');
+  expect(page()).toContain('Spent / monthly limit');
   expect(page()).toContain('$0.00 / $25');
   await press('Delete Side project');
   await press('Delete key');
@@ -354,6 +535,15 @@ it('lists payments and money taken back', async () => {
           createdAt: '2026-12-29T00:00:00Z',
           receiptId: 'pi_1',
         },
+        {
+          id: 'c',
+          type: 'top_up',
+          amountUsd: 9.98,
+          createdAt: '2026-12-28T00:00:00Z',
+          receiptId: null,
+          description: 'USDC on Base',
+          url: 'https://basescan.org/tx/0x1',
+        },
       ],
     });
   await open(
@@ -364,6 +554,11 @@ it('lists payments and money taken back', async () => {
   expect(page()).toContain('−$4.00');
   expect(page()).toContain('+$10.00');
   expect(find('Receipt for $10.00').length).toBeGreaterThan(0);
+  expect(page()).toContain('Top up · USDC on Base');
+  const [receipt] = tree.root.findAll(
+    (n: any) => n.props.accessibilityLabel === 'Receipt for $9.98',
+  );
+  expect(receipt.props.href).toBe('https://basescan.org/tx/0x1');
 });
 
 describe('chat', () => {
@@ -377,8 +572,7 @@ describe('chat', () => {
         .map(body => `data: ${JSON.stringify(body)}\n\n`)
         .join('') + 'data: [DONE]\n\n',
     );
-  const funded = () =>
-    reply({ ...overview, balanceUsd: 10, purchasedUsd: 10, email: 'a@example.com' });
+  const funded = () => reply({ ...overview, balanceUsd: 10, purchasedUsd: 10 });
 
   it('keeps a question asked with nothing, and sends it once there is money', async () => {
     await open(<Chat />);
@@ -457,6 +651,25 @@ describe('chat', () => {
     await refetch();
     await settle();
     expect(requests('POST', '/v1/chat/completions')).toHaveLength(0);
+  });
+
+  it('finds a chat by its words', async () => {
+    const chat = (id: string, content: string) => ({
+      ...{ id, title: id, modelId: 'm', updatedAt: Date.now() },
+      messages: [{ role: 'user' as const, content }],
+    });
+    saveAiChat(chat('Retries', 'in Node'));
+    saveAiChat(chat('Prices', 'of models'));
+    await open(<Chat />);
+    expect(page()).toContain('Today');
+    await press('Search chats');
+    await type('Search chats', 'node');
+    expect(find('Retries').length).toBeGreaterThan(0);
+    expect(find('Prices')).toHaveLength(0);
+    await type('Search chats', 'nothing like it');
+    expect(page()).toContain('No chat with those words.');
+    await press('Close the search');
+    expect(find('Prices').length).toBeGreaterThan(0);
   });
 
   it('writes nothing back once the chats are deleted', async () => {

@@ -782,6 +782,8 @@ export const TRACKING_EVENTS = {
   AI_API_KEY_LIMIT_CHANGED: 'ai_api_key_limit_changed',
   AI_API_KEY_RENAMED: 'ai_api_key_renamed',
   AI_API_ADD_FUNDS_PRESSED: 'ai_api_add_funds_pressed',
+  // The workspace behind the key (/ai-api-3). Its funnel is in docs/ai-api-page.md.
+  AI_KEY_TOP_UP_PRESSED: 'ai_key_top_up_pressed',
   AI_KEY_EXTRA_CREATED: 'ai_key_extra_created',
   AI_KEY_EXTRA_DELETED: 'ai_key_extra_deleted',
   AI_KEY_GUIDE_OPENED: 'ai_key_guide_opened',
@@ -790,6 +792,14 @@ export const TRACKING_EVENTS = {
   AI_KEY_CHECKOUT_OPENED: 'ai_key_checkout_opened',
   AI_KEY_CHECKOUT_CANCELLED: 'ai_key_checkout_cancelled',
   AI_KEY_READY: 'ai_key_ready',
+  AI_KEY_LOGIN_LINK_SENT: 'ai_key_login_link_sent',
+  AI_KEY_LOGIN_LINK_EXPIRED: 'ai_key_login_link_expired',
+  AI_KEY_LOGGED_IN: 'ai_key_logged_in',
+  AI_KEY_LOGGED_OUT: 'ai_key_logged_out',
+  AI_KEY_ADDED_TO_ACCOUNT: 'ai_key_added_to_account',
+  AI_KEY_PAY_METHOD_PICKED: 'ai_key_pay_method_picked',
+  AI_KEY_CRYPTO_ADDRESS_SHOWN: 'ai_key_crypto_address_shown',
+  AI_KEY_CRYPTO_SENT: 'ai_key_crypto_sent',
   AI_KEY_LINK_REQUESTED: 'ai_key_link_requested',
   AI_KEY_REPLACED: 'ai_key_replaced',
 

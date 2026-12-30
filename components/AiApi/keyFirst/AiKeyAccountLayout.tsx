@@ -1,27 +1,26 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
 import { ArrowLeft, Check } from 'lucide-react-native';
 
 import AiApiHeroOrbit from '@/components/AiApi/AiApiHeroOrbit';
 import { AI_API_BRAND } from '@/components/AiApi/AiApiPrimitives';
 import { Text } from '@/components/ui/text';
-import { path } from '@/constants/path';
 import { useDimension } from '@/hooks/useDimension';
 import { getAsset } from '@/lib/assets';
 import { cn } from '@/lib/utils';
-import { useUserStore } from '@/store/useUserStore';
 
 const POINTS = [
-  'Same key, same setup after you register',
+  'Claude, GPT, Gemini and hundreds more',
   'One balance for chat and your apps',
   'Log in from any device',
 ];
+const STEPS = ['Your email', 'Your API key'];
 
 const Hero = () => (
-  <View className="w-[41.5%] justify-between overflow-hidden bg-[#1A1A1A] p-14">
+  <View className="w-[41.667%] justify-between overflow-hidden bg-[#181818] px-14 pb-14 pt-10">
     <View className="flex-row gap-[8.5px]">
       <Image
         source={getAsset('images/ai-api/page/solid-mark.svg')}
@@ -35,14 +34,16 @@ const Hero = () => (
     </View>
     <AiApiHeroOrbit maxScale={1.3} />
     <View className="gap-5">
-      <Text className="text-[28px] font-semibold text-white">Your API key is saved</Text>
+      <Text className="text-[28px] font-semibold leading-[34px] text-[#faf6f0]">
+        One key for every AI model
+      </Text>
       <View className="gap-3.5">
         {POINTS.map(point => (
           <View key={point} className="flex-row items-center gap-3">
-            <View className="h-[26px] w-[26px] items-center justify-center rounded-full bg-brand/20">
+            <View className="h-[26px] w-[26px] items-center justify-center rounded-full bg-brand/[0.16]">
               <Check size={14} color={AI_API_BRAND} />
             </View>
-            <Text className="flex-1 text-[16px] text-white/80">{point}</Text>
+            <Text className="flex-1 text-[16px] text-[#faf6f0]/80">{point}</Text>
           </View>
         ))}
       </View>
@@ -50,68 +51,91 @@ const Hero = () => (
   </View>
 );
 
-const Step = ({ number, label, active }: { number: number; label: string; active: boolean }) => (
-  <View className="flex-row items-center gap-2.5">
-    <View
-      className={cn(
-        'h-6 w-6 items-center justify-center rounded-full',
-        active ? 'bg-white' : 'bg-white/10',
-      )}
-    >
-      <Text className={cn('text-[13px] font-semibold', active ? 'text-black' : 'text-white/50')}>
-        {number}
-      </Text>
-    </View>
-    <Text className={cn('text-[14px]', active ? 'font-semibold text-white' : 'text-white/50')}>
-      {label}
-    </Text>
+const Steps = ({ current }: { current: 1 | 2 }) => (
+  <View
+    accessible
+    accessibilityLabel={`Step ${current} of ${STEPS.length}: ${STEPS[current - 1]}`}
+    className="flex-row items-center justify-center gap-2.5"
+  >
+    {STEPS.map((label, index) => {
+      const active = index + 1 === current;
+      return (
+        <View key={label} className="flex-row items-center gap-2.5">
+          {index > 0 ? <View className="h-px w-7 bg-white/20" /> : null}
+          {/* Inline colours, not classes: see LIMIT_LABEL in AiApiPrimitives.tsx. */}
+          <View
+            className="h-6 w-6 items-center justify-center rounded-full"
+            style={{ backgroundColor: active ? '#FFFFFF' : 'rgba(255,255,255,0.1)' }}
+          >
+            <Text
+              className="text-[13px] font-semibold"
+              style={{ color: active ? '#0F120F' : 'rgba(255,255,255,0.5)' }}
+            >
+              {index + 1}
+            </Text>
+          </View>
+          <Text
+            className="text-[14px]"
+            style={{
+              color: active ? '#FFFFFF' : 'rgba(255,255,255,0.5)',
+              fontFamily: active ? 'MonaSans_600SemiBold' : 'MonaSans_500Medium',
+            }}
+          >
+            {label}
+          </Text>
+        </View>
+      );
+    })}
   </View>
 );
 
-/**
- * Whether this sign-up began from an API key, and ends back there. Read once:
- * the last step clears it just before it leaves.
- */
-export const useIsAiKeySignup = () =>
-  useState(() => useUserStore.getState().redirectFrom === String(path.AI_KEY_ACCOUNT))[0];
-
-const backToKey = () => {
-  // A later login, from anywhere else, must not end in this flow.
-  useUserStore.getState().setRedirectFrom(null);
-  router.replace(path.AI_KEY_DASHBOARD);
-};
-
 export const AiKeyTitle = ({ title, children }: { title: string; children?: ReactNode }) => (
-  <View className="mb-8 gap-3">
+  <View className="gap-2.5" accessibilityLiveRegion="polite">
     <Text
       accessibilityRole="header"
-      className="text-center text-[30px] font-semibold leading-[36px] tracking-[-0.8px] text-white"
+      className="text-center text-[28px] font-semibold leading-[34px] tracking-[-0.6px] text-[#faf6f0] md:text-[32px] md:leading-[38px]"
     >
       {title}
     </Text>
     {children ? (
-      <Text className="text-center text-[16px] leading-[23px] text-white/60">{children}</Text>
+      <Text className="text-center text-[16px] leading-[23px] text-[#faf6f0]/60">{children}</Text>
     ) : null}
   </View>
 );
 
-/** The green disc over a step's title. */
-export const AiKeyBadge = ({ children }: { children: ReactNode }) => (
-  <View className="mb-8 h-[88px] w-[88px] items-center justify-center self-center rounded-full bg-brand/20">
+/** The disc over a step's title. */
+export const AiKeyBadge = ({
+  size = 88,
+  solid = false,
+  children,
+}: {
+  size?: number;
+  /** Filled, for a step that needs something from the user. */
+  solid?: boolean;
+  children: ReactNode;
+}) => (
+  <View
+    className={cn(
+      'items-center justify-center self-center rounded-full',
+      solid ? 'bg-brand' : 'bg-brand/[0.14]',
+    )}
+    style={{ width: size, height: size }}
+  >
     {children}
   </View>
 );
 
-/** The frame of the steps between a key and its first top-up. */
+/** The page between "Get API key" and the key: an email, and the link sent to it. */
 const AiKeyAccountLayout = ({
   step,
-  canLeave = true,
+  name,
+  onBack,
   children,
 }: {
-  /** The step under way, before "Top up". */
-  step: string;
-  /** Off while an account is being made, which would go on without the page. */
-  canLeave?: boolean;
+  step: 1 | 2;
+  /** What is on the page. It fades in each time this changes. */
+  name: string;
+  onBack?: () => void;
   children: ReactNode;
 }) => {
   const { isDesktop } = useDimension();
@@ -119,30 +143,49 @@ const AiKeyAccountLayout = ({
     <SafeAreaView className="flex-1 flex-row bg-[#111]">
       {isDesktop ? <Hero /> : null}
       <View className="flex-1">
-        <View className={isDesktop ? 'px-10 pt-9' : 'px-6 pt-4'}>
-          {canLeave ? (
+        <View
+          className={
+            isDesktop ? 'h-[76px] px-10 pt-9' : 'h-[60px] flex-row items-center gap-3 px-4 pt-4'
+          }
+        >
+          {onBack ? (
             <Pressable
               accessibilityRole="button"
-              onPress={backToKey}
-              className="h-10 flex-row items-center gap-2.5 self-start rounded-full bg-white/[0.08] px-4 active:opacity-70"
+              accessibilityLabel="Back"
+              onPress={onBack}
+              className={cn(
+                'flex-row items-center justify-center self-start rounded-full bg-white/[0.08] active:opacity-70 web:hover:bg-white/[0.14]',
+                isDesktop ? 'h-10 gap-2 px-4' : 'h-11 w-11',
+              )}
             >
-              <ArrowLeft size={15} color="white" />
-              <Text className="text-[14px] font-medium text-white">Back to your key</Text>
+              <ArrowLeft size={isDesktop ? 15 : 18} color="white" />
+              {isDesktop ? <Text className="text-[14px] font-medium text-white">Back</Text> : null}
             </Pressable>
           ) : null}
+          {isDesktop ? null : (
+            <View className="flex-1 items-end">
+              <Steps current={step} />
+            </View>
+          )}
         </View>
         <ScrollView
           className="flex-1"
-          contentContainerClassName="flex-grow items-center justify-center px-6 py-10"
+          contentContainerClassName={cn(
+            'flex-grow items-center',
+            isDesktop ? 'justify-center px-6 pb-[76px] pt-6' : 'px-4 pb-10 pt-9',
+          )}
           keyboardShouldPersistTaps="handled"
         >
-          <View className="w-full max-w-[420px]">
-            <View className="mb-9 flex-row items-center justify-center gap-3">
-              <Step number={1} label={step} active />
-              <View className="h-px w-7 bg-white/20" />
-              <Step number={2} label="Top up" active={false} />
-            </View>
-            {children}
+          <View className="w-full max-w-[420px] gap-7">
+            {isDesktop ? <Steps current={step} /> : null}
+            {/* Its look is in `style`: on the web an animated view drops classes. */}
+            <Animated.View
+              key={name}
+              entering={FadeInDown.duration(260)}
+              style={{ width: '100%', gap: 28 }}
+            >
+              {children}
+            </Animated.View>
           </View>
         </ScrollView>
       </View>

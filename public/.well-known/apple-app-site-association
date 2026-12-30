@@ -5,6 +5,13 @@
         "appIDs": ["67UG7X46Z8.app.solid.xyz"],
         "components": [
           {
+            "/": "/ai-api-*",
+            "exclude": true,
+            "comment": "The AI API pages and the links we email for them (#login=, #replace=) are web only."
+          },
+          { "/": "/ai2", "exclude": true },
+          { "/": "/ai-key", "exclude": true },
+          {
             "/": "*",
             "comment": "Open all app.solid.xyz links in the app (e.g. /rewards, /savings, /card). Every web route also exists as a native screen. Universal Links only fire on taps from other apps, so in-browser navigation and WebAuthn ceremonies are unaffected."
           }

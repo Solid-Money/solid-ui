@@ -86,6 +86,7 @@ const AiApiIntro = ({
   pay = 'wallet',
   standalone = false,
   keyFirst = false,
+  crypto = false,
   loadingModels = false,
   onOpenSetup,
 }: {
@@ -107,6 +108,8 @@ const AiApiIntro = ({
   standalone?: boolean;
   /** Standalone, with the key made before anything is paid. */
   keyFirst?: boolean;
+  /** Whether a key-first balance can be topped up with more than a card. */
+  crypto?: boolean;
   /** The models are still loading: the rest of the page doesn't wait for them. */
   loadingModels?: boolean;
   onOpenSetup: () => void;
@@ -136,7 +139,7 @@ const AiApiIntro = ({
           {walletMinimumUsd > 0 ? (
             <Text className="mt-2 text-center text-[13px] text-white/60">
               {keyFirst
-                ? 'No sign-up. Your key is ready in one click.'
+                ? 'No password and no card. All you need is your email.'
                 : minimumNotice(walletMinimumUsd, billingTokens, pay)}
             </Text>
           ) : null}
@@ -168,6 +171,7 @@ const AiApiIntro = ({
         pay={pay}
         standalone={standalone}
         keyFirst={keyFirst}
+        crypto={crypto}
         cashbackMonthlyCapUsd={cashbackMonthlyCapUsd}
         settlementDays={settlementDays}
         billingTokens={billingTokens}
