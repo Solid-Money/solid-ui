@@ -11,6 +11,7 @@ import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { useDimension } from '@/hooks/useDimension';
 import { getAsset } from '@/lib/assets';
+import { isSignupGoingTo } from '@/lib/signupDestination';
 import { cn } from '@/lib/utils';
 import { useUserStore } from '@/store/useUserStore';
 
@@ -70,10 +71,15 @@ const Step = ({ number, label, active }: { number: number; label: string; active
 
 /**
  * Whether this sign-up began from an API key, and ends back there. Read once:
- * the last step clears it just before it leaves.
+ * the last step clears it just before it leaves, and the screen drawn while it
+ * leaves is a new one.
  */
 export const useIsAiKeySignup = () =>
-  useState(() => useUserStore.getState().redirectFrom === String(path.AI_KEY_ACCOUNT))[0];
+  useState(
+    () =>
+      useUserStore.getState().redirectFrom === String(path.AI_KEY_ACCOUNT) ||
+      isSignupGoingTo(String(path.AI_KEY_ACCOUNT)),
+  )[0];
 
 const backToKey = () => {
   // A later login, from anywhere else, must not end in this flow.
