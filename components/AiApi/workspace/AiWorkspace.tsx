@@ -22,10 +22,12 @@ import {
 } from '@/components/AiApi/keyFirst/useAiKeyPayment';
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
+import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useDimension } from '@/hooks/useDimension';
 import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
 import { useAiChats } from '@/lib/aiChat';
 import { forgetAiKeyTopUp, useBrowserAiKey } from '@/lib/aiKeyBrowser';
+import { track } from '@/lib/analytics';
 import {
   type AiCryptoDeposit,
   type AiKeyOverview,
@@ -279,6 +281,7 @@ const AiWorkspace = ({
   const onTopUp = () => {
     // Not before it is known whether they have to log in first.
     if (!overview) return;
+    track(TRACKING_EVENTS.AI_KEY_TOP_UP_PRESSED, { needs_account: needsLogin, source: page });
     if (needsLogin) return logIn();
     setDrawer(false);
     setMenu(false);

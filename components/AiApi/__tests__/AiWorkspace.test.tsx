@@ -8,6 +8,7 @@ import AiWorkspaceOverview from '@/components/AiApi/workspace/AiWorkspaceOvervie
 import AiWorkspaceUsage from '@/components/AiApi/workspace/AiWorkspaceUsage';
 import { clearAiChats, getAiChats, saveAiChat } from '@/lib/aiChat';
 import { getBrowserAiKey, setBrowserAiKey, watchAiKeyDeposits } from '@/lib/aiKeyBrowser';
+import { track } from '@/lib/analytics';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');
@@ -375,6 +376,10 @@ describe('a key from before one had to log in', () => {
     expect(mockRouter.push.mock.calls).toEqual([['/ai-api-3/account']]);
     expect(page()).not.toContain('Continue to Stripe');
     await press('Top up');
+    expect(track).toHaveBeenCalledWith('ai_key_top_up_pressed', {
+      needs_account: true,
+      source: 'overview',
+    });
     expect(mockRouter.push).toHaveBeenCalledTimes(2);
     expect(page()).not.toContain('Continue to Stripe');
 
