@@ -188,6 +188,19 @@ describe('summarizeCashbackBands', () => {
     ).toBe('1.5%');
   });
 
+  it('says until when the previous terms apply, and nothing for everyone else', () => {
+    expect(
+      summarizeCashbackBands(bands({ postponedUntil: '2027-06-30T23:59:00.000Z' }))
+        ?.previousTermsUntilLabel,
+    ).toBe('Jun 30, 2027');
+    expect(summarizeCashbackBands(bands({ postponedUntil: null }))).not.toHaveProperty(
+      'previousTermsUntilLabel',
+    );
+    expect(summarizeCashbackBands(bands({ postponedUntil: 'later' }))).not.toHaveProperty(
+      'previousTermsUntilLabel',
+    );
+  });
+
   it('leaves the reset date out rather than printing an invalid one', () => {
     expect(summarizeCashbackBands(bands({ resetsAt: 'soon' }))?.resetsLabel).toBeUndefined();
   });

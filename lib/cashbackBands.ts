@@ -1,4 +1,8 @@
-import { formatAiApiMonth, formatAiApiShortDate } from '@/components/AiApi/aiApiFormat';
+import {
+  formatAiApiLongDate,
+  formatAiApiMonth,
+  formatAiApiShortDate,
+} from '@/components/AiApi/aiApiFormat';
 import { formatCashbackRate } from '@/components/Rewards/NewRewards/categoryCashback';
 
 import type {
@@ -129,6 +133,11 @@ export interface CashbackBandsSummary {
   baseRateSpentLabel: string;
   /** "Dec 1" — when the counter starts again. Absent when the date can't be read. */
   resetsLabel?: string;
+  /**
+   * "Jun 30, 2027" — the user keeps their previous terms until then. Absent
+   * for everyone on today's terms, or when the date can't be read.
+   */
+  previousTermsUntilLabel?: string;
   progress: CashbackBandProgress;
 }
 
@@ -145,6 +154,8 @@ export const summarizeCashbackBands = (
       ? bands.baseRate
       : bands.fullRate;
   const resetsAt = typeof bands.resetsAt === 'string' ? Date.parse(bands.resetsAt) : NaN;
+  const postponedUntil =
+    typeof bands.postponedUntil === 'string' ? Date.parse(bands.postponedUntil) : NaN;
 
   return {
     state,
@@ -155,6 +166,9 @@ export const summarizeCashbackBands = (
     fullRateSpentLabel: formatBandUsd(Math.min(spent, limit)),
     baseRateSpentLabel: formatBandUsd(Math.max(0, spent - limit)),
     resetsLabel: Number.isFinite(resetsAt) ? formatAiApiShortDate(new Date(resetsAt)) : undefined,
+    ...(Number.isFinite(postponedUntil) && {
+      previousTermsUntilLabel: formatAiApiLongDate(new Date(postponedUntil)),
+    }),
     progress: cashbackBandProgress(bands),
   };
 };

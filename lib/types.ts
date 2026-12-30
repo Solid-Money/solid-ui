@@ -3005,6 +3005,12 @@ export interface RewardsCashbackBands {
   state: 'inside' | 'after';
   /** Every tier's band. */
   tiers: CashbackBandsTier[];
+  /**
+   * ISO; when the user is kept on the previous terms at the tier they hold
+   * now, until when (the rates above are those terms). Null or absent
+   * otherwise, and from older backends.
+   */
+  postponedUntil?: string | null;
 }
 
 /** A euro cardholder's month of cashback: the USD fields of the same names, in EUR. */
