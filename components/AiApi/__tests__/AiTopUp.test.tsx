@@ -436,6 +436,20 @@ describe('from the Solid balance', () => {
     expect(find('Solid balance')[0].props.disabled).toBe(true);
   });
 
+  it('says when the balance could not be read, and reads it again', async () => {
+    signIn(124_500_000n);
+    mockBalance.mockRejectedValue(new Error('no answer'));
+    await open();
+    await settle();
+    await press('Solid balance');
+    expect(page()).toContain('We couldn’t read your Solid balance.');
+    expect(find('Pay 10.00 USDC')[0].props.disabled).toBe(true);
+    mockBalance.mockResolvedValue(124_500_000n);
+    await press('Try again');
+    expect(page()).not.toContain('We couldn’t read');
+    expect(find('Pay 10.00 USDC')[0].props.disabled).toBe(false);
+  });
+
   it('takes a payment that left as sent, whatever its receipt says', async () => {
     signIn(124_500_000n);
     mockSend.mockImplementation(async (_, __, ___, options) => {

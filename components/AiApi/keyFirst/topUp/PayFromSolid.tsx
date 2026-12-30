@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Pressable } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { type Address, erc20Abi, formatUnits, parseUnits } from 'viem';
 import { base } from 'viem/chains';
@@ -36,7 +37,7 @@ export const formatUsdc = (units: bigint) =>
 export const useSolidUsdc = (enabled: boolean) => {
   const user = useUserStore(state => state.users.find(({ selected }) => selected));
   const safeAddress = user?.safeAddress;
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['ai-key-solid-usdc', safeAddress],
     enabled: enabled && !!safeAddress,
     staleTime: 15_000,
@@ -52,6 +53,8 @@ export const useSolidUsdc = (enabled: boolean) => {
     signedIn: !!safeAddress,
     /** In USDC's own units. Undefined until it is read. */
     balance: data,
+    unread: isError && data === undefined,
+    onRead: () => void refetch(),
   };
 };
 
@@ -119,12 +122,17 @@ const Confirm = ({
   secret,
   amountUsd,
   balance,
+  unread,
+  onRead,
   onSent,
   onBack,
 }: {
   secret: string;
   amountUsd: number;
   balance: bigint | undefined;
+  /** The balance couldn't be read, and `onRead` tries again. */
+  unread: boolean;
+  onRead: () => void;
   onSent: (payment: SentPayment, before: string[]) => void;
   onBack: () => void;
 }) => {
@@ -207,14 +215,25 @@ const Confirm = ({
           value={enough ? formatUsdc(balance - usdcOf(amountUsd)) : '—'}
         />
       </InfoCard>
-      <Problem>{problem}</Problem>
+      <Problem>{problem ?? (unread ? 'We couldn’t read your Solid balance.' : null)}</Problem>
       <Submit
         label={`Pay ${amount} USDC`}
         busy={busy}
         disabled={!enough}
         onPress={() => void pay()}
       />
-      <Text className="text-center text-[13px] leading-[18px] text-white/50">{hint}</Text>
+      {unread ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onRead}
+          hitSlop={8}
+          className="self-center active:opacity-70"
+        >
+          <Text className="text-[14px] font-semibold text-white/80">Try again</Text>
+        </Pressable>
+      ) : (
+        <Text className="text-center text-[13px] leading-[18px] text-white/50">{hint}</Text>
+      )}
       {totpModal}
     </>
   );
