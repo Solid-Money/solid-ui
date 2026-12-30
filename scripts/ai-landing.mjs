@@ -1,5 +1,5 @@
 /**
- * Replaces the exported `/ai-api-3` page, and `/ai2`, with a small one of its own.
+ * Builds the lightweight key-first landing pages at /ai-api-3, /ai2 and /ai3.
  *
  * The app's web export is a single bundle of several megabytes, which a visitor
  * from an ad shouldn't have to wait for. This builds the same page, from the
@@ -121,7 +121,14 @@ const shared = {
   define,
   jsx: 'automatic',
   legalComments: 'none',
-  loader: { '.png': 'file', '.svg': 'file', '.ttf': 'file', '.js': 'jsx', '.mjs': 'jsx' },
+  loader: {
+    '.png': 'file',
+    '.webp': 'file',
+    '.svg': 'file',
+    '.ttf': 'file',
+    '.js': 'jsx',
+    '.mjs': 'jsx',
+  },
   assetNames: '[name]-[hash]',
   logLevel: 'warning',
   mainFields: ['browser', 'module', 'main'],
@@ -138,22 +145,31 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 mkdirSync(TEMP, { recursive: true });
 
-const client = await esbuild.build({
-  ...shared,
-  entryPoints: [path.join(LANDING, 'client.tsx')],
-  entryNames: '[name]-[hash]',
-  chunkNames: '[name]-[hash]',
-  format: 'esm',
-  metafile: true,
-  splitting: true,
-  target: ['es2020', 'safari15'],
-});
+const buildClient = async (entry, name) => {
+  const client = await esbuild.build({
+    ...shared,
+    entryPoints: { [name]: path.join(LANDING, entry) },
+    entryNames: '[name]-[hash]',
+    chunkNames: '[name]-[hash]',
+    format: 'esm',
+    metafile: true,
+    splitting: true,
+    target: ['es2020', 'safari15'],
+  });
+  const script = Object.keys(client.metafile.outputs)
+    .map(file => path.basename(file))
+    .find(file => file.startsWith(name + '-') && file.endsWith('.js'));
+  if (!script) throw new Error(`[ai-landing] No script for ${name}`);
+  return { script, metafile: client.metafile };
+};
+
+// Separate builds keep /ai2 independent of /ai3's CSS, artwork and JavaScript.
+const client = await buildClient('client.tsx', 'client');
+const savings = await buildClient('savings/client.tsx', 'savings');
 if (process.env.AI_LANDING_META) {
   writeFileSync(process.env.AI_LANDING_META, JSON.stringify(client.metafile));
 }
-const script = Object.keys(client.metafile.outputs)
-  .map(file => path.basename(file))
-  .find(file => /^client-\w+\.js$/.test(file));
+const { script } = client;
 
 // The page as it is before the prices load, drawn once for each layout.
 const drawer = path.join(TEMP, 'prerender.cjs');
@@ -169,7 +185,7 @@ await esbuild.build({
   // Only their addresses are wanted: the client build has written the files.
   write: true,
 });
-const { draw } = require(drawer);
+const { draw, drawSavings } = require(drawer);
 
 const FONTS = { 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold' };
 const fonts = Object.entries(FONTS).map(([weight, name]) => {
@@ -177,7 +193,7 @@ const fonts = Object.entries(FONTS).map(([weight, name]) => {
   const file = require.resolve(`@expo-google-fonts/mona-sans/${weight}${name}/${family}.ttf`);
   const kept = `${family}-${hash(file)}.ttf`;
   writeFileSync(path.join(OUT, kept), readFileSync(file));
-  return { family, url: PUBLIC + kept, preload: weight === '400' || weight === '600' };
+  return { family, weight, url: PUBLIC + kept, preload: weight === '400' || weight === '600' };
 });
 
 const used = Object.keys(client.metafile.inputs).filter(file =>
@@ -200,7 +216,7 @@ const fontFaces = fonts
 /** Lets a reader zoom in, which the app's own viewport refuses. */
 const zoomable = page => page.replace(/, maximum-scale=1, user-scalable=no/, '');
 
-let html = zoomable(readFileSync(PAGE, 'utf8'));
+const html = zoomable(readFileSync(PAGE, 'utf8'));
 const workspace = path.join(DIST, 'ai-api-3');
 for (const file of existsSync(workspace) ? readdirSync(workspace) : []) {
   if (!file.endsWith('.html')) continue;
@@ -213,8 +229,9 @@ if (!appScripts.length) throw new Error('[ai-landing] the app’s scripts were n
 
 // Runs before anything is drawn. A link the app has to answer opens it here, and
 // then the page's own script stays out: it would take the key link's token.
+const appFiles = `window.__SOLID_APP__=${JSON.stringify({ scripts: appScripts, styles: appStyles })};`;
 const opener = `
-window.__SOLID_APP__=${JSON.stringify({ scripts: appScripts, styles: appStyles })};
+${appFiles}
 (function(){var q=new URLSearchParams(location.search),d=document,a=window.__SOLID_APP__;
 var add=function(tag,props){var e=d.createElement(tag);for(var k in props)e[k]=props[k];d.head.appendChild(e)};
 if(!q.has("credits")&&!q.has("view")&&!/^#replace=/.test(location.hash)){
@@ -238,28 +255,69 @@ const head = html
 const headOpen = head.indexOf('>', head.indexOf('<head')) + 1;
 const api = process.env.EXPO_PUBLIC_FLASH_API_BASE_URL;
 
-html = [
-  head.slice(0, headOpen),
-  `<script>${opener}</script>`,
-  head.slice(headOpen),
-  api ? `<link rel="preconnect" href="${new URL(api).origin}" crossorigin="anonymous"/>` : '',
-  ...fonts
-    .filter(font => font.preload)
-    .map(
-      ({ url }) =>
-        `<link rel="preload" href="${url}" as="font" type="font/ttf" crossorigin="anonymous"/>`,
-    ),
-  `<style>${fontFaces}${css}</style>`,
-  '</head><body>',
-  '<div id="root">',
-  `<div class="drawn-desktop">${draw(1280)}</div>`,
-  `<div class="drawn-phone">${draw(390)}</div>`,
-  '</div>',
-  noscript,
-  '</body></html>',
-].join('\n');
-writeFileSync(PAGE, html);
-writeFileSync(ALSO, html);
+function documentHtml(bootstrap, styles, content) {
+  return [
+    head.slice(0, headOpen),
+    `<script>${bootstrap}</script>`,
+    head.slice(headOpen),
+    api ? `<link rel="preconnect" href="${new URL(api).origin}" crossorigin="anonymous"/>` : '',
+    ...fonts
+      .filter(font => font.preload)
+      .map(
+        ({ url }) =>
+          `<link rel="preload" href="${url}" as="font" type="font/ttf" crossorigin="anonymous"/>`,
+      ),
+    `<style>${styles}</style>`,
+    '</head><body>',
+    '<div id="root">',
+    content,
+    '</div>',
+    noscript,
+    '</body></html>',
+  ].join('\n');
+}
+
+const original = documentHtml(
+  opener,
+  fontFaces + css,
+  [
+    `<div class="drawn-desktop">${draw(1280)}</div>`,
+    `<div class="drawn-phone">${draw(390)}</div>`,
+  ].join('\n'),
+);
+writeFileSync(PAGE, original);
+writeFileSync(ALSO, original);
+
+// /ai3 is only a landing page. Let the existing app handle recovery and
+// checkout returns before the marketing script can read the URL.
+const savingsOpener = `${appFiles}
+(function(){
+var q=new URLSearchParams(location.search);
+if(q.has("credits")||q.has("view")||/^#replace=/.test(location.hash)){
+  location.replace("/ai-api-3"+location.search+location.hash);return
+}
+var s=document.createElement("script");
+s.type="module";s.src="${PUBLIC}${savings.script}";document.head.appendChild(s);
+})();`;
+const savingsFonts = fonts
+  .filter(font => font.weight !== '700')
+  .map(
+    ({ weight, url }) =>
+      `@font-face{font-family:"Mona Sans";font-weight:${weight};src:url(${url}) format("truetype");font-display:swap}`,
+  )
+  .join('');
+const savingsCss = await esbuild.transform(
+  readFileSync(path.join(LANDING, 'savings/page.css'), 'utf8'),
+  { loader: 'css', minify: true },
+);
+const savingsPage = path.join(DIST, 'ai3.html');
+writeFileSync(
+  savingsPage,
+  documentHtml(savingsOpener, savingsFonts + savingsCss.code, drawSavings()),
+);
 
 const kb = file => Math.round(readFileSync(file).length / 1024);
 console.log(`[ai-landing] page ${kb(PAGE)} KB, script ${kb(path.join(OUT, script))} KB`);
+console.log(
+  `[ai-landing] /ai3 page ${kb(savingsPage)} KB, script ${kb(path.join(OUT, savings.script))} KB`,
+);

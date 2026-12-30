@@ -191,6 +191,7 @@ export interface AiApiCashbackTier {
 }
 
 export interface AiApiPublicPricing {
+  updatedAt?: string;
   available: boolean;
   models: AiApiModel[];
   baseUrl: string | null;

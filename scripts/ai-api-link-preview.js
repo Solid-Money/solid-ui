@@ -8,6 +8,7 @@ const { applyInvitePreview: applySocialTags } = require('./invite-link-preview')
 const PAGES = {
   ai: 'ai',
   ai2: 'ai2',
+  ai3: 'ai3',
   'ai-api-2': 'ai-api-2',
   'ai-api-3': 'ai-api-3',
   'ai-key': 'ai-api-2',
@@ -15,9 +16,14 @@ const PAGES = {
 function applyAiPreview(html, page = 'ai') {
   const url = `https://app.solid.xyz/${page}`;
   return applySocialTags(html, {
-    title: 'Solid AI API | Up to 70% off paid AI models',
+    title:
+      page === 'ai3'
+        ? 'Solid AI API | Compare open model prices'
+        : 'Solid AI API | Up to 70% off paid AI models',
     description:
-      'Compare AI model prices and save on select paid models. Connect Claude Code, Codex or your own agent with one API key.',
+      page === 'ai3'
+        ? 'Compare the cost of GLM, DeepSeek, Kimi, MiniMax and Qwen on Solid and OpenRouter. Use one prepaid API key.'
+        : 'Compare AI model prices and save on select paid models. Connect Claude Code, Codex or your own agent with one API key.',
     image: 'https://app.solid.xyz/assets/images/solid-open-graph-v2.jpg',
   })
     .replace(/<link rel="canonical" href="[^"]*"\s*\/?>/, `<link rel="canonical" href="${url}"/>`)

@@ -10,6 +10,8 @@
             "comment": "The AI API pages and the links we email for them (#login=, #replace=) are web only."
           },
           { "/": "/ai2", "exclude": true },
+          { "/": "/ai3", "exclude": true },
+          { "/": "/ai3/", "exclude": true },
           { "/": "/ai-key", "exclude": true },
           {
             "/": "*",

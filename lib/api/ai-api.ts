@@ -46,6 +46,7 @@ const unitPrice = z.object({
   match: z.record(z.string(), z.string()).optional(),
 });
 const publicPricing = z.object({
+  updatedAt: z.string().optional().catch(undefined),
   available: z.boolean(),
   baseUrl: z.string().nullable(),
   cashbackTiers: z.array(

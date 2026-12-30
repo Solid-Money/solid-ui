@@ -68,7 +68,7 @@
 
 ### PostHog
 
-`lib/posthog.ts` sends these pages' events to PostHog as well as to Amplitude and GTM: `/ai-api-3`, `/ai2`, the log-in and everything behind the key. No other page is sent.
+`lib/posthog.ts` sends these pages' events to PostHog as well as to Amplitude and GTM: `/ai-api-3`, `/ai2`, `/ai3`, the log-in and everything behind the key. No other page is sent.
 
 - Production sends to Solid's project, in the US region: its token, public by design, is in `lib/config.ts`. Other builds send nothing unless `EXPO_PUBLIC_POSTHOG_KEY` holds a token, which also replaces the built-in one. A project in the EU also needs `EXPO_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com`. PostHog answers "Ok" to a wrong token or region, so check that events arrive.
 - The funnel: `$pageview` on `/ai-api-3`, `ai_api_get_key_pressed`, `ai_key_login_link_sent`, `ai_key_logged_in` (`new_account` says whether it made the account and its key), `ai_key_top_up_pressed`, `ai_key_checkout_opened` (or `ai_key_crypto_address_shown`), `ai_key_ready`. The last is the payment landing, as the browser sees it. A log-in link opened in another browser counts as another visitor.
@@ -160,3 +160,15 @@ On the web, `/ai-api-3` and `/ai2` (the same page) are not served from the app's
 - After the page has loaded, it fetches the app's files in the background, so that "Get API key" opens fast. Not with data saver on, or on 2G and 3G.
 - `web/ai-landing/tracking.ts` sends the page view and the button press to Amplitude, GTM and PostHog, and stores the ad attribution where the app reads it. It does not record session replays.
 - To try it: `npx expo export -p web`, copy `assets` into `dist`, then `node scripts/ai-landing.mjs` and `npm run serve:web`.
+
+### Open model comparison at `/ai3`
+
+[The v5 design](https://www.figma.com/design/5c8C0djno8xYoQkUdOh8Ng/Solid?node-id=33533-30485) has its own HTML, stylesheet and client in `web/ai-landing/savings`. The same web export step writes `dist/ai3.html`. Open the exported site with clean URLs to compare it with `/ai2`. Metro alone does not generate this document.
+
+Get API key and Sign in open the same email login at `/ai-api-3/account` as on `/ai2`. Browsers that already have a key open the existing dashboard. Checkout and email links keep their existing destinations. The page view path identifies the variant. Get API key sends `ai_api_get_key_pressed` with `source: ai3` only when it opens email login. Opening the dashboard with a stored key skips that event.
+
+[Accounts added the public pricing endpoint in #2314](https://github.com/Solid-Money/solid-backend/pull/2314). Its [pricing service](https://github.com/Solid-Money/solid-backend/blob/64b4c52cc7c5cf341efd1cbb758c0d780ef582f1/apps/flash-accounts-service/src/ai-api/services/ai-api-public-pricing.service.ts#L64-L74) sets `updatedAt` to the ISO timestamp when it builds the response. The page uses that timestamp to expire offers after 24 hours, even in an idle tab. A response without a valid timestamp hides the comparisons until the next successful refresh.
+
+`prices.ts` groups the current Solid catalog by model family and keeps the full model IDs, including publisher prefixes. The page uses the same AntSeed usage ranking as `/ai2` when available. It features one model per family, preferring savings on both input and the combined workload. It compares four uncached input tokens and one output token using each version's own Solid and OpenRouter rates. Each row represents the full selected spend. The headline, highlights and setup example use the open models. The calculator lists these first, followed by Claude and GPT. For each of those two families it uses the setup guide’s default when comparable or the first ranked comparable chat model in that family. These are API rates and exclude subscriptions. Missing reference prices, prompt tiers and catalogs over a day old are excluded. A higher Solid cost stays visible.
+
+The [models and prices dialog](/ai3#models) opens from the calculator or navigation. It includes every current Solid offer and shares the calculator’s spend selection, 60-second pricing query and 4-to-1 token ratio. Each comparable offer names its benchmark. Text comparisons use OpenRouter or Venice. Media comparisons require a matching live unit rate. Free, tiered and unpriced comparisons do not show estimated savings. The AntSeed section explains provider selection inline. Both it and the FAQ describe the service independently of the featured models.
