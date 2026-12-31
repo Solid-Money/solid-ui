@@ -120,6 +120,9 @@ const PRIVATE_SCREEN_PARAMS = new Map<string, readonly string[] | 'all'>([
   ['/ai-api-3/authorize', 'all'],
 ]);
 
+/** `/ai-api-3//connect/` as the router reads it: `/ai-api-3/connect`. */
+const routeOf = (path: string) => path.replace(/\/{2,}/g, '/').replace(/(.)\/+$/, '$1');
+
 /**
  * `url` without what these pages are given in confidence, for anything that
  * records URLs (attribution's landing page, logs): the same parameters as
@@ -133,7 +136,7 @@ export const withoutAgentSecrets = (url: string): string => {
     return url;
   }
   // `https://app…/ai-api-3/connect` and `solid://ai-api-3/connect` alike.
-  const where = (parsed.host + parsed.pathname).replace(/\/+$/, '');
+  const where = routeOf(parsed.host + parsed.pathname);
   const page = [...PRIVATE_SCREEN_PARAMS.keys()].find(route => where.endsWith(route.slice(1)));
   if (!page || !parsed.search) return url;
   const hidden = PRIVATE_SCREEN_PARAMS.get(page)!;
@@ -147,7 +150,7 @@ export const screenParamsToTrack = (
   pathname: string,
   params: Record<string, unknown>,
 ): Record<string, unknown> => {
-  const hidden = PRIVATE_SCREEN_PARAMS.get(pathname);
+  const hidden = PRIVATE_SCREEN_PARAMS.get(routeOf(pathname));
   if (hidden === 'all') return {};
   if (!hidden) return params;
   return Object.fromEntries(Object.entries(params).filter(([name]) => !hidden.includes(name)));

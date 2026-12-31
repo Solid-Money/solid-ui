@@ -114,7 +114,7 @@ const Approve = ({
   signIn: AiAgentSignIn;
   funds: ReturnType<typeof useAgentFunds>;
   onLogIn: () => void;
-  onAnswer: (next: AiAgentSignIn) => void;
+  onAnswer: (next: AiAgentSignIn) => Promise<void>;
   onStale: () => void;
 }) => {
   const { userCode, agent, agentLabel: label } = signIn;
@@ -135,12 +135,12 @@ const Approve = ({
   const approve = useAction(async () => {
     const approved = await answering(() => approveAiAgentSignIn(secret, userCode, limit.limitUsd));
     track(TRACKING_EVENTS.AI_KEY_AGENT_APPROVED, { agent, limited: limit.limitUsd !== null });
-    onAnswer({ ...signIn, status: 'approved', agentLabel: approved.agentLabel || label });
+    await onAnswer({ ...signIn, status: 'approved', agentLabel: approved.agentLabel || label });
   });
   const deny = useAction(async () => {
     await answering(() => denyAiAgentSignIn(secret, userCode));
     track(TRACKING_EVENTS.AI_KEY_AGENT_DENIED, { agent });
-    onAnswer({ ...signIn, status: 'denied' });
+    await onAnswer({ ...signIn, status: 'denied' });
   });
   const busy = approve.isPending || deny.isPending;
   return (
@@ -279,7 +279,9 @@ export default function AiApi3Connect() {
       </AiKeyAccountLayout>,
     );
   }
-  if (!signIn.data) {
+  // Past its expiry, a sign-in whose check failed is not offered for approval.
+  const expiredUnchecked = !!signIn.error && Number.isFinite(expiresAt) && Date.now() >= expiresAt;
+  if (!signIn.data || expiredUnchecked) {
     if (!signIn.error) return page(<AgentLoading step={2} />);
     return page(
       <AiKeyAccountLayout step={2} name="failed">
@@ -301,7 +303,11 @@ export default function AiApi3Connect() {
   }
 
   const { status, agentLabel: label } = signIn.data;
-  const answer = (next: AiAgentSignIn) => queries.setQueryData(query.queryKey, next);
+  // A read still on its way would put back the `pending` it started with.
+  const answer = async (next: AiAgentSignIn) => {
+    await queries.cancelQueries({ queryKey: query.queryKey });
+    queries.setQueryData(query.queryKey, next);
+  };
   const stale = () => void queries.invalidateQueries({ queryKey: query.queryKey });
   let content: ReactNode;
   if (status === 'pending') {

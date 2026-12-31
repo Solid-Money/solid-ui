@@ -50,6 +50,18 @@ describe('withoutAgentSecrets', () => {
     ).toBe('https://app.solid.xyz/ai-api-3/authorize#top');
   });
 
+  it('reads a path with repeated slashes as the router does', () => {
+    expect(withoutAgentSecrets('https://app.solid.xyz/ai-api-3//connect/?code=ABCD-EFGH')).toBe(
+      'https://app.solid.xyz/ai-api-3//connect/',
+    );
+    expect(withoutAgentSecrets('https://app.solid.xyz//ai-api-3/authorize?state=s')).toBe(
+      'https://app.solid.xyz//ai-api-3/authorize',
+    );
+    expect(screenParamsToTrack('/ai-api-3//connect/', { code: 'X', utm_source: 'a' })).toEqual({
+      utm_source: 'a',
+    });
+  });
+
   it('leaves every other link as it is', () => {
     const invite = 'https://app.solid.xyz/invite/abc?code=abc&utm_source=x';
     expect(withoutAgentSecrets(invite)).toBe(invite);

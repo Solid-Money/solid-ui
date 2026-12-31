@@ -376,6 +376,37 @@ describe('/ai-api-3/connect', () => {
     expect(page()).toContain('Log in again');
   });
 
+  it('offers to try again, not to approve, once an expired sign-in can’t be checked', async () => {
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'queueMicrotask'] });
+    try {
+      await open(AiApi3Connect);
+      expect(page()).toContain('[2:pending]');
+      routes[`/agent/sign-ins/${CODE}`] = () => reply({ message: 'Unavailable' }, 503);
+      jest.setSystemTime(Date.parse(signIn.expiresAt) + 2_000);
+      await act(async () => void (await client.refetchQueries()));
+      await settle();
+      expect(page()).toContain('[2:failed]');
+      expect(page()).not.toContain('Approve');
+      routes[`/agent/sign-ins/${CODE}`] = () => reply({ ...signIn, status: 'expired' });
+      await press('Try again');
+      expect(page()).not.toContain('[2:failed]');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps the answer when a read that started before it ends after', async () => {
+    await open(AiApi3Connect);
+    let finish: (response: Response) => void = () => undefined;
+    routes[`/agent/sign-ins/${CODE}`] = () => new Promise<Response>(done => (finish = done));
+    await act(async () => void client.refetchQueries());
+    await press('Approve');
+    await act(async () => finish(reply(signIn)));
+    await settle();
+    expect(page()).not.toContain('[2:pending]');
+    expect(page()).not.toContain('Approve');
+  });
+
   it('shows the backend’s reason when approving fails, and stays', async () => {
     routes[`/agent/sign-ins/${CODE}/approve`] = () =>
       reply({ message: 'Your account is paused' }, 403);
@@ -446,6 +477,16 @@ describe('/ai-api-3/authorize', () => {
     await settle();
     expect(page()).toContain('[2:invalid]');
     expect(page()).not.toContain('Allow');
+  });
+
+  it('asks to log in again when a decision is refused for the key, even offline', async () => {
+    routes['/connector/decide'] = () => reply({ message: 'Invalid key' }, 401);
+    await open(AiApi3Authorize);
+    // The description can't be read again either: the gate doesn't wait for it.
+    routes['/connector/describe'] = () => reply({ message: 'Unavailable' }, 503);
+    await press('Allow');
+    expect(page()).toContain('[1:email]');
+    expect(page()).toContain('Log in again');
   });
 
   it('asks for the account first, without a key in this browser', async () => {

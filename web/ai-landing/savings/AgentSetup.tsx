@@ -140,8 +140,12 @@ function Picker({
 export function SetupPrompt({ agents }: { agents: AiApiAgentPrompt[] }) {
   const [chosenId, setChosenId] = useState(agents[0].id);
   const chosen = agents.find(agent => agent.id === chosenId) ?? agents[0];
-  /** The agent chosen now, for a copy that finishes after another is chosen. */
-  const current = useRef(chosenId);
+  /** The agent shown now, for a copy that finishes after another is chosen. */
+  const current = useRef(chosen.id);
+  // The list can change under it: then the first agent is the one shown.
+  useEffect(() => {
+    current.current = chosen.id;
+  }, [chosen.id]);
   const [feedback, setFeedback] = useState<'copied' | 'failed' | null>(null);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {

@@ -181,6 +181,20 @@ it('says nothing of a copy that finishes after another agent is chosen', async (
   });
 });
 
+it('says it copied the agent shown, after the list drops the one chosen before', async () => {
+  const card = render();
+  act(() => card.picker().props.onClick());
+  act(() => card.rows()[2].props.onClick());
+  // The backend's list changes: the custom agent is gone, Claude Code is shown.
+  act(() => card.tree.update(<SetupPrompt agents={agents.slice(0, 2)} />));
+  expect(card.picker().props['aria-label']).toBe('Agent: Claude Code');
+  await act(async () => {
+    await card.copyButton().props.onClick();
+  });
+  expect(writeText).toHaveBeenCalledWith(`Read ${SKILL} and set me up.`);
+  expect(textOf(card.copyButton())).toBe('Copied');
+});
+
 it('gives an agent named like an object property the generic icon', () => {
   let tree: any;
   act(() => {

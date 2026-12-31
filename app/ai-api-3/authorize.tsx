@@ -132,6 +132,8 @@ export default function AiApi3Authorize() {
   const queries = useQueryClient();
   const funds = useAgentFunds(secret, typeof params.credits === 'string' ? params.credits : '');
   const [wantsLogIn, setWantsLogIn] = useState(false);
+  /** The key a decision was refused for: it needs a log-in, whatever else loads. */
+  const [refusedKey, setRefusedKey] = useState<string | null>(null);
   const request = useMemo(() => connectorQueryFrom(params), [params]);
   const requestKey = JSON.stringify(request);
 
@@ -144,6 +146,7 @@ export default function AiApi3Authorize() {
     refetchOnWindowFocus: false,
   });
   const refusal = aiKeyRefusal(described.error);
+  const loggedOut = refusal === 401 || (!!secret && refusedKey === secret);
   const working = !!described.data;
   useEffect(() => {
     if (working) keepAiLoginWait(null);
@@ -174,12 +177,12 @@ export default function AiApi3Authorize() {
   );
 
   if (secret === undefined) return page(<AgentLoading step={1} />);
-  if (!secret || refusal === 401 || (wantsLogIn && funds.needsLogin)) {
+  if (!secret || loggedOut || (wantsLogIn && funds.needsLogin)) {
     return page(
       <AiKeyLoginGate
-        title={refusal === 401 ? 'Log in again' : 'Connect to Solid AI API'}
+        title={loggedOut ? 'Log in again' : 'Connect to Solid AI API'}
         body={
-          refusal === 401
+          loggedOut
             ? 'The key in this browser no longer works. Enter your email and we’ll send you a link.'
             : 'Enter your email and we’ll send you a link. No password needed.'
         }
@@ -229,7 +232,10 @@ export default function AiApi3Authorize() {
         connector={described.data}
         funds={funds}
         onLogIn={() => setWantsLogIn(true)}
-        onStale={() => void queries.invalidateQueries({ queryKey })}
+        onStale={() => {
+          setRefusedKey(secret);
+          void queries.invalidateQueries({ queryKey });
+        }}
       />
     </AiKeyAccountLayout>,
   );
