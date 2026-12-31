@@ -1,13 +1,25 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { useMarketingConsent } from '@/hooks/useMarketingConsent';
+import { marketingConsentQueryKey, useMarketingConsent } from '@/hooks/useMarketingConsent';
 import { getMarketingConsent, updateMarketingConsent } from '@/lib/api';
 import { MarketingConsent } from '@/lib/types';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 
 jest.mock('@/lib/utils', () => ({ withRefreshToken: (fn: () => unknown) => fn() }));
+
+const mockUsers: { users: { userId: string; selected: boolean; email?: string }[] } = {
+  users: [
+    { userId: 'account-a', selected: true, email: 'a@example.com' },
+    { userId: 'account-b', selected: false, email: 'b@example.com' },
+  ],
+};
+jest.mock('@/store/useUserStore', () => {
+  const useUserStore = (pick: (state: unknown) => unknown) => pick(mockUsers);
+  useUserStore.getState = () => mockUsers;
+  return { useUserStore };
+});
 jest.mock('@/lib/api', () => ({
   getMarketingConsent: jest.fn(),
   updateMarketingConsent: jest.fn(),
@@ -37,8 +49,18 @@ function Probe() {
 
 const flush = () => act(async () => new Promise(resolve => setTimeout(resolve, 0)));
 
+const tree = () => (
+  <QueryClientProvider client={client}>
+    <Probe />
+  </QueryClientProvider>
+);
+
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockUsers.users = [
+    { userId: 'account-a', selected: true, email: 'a@example.com' },
+    { userId: 'account-b', selected: false, email: 'b@example.com' },
+  ];
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -98,5 +120,55 @@ describe('useMarketingConsent', () => {
 
     expect(hook.consent?.marketingConsent).toBe(false);
     expect(hook.saveFailed).toBe(true);
+  });
+
+  it('reads the choice again once the user adds an email address', async () => {
+    mockUsers.users = [{ userId: 'account-a', selected: true }];
+    getConsent.mockResolvedValue({ ...OFF, hasEmail: false });
+    await act(async () => root.update(tree()));
+    await flush();
+    expect(hook.consent?.hasEmail).toBe(false);
+
+    getConsent.mockResolvedValue(OFF);
+    mockUsers.users = [{ userId: 'account-a', selected: true, email: 'a@example.com' }];
+    await act(async () => root.update(tree()));
+    await flush();
+    expect(hook.consent?.hasEmail).toBe(true);
+  });
+
+  it('keeps a save that settles after an account switch on the account that made it', async () => {
+    let resolveSave: (value: MarketingConsent) => void = () => undefined;
+    updateConsent.mockReturnValue(
+      new Promise(resolve => {
+        resolveSave = resolve;
+      }),
+    );
+    act(() => hook.setConsent(true));
+    await flush();
+
+    // Switch to account B, whose choice is off.
+    const accountB: MarketingConsent = { ...OFF, withdrawnAt: '2026-12-01T00:00:00.000Z' };
+    getConsent.mockResolvedValue(accountB);
+    mockUsers.users = mockUsers.users.map(user => ({
+      ...user,
+      selected: user.userId === 'account-b',
+    }));
+    await act(async () => root.update(tree()));
+    await flush();
+    expect(hook.consent).toEqual(accountB);
+
+    const savedForA: MarketingConsent = {
+      ...OFF,
+      marketingConsent: true,
+      consentedAt: '2026-12-02T10:00:00.000Z',
+      withdrawnAt: null,
+    };
+    await act(async () => resolveSave(savedForA));
+    await flush();
+
+    expect(hook.consent).toEqual(accountB);
+    expect(client.getQueryData(marketingConsentQueryKey('account-a', 'a@example.com'))).toEqual(
+      savedForA,
+    );
   });
 });

@@ -47,6 +47,12 @@ export const openPrivacyRequest = (
 ): MyPrivacyRequest | undefined =>
   data?.requests.find(request => request.type === type && request.status === 'open');
 
+/** When a request was completed, in ms; requests without a readable date sort last. */
+const completedMs = (request: MyPrivacyRequest): number => {
+  const ms = request.completedAt ? Date.parse(request.completedAt) : Number.NaN;
+  return Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms;
+};
+
 /** The most recently completed request of this type, if any. */
 const lastCompleted = (
   data: MyPrivacyRequests | undefined,
@@ -54,7 +60,9 @@ const lastCompleted = (
 ): MyPrivacyRequest | undefined =>
   data?.requests
     .filter(request => request.type === type && request.status === 'completed')
-    .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))[0];
+    .reduce<
+      MyPrivacyRequest | undefined
+    >((latest, request) => (!latest || completedMs(request) > completedMs(latest) ? request : latest), undefined);
 
 /** The line under a row: what it does, or where the request stands. */
 export const privacyRowSubtitle = (

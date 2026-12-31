@@ -63,4 +63,25 @@ describe('privacy request rows', () => {
       PRIVACY_REQUEST_COPY.access.idle,
     );
   });
+
+  it('picks the latest completed request by date, whatever order or format they arrive in', () => {
+    const done = (id: string, completedAt: string | null) => ({
+      id,
+      type: 'access' as const,
+      status: 'completed' as const,
+      receivedAt: '2026-01-01T00:00:00.000Z',
+      dueAt: '2026-01-31T00:00:00.000Z',
+      completedAt,
+    });
+    const data: MyPrivacyRequests = {
+      enabled: true,
+      requests: [
+        done('old', '2026-03-01T00:00:00Z'),
+        done('broken', 'not a date'),
+        done('new', '2026-11-20T09:00:00.000+02:00'),
+        done('mid', '2026-06-01T00:00:00.000Z'),
+      ],
+    };
+    expect(privacyRowSubtitle(data, 'access')).toBe('Done Nov 20, 2026. Tap to ask again');
+  });
 });

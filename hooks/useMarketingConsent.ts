@@ -3,45 +3,66 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getMarketingConsent, updateMarketingConsent } from '@/lib/api';
 import { MarketingConsent } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
+import { useUserStore } from '@/store/useUserStore';
 
-export const MARKETING_CONSENT_QUERY_KEY = ['marketingConsent'] as const;
+/**
+ * Per account, and per email address: adding an email (Settings → Email)
+ * changes the key, so the choice is read again and the switch replaces
+ * "Add an email address" without a manual refresh.
+ */
+export const marketingConsentQueryKey = (userId?: string, email?: string) =>
+  ['marketingConsent', userId ?? null, email ?? null] as const;
+
+type MarketingConsentKey = ReturnType<typeof marketingConsentQueryKey>;
+
+interface SaveConsent {
+  marketingConsent: boolean;
+  /** The account the save started for; its result is written only there. */
+  key: MarketingConsentKey;
+}
 
 /**
  * The signed-in user's marketing email choice, and a way to change it.
  *
  * The switch moves as soon as it is pressed and moves back if the server
- * refuses, so the screen never shows a choice that was not saved.
+ * refuses, so the screen never shows a choice that was not saved. A save
+ * that settles after the user switched accounts writes to the account that
+ * started it, never to the one now shown.
  */
 export function useMarketingConsent() {
   const queryClient = useQueryClient();
+  const userId = useUserStore(state => state.users.find(user => user.selected)?.userId);
+  const email = useUserStore(state => state.users.find(user => user.selected)?.email);
+  const key = marketingConsentQueryKey(userId, email);
 
   const query = useQuery({
-    queryKey: MARKETING_CONSENT_QUERY_KEY,
+    queryKey: key,
     queryFn: () => withRefreshToken(() => getMarketingConsent()),
     staleTime: 60 * 1000,
+    enabled: !!userId,
   });
 
   const mutation = useMutation({
-    mutationFn: (marketingConsent: boolean) =>
+    mutationFn: ({ marketingConsent }: SaveConsent) =>
       withRefreshToken(() => updateMarketingConsent(marketingConsent)),
-    onMutate: async (marketingConsent: boolean) => {
-      await queryClient.cancelQueries({ queryKey: MARKETING_CONSENT_QUERY_KEY });
-      const previous = queryClient.getQueryData<MarketingConsent>(MARKETING_CONSENT_QUERY_KEY);
+    onMutate: async ({ marketingConsent, key: savedFor }: SaveConsent) => {
+      await queryClient.cancelQueries({ queryKey: savedFor, exact: true });
+      const previous = queryClient.getQueryData<MarketingConsent>(savedFor);
       if (previous) {
-        queryClient.setQueryData<MarketingConsent>(MARKETING_CONSENT_QUERY_KEY, {
+        queryClient.setQueryData<MarketingConsent>(savedFor, {
           ...previous,
           marketingConsent,
         });
       }
       return { previous };
     },
-    onError: (_error, _consent, context) => {
+    onError: (_error, { key: savedFor }, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(MARKETING_CONSENT_QUERY_KEY, context.previous);
+        queryClient.setQueryData(savedFor, context.previous);
       }
     },
-    onSuccess: saved => {
-      queryClient.setQueryData(MARKETING_CONSENT_QUERY_KEY, saved);
+    onSuccess: (saved, { key: savedFor }) => {
+      queryClient.setQueryData(savedFor, saved);
     },
   });
 
@@ -50,7 +71,7 @@ export function useMarketingConsent() {
     isLoading: query.isLoading,
     isError: query.isError,
     refetch: query.refetch,
-    setConsent: mutation.mutate,
+    setConsent: (marketingConsent: boolean) => mutation.mutate({ marketingConsent, key }),
     isSaving: mutation.isPending,
     saveFailed: mutation.isError,
   };
