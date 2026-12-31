@@ -1,6 +1,7 @@
+import { Platform } from 'react-native';
 import { Href } from 'expo-router';
 
-import { stockPagePath } from '@/constants/path';
+import { path, stockPagePath } from '@/constants/path';
 import { byStockVaultType, getStockVault, STOCK_VAULT_TYPES } from '@/constants/stockVaults';
 import { VAULTS } from '@/constants/vaults';
 import { isSoBtcConfigured } from '@/lib/soBtc';
@@ -61,6 +62,10 @@ export const openYieldProduct = (type: VaultType): Href => {
   const stock = getStockVault(type);
   return stock ? stockPagePath(stock.ticker) : yieldManagementPath(type);
 };
+
+/** Keep Earn beneath BTC Yield on the iOS stack so the native swipe can pop it. */
+export const earnYieldProductPath = (type: VaultType): Href =>
+  Platform.OS === 'ios' && type === VaultType.BTC ? path.EARN_BTC_YIELD : openYieldProduct(type);
 
 /** The share token's exchange rate, in what the product is worth in. */
 export const formatShareRate = (type: VaultType, rate: number | undefined) => {

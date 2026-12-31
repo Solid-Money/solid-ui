@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, PressableProps, View } from 'react-native';
-import { Href, useRouter } from 'expo-router';
+import { Href, usePathname, useRouter } from 'expo-router';
 import { Plus } from 'lucide-react-native';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -154,6 +154,7 @@ const useDepositOption = ({
   // desktop-only). Reading from the store avoids calling thirdweb hooks here,
   // so this always-mounted hook never crashes when the provider is absent.
   const { address, status } = externalWallet;
+  const pathname = usePathname();
   const router = useRouter();
   const { deleteDirectDepositSession } = useDirectDepositSession();
   const { provider: virtualAccountProvider } = useVirtualAccountProvider();
@@ -911,7 +912,10 @@ const useDepositOption = ({
       setModal(DEPOSIT_MODAL.CLOSE);
       resetDepositFlow();
       clearSessionStartTime();
-      router.navigate({ pathname: '/savings', params: { vault: vaultType } } as Href);
+      // The BTC detail in Earn is already underneath the modal.
+      if (pathname !== path.EARN_BTC_YIELD || vaultType !== VaultType.BTC) {
+        router.navigate({ pathname: '/savings', params: { vault: vaultType } } as Href);
+      }
     } else if (isFormAndAddress) {
       setModal(DEPOSIT_MODAL.OPEN_NETWORKS);
     } else if (isBankTransferKycFrame) {

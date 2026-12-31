@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Href, router } from 'expo-router';
+import { router } from 'expo-router';
 
 import EarnTierBalanceCard from '@/components/Earn/EarnTierBalanceCard';
 import EarnYieldBoostCard from '@/components/Earn/EarnYieldBoostCard';
@@ -31,7 +31,7 @@ import EarnStocksSection from './EarnStocksSection';
 import EarnView, { type EarnProduct } from './EarnView';
 import { useStockTokens } from './useStockProducts';
 import { useVaultDetailPrefetch } from './useVaultDetailPrefetch';
-import { openYieldProduct } from './yieldProducts';
+import { earnYieldProductPath } from './yieldProducts';
 
 /** A stock vault has no deposit history to work its interest out from yet: none is shown. */
 const NO_INTEREST = { interestUsd: 0, isLoading: false };
@@ -179,7 +179,7 @@ export default function EarnScreen() {
           totalEarned={totalEarned}
           past30={past30}
           products={products}
-          onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
+          onOpenProduct={type => router.push(earnYieldProductPath(type))}
           stocks={
             stockProducts.length > 0 || stockTokens.length > 0 ? (
               <EarnStocksSection
@@ -187,7 +187,7 @@ export default function EarnScreen() {
                 stockTokens={stockTokens}
                 quotes={stockQuotes}
                 isLoading={isLoading}
-                onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
+                onOpenProduct={type => router.push(earnYieldProductPath(type))}
                 onSeeAll={() => router.push(path.EARN_STOCKS)}
               />
             ) : undefined
