@@ -113,6 +113,12 @@ export const SOBTC_CHAINS: Record<SoBtcChainId, SoBtcChainConfig> = {
   },
 };
 
+/**
+ * Days a withdrawal usually takes to pay out, an estimate rather than a maximum. When the vault is
+ * short of WBTC, it is brought back from its strategy through two queues of about two days each.
+ */
+export const SOBTC_WITHDRAW_DAYS = 4;
+
 /** The one way out of soBTC: WBTC on Ethereum, from the Ethereum queue. */
 export const SOBTC_WITHDRAW = {
   chainId: mainnet.id,
@@ -124,7 +130,7 @@ export const SOBTC_WITHDRAW = {
   vault: SOBTC_ADDRESSES.ethereum.vault,
   boringQueue: SOBTC_ADDRESSES.ethereum.boringQueue,
   /** Rough time to the payout. */
-  timeLabel: '2 steps, usually within 3 days',
+  timeLabel: `2 steps, usually within ${SOBTC_WITHDRAW_DAYS} days`,
   /** What it costs beyond the solver fee. */
   costLabel: 'Bridge fee in ETH on Base',
 } as const;

@@ -26,6 +26,7 @@ import {
   SOBTC_CHAINS,
   SOBTC_DECIMALS,
   SOBTC_WITHDRAW,
+  SOBTC_WITHDRAW_DAYS,
   type SoBtcChainId,
   soBtcSharesToAssets,
 } from '@/lib/soBtc';
@@ -276,7 +277,7 @@ const SoBtcWithdrawForm = () => {
             step={2}
             icon="WBTC"
             title="Withdraw to WBTC"
-            hint="Usually within 3 days"
+            hint={`Usually within ${SOBTC_WITHDRAW_DAYS} days`}
             label="Withdraw"
             isActive={isStep2}
             isLoading={isWithdrawing}

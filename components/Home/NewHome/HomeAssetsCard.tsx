@@ -8,6 +8,7 @@ import PortfolioIcon from '@/components/Assets/PortfolioIcon';
 import WithdrawingRow, {
   openPendingWithdrawals,
   pendingWithdrawalsUsd,
+  withdrawingIcon,
   withdrawingSubtitle,
 } from '@/components/Assets/WithdrawingRow';
 import { isYieldShare, type YieldHolding, yieldHoldings } from '@/components/Earn/earnPortfolio';
@@ -275,12 +276,7 @@ export const buildHomeAssets = (portfolio: Portfolio): HomeAsset[] => {
               title: 'Withdrawing',
               value: pendingWithdrawalsUsd(portfolio.pendingWithdrawals),
               subtitle: withdrawingSubtitle(portfolio.pendingWithdrawals),
-              icon: {
-                type: 'kind',
-                kind: portfolio.pendingWithdrawals.every(item => item.vault === 'ETH')
-                  ? 'eth'
-                  : 'usdc',
-              },
+              icon: withdrawingIcon(portfolio.pendingWithdrawals),
               href: withdrawalsHref(portfolio.pendingWithdrawals),
             },
           } satisfies HomeAsset,
