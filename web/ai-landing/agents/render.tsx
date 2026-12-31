@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { AgentPage } from './AgentPage';
 import { priceClient, type Snapshot } from './snapshot';
 
-export { fetchSnapshot, pageSnapshot } from './server';
+export { fetchSnapshot, pageSnapshot, priceCacheControl } from './server';
 
 export function renderAgents(template: string, snapshot?: Snapshot) {
   const client = priceClient(snapshot);

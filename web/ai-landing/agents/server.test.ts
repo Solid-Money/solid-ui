@@ -2,7 +2,7 @@ import { fetchAntseedRanking } from '@/components/AiApi/useAntseedPopularModels'
 import { loadPublicPricing } from '@/lib/api/ai-api';
 import { MAX_CATALOG_AGE_MS } from '@/web/ai-landing/savings/prices';
 
-import { pageSnapshot } from './server';
+import { pageSnapshot, priceCacheControl } from './server';
 import { priceClient, type Snapshot } from './snapshot';
 
 jest.mock('@/components/AiApi/useAntseedPopularModels', () => ({ fetchAntseedRanking: jest.fn() }));
@@ -97,4 +97,16 @@ it('never seeds an expired catalog and never overwrites good prices on network e
   expect(await pageSnapshot(cache, old, waitUntil)).toBe(old);
   await waitUntil.mock.calls[0][0];
   expect(cache.set).not.toHaveBeenCalled();
+});
+
+it('keeps both CDN windows inside the remaining catalog lifetime', () => {
+  const expires = now + MAX_CATALOG_AGE_MS;
+  expect(priceCacheControl(seed)).toBe('public, s-maxage=30, stale-while-revalidate=30');
+  expect(priceCacheControl(seed, expires - 42_750)).toBe(
+    'public, s-maxage=30, stale-while-revalidate=12',
+  );
+  expect(priceCacheControl(seed, expires - 1_000)).toBe('public, s-maxage=1');
+  expect(priceCacheControl(seed, expires - 999)).toBe('no-store');
+  expect(priceCacheControl(seed, expires + 1)).toBe('no-store');
+  expect(priceCacheControl(undefined)).toBe('no-store');
 });

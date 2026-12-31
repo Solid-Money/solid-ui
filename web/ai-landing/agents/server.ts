@@ -18,6 +18,18 @@ export async function fetchSnapshot(previous?: Snapshot): Promise<Snapshot> {
   return { checkedAt: Date.now(), pricing, ranking };
 }
 
+// The CDN may serve HTML throughout both windows without consulting this function.
+export function priceCacheControl(snapshot?: Snapshot, now = Date.now()) {
+  const pricing = currentCatalog(snapshot?.pricing, now);
+  if (!pricing?.updatedAt || !pricing.models.length) return 'no-store';
+  const expires = Date.parse(pricing.updatedAt) + MAX_CATALOG_AGE_MS;
+  const seconds = Math.floor((expires - now) / 1000);
+  if (seconds < 1) return 'no-store';
+  const fresh = Math.min(30, seconds);
+  const stale = Math.min(30, seconds - fresh);
+  return `public, s-maxage=${fresh}` + (stale ? `, stale-while-revalidate=${stale}` : '');
+}
+
 type Cache = {
   get: (key: string) => Promise<unknown>;
   set: (key: string, value: Snapshot, options: { ttl: number }) => Promise<void>;

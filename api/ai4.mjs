@@ -7,7 +7,7 @@ import { getCache, waitUntil } from '@vercel/functions';
 const require = createRequire(import.meta.url);
 const dir = join(process.cwd(), 'web-build/ai4');
 const { template, seed } = require(join(dir, 'page.json'));
-const { pageSnapshot, renderAgents } = require(join(dir, 'render.cjs'));
+const { pageSnapshot, priceCacheControl, renderAgents } = require(join(dir, 'render.cjs'));
 
 export default async function ai4(request, response) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -19,9 +19,6 @@ export default async function ai4(request, response) {
   const html = renderAgents(template, snapshot);
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
   response.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
-  response.setHeader(
-    'Vercel-CDN-Cache-Control',
-    snapshot ? 'public, s-maxage=30, stale-while-revalidate=30' : 'no-store',
-  );
+  response.setHeader('Vercel-CDN-Cache-Control', priceCacheControl(snapshot));
   response.end(request.method === 'HEAD' ? undefined : html);
 }
