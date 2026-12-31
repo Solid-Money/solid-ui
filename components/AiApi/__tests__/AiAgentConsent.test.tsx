@@ -210,6 +210,12 @@ beforeEach(() => {
     [`/agent/sign-ins/${CODE}/deny`]: () => reply({ status: 'denied' }),
     '/connector/describe': () => reply(connector),
     '/connector/decide': () => reply({ redirectTo: 'https://chatgpt.com/cb?code=c&state=xyz' }),
+    '/offer': () =>
+      reply({
+        available: true,
+        optionsUsd: [10, 25],
+        firstTopUpBonus: { bonusUsd: 5, minimumUsd: 25 },
+      }),
   };
   mockFetch.mockImplementation(async (url: string) => {
     const route = url.startsWith(GUEST) ? routes[url.slice(GUEST.length)] : undefined;
@@ -249,6 +255,38 @@ describe('/ai-api-3/connect', () => {
     expect(page()).toContain('[1:email]');
     expect(page()).toContain('Connect your agent');
     expect(sent(`/agent/sign-ins/${CODE}`)).toEqual([]);
+    // Who may be new hears of the first top-up bonus before signing up.
+    expect(page()).toContain('New customers get $5 extra on a first $25+ top-up.');
+  });
+
+  it('offers adding credits first when the balance is short, and approving after', async () => {
+    routes['/overview'] = () => reply({ ...overview, balanceUsd: 0 });
+    routes[`/agent/sign-ins/${CODE}`] = () => reply({ ...signIn, balanceUsd: 0, topUpFirst: true });
+    await open(AiApi3Connect);
+    expect(page()).toContain(
+      'Add credits first Your balance is $0.00. Claude Code needs at least $1.00 in it to make requests, free models too. Add them now, or approve and add them later.',
+    );
+    // The banner's own Top up gives way to the main button.
+    expect(page()).not.toContain('Top up');
+    await press('Add credits');
+    expect(tree.root.findByType('TopUpSheet').props).toMatchObject({ isOpen: true, secret: KEY });
+    expect(mockTrack).toHaveBeenCalledWith('ai_key_top_up_pressed', {
+      needs_account: false,
+      source: 'connect',
+      first: true,
+    });
+    await act(async () => tree.root.findByType('TopUpSheet').props.onClose());
+
+    await press('Approve, add credits later');
+    expect(sent(`/agent/sign-ins/${CODE}/approve`)).toEqual([{ monthlyLimitUsd: 25 }]);
+  });
+
+  it('approves first as before once there are credits, or when not asked to wait', async () => {
+    routes[`/agent/sign-ins/${CODE}`] = () => reply({ ...signIn, topUpFirst: true });
+    await open(AiApi3Connect);
+    expect(page()).not.toContain('Add credits');
+    await press('Approve');
+    expect(sent(`/agent/sign-ins/${CODE}/approve`)).toHaveLength(1);
   });
 
   it('shows the agent and its code, and approves it with the limit chosen', async () => {
@@ -374,6 +412,8 @@ describe('/ai-api-3/connect', () => {
     await open(AiApi3Connect);
     expect(page()).toContain('[1:email]');
     expect(page()).toContain('Log in again');
+    // An account that had a key already: no new-customer offer.
+    expect(page()).not.toContain('New customers get');
   });
 
   it('asks to log in again when an answer is refused for the key, even offline', async () => {
@@ -505,5 +545,20 @@ describe('/ai-api-3/authorize', () => {
     expect(page()).toContain('[1:email]');
     expect(page()).toContain('Connect to Solid AI API');
     expect(sent('/connector/describe')).toEqual([]);
+    expect(page()).toContain('New customers get $5 extra on a first $25+ top-up.');
+  });
+
+  it('offers adding credits before allowing a chat app while the balance is short', async () => {
+    routes['/overview'] = () => reply({ ...overview, balanceUsd: 0.5 });
+    routes['/connector/describe'] = () =>
+      reply({ ...connector, balanceUsd: 0.5, topUpFirst: true });
+    await open(AiApi3Authorize);
+    expect(page()).toContain('Add credits first');
+    await press('Add credits');
+    expect(tree.root.findByType('TopUpSheet').props.isOpen).toBe(true);
+    await press('Allow, add credits later');
+    expect(sent('/connector/decide')).toEqual([
+      { request: OAUTH, allow: true, monthlyLimitUsd: 25 },
+    ]);
   });
 });

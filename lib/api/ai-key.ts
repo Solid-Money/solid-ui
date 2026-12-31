@@ -302,6 +302,8 @@ const agentBudget = {
   balanceUsd: z.number(),
   /** Below this every request is refused, free models included. */
   minimumUsd: z.number(),
+  /** Offer credits before approving while the balance is short. Absent from an older backend. */
+  topUpFirst: z.boolean().optional(),
 };
 const agentSignIn = z.object({
   userCode: z.string(),
