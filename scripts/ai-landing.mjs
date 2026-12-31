@@ -186,7 +186,7 @@ await esbuild.build({
   // Only their addresses are wanted: the client build has written the files.
   write: true,
 });
-const { draw, drawSavings, drawAgents, skillMarkdown, skillPath } = require(drawer);
+const { draw, drawSavings, skillMarkdown, skillPath } = require(drawer);
 
 const FONTS = { 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold' };
 const fonts = Object.entries(FONTS).map(([weight, name]) => {
@@ -324,19 +324,44 @@ const agentCss = await esbuild.transform(
 const skillFile = path.join(DIST, skillPath);
 mkdirSync(path.dirname(skillFile), { recursive: true });
 writeFileSync(skillFile, skillMarkdown);
-const agentPage = path.join(DIST, 'ai4.html');
-writeFileSync(
-  agentPage,
+// /ai4 is served from a shared price snapshot. Compile the renderer with
+// the exact same web-only aliases, asset URLs and public config as its client.
+const serverDir = path.join(ROOT, 'web-build/ai4');
+const renderer = path.join(serverDir, 'render.cjs');
+await esbuild.build({
+  ...shared,
+  outdir: undefined,
+  outfile: renderer,
+  entryPoints: [path.join(LANDING, 'agents/render.tsx')],
+  format: 'cjs',
+  mainFields: ['module', 'main'],
+  platform: 'node',
+});
+const { applyAiPreview } = require('./ai-api-link-preview.js');
+const { fetchSnapshot, renderAgents } = require(renderer);
+const template = applyAiPreview(
   documentHtml(
     savingsOpener(agents.script),
     savingsFonts + savingsCss.code + agentCss.code,
-    drawAgents(),
+    '<!--ai4-->',
   ),
+  'ai4',
 );
+const seed = api
+  ? await fetchSnapshot().catch(() => {
+      console.warn('[ai4] Build snapshot unavailable. Prices will refresh at runtime.');
+    })
+  : undefined;
+writeFileSync(path.join(serverDir, 'page.json'), JSON.stringify({ template, seed }));
+
+// Keep plain static exports usable locally. A static /ai4 on Vercel would
+// shadow the exact rewrite and could keep showing the build's rates forever.
+const agentHtml = renderAgents(template, seed);
+if (process.env.VERCEL !== '1') writeFileSync(path.join(DIST, 'ai4.html'), agentHtml);
 
 const kb = file => Math.round(readFileSync(file).length / 1024);
 console.log(`[ai-landing] page ${kb(PAGE)} KB, script ${kb(path.join(OUT, script))} KB`);
 console.log(
   `[ai-landing] /ai3 page ${kb(savingsPage)} KB, script ${kb(path.join(OUT, savings.script))} KB` +
-    `\n[ai-landing] /ai4 page ${kb(agentPage)} KB, script ${kb(path.join(OUT, agents.script))} KB`,
+    `\n[ai-landing] /ai4 page ${Math.round(Buffer.byteLength(agentHtml) / 1024)} KB, script ${kb(path.join(OUT, agents.script))} KB`,
 );

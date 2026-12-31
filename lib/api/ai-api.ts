@@ -92,9 +92,12 @@ const publicPricing = z.object({
 });
 
 /** Cacheable catalog, deliberately sent without an account, cookies or JWT. */
-export const fetchAiApiPricing = async (): Promise<AiApiPublicPricing> => {
+export const fetchAiApiPricing = () => loadPublicPricing();
+
+export const loadPublicPricing = async (signal?: AbortSignal): Promise<AiApiPublicPricing> => {
   const response = await fetch(endpoint('/public/pricing?video=1&media=1'), {
     credentials: 'omit',
+    signal,
   });
   if (!response.ok) throw response;
   return publicPricing.parse(await response.json());
