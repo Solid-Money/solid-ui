@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { createMyPrivacyRequest, getMyPrivacyRequests } from '@/lib/api';
+import { sendForAccount } from '@/lib/sendForAccount';
 import { PrivacyRequestType } from '@/lib/types';
-import { withRefreshToken } from '@/lib/utils';
 import { useUserStore } from '@/store/useUserStore';
 
 export const privacyRequestsQueryKey = (userId?: string) =>
@@ -17,8 +17,9 @@ interface SendRequest {
 /**
  * The signed-in customer's requests for a copy of their data or its erasure,
  * and a way to send one. Sending only records the request; the team answers
- * it within the deadline. A response that arrives after an account switch is
- * kept for the account that sent it.
+ * it within the deadline. Reads and requests go out only for the account they
+ * were made for (never with another account's token after a switch), and a
+ * response is kept for that account.
  */
 export function usePrivacyRequests() {
   const queryClient = useQueryClient();
@@ -27,14 +28,17 @@ export function usePrivacyRequests() {
 
   const query = useQuery({
     queryKey: key,
-    queryFn: () => withRefreshToken(() => getMyPrivacyRequests()),
+    queryFn: () => sendForAccount(userId, () => getMyPrivacyRequests()),
     staleTime: 60 * 1000,
     enabled: !!userId,
   });
 
   const mutation = useMutation({
-    mutationFn: ({ type }: SendRequest) => withRefreshToken(() => createMyPrivacyRequest(type)),
-    onSuccess: (saved, { key: sentFor }) => {
+    mutationFn: ({ type, key: sentFor }: SendRequest) =>
+      sendForAccount(sentFor[1], () => createMyPrivacyRequest(type)),
+    onSuccess: async (saved, { key: sentFor }) => {
+      // A list read that started before the request must not land after it.
+      await queryClient.cancelQueries({ queryKey: sentFor, exact: true });
       queryClient.setQueryData(sentFor, saved);
     },
   });

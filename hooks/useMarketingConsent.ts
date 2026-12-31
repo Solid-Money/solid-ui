@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { getMarketingConsent, updateMarketingConsent } from '@/lib/api';
+import { sendForAccount } from '@/lib/sendForAccount';
 import { MarketingConsent } from '@/lib/types';
-import { withRefreshToken } from '@/lib/utils';
 import { useUserStore } from '@/store/useUserStore';
 
 /**
@@ -25,9 +25,9 @@ interface SaveConsent {
  * The signed-in user's marketing email choice, and a way to change it.
  *
  * The switch moves as soon as it is pressed and moves back if the server
- * refuses, so the screen never shows a choice that was not saved. A save
- * that settles after the user switched accounts writes to the account that
- * started it, never to the one now shown.
+ * refuses, so the screen never shows a choice that was not saved. A save is
+ * sent only for the account that started it (never with another account's
+ * token after a switch), and its result is written only to that account.
  */
 export function useMarketingConsent() {
   const queryClient = useQueryClient();
@@ -37,14 +37,14 @@ export function useMarketingConsent() {
 
   const query = useQuery({
     queryKey: key,
-    queryFn: () => withRefreshToken(() => getMarketingConsent()),
+    queryFn: () => sendForAccount(userId, () => getMarketingConsent()),
     staleTime: 60 * 1000,
     enabled: !!userId,
   });
 
   const mutation = useMutation({
-    mutationFn: ({ marketingConsent }: SaveConsent) =>
-      withRefreshToken(() => updateMarketingConsent(marketingConsent)),
+    mutationFn: ({ marketingConsent, key: savedFor }: SaveConsent) =>
+      sendForAccount(savedFor[1], () => updateMarketingConsent(marketingConsent)),
     onMutate: async ({ marketingConsent, key: savedFor }: SaveConsent) => {
       await queryClient.cancelQueries({ queryKey: savedFor, exact: true });
       const previous = queryClient.getQueryData<MarketingConsent>(savedFor);
@@ -61,7 +61,9 @@ export function useMarketingConsent() {
         queryClient.setQueryData(savedFor, context.previous);
       }
     },
-    onSuccess: (saved, { key: savedFor }) => {
+    onSuccess: async (saved, { key: savedFor }) => {
+      // A read that started before the save must not land after it.
+      await queryClient.cancelQueries({ queryKey: savedFor, exact: true });
       queryClient.setQueryData(savedFor, saved);
     },
   });

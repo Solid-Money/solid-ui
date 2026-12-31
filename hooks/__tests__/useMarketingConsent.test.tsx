@@ -7,7 +7,13 @@ import { MarketingConsent } from '@/lib/types';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 
-jest.mock('@/lib/utils', () => ({ withRefreshToken: (fn: () => unknown) => fn() }));
+let mockBeforeAttempt: () => Promise<void> = () => Promise.resolve();
+jest.mock('@/lib/utils', () => ({
+  withRefreshToken: async (fn: () => unknown) => {
+    await mockBeforeAttempt();
+    return fn();
+  },
+}));
 
 const mockUsers: { users: { userId: string; selected: boolean; email?: string }[] } = {
   users: [
@@ -57,6 +63,7 @@ const tree = () => (
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockBeforeAttempt = () => Promise.resolve();
   mockUsers.users = [
     { userId: 'account-a', selected: true, email: 'a@example.com' },
     { userId: 'account-b', selected: false, email: 'b@example.com' },
@@ -169,6 +176,29 @@ describe('useMarketingConsent', () => {
     expect(hook.consent).toEqual(accountB);
     expect(client.getQueryData(marketingConsentQueryKey('account-a', 'a@example.com'))).toEqual(
       savedForA,
+    );
+  });
+  it("never saves one account's choice with another account's token", async () => {
+    // Held at the token refresh, as a slow one would be.
+    let release: () => void = () => undefined;
+    mockBeforeAttempt = () =>
+      new Promise<void>(resolve => {
+        release = resolve;
+      });
+    act(() => hook.setConsent(true));
+    await flush();
+
+    mockUsers.users = mockUsers.users.map(user => ({
+      ...user,
+      selected: user.userId === 'account-b',
+    }));
+    await act(async () => release());
+    await flush();
+
+    expect(updateConsent).not.toHaveBeenCalled();
+    // Account A's switch went back: nothing was saved.
+    expect(client.getQueryData(marketingConsentQueryKey('account-a', 'a@example.com'))).toEqual(
+      OFF,
     );
   });
 });

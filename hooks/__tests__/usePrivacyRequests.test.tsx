@@ -3,11 +3,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { privacyRequestsQueryKey, usePrivacyRequests } from '@/hooks/usePrivacyRequests';
 import { createMyPrivacyRequest, getMyPrivacyRequests } from '@/lib/api';
+import { AccountChangedError } from '@/lib/sendForAccount';
 import { MyPrivacyRequests } from '@/lib/types';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 
-jest.mock('@/lib/utils', () => ({ withRefreshToken: (fn: () => unknown) => fn() }));
+let mockBeforeAttempt: () => Promise<void> = () => Promise.resolve();
+jest.mock('@/lib/utils', () => ({
+  withRefreshToken: async (fn: () => unknown) => {
+    await mockBeforeAttempt();
+    return fn();
+  },
+}));
 jest.mock('@/lib/api', () => ({
   getMyPrivacyRequests: jest.fn(),
   createMyPrivacyRequest: jest.fn(),
@@ -67,6 +74,7 @@ const selectAccount = (userId: string) => {
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockBeforeAttempt = () => Promise.resolve();
   selectAccount('account-a');
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -120,5 +128,49 @@ describe('usePrivacyRequests', () => {
 
     expect(hook.data).toEqual(NONE);
     expect(client.getQueryData(privacyRequestsQueryKey('account-a'))).toEqual(OPEN_ERASURE);
+  });
+  it('sends nothing for an account the user switched away from', async () => {
+    // Held at the token refresh, as a slow one would be.
+    let release: () => void = () => undefined;
+    mockBeforeAttempt = () =>
+      new Promise<void>(resolve => {
+        release = resolve;
+      });
+    let sent: Promise<unknown> = Promise.resolve();
+    act(() => {
+      sent = hook.send('erasure');
+    });
+    await flush();
+
+    selectAccount('account-b');
+    await act(async () => {
+      release();
+      await sent.catch(() => undefined);
+    });
+    await expect(sent).rejects.toBeInstanceOf(AccountChangedError);
+    expect(createRequest).not.toHaveBeenCalled();
+  });
+
+  it('lets no older list read overwrite a request just sent', async () => {
+    let resolveRead: (value: MyPrivacyRequests) => void = () => undefined;
+    getRequests.mockReturnValue(
+      new Promise(resolve => {
+        resolveRead = resolve;
+      }),
+    );
+    act(() => {
+      void client.refetchQueries({ queryKey: privacyRequestsQueryKey('account-a') });
+    });
+    await flush();
+
+    createRequest.mockResolvedValue(OPEN_ERASURE);
+    await act(async () => {
+      await hook.send('erasure');
+    });
+    await act(async () => {
+      resolveRead(NONE);
+    });
+    await flush();
+    expect(hook.data).toEqual(OPEN_ERASURE);
   });
 });
