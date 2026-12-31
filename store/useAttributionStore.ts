@@ -273,7 +273,7 @@ export const useAttributionStore = create<AttributionState>()(
 
             // Capture referrer if available
             if (typeof document !== 'undefined' && document.referrer) {
-              parsed.landing_page_referrer = document.referrer;
+              parsed.landing_page_referrer = withoutAgentSecrets(document.referrer);
             }
 
             // If this is first visit, save as first-touch

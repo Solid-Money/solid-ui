@@ -3,6 +3,7 @@
 import { track as amplitudeTrack } from '@amplitude/analytics-react-native';
 
 import { trackScreen } from '@/lib/analytics';
+import { getReferrer } from '@/lib/attribution';
 import { useAttributionStore } from '@/store/useAttributionStore';
 
 /**
@@ -64,6 +65,7 @@ jest.mock('@/store/useReferralStore', () => ({
 const CONNECT = 'https://app.solid.xyz/ai-api-3/connect?code=ABCD-EFGH&utm_source=agent';
 const mockAmplitudeTrack = amplitudeTrack as jest.MockedFunction<typeof amplitudeTrack>;
 const dev = (global as any).__DEV__;
+const browserDocument = (global as any).document;
 
 beforeEach(() => {
   (global as any).__DEV__ = false;
@@ -72,7 +74,13 @@ beforeEach(() => {
 });
 afterEach(() => {
   (global as any).__DEV__ = dev;
+  (global as any).document = browserDocument;
 });
+
+/** A page loaded from a connect link: the browser's referrer is that link. */
+const arriveFromConnect = () => {
+  (global as any).document = { referrer: CONNECT };
+};
 
 it('keeps the sign-in code out of the landing page in attribution', () => {
   const captured = useAttributionStore.getState().captureFromURL(CONNECT);
@@ -91,4 +99,16 @@ it('sends a page view without the code, in its params or its attribution', async
   expect(props).toMatchObject({ pathname: '/ai-api-3/connect', utm_source: 'agent' });
   expect(props).not.toHaveProperty('code');
   expect(JSON.stringify(props)).not.toContain('ABCD-EFGH');
+});
+
+it('keeps the code out of the referrer, when a page is opened from a connect link', async () => {
+  arriveFromConnect();
+  expect(getReferrer()).toBe('https://app.solid.xyz/ai-api-3/connect?utm_source=agent');
+  useAttributionStore.getState().captureFromURL('https://app.solid.xyz/ai-api-3/account');
+  expect(useAttributionStore.getState().attributionData.landing_page_referrer).toBe(
+    'https://app.solid.xyz/ai-api-3/connect?utm_source=agent',
+  );
+  trackScreen('/ai-api-3/account', {});
+  await Promise.resolve();
+  expect(JSON.stringify(mockAmplitudeTrack.mock.calls[0][1])).not.toContain('ABCD-EFGH');
 });

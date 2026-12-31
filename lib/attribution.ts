@@ -124,7 +124,8 @@ export const getReferrer = (): string | null => {
 
   try {
     if (typeof document !== 'undefined' && document.referrer) {
-      return document.referrer;
+      // Arriving from a connect link, the referrer is that link.
+      return withoutAgentSecrets(document.referrer);
     }
   } catch (error) {
     console.warn('Failed to get referrer:', error);
