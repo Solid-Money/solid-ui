@@ -1,0 +1,66 @@
+import {
+  formatPrivacyDate,
+  openPrivacyRequest,
+  PRIVACY_REQUEST_COPY,
+  privacyRowSubtitle,
+} from '@/components/Profile/privacyRequests';
+import { MyPrivacyRequests } from '@/lib/types';
+
+const DATA: MyPrivacyRequests = {
+  enabled: true,
+  requests: [
+    {
+      id: 'a',
+      type: 'erasure',
+      status: 'open',
+      receivedAt: '2026-12-01T10:00:00.000Z',
+      dueAt: '2026-12-31T10:00:00.000Z',
+      completedAt: null,
+    },
+    {
+      id: 'b',
+      type: 'access',
+      status: 'completed',
+      receivedAt: '2026-10-01T10:00:00.000Z',
+      dueAt: '2026-10-31T10:00:00.000Z',
+      completedAt: '2026-10-05T10:00:00.000Z',
+    },
+    {
+      id: 'c',
+      type: 'access',
+      status: 'cancelled',
+      receivedAt: '2026-11-01T10:00:00.000Z',
+      dueAt: '2026-12-01T10:00:00.000Z',
+      completedAt: null,
+    },
+  ],
+};
+
+describe('privacy request rows', () => {
+  it('formats dates the same in every time zone', () => {
+    expect(formatPrivacyDate('2026-12-31T23:30:00.000Z')).toBe('Dec 31, 2026');
+    expect(formatPrivacyDate('not a date')).toBe('');
+  });
+
+  it('finds the open request of a type', () => {
+    expect(openPrivacyRequest(DATA, 'erasure')?.id).toBe('a');
+    expect(openPrivacyRequest(DATA, 'access')).toBeUndefined();
+    expect(openPrivacyRequest(undefined, 'access')).toBeUndefined();
+  });
+
+  it('says where an open request stands', () => {
+    expect(privacyRowSubtitle(DATA, 'erasure')).toBe(
+      "Requested Dec 1, 2026. We'll answer by Dec 31, 2026",
+    );
+  });
+
+  it('says when the last one was done, ignoring cancelled ones', () => {
+    expect(privacyRowSubtitle(DATA, 'access')).toBe('Done Oct 5, 2026. Tap to ask again');
+  });
+
+  it('describes the row when there is nothing yet', () => {
+    expect(privacyRowSubtitle({ enabled: true, requests: [] }, 'access')).toBe(
+      PRIVACY_REQUEST_COPY.access.idle,
+    );
+  });
+});

@@ -5753,6 +5753,26 @@ export interface TierBalanceRouteDto {
  * (`GET/PUT /accounts/v1/users/me/marketing-consent`). Account and security
  * emails are sent whatever this says.
  */
+/** What the customer asks for under Account details → Your data (GDPR). */
+export type PrivacyRequestType = 'erasure' | 'access';
+
+export interface MyPrivacyRequest {
+  id: string;
+  type: PrivacyRequestType;
+  status: 'open' | 'completed' | 'cancelled';
+  /** ISO string. */
+  receivedAt: string;
+  /** The day we answer by, ISO string. */
+  dueAt: string;
+  completedAt: string | null;
+}
+
+export interface MyPrivacyRequests {
+  /** False when requests from the app are switched off; support takes them instead. */
+  enabled: boolean;
+  requests: MyPrivacyRequest[];
+}
+
 export interface MarketingConsent {
   marketingConsent: boolean;
   /** When they last agreed, while they still do. ISO string. */

@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { Href, router } from 'expo-router';
-import { CircleCheck, Mail, Trash2, UserRound, Wallet } from 'lucide-react-native';
+import {
+  CircleCheck,
+  FileDown,
+  Mail,
+  ShieldX,
+  Trash2,
+  UserRound,
+  Wallet,
+} from 'lucide-react-native';
 import { Address } from 'viem';
 
 import CopyToClipboard from '@/components/CopyToClipboard';
@@ -9,13 +17,21 @@ import Navbar from '@/components/Navbar';
 import PageLayout from '@/components/PageLayout';
 import { DELETE_ACCOUNT_FOOTNOTE } from '@/components/Profile/deleteAccount';
 import DeleteAccountSheet from '@/components/Profile/DeleteAccountSheet';
+import {
+  CLOSE_IS_NOT_ERASE_NOTE,
+  openPrivacyRequest,
+  PRIVACY_REQUEST_COPY,
+  privacyRowSubtitle,
+} from '@/components/Profile/privacyRequests';
+import PrivacyRequestSheet from '@/components/Profile/PrivacyRequestSheet';
 import { ProfileRow, ProfileRowGroup, ProfileSectionLabel } from '@/components/Profile/ProfileRow';
 import { BackButton } from '@/components/ui/back-button';
 import { Text } from '@/components/ui/text';
 import { useCardStatus } from '@/hooks/useCardStatus';
 import { useDimension } from '@/hooks/useDimension';
+import { usePrivacyRequests } from '@/hooks/usePrivacyRequests';
 import useUser from '@/hooks/useUser';
-import { KycStatus } from '@/lib/types';
+import { KycStatus, PrivacyRequestType } from '@/lib/types';
 import { cn, eclipseAddress } from '@/lib/utils';
 import { isKycAwaitingDecision } from '@/lib/utils/kyc/verificationProgress';
 
@@ -26,13 +42,21 @@ const ICON_COLOR = '#FFFFFF';
  * Settings → Account details (Figma "Account details").
  *
  * Who the account is — username, email, whether identity is verified — the
- * wallet it holds, and at the bottom the way to close it.
+ * wallet it holds, the customer's data rights (a copy, or erasure), and at
+ * the bottom the way to close it.
  */
 export default function Account() {
   const { user } = useUser();
   const { isDesktop } = useDimension();
   const { data: cardStatus, isLoading: isCardStatusLoading } = useCardStatus();
   const [isDeleteSheetOpen, setIsDeleteSheetOpen] = useState(false);
+  const [privacyType, setPrivacyType] = useState<PrivacyRequestType | null>(null);
+  const privacy = usePrivacyRequests();
+  // Shown while requests from the app are on, or while one is still open.
+  const showYourData =
+    Boolean(privacy.data?.enabled) ||
+    Boolean(openPrivacyRequest(privacy.data, 'access')) ||
+    Boolean(openPrivacyRequest(privacy.data, 'erasure'));
 
   // Email-first signups get a generated `user_…` handle nobody chose or uses.
   const username = user?.username && !user.username.startsWith('user_') ? user.username : undefined;
@@ -72,7 +96,10 @@ export default function Account() {
       customDesktopHeader={desktopHeader}
       useDesktopBreakpoint
       additionalContent={
-        <DeleteAccountSheet isOpen={isDeleteSheetOpen} onOpenChange={setIsDeleteSheetOpen} />
+        <>
+          <DeleteAccountSheet isOpen={isDeleteSheetOpen} onOpenChange={setIsDeleteSheetOpen} />
+          <PrivacyRequestSheet type={privacyType} onClose={() => setPrivacyType(null)} />
+        </>
       }
       scrollable={false}
     >
@@ -130,6 +157,36 @@ export default function Account() {
           <Text className="mt-2 px-1 text-sm leading-5 text-[#8E8E8E]">
             This is your self-custodial wallet. Only you can move funds out of it.
           </Text>
+
+          {showYourData ? (
+            <>
+              <ProfileSectionLabel>Your data</ProfileSectionLabel>
+              <ProfileRowGroup>
+                {(['access', 'erasure'] as const).map(type => {
+                  const open = openPrivacyRequest(privacy.data, type);
+                  return (
+                    <ProfileRow
+                      key={type}
+                      icon={
+                        type === 'access' ? (
+                          <FileDown size={ICON_SIZE} color={ICON_COLOR} />
+                        ) : (
+                          <ShieldX size={ICON_SIZE} color={ICON_COLOR} />
+                        )
+                      }
+                      title={PRIVACY_REQUEST_COPY[type].title}
+                      subtitle={privacyRowSubtitle(privacy.data, type)}
+                      subtitleNumberOfLines={2}
+                      // One open request per kind: nothing more to ask until it is answered.
+                      onPress={
+                        open || !privacy.data?.enabled ? undefined : () => setPrivacyType(type)
+                      }
+                    />
+                  );
+                })}
+              </ProfileRowGroup>
+            </>
+          ) : null}
         </View>
 
         <View className="flex-1" />
@@ -145,6 +202,7 @@ export default function Account() {
           </ProfileRowGroup>
           <Text className="mt-2 px-1 text-sm leading-5 text-[#8E8E8E]">
             {DELETE_ACCOUNT_FOOTNOTE}
+            {showYourData ? ` ${CLOSE_IS_NOT_ERASE_NOTE}` : ''}
           </Text>
         </View>
       </View>

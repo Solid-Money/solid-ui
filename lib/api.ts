@@ -139,6 +139,8 @@ import {
   LifiStatusResponse,
   MainCurrency,
   MarketingConsent,
+  MyPrivacyRequests,
+  PrivacyRequestType,
   MppCredentialsResponse,
   OnboardingFeeProduct,
   OnboardingFeeQuote,
@@ -6633,6 +6635,48 @@ export const updateMarketingConsent = async (
         ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
       },
       body: JSON.stringify({ marketingConsent }),
+    },
+  );
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+/** The customer's own requests for a copy of their data or its erasure. */
+export const getMyPrivacyRequests = async (): Promise<MyPrivacyRequests> => {
+  const jwt = getJWTToken();
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/users/me/privacy-requests`,
+    {
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+    },
+  );
+  if (!response.ok) throw response;
+  return response.json();
+};
+
+/**
+ * Ask for a copy of their data or for it to be erased. The team answers
+ * within the deadline; asking again while one is open returns that one.
+ */
+export const createMyPrivacyRequest = async (
+  type: PrivacyRequestType,
+): Promise<MyPrivacyRequests> => {
+  const jwt = getJWTToken();
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/users/me/privacy-requests`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      body: JSON.stringify({ type }),
     },
   );
   if (!response.ok) throw response;
