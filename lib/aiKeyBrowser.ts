@@ -75,6 +75,8 @@ export interface AiKeyTopUp {
   /** Everything bought before this one. */
   purchasedUsd: number;
   amountUsd: number;
+  /** Every bonus given before this one. Absent when the backend gives none. */
+  bonusUsd?: number;
 }
 
 /**

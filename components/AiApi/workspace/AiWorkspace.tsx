@@ -10,6 +10,7 @@ import { CircleCheck, CirclePause, KeyRound, Menu, PanelLeft, X } from 'lucide-r
 import { aiApiKeepsMinimum, formatAiApiUsd } from '@/components/AiApi/aiApiFormat';
 import { AI_API_AMBER, AI_API_BRAND, AiApiBanner } from '@/components/AiApi/AiApiPrimitives';
 import AiKeyFirstSheet, { type AiKeyFirstView } from '@/components/AiApi/keyFirst/AiKeyFirstSheet';
+import { firstTopUpBonusOnDeposit } from '@/components/AiApi/keyFirst/FirstTopUpBonus';
 import { solidLoginReturn } from '@/components/AiApi/keyFirst/topUp/PayFromSolid';
 import { paymentTime } from '@/components/AiApi/keyFirst/topUp/PayWithCrypto';
 import TopUpSheet from '@/components/AiApi/keyFirst/topUp/TopUpSheet';
@@ -30,6 +31,7 @@ import { forgetAiKeyTopUp, useBrowserAiKey } from '@/lib/aiKeyBrowser';
 import { track } from '@/lib/analytics';
 import {
   type AiCryptoDeposit,
+  type AiFirstTopUpBonus,
   type AiKeyOverview,
   type AiKeyPayMethods,
   canRetryAiKey,
@@ -129,8 +131,14 @@ const CardNotice = ({
     return (
       <Notice
         state="done"
-        title={`${formatAiApiUsd(state.amountUsd)} added`}
-        body={email ? `We sent your receipt to ${email}.` : 'Your key is on.'}
+        title={`${formatAiApiUsd(state.amountUsd + state.bonusUsd)} added`}
+        body={
+          state.bonusUsd
+            ? `${formatAiApiUsd(state.amountUsd)} paid + ${formatAiApiUsd(state.bonusUsd)} first top-up bonus`
+            : email
+              ? `We sent your receipt to ${email}.`
+              : 'Your key is on.'
+        }
         onClose={onClose}
       />
     );
@@ -149,23 +157,32 @@ const CardNotice = ({
 /** A payment to the account's own address, on its way into the balance. */
 const DepositNotice = ({
   deposit,
+  offer,
   email,
   onClose,
 }: {
   deposit: AiCryptoDeposit | null;
+  offer: AiFirstTopUpBonus | null;
   email: string | null;
   onClose: () => void;
 }) => {
   if (!deposit) return null;
   const { state, amount, symbol, networkName, addedUsd } = deposit;
   const what = `${[amount, symbol ?? 'crypto'].filter(Boolean).join(' ')} on ${networkName}`;
-  const usd = addedUsd === null ? null : formatAiApiUsd(addedUsd);
+  const bonusUsd = firstTopUpBonusOnDeposit(offer, deposit);
+  const usd = addedUsd === null ? null : formatAiApiUsd(addedUsd + bonusUsd);
   if (state === 'added') {
     return (
       <Notice
         state="done"
         title={usd ? `${usd} added` : 'Payment added'}
-        body={email ? `We sent a confirmation to ${email}.` : 'Your key is on.'}
+        body={
+          bonusUsd && addedUsd !== null
+            ? `${formatAiApiUsd(addedUsd)} paid + ${formatAiApiUsd(bonusUsd)} first top-up bonus`
+            : email
+              ? `We sent a confirmation to ${email}.`
+              : 'Your key is on.'
+        }
         onClose={onClose}
       />
     );
@@ -364,6 +381,7 @@ const AiWorkspace = ({
         <CardNotice state={payment.state} email={ready.overview.email} onClose={payment.dismiss} />
         <DepositNotice
           deposit={crypto.deposit}
+          offer={ready.overview.firstTopUpBonus ?? null}
           email={ready.overview.email}
           onClose={crypto.dismiss}
         />

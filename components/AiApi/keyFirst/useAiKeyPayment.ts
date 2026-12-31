@@ -20,7 +20,7 @@ let pending: PendingTopUp | null = null;
 export type AiKeyPaymentState =
   | { step: 'none' }
   | { step: 'confirming'; slow: boolean }
-  | { step: 'added'; amountUsd: number };
+  | { step: 'added'; amountUsd: number; bonusUsd: number };
 
 /**
  * A payment on its way back from Stripe. It shows once Stripe has told the
@@ -73,7 +73,17 @@ export const useAiKeyPayment = (
 
   let state: AiKeyPaymentState = { step: 'none' };
   if (topUp && !dismissed) {
-    state = landed ? { step: 'added', amountUsd: topUp.amountUsd } : { step: 'confirming', slow };
+    state = landed
+      ? {
+          step: 'added',
+          amountUsd: topUp.amountUsd,
+          // Added in one go with the payment that earned it.
+          bonusUsd:
+            topUp.bonusUsd === undefined
+              ? 0
+              : Math.max(0, (overview?.bonusUsd ?? 0) - topUp.bonusUsd),
+        }
+      : { step: 'confirming', slow };
   }
   return { state, waiting: !!topUp && !landed, dismiss: () => setDismissed(true) };
 };

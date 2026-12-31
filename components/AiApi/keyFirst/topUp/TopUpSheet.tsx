@@ -71,6 +71,7 @@ const TopUpSheet = ({
 }) => {
   const { data: overview } = useAiKeyOverview(secret);
   const email = overview?.email ?? null;
+  const offer = overview?.firstTopUpBonus ?? null;
   const cashApp = useCashAppDepositAvailability();
   const solid = useSolidUsdc(isOpen && offered.crypto);
   const coins = useAiCryptoCoins(isOpen && offered.crypto);
@@ -86,8 +87,13 @@ const TopUpSheet = ({
     back: false,
   }));
   // Kept from the first render: moving on to another step forgets the login.
-  const [preferredUsd] = useState(() => solidLoginReturn()?.amountUsd ?? DEFAULT_TOP_UP_USD);
-  const [amountUsd, setAmountUsd] = useAmount(optionsUsd, preferredUsd);
+  const [returnedUsd] = useState(() => solidLoginReturn()?.amountUsd);
+  // With a bonus to be had, the least that earns it.
+  const earnsUsd = offer ? optionsUsd.find(option => option >= offer.minimumUsd) : undefined;
+  const [amountUsd, setAmountUsd] = useAmount(
+    optionsUsd,
+    returnedUsd ?? earnsUsd ?? DEFAULT_TOP_UP_USD,
+  );
   const [picked, setPicked] = useState<TopUpMethod | null>(step === 'solid' ? 'solid' : null);
   const method = picked && methods.includes(picked) ? picked : methods[0];
 
@@ -127,9 +133,9 @@ const TopUpSheet = ({
     const started = turn.current;
     // Read now, not when the popup opened: it is how the payment is told apart
     // from the ones before it on the way back.
-    const { purchasedUsd } = await fetchAiKeyOverview(secret);
+    const { purchasedUsd, bonusUsd } = await fetchAiKeyOverview(secret);
     if (turn.current !== started) return;
-    if (!markAiKeyTopUp({ purchasedUsd, amountUsd })) {
+    if (!markAiKeyTopUp({ purchasedUsd, amountUsd, bonusUsd })) {
       forgetAiKeyTopUp();
       throw new AiKeyProblem(
         'Your browser is blocking storage, so your key would be gone when you come back from Stripe. You weren’t charged. Allow storage for this site or try another browser.',
@@ -158,6 +164,8 @@ const TopUpSheet = ({
   });
 
   const open = (next: TopUpMethod) => {
+    // From here on it is what they are paying, even if the bonus goes meanwhile.
+    setAmountUsd(amountUsd);
     if (next === 'card') return card.mutate(undefined);
     card.clear();
     show.clear();
@@ -215,6 +223,7 @@ const TopUpSheet = ({
         coin={coin}
         network={network}
         amountUsd={amountUsd}
+        offer={offer}
         busy={show.isPending}
         problem={show.message}
         onCoin={next => {
@@ -237,6 +246,7 @@ const TopUpSheet = ({
       <SendCrypto
         target={target}
         amountUsd={amountUsd}
+        offer={offer}
         onWallet={
           Platform.OS === 'web' && target.chainId !== null
             ? () => (wallet?.getAccount() ? go('wallet') : setChoosing({ another: false }))
@@ -265,6 +275,7 @@ const TopUpSheet = ({
         {...solid}
         secret={secret}
         amountUsd={amountUsd}
+        offer={offer}
         onSent={paid}
         onBack={() => go('method', true)}
       />
@@ -288,6 +299,7 @@ const TopUpSheet = ({
       <PaymentProgress
         sent={sent}
         deposit={deposit}
+        offer={offer}
         chain={target?.chain ?? ''}
         email={email}
         onClose={close}
@@ -300,6 +312,7 @@ const TopUpSheet = ({
         method={method}
         optionsUsd={optionsUsd}
         amountUsd={amountUsd}
+        offer={offer}
         minimumUsd={overview?.minimumUsd ?? 0}
         email={email}
         solid={solid}

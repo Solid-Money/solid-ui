@@ -89,12 +89,12 @@ jest.mock('@/components/AiApi/workspace/AiChatMarkdown', () => ({
 jest.mock('@/components/AiApi/AiApiPrimitives', () => ({
   AiApiBanner: ({ title, body, actionLabel, onAction }: any) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { createElement, Fragment } = require('react');
-    return createElement(
+    const { createElement: element, Fragment } = require('react');
+    return element(
       Fragment,
       null,
       `${title} ${body}`,
-      actionLabel && createElement('Button', { onPress: onAction }, actionLabel),
+      actionLabel && element('Button', { onPress: onAction }, actionLabel),
     );
   },
   AiApiChip: ({ label }: { label: string }) => label,
@@ -324,6 +324,38 @@ it('waits for the payment, and shows only what this one added', async () => {
   expect(storage['solid-ai-key-top-up']).toBeUndefined();
 });
 
+it('says what was paid and what was given on top', async () => {
+  mockParams = { credits: 'success' };
+  storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 0, amountUsd: 25, bonusUsd: 0 });
+  routes['GET /ai-api/guest/overview'] = () =>
+    reply({
+      ...{ ...overview, purchasedUsd: 25, balanceUsd: 30 },
+      ...{ bonusUsd: 5, firstTopUpBonus: null },
+    });
+  await openOverview();
+  expect(page()).toContain('$30.00 added');
+  expect(page()).toContain('$25.00 paid + $5.00 first top-up bonus');
+});
+
+it('does not take an earlier bonus for this payment’s', async () => {
+  mockParams = { credits: 'success' };
+  storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 25, amountUsd: 10, bonusUsd: 5 });
+  routes['GET /ai-api/guest/overview'] = () =>
+    reply({ ...overview, purchasedUsd: 35, balanceUsd: 40, bonusUsd: 5 });
+  await openOverview();
+  expect(page()).toContain('$10.00 added');
+  expect(page()).not.toContain('first top-up bonus');
+});
+
+it('offers the bonus while it can be had', async () => {
+  routes['GET /ai-api/guest/overview'] = () =>
+    reply({ ...overview, firstTopUpBonus: { bonusUsd: 5, minimumUsd: 25 } });
+  await openOverview();
+  expect(page()).toContain(
+    'Start at $10. Get $5 in extra API credit on your first top-up of $25 or more.',
+  );
+});
+
 it('still sees the payment land on another page, but never on another key', async () => {
   mockParams = { credits: 'success' };
   storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 0, amountUsd: 10 });
@@ -472,6 +504,15 @@ it('follows a payment to the account’s address, on any page, until it is close
   expect(page()).not.toContain('$9.98 added');
 });
 
+it('says what a crypto payment added with the bonus', async () => {
+  routes['GET /ai-api/guest/crypto/deposits'] = () =>
+    reply({ deposits: [{ ...deposit, state: 'added', addedUsd: 24.97, bonusUsd: 5 }] });
+  watchAiKeyDeposits();
+  await openOverview();
+  expect(page()).toContain('$29.97 added');
+  expect(page()).toContain('$24.97 paid + $5.00 first top-up bonus');
+});
+
 it.each([
   ['delayed', 'Your 10.00 USDC on Base is taking longer than usual'],
   ['returned', 'We couldn’t add your 10.00 USDC on Base'],
@@ -571,6 +612,28 @@ it('lists payments and money taken back', async () => {
     (n: any) => n.props.accessibilityLabel === 'Receipt for $9.98',
   );
   expect(receipt.props.href).toBe('https://basescan.org/tx/0x1');
+  expect(page()).not.toContain('Total added');
+});
+
+it('lists the bonus, and what it all came to', async () => {
+  const row = { createdAt: '2026-12-30T00:00:00Z', receiptId: null };
+  const payments = [
+    { ...row, id: 'b', type: 'bonus', amountUsd: 5 },
+    { ...row, id: 'p', type: 'top_up', amountUsd: 25 },
+  ];
+  routes['GET /ai-api/guest/payments'] = () => reply({ payments });
+  await open(
+    <AiWorkspace page="usage">
+      {(context, notices) => <AiWorkspaceUsage {...{ context, notices }} />}
+    </AiWorkspace>,
+  );
+  expect(page()).toContain('First top-up bonusAPI credit');
+  expect(page()).toContain('+$5.00');
+  expect(page()).toContain('Total added$30.00');
+
+  payments.unshift({ ...row, id: 'b2', type: 'bonus', amountUsd: -5 });
+  await refetch();
+  expect(page()).toContain('First top-up bonus taken back');
 });
 
 describe('chat', () => {

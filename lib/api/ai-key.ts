@@ -42,6 +42,10 @@ export interface AiKeyPayMethods {
   cashApp: boolean;
 }
 
+/** Extra credit, once, for a first top-up of `minimumUsd` or more. */
+const firstTopUpBonus = z.object({ bonusUsd: z.number(), minimumUsd: z.number() });
+export type AiFirstTopUpBonus = z.infer<typeof firstTopUpBonus>;
+
 export const fetchAiKeyOffer = () =>
   request<{
     available: boolean;
@@ -49,6 +53,8 @@ export const fetchAiKeyOffer = () =>
     optionsUsd: number[];
     /** Absent from a backend that only takes cards. */
     methods?: AiKeyPayMethods;
+    /** For new customers. Null while there is none; absent from an older backend. */
+    firstTopUpBonus?: AiFirstTopUpBonus | null;
   }>('GET', '/offer');
 
 /** Email a link that opens the account of this address, new or not. */
@@ -93,6 +99,10 @@ const overview = z.object({
   minimumUsd: z.number(),
   /** Everything ever bought: it only goes up, so a rise is a payment landing. */
   purchasedUsd: z.number(),
+  /** What was given on top of that. Absent from an older backend. */
+  bonusUsd: z.number().optional(),
+  /** Still to be had by this account; null once it was, or when it can't be. */
+  firstTopUpBonus: firstTopUpBonus.nullish(),
   /** Of the account, or given on Stripe before there was one; null before either. */
   email: z.string().nullable(),
   /** Opened with a link sent to `email`. Absent from a backend that can't send one. */
@@ -216,6 +226,8 @@ const deposits = z.object({
       amount: z.string().nullable(),
       /** What it adds, once known: the network fee comes out of what was sent. */
       addedUsd: z.number().nullable(),
+      /** What came on top of that, once it is added. */
+      bonusUsd: z.number().optional(),
       createdAt: z.string(),
     }),
   ),

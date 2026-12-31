@@ -144,10 +144,20 @@ export const CopyField = ({
   </View>
 );
 
-export const InfoRow = ({ label, value }: { label: string; value: string }) => (
+export const InfoRow = ({
+  label,
+  value,
+  green = false,
+}: {
+  label: string;
+  value: string;
+  green?: boolean;
+}) => (
   <View className="flex-row items-center justify-between gap-3">
     <Text className="text-[14px] text-white/60">{label}</Text>
-    <Text className="text-[15px] font-semibold text-white">{value}</Text>
+    <Text className="text-[15px] font-semibold" style={{ color: green ? '#94F27F' : '#FFFFFF' }}>
+      {value}
+    </Text>
   </View>
 );
 
