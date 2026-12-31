@@ -139,11 +139,7 @@ function Agents() {
             </div>
           </div>
         </section>
-        <Highlights
-          quotes={openQuotes}
-          loading={page.isLoading}
-          onSelect={() => setFilter('text')}
-        />
+        <Highlights quotes={openQuotes} loading={false} onSelect={() => setFilter('text')} />
         <Calculator
           {...{ spend, setSpend, updatedAt, openModels, bonus }}
           featured={value === 'text' ? featured : []}

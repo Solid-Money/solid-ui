@@ -5,7 +5,16 @@
     "devCommand": "expo",
     "cleanUrls": true,
     "framework": null,
+    "functions": {
+        "api/ai4.mjs": {
+            "includeFiles": "web-build/ai4/*.{cjs,json}"
+        }
+    },
     "rewrites": [
+        {
+            "source": "/ai4",
+            "destination": "/api/ai4"
+        },
         {
             "source": "/invite/:code",
             "destination": "/invite/[code]"
