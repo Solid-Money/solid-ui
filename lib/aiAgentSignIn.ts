@@ -28,8 +28,12 @@ export const formatAgentCode = (typed: string): string => {
 };
 
 /** A whole code from the address or the field, or null. */
+/** A link's parameter, once: links can repeat one, and the first counts. */
+export const firstParam = (value: string | string[] | null | undefined): string | undefined =>
+  (Array.isArray(value) ? value[0] : value) ?? undefined;
+
 export const agentCodeFrom = (value: string | string[] | null | undefined): string | null => {
-  const text = Array.isArray(value) ? value[0] : value;
+  const text = firstParam(value);
   if (!text) return null;
   const code = formatAgentCode(text);
   return WHOLE_CODE.test(code) ? code : null;
@@ -103,4 +107,26 @@ export const readAiKeyReturn = (now = Date.now()): string | null => {
   } catch {
     return null;
   }
+};
+
+/**
+ * Query parameters a page view never carries: the agent sign-in code on the
+ * connect page (path.AI_KEY_CONNECT), and on the connector's consent page
+ * (path.AI_KEY_AUTHORIZE) the whole OAuth request, its `state` and PKCE
+ * challenge among them.
+ */
+const PRIVATE_SCREEN_PARAMS = new Map<string, readonly string[] | 'all'>([
+  ['/ai-api-3/connect', ['code']],
+  ['/ai-api-3/authorize', 'all'],
+]);
+
+/** The page's query parameters that may go to analytics. */
+export const screenParamsToTrack = (
+  pathname: string,
+  params: Record<string, unknown>,
+): Record<string, unknown> => {
+  const hidden = PRIVATE_SCREEN_PARAMS.get(pathname);
+  if (hidden === 'all') return {};
+  if (!hidden) return params;
+  return Object.fromEntries(Object.entries(params).filter(([name]) => !hidden.includes(name)));
 };

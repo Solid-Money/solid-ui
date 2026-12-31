@@ -28,7 +28,7 @@ import SheetTextInput from '@/components/Card/NewCardDetails/SpendMode/SheetText
 import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
-import { agentCodeFrom, formatAgentCode } from '@/lib/aiAgentSignIn';
+import { agentCodeFrom, firstParam, formatAgentCode } from '@/lib/aiAgentSignIn';
 import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
 import { keepAiLoginWait } from '@/lib/aiLoginWait';
 import { track } from '@/lib/analytics';
@@ -166,14 +166,20 @@ const Approve = ({
           label="Approve"
           busy={approve.isPending}
           disabled={!limit.valid || busy}
-          onPress={() => approve.mutate(undefined)}
+          onPress={() => {
+            deny.clear();
+            approve.mutate(undefined);
+          }}
         />
         <Submit
           secondary
           label="Deny"
           busy={deny.isPending}
           disabled={busy}
-          onPress={() => deny.mutate(undefined)}
+          onPress={() => {
+            approve.clear();
+            deny.mutate(undefined);
+          }}
         />
       </View>
     </>
@@ -186,12 +192,14 @@ const Approve = ({
  * of its own. The key goes to the agent directly, never through this page.
  */
 export default function AiApi3Connect() {
-  const params = useLocalSearchParams<{ code?: string; credits?: string }>();
+  const params = useLocalSearchParams<{ code?: string | string[]; credits?: string | string[] }>();
+  // A link can repeat a parameter; the first is the one that counts.
+  const linkCode = firstParam(params.code);
   const secret = useAiKeyHere();
   const queries = useQueryClient();
   const [entered, setEntered] = useState<string | null>(null);
-  const userCode = entered ?? agentCodeFrom(params.code);
-  const funds = useAgentFunds(secret, params.credits);
+  const userCode = entered ?? agentCodeFrom(linkCode);
+  const funds = useAgentFunds(secret, firstParam(params.credits));
   const [wantsLogIn, setWantsLogIn] = useState(false);
 
   const query = signInQuery(secret, userCode);
@@ -260,7 +268,7 @@ export default function AiApi3Connect() {
       <AiKeyAccountLayout step={2} name={userCode ? 'unknown-code' : 'code'}>
         <EnterCode
           key={userCode ?? ''}
-          initial={userCode ?? formatAgentCode(params.code ?? '')}
+          initial={userCode ?? formatAgentCode(linkCode ?? '')}
           problem={
             userCode
               ? `We couldn’t find ${userCode}. Check the code your agent shows, or ask it to start again.`

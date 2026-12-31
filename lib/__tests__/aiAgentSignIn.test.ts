@@ -2,6 +2,7 @@ import {
   addressWithoutCredits,
   agentCodeFrom,
   connectorQueryFrom,
+  firstParam,
   formatAgentCode,
   keepAiKeyReturn,
   readAiKeyReturn,
@@ -21,6 +22,17 @@ describe('formatAgentCode', () => {
     ['', ''],
   ])('writes %j as %j', (typed, code) => {
     expect(formatAgentCode(typed)).toBe(code);
+  });
+});
+
+describe('firstParam', () => {
+  it('takes one value from a link that repeats a parameter', () => {
+    expect(firstParam(['abcd-efgh', 'zzzz'])).toBe('abcd-efgh');
+    expect(firstParam('abcd')).toBe('abcd');
+    expect(firstParam([])).toBeUndefined();
+    expect(firstParam(null)).toBeUndefined();
+    // What the code screen shows for `?code=x&code=y`, without throwing.
+    expect(formatAgentCode(firstParam(['abcd', 'efgh']) ?? '')).toBe('ABCD');
   });
 });
 

@@ -157,3 +157,40 @@ it('tells the user to copy by hand when the browser refuses, without tracking a 
   expect(textOf(card.copyButton())).toBe('Select to copy');
   expect(mockTrack).not.toHaveBeenCalled();
 });
+
+it('says nothing of a copy that finishes after another agent is chosen', async () => {
+  let finish: () => void = () => {};
+  writeText.mockReturnValue(new Promise<void>(resolve => (finish = resolve)));
+  const card = render();
+  let copying: Promise<void> = Promise.resolve();
+  act(() => {
+    copying = card.copyButton().props.onClick();
+  });
+  act(() => card.picker().props.onClick());
+  act(() => card.rows()[1].props.onClick());
+  await act(async () => {
+    finish();
+    await copying;
+  });
+  // The clipboard holds Claude Code's prompt: ChatGPT's button is not "Copied".
+  expect(textOf(card.copyButton())).toBe('Copy URL');
+  expect(mockTrack).toHaveBeenCalledWith('ai_key_agent_prompt_copied', {
+    agent: 'claude-code',
+    kind: 'prompt',
+    source: 'ai3',
+  });
+});
+
+it('gives an agent named like an object property the generic icon', () => {
+  let tree: any;
+  act(() => {
+    tree = create(
+      <SetupPrompt
+        agents={[{ id: 'constructor', label: 'Odd', kind: 'prompt', text: 'x', copy: 'x' }]}
+      />,
+      { createNodeMock: () => ({ focus: jest.fn(), contains: () => true }) },
+    );
+  });
+  mounted.push(tree);
+  expect(tree.root.findAllByType('img')).toHaveLength(0);
+});

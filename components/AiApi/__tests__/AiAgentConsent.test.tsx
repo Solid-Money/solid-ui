@@ -60,6 +60,11 @@ jest.mock('@/components/AiApi/keyFirst/AiKeyAccountLayout', () => ({
   AiKeyTitle: (props: any) => mockTitle(props),
 }));
 jest.mock('@/components/AiApi/keyFirst/topUp/TopUpSheet', () => 'TopUpSheet');
+let mockSolidReturn: { amountUsd: number } | null = null;
+jest.mock('@/components/AiApi/keyFirst/topUp/PayFromSolid', () => ({
+  __esModule: true,
+  solidLoginReturn: () => mockSolidReturn,
+}));
 jest.mock('@/components/AiApi/keyFirst/useAiKeyFirstPage', () => ({
   useAiKeyFirstPage: () => ({
     optionsUsd: [10, 25],
@@ -193,6 +198,7 @@ const sent = (path: string) =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = { code: CODE };
+  mockSolidReturn = null;
   client = new QueryClient({
     defaultOptions: { queries: { retryDelay: 0 }, mutations: { gcTime: Infinity } },
   });
@@ -331,6 +337,38 @@ describe('/ai-api-3/connect', () => {
     expect(readAiKeyReturn()).toBeNull();
   });
 
+  it('opens the top up again when back from logging in to Solid from it', async () => {
+    routes['/overview'] = () => reply({ ...overview, balanceUsd: 0 });
+    mockSolidReturn = { amountUsd: 25 };
+    await open(AiApi3Connect);
+    expect(tree.root.findByType('TopUpSheet').props).toMatchObject({ isOpen: true, secret: KEY });
+    expect(readAiKeyReturn()).toBe(`/ai-api-3/connect?code=${CODE}`);
+  });
+
+  it('reads the first code of a link that repeats it', async () => {
+    mockParams = { code: [CODE, 'ZZZZ-ZZZZ'] };
+    await open(AiApi3Connect);
+    expect(page()).toContain('Claude Code wants to use your Solid AI API');
+  });
+
+  it('shows the code screen, not a crash, for a repeated code that isn’t whole', async () => {
+    mockParams = { code: ['wxyz', 'abcd'] };
+    await open(AiApi3Connect);
+    expect(page()).toContain('[2:code]');
+  });
+
+  it('shows only the reason of the last answer pressed', async () => {
+    routes[`/agent/sign-ins/${CODE}/approve`] = () =>
+      reply({ message: 'Your account is paused' }, 403);
+    routes[`/agent/sign-ins/${CODE}/deny`] = () => reply({ message: 'Try again later' }, 503);
+    await open(AiApi3Connect);
+    await press('Approve');
+    expect(page()).toContain('Your account is paused');
+    await press('Deny');
+    expect(page()).toContain('Try again later');
+    expect(page()).not.toContain('Your account is paused');
+  });
+
   it('asks to log in again when the key no longer works', async () => {
     routes[`/agent/sign-ins/${CODE}`] = () => reply({ message: 'Invalid key' }, 401);
     await open(AiApi3Connect);
@@ -397,6 +435,16 @@ describe('/ai-api-3/authorize', () => {
     await open(AiApi3Authorize);
     expect(page()).toContain('[2:invalid]');
     expect(page()).toContain('Unknown client_id. Start again from the app you were connecting.');
+    expect(page()).not.toContain('Allow');
+  });
+
+  it('stops offering Allow once the backend refuses a request it described before', async () => {
+    await open(AiApi3Authorize);
+    expect(page()).toContain('[2:consent]');
+    routes['/connector/describe'] = () => reply({ message: 'Unknown client_id.' }, 400);
+    await act(async () => client.invalidateQueries());
+    await settle();
+    expect(page()).toContain('[2:invalid]');
     expect(page()).not.toContain('Allow');
   });
 

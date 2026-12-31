@@ -30,7 +30,8 @@ export function useAgentSetup() {
 }
 
 function AgentLogo({ id }: { id: string }) {
-  const src = agentLogos[id];
+  // Own entries only: an ID like `constructor` must not find Object's.
+  const src = Object.prototype.hasOwnProperty.call(agentLogos, id) ? agentLogos[id] : undefined;
   // `custom`, and any agent this page doesn't know yet.
   if (!src) return <CodeXml size={25} color="currentColor" strokeWidth={1.75} />;
   return (
@@ -139,6 +140,8 @@ function Picker({
 export function SetupPrompt({ agents }: { agents: AiApiAgentPrompt[] }) {
   const [chosenId, setChosenId] = useState(agents[0].id);
   const chosen = agents.find(agent => agent.id === chosenId) ?? agents[0];
+  /** The agent chosen now, for a copy that finishes after another is chosen. */
+  const current = useRef(chosenId);
   const [feedback, setFeedback] = useState<'copied' | 'failed' | null>(null);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -148,18 +151,21 @@ export function SetupPrompt({ agents }: { agents: AiApiAgentPrompt[] }) {
   }, [feedback]);
 
   async function copy() {
+    const copying = chosen;
     try {
-      await navigator.clipboard.writeText(chosen.copy);
-      setFeedback('copied');
+      await navigator.clipboard.writeText(copying.copy);
       track(TRACKING_EVENTS.AI_KEY_AGENT_PROMPT_COPIED, {
-        agent: chosen.id,
-        kind: chosen.kind,
+        agent: copying.id,
+        kind: copying.kind,
         source: 'ai3',
       });
+      // Said only of the agent still shown: the clipboard holds this one's.
+      if (current.current === copying.id) setFeedback('copied');
     } catch {
+      if (current.current !== copying.id) return;
       // Selected instead, for the keyboard to copy.
       const target =
-        chosen.kind === 'connector' ? body.current?.querySelector('.prompt-url') : body.current;
+        copying.kind === 'connector' ? body.current?.querySelector('.prompt-url') : body.current;
       if (target) document.getSelection?.()?.selectAllChildren(target);
       setFeedback('failed');
     }
@@ -173,6 +179,7 @@ export function SetupPrompt({ agents }: { agents: AiApiAgentPrompt[] }) {
           agents={agents}
           chosen={chosen}
           onChoose={id => {
+            current.current = id;
             setChosenId(id);
             setFeedback(null);
           }}

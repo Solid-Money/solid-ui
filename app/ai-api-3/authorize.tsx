@@ -101,14 +101,20 @@ const Consent = ({
           label="Allow"
           busy={allow.isPending}
           disabled={!limit.valid || busy}
-          onPress={() => allow.mutate(undefined)}
+          onPress={() => {
+            cancel.clear();
+            allow.mutate(undefined);
+          }}
         />
         <Submit
           secondary
           label="Cancel"
           busy={cancel.isPending}
           disabled={busy}
-          onPress={() => cancel.mutate(undefined)}
+          onPress={() => {
+            allow.clear();
+            cancel.mutate(undefined);
+          }}
         />
       </View>
     </>
@@ -182,31 +188,34 @@ export default function AiApi3Authorize() {
       />,
     );
   }
-  if (!described.data) {
-    if (!described.error || (refusal === 400 && invalid === null)) {
-      return page(<AgentLoading step={2} />);
-    }
+  // A refusal wins over an earlier answer kept from before: the request is wrong.
+  if (refusal === 400) {
+    if (invalid === null) return page(<AgentLoading step={2} />);
     return page(
-      <AiKeyAccountLayout step={2} name={refusal === 400 ? 'invalid' : 'failed'}>
-        {refusal === 400 ? (
-          <AgentTrouble title="This connection request isn’t valid">
-            {`${invalid} Start again from the app you were connecting.`}
-          </AgentTrouble>
-        ) : (
-          <AgentTrouble
-            title="We couldn’t load this request"
-            action={
-              <Submit
-                label="Try again"
-                busy={described.isFetching}
-                disabled={false}
-                onPress={() => void described.refetch()}
-              />
-            }
-          >
-            Check your connection and try again.
-          </AgentTrouble>
-        )}
+      <AiKeyAccountLayout step={2} name="invalid">
+        <AgentTrouble title="This connection request isn’t valid">
+          {`${invalid} Start again from the app you were connecting.`}
+        </AgentTrouble>
+      </AiKeyAccountLayout>,
+    );
+  }
+  if (!described.data) {
+    if (!described.error) return page(<AgentLoading step={2} />);
+    return page(
+      <AiKeyAccountLayout step={2} name="failed">
+        <AgentTrouble
+          title="We couldn’t load this request"
+          action={
+            <Submit
+              label="Try again"
+              busy={described.isFetching}
+              disabled={false}
+              onPress={() => void described.refetch()}
+            />
+          }
+        >
+          Check your connection and try again.
+        </AgentTrouble>
       </AiKeyAccountLayout>,
     );
   }

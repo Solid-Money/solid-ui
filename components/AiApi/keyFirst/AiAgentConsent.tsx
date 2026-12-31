@@ -6,6 +6,7 @@ import { Check, Wallet } from 'lucide-react-native';
 import { aiApiKeepsMinimum, formatAiApiUsd } from '@/components/AiApi/aiApiFormat';
 import { AI_API_AMBER, AI_API_BRAND, AiApiBanner } from '@/components/AiApi/AiApiPrimitives';
 import { Submit } from '@/components/AiApi/AiKeySheets';
+import { solidLoginReturn } from '@/components/AiApi/keyFirst/topUp/PayFromSolid';
 import TopUpSheet from '@/components/AiApi/keyFirst/topUp/TopUpSheet';
 import { useAiKeyFirstPage } from '@/components/AiApi/keyFirst/useAiKeyFirstPage';
 import { needsAiLogin, useAiKeyOverview } from '@/components/AiApi/keyFirst/useAiKeyOverview';
@@ -116,7 +117,13 @@ export const AgentFunds = ({
 }) => {
   const terms = useAiKeyFirstPage();
   /** Each time it opens it starts over, so each has a name. Null until the first. */
-  const [sheet, setSheet] = useState<{ session: number; isOpen: boolean } | null>(null);
+  const [sheet, setSheet] = useState<{ session: number; isOpen: boolean } | null>(() => {
+    // Back from logging in to Solid, which the sheet asked for: open it again
+    // where it was, with Stripe sent back here as pressing Top up does.
+    if (!solidLoginReturn()) return null;
+    keepAiKeyReturn(addressWithoutCredits(window.location.href));
+    return { session: 0, isOpen: true };
+  });
   const balanceUsd = overview?.balanceUsd ?? budget.balanceUsd;
   const minimumUsd = overview?.minimumUsd ?? budget.minimumUsd;
   const funded = balanceUsd >= minimumUsd && balanceUsd > 0 && !overview?.paused;
