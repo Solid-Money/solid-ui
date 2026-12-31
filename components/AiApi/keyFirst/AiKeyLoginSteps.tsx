@@ -90,11 +90,16 @@ export const EnterEmail = ({
   initialEmail,
   send,
   bonus,
+  title = 'Get your API key',
+  body = 'Enter your email and we’ll send you a link. No password needed.',
 }: {
   initialEmail: string;
   send: SendLink;
   /** What a new customer gets, while there is something. */
   bonus: AiFirstTopUpBonus | null;
+  /** For a page that logs in on the way to something else. */
+  title?: string;
+  body?: string;
 }) => {
   const { isDesktop } = useDimension();
   const [email, setEmail] = useState(initialEmail);
@@ -107,9 +112,7 @@ export const EnterEmail = ({
   };
   return (
     <>
-      <AiKeyTitle title="Get your API key">
-        Enter your email and we’ll send you a link. No password needed.
-      </AiKeyTitle>
+      <AiKeyTitle title={title}>{body}</AiKeyTitle>
       <View className="gap-4">
         <View className="gap-2">
           <Text className="text-[14px] text-white/60">Email</Text>
@@ -200,10 +203,13 @@ export const CheckEmail = ({
   wait,
   send,
   onChange,
+  then = 'Open it to get your API key.',
 }: {
   wait: AiLoginWait;
   send: SendLink;
   onChange: () => void;
+  /** What opening the link leads to. */
+  then?: string;
 }) => {
   const seconds = useSecondsUntil(wait.resendAt);
   const [resent, setResent] = useState(false);
@@ -218,7 +224,7 @@ export const CheckEmail = ({
         />
       </AiKeyBadge>
       <AiKeyTitle title="Check your email">
-        We sent a link to {wait.email}. Open it to get your API key.
+        We sent a link to {wait.email}. {then}
       </AiKeyTitle>
       {mailbox ? (
         <Pressable
@@ -250,8 +256,8 @@ export const CheckEmail = ({
   );
 };
 
-/** A step with one thing to do about a link that didn't open an account. */
-const LinkTrouble = ({
+/** A step with one thing to do about a link that didn't open an account, or didn't work. */
+export const LinkTrouble = ({
   title,
   body,
   action,

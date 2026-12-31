@@ -294,6 +294,84 @@ export const sendAiKeyLink = (email: string, page?: AiKeyPage) =>
 export const replaceAiKey = (token: string) =>
   request<{ secret: string; balanceUsd: number }>('POST', '/replace-key', { body: { token } });
 
+/** What an agent's key may spend, and whether the balance lets it work at all. */
+const agentBudget = {
+  budgetPresetsUsd: z.array(z.number()),
+  defaultBudgetUsd: z.number(),
+  maxMonthlyLimitUsd: z.number(),
+  balanceUsd: z.number(),
+  /** Below this every request is refused, free models included. */
+  minimumUsd: z.number(),
+};
+const agentSignIn = z.object({
+  userCode: z.string(),
+  agent: z.string(),
+  agentLabel: z.string(),
+  status: z.enum(['pending', 'approved', 'denied', 'expired', 'claimed']),
+  expiresAt: z.string(),
+  ...agentBudget,
+});
+const connector = z.object({
+  clientName: z.string(),
+  /** Null for a client that is neither. */
+  app: z.enum(['ChatGPT', 'Claude']).nullable().catch(null),
+  redirectHost: z.string(),
+  ...agentBudget,
+});
+
+export type AiAgentSignIn = z.infer<typeof agentSignIn>;
+export type AiConnectorRequest = z.infer<typeof connector>;
+/** An OAuth authorization request, as its query string had it. */
+export type AiConnectorQuery = Record<string, string>;
+
+/**
+ * A coding agent asking for a key of the account's own: what it is, and the
+ * limits it could be given. 404 is no such code; 401 a key that no longer works.
+ */
+export const fetchAiAgentSignIn = async (apiKey: string, userCode: string) =>
+  agentSignIn.parse(
+    await request<unknown>('GET', `/agent/sign-ins/${encodeURIComponent(userCode)}`, { apiKey }),
+  );
+
+/** A null limit is no limit. The agent then collects its key by itself. */
+export const approveAiAgentSignIn = async (
+  apiKey: string,
+  userCode: string,
+  monthlyLimitUsd: number | null,
+) =>
+  z.object({ status: z.literal('approved'), agentLabel: z.string() }).parse(
+    await request<unknown>('POST', `/agent/sign-ins/${encodeURIComponent(userCode)}/approve`, {
+      apiKey,
+      body: { monthlyLimitUsd },
+    }),
+  );
+
+export const denyAiAgentSignIn = async (apiKey: string, userCode: string) =>
+  z.object({ status: z.literal('denied') }).parse(
+    await request<unknown>('POST', `/agent/sign-ins/${encodeURIComponent(userCode)}/deny`, {
+      apiKey,
+    }),
+  );
+
+/** Who a ChatGPT or Claude connector is for. 400, with a message, is a request that can't be. */
+export const describeAiConnector = async (apiKey: string, query: AiConnectorQuery) =>
+  connector.parse(
+    await request<unknown>('POST', '/connector/describe', { apiKey, body: { request: query } }),
+  );
+
+/** Where to send the browser now, whichever way it went. */
+export const decideAiConnector = async (
+  apiKey: string,
+  input: { request: AiConnectorQuery; allow: boolean; monthlyLimitUsd?: number | null },
+) =>
+  z
+    .object({ redirectTo: z.string().min(1) })
+    .parse(await request<unknown>('POST', '/connector/decide', { apiKey, body: input }));
+
+/** The answer's status, when it was the backend that refused. */
+export const aiKeyRefusal = (error: unknown): number | null =>
+  error instanceof Response ? error.status : null;
+
 /** A problem found in the browser, worded for the user. */
 export class AiKeyProblem extends Error {}
 

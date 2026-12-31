@@ -21,6 +21,7 @@ import {
 import { getApps, initializeApp, setReactNativeAsyncStorage } from '@react-native-firebase/app';
 
 // Local imports
+import { screenParamsToTrack } from '@/lib/aiAgentSignIn';
 import { getAttributionChannel } from '@/lib/attribution';
 import {
   EXPO_PUBLIC_AMPLITUDE_API_KEY,
@@ -342,7 +343,7 @@ export const trackScreen = (pathname: string, params: Record<string, any> = {}) 
     }
 
     // Sanitize params
-    const sanitizedParams = sanitize(params);
+    const sanitizedParams = sanitize(screenParamsToTrack(pathname, params));
 
     // Track to all providers in parallel
     Promise.allSettled([

@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Trash2 } from 'lucide-react-native';
 
@@ -33,6 +33,7 @@ import {
 } from '@/lib/api/ai-key';
 import { cn } from '@/lib/utils';
 
+import { AI_KEY_LIMITS, AiKeyLimit, useAiKeyLimit } from './AiKeyLimit';
 import {
   MONO,
   WorkspaceButton,
@@ -47,7 +48,6 @@ import { aiKeysQuery, useAiKeys } from './useAiKeyLists';
 
 import type { AiWorkspaceContext } from './AiWorkspace';
 
-const LIMITS = [10, 25, 50];
 const NAME_LENGTH = 40;
 
 type Step =
@@ -66,36 +66,6 @@ const keyChip = (key: AiKeyRow, funded: boolean) => {
   return funded ? null : 'Needs balance';
 };
 
-const Choice = ({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) => (
-  <Pressable
-    accessibilityRole="radio"
-    accessibilityState={{ checked: selected }}
-    aria-checked={selected}
-    onPress={onPress}
-    className="h-11 min-w-[60px] flex-grow items-center justify-center rounded-full px-3 active:opacity-80"
-    style={{ backgroundColor: selected ? '#FFFFFF' : '#2B2B2B' }}
-  >
-    {/* Inline, not classes: see LIMIT_LABEL in AiApiPrimitives.tsx. */}
-    <Text
-      className="text-[14px]"
-      style={{
-        color: selected ? '#000000' : '#FFFFFF',
-        fontFamily: selected ? 'MonaSans_600SemiBold' : 'MonaSans_500Medium',
-      }}
-    >
-      {label}
-    </Text>
-  </Pressable>
-);
-
 const EditKey = ({
   original,
   maxUsd,
@@ -106,18 +76,8 @@ const EditKey = ({
   onSave: (input: AiKeyInput) => Promise<unknown>;
 }) => {
   const [name, setName] = useState(original?.name ?? '');
-  const options = LIMITS.filter(limit => limit < maxUsd);
-  const start = original?.monthlyLimitUsd ?? null;
-  const [choice, setChoice] = useState<number | 'none' | 'custom'>(
-    start === null ? 'none' : options.includes(start) ? start : 'custom',
-  );
-  const [typed, setTyped] = useState(start === null ? '' : String(start));
-  const limited = choice !== 'none';
-  // Whole dollars or nothing: 1.50 must not turn into 150.
-  const customUsd = /^\d+$/.test(typed.trim()) ? Number(typed) : 0;
-  const limitUsd = choice === 'custom' ? customUsd : choice === 'none' ? null : choice;
-  const valid = limitUsd === null || (limitUsd >= 1 && limitUsd < maxUsd);
-  const save = useAction(() => onSave({ name: name.trim(), monthlyLimitUsd: limitUsd }));
+  const limit = useAiKeyLimit(original?.monthlyLimitUsd ?? null, AI_KEY_LIMITS, maxUsd);
+  const save = useAction(() => onSave({ name: name.trim(), monthlyLimitUsd: limit.limitUsd }));
   return (
     <>
       <Text accessibilityRole="header" className="pr-10 text-[20px] font-semibold text-white">
@@ -137,49 +97,12 @@ const EditKey = ({
           style={INPUT_STYLE}
         />
       </View>
-      <View className="gap-2">
-        <Text className="text-[13px] text-white/55">Monthly limit</Text>
-        <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-2">
-          <Choice label="No limit" selected={!limited} onPress={() => setChoice('none')} />
-          {options.map(option => (
-            <Choice
-              key={option}
-              label={`$${option}`}
-              selected={choice === option}
-              onPress={() => setChoice(option)}
-            />
-          ))}
-          <Choice
-            label="Custom"
-            selected={choice === 'custom'}
-            onPress={() => setChoice('custom')}
-          />
-        </View>
-        {choice === 'custom' ? (
-          <SheetTextInput
-            value={typed}
-            onChangeText={setTyped}
-            inputMode="numeric"
-            placeholder="100"
-            placeholderTextColor={PLACEHOLDER}
-            selectionColor={AI_API_BRAND}
-            accessibilityLabel="Monthly limit in dollars"
-            style={INPUT_STYLE}
-          />
-        ) : null}
-        <Text className="text-[13px] leading-[18px] text-white/50">
-          {limited
-            ? valid
-              ? `This key stops at $${limitUsd} a month. Your other keys keep working.`
-              : `Enter whole dollars, from $1 to $${maxUsd - 1}.`
-            : 'This key can use your whole balance.'}
-        </Text>
-      </View>
+      <AiKeyLimit limit={limit} />
       <Problem>{save.message}</Problem>
       <Submit
         label={original ? 'Save' : 'Create key'}
         busy={save.isPending}
-        disabled={!name.trim() || !valid}
+        disabled={!name.trim() || !limit.valid}
         onPress={() => save.mutate(undefined)}
       />
     </>

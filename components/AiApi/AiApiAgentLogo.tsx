@@ -7,7 +7,17 @@ import { type AssetPath, getAsset } from '@/lib/assets';
 
 import { AI_API_BRAND } from './AiApiPrimitives';
 
-export type AiApiAgentLogoId = 'claude-code' | 'codex' | 'openclaw' | 'hermes' | 'opencode' | 'own';
+export type AiApiAgentLogoId =
+  | 'claude-code'
+  | 'codex'
+  | 'openclaw'
+  | 'hermes'
+  | 'opencode'
+  | 'cline'
+  | 'kilo-code'
+  | 'chatgpt'
+  | 'claude'
+  | 'own';
 
 export interface AiApiAgentLogoSpec {
   id: AiApiAgentLogoId;
@@ -53,8 +63,42 @@ export const AI_API_AGENT_LOGOS: AiApiAgentLogoSpec[] = [
     colors: ['#000000', '#000000'],
     mark: { asset: 'images/ai-api/agent-opencode.svg', size: 16 },
   },
+  {
+    id: 'cline',
+    label: 'Cline',
+    colors: ['#000000', '#000000'],
+    mark: { asset: 'images/ai-api/agent-cline.svg', size: 18 },
+  },
+  {
+    id: 'kilo-code',
+    label: 'Kilo Code',
+    colors: ['#000000', '#000000'],
+    mark: { asset: 'images/ai-api/agent-kilo-code.svg', size: 16 },
+  },
+  // The chat apps a connector is added to. OpenAI's mark is a disc of its own.
+  {
+    id: 'chatgpt',
+    label: 'ChatGPT',
+    colors: ['#13AD87', '#13AD87'],
+    mark: { asset: 'images/subscription-cashback/openai.svg', size: 32 },
+  },
+  {
+    id: 'claude',
+    label: 'Claude',
+    colors: ['#D97757', '#D97757'],
+    mark: { asset: 'images/subscription-cashback/claude.svg', size: 21 },
+  },
   { id: 'own', label: 'Your own agent', colors: [AI_API_BRAND, AI_API_BRAND] },
 ];
+
+/**
+ * The logo for an agent the backend names, as `custom` or one this app doesn't
+ * know yet: those get the tile for the user's own agent, with their name.
+ */
+export const aiApiAgentLogoFor = (id: string, label: string): AiApiAgentLogoSpec => {
+  const known = AI_API_AGENT_LOGOS.find(entry => entry.id === id && entry.id !== 'own');
+  return known ?? { id: 'own', label, colors: [AI_API_BRAND, AI_API_BRAND] };
+};
 
 /**
  * An agent's logo: its colour, a white sheen from the top, a hairline edge, its

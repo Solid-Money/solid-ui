@@ -124,6 +124,10 @@ type Path = {
   AI_KEY_KEYS: Href;
   AI_KEY_USAGE: Href;
   AI_KEY_CHAT: Href;
+  /** A coding agent's sign-in, approved with the key in this browser: `?code=ABCD-EFGH`. */
+  AI_KEY_CONNECT: Href;
+  /** A ChatGPT or Claude connector's OAuth consent, with the request in the query. */
+  AI_KEY_AUTHORIZE: Href;
   AI_API_SETUP: Href;
   /** The public Solid Business pre-order page, for links from the website. */
   BUSINESS: Href;
@@ -238,6 +242,8 @@ export const path: Path = {
   AI_KEY_KEYS: '/ai-api-3/keys' as Href,
   AI_KEY_USAGE: '/ai-api-3/usage' as Href,
   AI_KEY_CHAT: '/ai-api-3/chat' as Href,
+  AI_KEY_CONNECT: '/ai-api-3/connect' as Href,
+  AI_KEY_AUTHORIZE: '/ai-api-3/authorize' as Href,
   // Note: Type assertion needed because Expo Router types are regenerated at dev server start
   BUSINESS: '/business' as Href,
   BUSINESS_PREORDER: '/business-preorder' as Href,

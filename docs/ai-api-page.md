@@ -32,6 +32,8 @@
 | `/ai-api-3/keys`      | More keys on the same balance, each with an optional monthly limit     |
 | `/ai-api-3/usage`     | Balance, this month's spending, payments with their receipts           |
 | `/ai-api-3/chat`      | Chat with any text model, paid from the balance like any other request |
+| `/ai-api-3/connect`   | Gives a coding agent a key of its own, from the code it shows          |
+| `/ai-api-3/authorize` | The consent step of the ChatGPT or Claude connector                    |
 
 - The gateway refuses a key, free models included, until its balance reaches the minimum.
 - The key is kept in this browser's local storage (`lib/aiKeyBrowser.ts`). Holding it is being signed in; it opens only its own credits. "Log out" deletes it and the chats here, and another link opens the account again.
@@ -50,6 +52,14 @@
 - A key this browser made before accounts existed goes into the new account (`POST …/existing-key`) if it was paid for with the same email, or never paid for. Otherwise it is left alone and can be added from the account menu, until the account has a balance of its own. Adding one stops the key the account had.
 - A key with neither an account nor an email (`needsAiLogin`) has to log in before it is topped up. One already paid for by card is let be.
 - On a phone with the Solid app, these links belong to the browser: `apple-app-site-association` excludes them, and `app/+native-intent.tsx` hands on any that still open the app.
+
+### Connecting an agent
+
+The `/ai3` card "Keep your agent. Cut your costs." gives a prompt to paste into a coding agent, or a connector URL for ChatGPT or Claude. Its rows, words and URLs come from `GET /accounts/v1/ai-api/public/agent`. With `enabled` false, or no answer, the section, its nav item and the hero link are not shown. Copy sends `ai_key_agent_prompt_copied` with the agent.
+
+- `/ai-api-3/connect?code=ABCD-EFGH`: the agent opens this page to sign in. The account in this browser approves or denies it, with a monthly limit for the agent's key (`…/guest/agent/sign-ins/:code`). The agent fetches the key itself, never through the page. The code can also be typed in.
+- `/ai-api-3/authorize?<OAuth query>`: the connector's consent. `…/guest/connector/describe` names the app, and `…/guest/connector/decide` gives back the address to return to, whether allowed or not.
+- Both ask for the email login first without a key in this browser, and carry on when the key arrives from the link's tab. Below the minimum they offer the usual top up. A card payment started there comes back to the same page, not the dashboard (`lib/aiAgentSignIn.ts`).
 
 ### Topping up
 

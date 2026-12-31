@@ -1,4 +1,4 @@
-import { fetchAiApiPricing, loadPublicPricing } from '@/lib/api/ai-api';
+import { fetchAiApiAgentSetup, fetchAiApiPricing, loadPublicPricing } from '@/lib/api/ai-api';
 
 jest.mock('@/lib/api', () => ({
   getJWTToken: jest.fn(),
@@ -67,6 +67,55 @@ it('preserves supported capabilities and video unit prices in the public catalog
       unitPrices: [{ unit: 'video_seconds', priceUsd: 0.068 }],
       capabilities: ['image-video'],
     });
+  } finally {
+    fetchMock.mockRestore();
+  }
+});
+
+it('reads the agent setup card, leaving out a row it cannot show', async () => {
+  const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      enabled: true,
+      setupUrl: 'https://api.example.test/accounts/v1/ai/skill.md',
+      agents: [
+        {
+          id: 'claude-code',
+          label: 'Claude Code',
+          kind: 'prompt',
+          text: 'Read https://api.example.test/accounts/v1/ai/skill.md?agent=claude-code and set me up.',
+          copy: 'Read https://api.example.test/accounts/v1/ai/skill.md?agent=claude-code and set me up.',
+        },
+        { id: 'next', label: 'Next', kind: 'plugin', text: '', copy: 'x' },
+        {
+          id: 'chatgpt',
+          label: 'ChatGPT',
+          kind: 'connector',
+          text: 'Add it as a connector:',
+          copy: 'https://api.example.test/mcp',
+        },
+      ],
+    }),
+  } as Response);
+
+  try {
+    const setup = await fetchAiApiAgentSetup();
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.example.test/accounts/v1/ai-api/public/agent',
+      { credentials: 'omit' },
+    );
+    expect(setup.enabled).toBe(true);
+    expect(setup.agents.map(agent => agent.id)).toEqual(['claude-code', 'chatgpt']);
+  } finally {
+    fetchMock.mockRestore();
+  }
+});
+
+it('throws the answer when the agent setup card cannot be read', async () => {
+  const answer = { ok: false, status: 503 } as Response;
+  const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(answer);
+  try {
+    await expect(fetchAiApiAgentSetup()).rejects.toBe(answer);
   } finally {
     fetchMock.mockRestore();
   }

@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 
+import { withoutAgentSecrets } from '@/lib/aiAgentSignIn';
 import { stripGiftSecret } from '@/lib/gifts/incomingLink';
 import { referralCodeFromParams } from '@/lib/referral/inviteCode';
 
@@ -106,7 +107,7 @@ export const getCurrentURL = (): string | null => {
 
   try {
     if (typeof window !== 'undefined' && window.location) {
-      return stripGiftSecret(window.location.href);
+      return withoutAgentSecrets(stripGiftSecret(window.location.href));
     }
   } catch (error) {
     console.warn('Failed to get current URL:', error);
@@ -123,7 +124,8 @@ export const getReferrer = (): string | null => {
 
   try {
     if (typeof document !== 'undefined' && document.referrer) {
-      return document.referrer;
+      // Arriving from a connect link, the referrer is that link.
+      return withoutAgentSecrets(document.referrer);
     }
   } catch (error) {
     console.warn('Failed to get referrer:', error);

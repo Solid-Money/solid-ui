@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import { AgentSetup, useAgentSetup } from './AgentSetup';
 import { AntSeed } from './AntSeed';
 import { art } from './art';
 import { Calculator, Highlights } from './Calculator';
@@ -28,6 +29,8 @@ function Savings() {
     amount,
     topUp,
   } = useLanding('ai3');
+  // Its section, and the links to it, only once the backend has it on.
+  const agents = useAgentSetup();
   const names = ['DeepSeek', 'GLM', 'Kimi', 'MiniMax', 'Qwen'].filter(
     name => !openQuotes.length || openQuotes.some(quote => quote.family === name),
   );
@@ -45,6 +48,7 @@ function Savings() {
           <a className="desktop" href="#antseed">
             AntSeed
           </a>
+          {agents && <a href="#agent-setup">Agent setup</a>}
           <a href="#setup">How it works</a>
           <a href="#faq">FAQ</a>
         </nav>
@@ -92,6 +96,12 @@ function Savings() {
                 </a>
               </div>
               <p className="terms">{topUp}</p>
+              {agents && (
+                <a className="agent-link" href="#agent-setup">
+                  Set up your agent
+                  <img alt="" src={art.down} />
+                </a>
+              )}
             </div>
           </div>
         </section>
@@ -113,6 +123,7 @@ function Savings() {
           />
         )}
         <AntSeed />
+        {agents && <AgentSetup agents={agents} action={action} />}
         <Guide quotes={openQuotes} action={action} />
         <Questions topUp={topUp} minimumBalance={page.data?.walletMinimumUsd} />
         <section className="closing">
@@ -134,6 +145,11 @@ function Savings() {
           <a className="desktop" href="#antseed">
             AntSeed
           </a>
+          {agents && (
+            <a className="desktop" href="#agent-setup">
+              Agent setup
+            </a>
+          )}
           <a href="#setup">How it works</a>
           <a href="#faq">FAQ</a>
           <a className="desktop green" href="#top">

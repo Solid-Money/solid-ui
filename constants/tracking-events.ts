@@ -802,6 +802,14 @@ export const TRACKING_EVENTS = {
   AI_KEY_CRYPTO_SENT: 'ai_key_crypto_sent',
   AI_KEY_LINK_REQUESTED: 'ai_key_link_requested',
   AI_KEY_REPLACED: 'ai_key_replaced',
+  // Setting up an agent: the /ai3 card's prompt (`agent`, `kind`), then the
+  // sign-in it starts, approved or denied at /ai-api-3/connect (`agent`,
+  // `limited`), or a ChatGPT / Claude connector at /ai-api-3/authorize (`app`,
+  // `allowed`, `limited`). The backend counts keys claimed and connections.
+  AI_KEY_AGENT_PROMPT_COPIED: 'ai_key_agent_prompt_copied',
+  AI_KEY_AGENT_APPROVED: 'ai_key_agent_approved',
+  AI_KEY_AGENT_DENIED: 'ai_key_agent_denied',
+  AI_KEY_CONNECTOR_DECIDED: 'ai_key_connector_decided',
 
   // Cashback asset (T-505): the asset cashback and referral rewards are paid
   // in, picked from the Rewards tab or Settings. `asset` / `from` are the
