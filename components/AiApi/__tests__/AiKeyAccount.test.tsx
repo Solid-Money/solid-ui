@@ -39,19 +39,19 @@ jest.mock('@/components/AiApi/workspace/AiWorkspaceParts', () => ({
 }));
 jest.mock('@/components/AiApi/keyFirst/AiKeyAccountLayout', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { createElement, Fragment } = require('react');
+  const { createElement: element, Fragment } = require('react');
   return {
     __esModule: true,
     default: ({ step, name, onBack, children }: any) =>
-      createElement(
+      element(
         Fragment,
         null,
         `[${step}:${name}${onBack ? ':back' : ''}]`,
-        createElement('Back', { onPress: onBack }),
+        element('Back', { onPress: onBack }),
         children,
       ),
     AiKeyBadge: ({ children }: any) => children,
-    AiKeyTitle: ({ title, children }: any) => createElement(Fragment, null, `${title} `, children),
+    AiKeyTitle: ({ title, children }: any) => element(Fragment, null, `${title} `, children),
   };
 });
 jest.mock('@/components/Card/NewCardDetails/SpendMode/CardBottomSheet', () => () => null);
@@ -138,6 +138,7 @@ beforeEach(() => {
   });
   overviews = { [ACCOUNT_KEY]: () => reply(overview), [GUEST_KEY]: () => reply(GUEST) };
   routes = {
+    '/offer': () => reply({ available: true, optionsUsd: [10, 25], firstTopUpBonus: null }),
     '/login-link': () => reply({ sent: true, resendInSeconds: 60 }, 202),
     '/login': () => reply({ secret: ACCOUNT_KEY, email: EMAIL, isNew: true }),
     '/existing-key': () => reply({ added: true }),
@@ -186,6 +187,19 @@ it('asks for an email, sends a link, and says where to open it', async () => {
   // Not before the backend would send another.
   expect(page()).toMatch(/Send a new link in \d+s/);
   expect(redirects()).toHaveLength(0);
+});
+
+it('tells new customers about the bonus, only while there is one', async () => {
+  await open();
+  expect(page()).not.toContain('New customers');
+  routes['/offer'] = () =>
+    reply({
+      ...{ available: true, optionsUsd: [10, 25] },
+      firstTopUpBonus: { bonusUsd: 5, minimumUsd: 25 },
+    });
+  await act(async () => void (await client.refetchQueries()));
+  await settle();
+  expect(page()).toContain('New customers get $5 extra on a first $25+ top-up.');
 });
 
 it('goes back to the landing page without a key', async () => {

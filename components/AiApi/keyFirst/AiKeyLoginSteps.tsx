@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { type Href, Link } from 'expo-router';
 import { Mail } from 'lucide-react-native';
 
+import { formatAiApiAmount } from '@/components/AiApi/aiApiPage';
 import { AI_API_BRAND } from '@/components/AiApi/AiApiPrimitives';
 import {
   INPUT_STYLE,
@@ -22,10 +23,11 @@ import { useDimension } from '@/hooks/useDimension';
 import { campaignForAiKey } from '@/lib/aiApiAttribution';
 import { type AiLoginWait, mailboxOf } from '@/lib/aiLoginWait';
 import { track } from '@/lib/analytics';
-import { sendAiLoginLink } from '@/lib/api/ai-key';
+import { type AiFirstTopUpBonus, sendAiLoginLink } from '@/lib/api/ai-key';
 import { getAsset } from '@/lib/assets';
 
 import { AiKeyBadge, AiKeyTitle } from './AiKeyAccountLayout';
+import { BonusLine } from './FirstTopUpBonus';
 
 /** A link by email, and when the next one can be asked for. */
 export const useSendAiLoginLink = (onSent: (wait: AiLoginWait) => void) =>
@@ -87,11 +89,14 @@ const Legal = ({ href, children }: { href: string; children: string }) => (
 export const EnterEmail = ({
   initialEmail,
   send,
+  bonus,
   title = 'Get your API key',
   body = 'Enter your email and we’ll send you a link. No password needed.',
 }: {
   initialEmail: string;
   send: SendLink;
+  /** What a new customer gets, while there is something. */
+  bonus: AiFirstTopUpBonus | null;
   /** For a page that logs in on the way to something else. */
   title?: string;
   body?: string;
@@ -161,6 +166,11 @@ export const EnterEmail = ({
           disabled={!email.trim()}
           onPress={submit}
         />
+        {bonus ? (
+          <BonusLine icon centered>
+            {`New customers get ${formatAiApiAmount(bonus.bonusUsd)} extra on a first ${formatAiApiAmount(bonus.minimumUsd)}+ top-up.`}
+          </BonusLine>
+        ) : null}
       </View>
       <Text className="text-center text-[14px] text-white/60">
         Already have a Solid account? Use the same email.

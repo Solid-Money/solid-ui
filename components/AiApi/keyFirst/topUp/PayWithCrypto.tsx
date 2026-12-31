@@ -4,8 +4,16 @@ import { useQuery } from '@tanstack/react-query';
 import { formatUnits, parseUnits } from 'viem';
 
 import { formatAiApiUsd } from '@/components/AiApi/aiApiFormat';
+import { formatAiApiAmount } from '@/components/AiApi/aiApiPage';
 import { AI_API_BRAND } from '@/components/AiApi/AiApiPrimitives';
 import { Problem, Submit } from '@/components/AiApi/AiKeySheets';
+import {
+  BonusCard,
+  BonusLine,
+  firstTopUpBonusOn,
+  firstTopUpBonusOnDeposit,
+  firstTopUpBonusOnSent,
+} from '@/components/AiApi/keyFirst/FirstTopUpBonus';
 import { Text } from '@/components/ui/text';
 import { fetchTokenPricesBySymbol } from '@/lib/api';
 import {
@@ -13,6 +21,7 @@ import {
   type AiCryptoCoin,
   type AiCryptoDeposit,
   type AiCryptoNetwork,
+  type AiFirstTopUpBonus,
   fetchAiCryptoCoins,
 } from '@/lib/api/ai-key';
 import { type AssetPath } from '@/lib/assets';
@@ -21,6 +30,7 @@ import { eclipseAddress } from '@/lib/utils';
 import {
   CopyField,
   InfoCard,
+  InfoRow,
   Label,
   OptionRow,
   ProgressRow,
@@ -94,6 +104,7 @@ export const PickCoin = ({
   coin,
   network,
   amountUsd,
+  offer,
   busy,
   problem,
   onCoin,
@@ -107,6 +118,8 @@ export const PickCoin = ({
   coin: AiCryptoCoin | undefined;
   network: AiCryptoNetwork | undefined;
   amountUsd: number;
+  /** The first top-up bonus, while this account can have it. */
+  offer: AiFirstTopUpBonus | null;
   busy: boolean;
   problem: string | null;
   onCoin: (symbol: string) => void;
@@ -180,6 +193,14 @@ export const PickCoin = ({
             })}
           </View>
         </View>
+        {offer ? (
+          <View className="gap-2">
+            <InfoRow label="Top-up amount" value={formatAiApiUsd(amountUsd)} />
+            <BonusLine>
+              {`Get ${formatAiApiAmount(offer.bonusUsd)} extra when your first deposit clears at ${formatAiApiAmount(offer.minimumUsd)} or more.`}
+            </BonusLine>
+          </View>
+        ) : null}
         <Problem>{problem}</Problem>
         <Submit label="Show address" busy={busy} disabled={!network} onPress={onShow} />
       </>
@@ -197,11 +218,13 @@ export const PickCoin = ({
 export const SendCrypto = ({
   target,
   amountUsd,
+  offer,
   onWallet,
   onBack,
 }: {
   target: AiCryptoAddress;
   amountUsd: number;
+  offer: AiFirstTopUpBonus | null;
   /** Pay from a wallet connected to the page, where one can. */
   onWallet: (() => void) | null;
   onBack: () => void;
@@ -209,6 +232,7 @@ export const SendCrypto = ({
   const { address, symbol, networkName, minimumUsd, chain } = target;
   const amount = useCoinAmount(symbol, amountUsd);
   const stable = STABLE.includes(symbol);
+  const bonusUsd = firstTopUpBonusOn(offer, amountUsd);
   return (
     <>
       <StepTitle title={`Send ${symbol} on ${networkName}`} onBack={onBack} />
@@ -230,6 +254,11 @@ export const SendCrypto = ({
           value={amount ? `${amount} ${symbol}` : `${formatAiApiUsd(amountUsd)} in ${symbol}`}
           copy={amount ?? undefined}
         />
+        {bonusUsd ? (
+          <BonusLine>
+            {`The ${formatAiApiAmount(bonusUsd)} bonus is added separately after confirmation. Send only the amount shown.`}
+          </BonusLine>
+        ) : null}
         <Text className="text-[14px] leading-5 text-[#FFC75C]">
           Send only {symbol} on {networkName}, at least {wholeUsd(minimumUsd)}. Anything else may be
           lost.
@@ -260,12 +289,14 @@ export interface SentPayment {
 export const PaymentProgress = ({
   sent,
   deposit,
+  offer,
   chain,
   email,
   onClose,
 }: {
   sent: SentPayment | null;
   deposit: AiCryptoDeposit | null;
+  offer: AiFirstTopUpBonus | null;
   chain: string;
   email: string | null;
   onClose: () => void;
@@ -286,9 +317,15 @@ export const PaymentProgress = ({
       </>
     );
   }
-  const addedUsd = deposit?.addedUsd == null ? null : formatAiApiUsd(deposit.addedUsd);
+  let bonusUsd = 0;
+  if (deposit) bonusUsd = firstTopUpBonusOnDeposit(offer, deposit);
+  else if (sent) bonusUsd = firstTopUpBonusOnSent(offer, sent);
+  // What the balance goes up by in all, once the network fee is known.
+  const totalUsd = deposit?.addedUsd == null ? null : deposit.addedUsd + bonusUsd;
+  const addedUsd = totalUsd === null ? null : formatAiApiUsd(totalUsd);
   let title = deposit ? 'Payment found' : 'Payment sent';
   let body = `We’re adding ${addedUsd ?? 'it'} to your balance.`;
+  if (bonusUsd && addedUsd) body = `${addedUsd} will be added after confirmation.`;
   if (added) {
     title = addedUsd ? `${addedUsd} added` : 'Payment added';
     body = 'Your key is on. Use it in chat and in your apps.';
@@ -308,6 +345,13 @@ export const PaymentProgress = ({
         <ProgressRow state={added ? 'done' : 'now'}>{confirming}</ProgressRow>
         <ProgressRow state={added ? 'done' : 'next'}>Added to your balance</ProgressRow>
       </InfoCard>
+      {bonusUsd ? (
+        <BonusCard
+          bonusUsd={bonusUsd}
+          totalLabel={added ? 'Total API credit' : 'API credit after payment'}
+          totalUsd={totalUsd}
+        />
+      ) : null}
       {added ? null : (
         <Text className="text-[14px] leading-5 text-white/65">
           {`You can close this window. ${

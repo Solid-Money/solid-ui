@@ -108,7 +108,14 @@ const AiKeyLoginGate = ({
   }
   return (
     <AiKeyAccountLayout step={1} name="email" onBack={onBack}>
-      <EnterEmail initialEmail={email} send={send} title={title} body={body} />
+      <EnterEmail
+        initialEmail={email}
+        send={send}
+        // This logs in to approve an agent: the top-up offer belongs to the key page.
+        bonus={null}
+        title={title}
+        body={body}
+      />
     </AiKeyAccountLayout>
   );
 };

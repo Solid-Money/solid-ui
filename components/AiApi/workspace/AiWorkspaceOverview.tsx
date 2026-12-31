@@ -6,6 +6,7 @@ import { ArrowUpRight, Bot, Check, Eye, EyeOff } from 'lucide-react-native';
 
 import { formatAiApiUsd } from '@/components/AiApi/aiApiFormat';
 import { AI_API_DOCS_URL } from '@/components/AiApi/aiApiLinks';
+import { formatAiApiAmount } from '@/components/AiApi/aiApiPage';
 import {
   AI_API_BRAND,
   AI_API_ICON_STROKE,
@@ -57,11 +58,14 @@ const Step = ({
   mark,
   title,
   body,
+  green = false,
   children,
 }: {
   mark: ReactNode;
   title: string;
   body: string;
+  /** For an offer. */
+  green?: boolean;
   children?: ReactNode;
 }) => (
   <View className="gap-3.5">
@@ -80,7 +84,12 @@ const Step = ({
       </View>
       <View className="flex-1 gap-0.5 pt-0.5">
         <Text className="text-[17px] font-semibold text-white">{title}</Text>
-        <Text className="text-[14px] leading-5 text-white/60">{body}</Text>
+        <Text
+          className="text-[14px] leading-5"
+          style={{ color: green ? AI_API_BRAND : 'rgba(255,255,255,0.6)' }}
+        >
+          {body}
+        </Text>
       </View>
     </View>
     {children}
@@ -209,6 +218,13 @@ const AiWorkspaceOverview = ({
   const used = !!overview.key.firstUsedAt;
   let turnedOn = `${formatAiApiUsd(overview.balanceUsd)} is ready to use in chat and in your apps.`;
   if (used) turnedOn = 'Your key has made its first request. You’re connected.';
+  const bonus = overview.firstTopUpBonus;
+  let topUp = methods.crypto
+    ? 'Card, crypto or your Solid balance. From $10.'
+    : 'Pay by card. From $10.';
+  if (bonus) {
+    topUp = `Start at $10. Get ${formatAiApiAmount(bonus.bonusUsd)} in extra API credit on your first top-up of ${formatAiApiAmount(bonus.minimumUsd)} or more.`;
+  }
   // Under the text on a phone, across the whole card.
   const action = desktop ? undefined : 'w-full';
 
@@ -264,15 +280,7 @@ const AiWorkspaceOverview = ({
                   body="Contact support to switch them on again."
                 />
               ) : (
-                <Step
-                  mark="2"
-                  title="Top up to switch your key on"
-                  body={
-                    methods.crypto
-                      ? 'Card, crypto or your Solid balance. From $10.'
-                      : 'Pay by card. From $10.'
-                  }
-                />
+                <Step mark="2" title="Top up to switch your key on" body={topUp} green={!!bonus} />
               )}
             </View>
             {funded ? (

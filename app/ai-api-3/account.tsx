@@ -15,6 +15,7 @@ import {
   LinkFailed,
   useSendAiLoginLink,
 } from '@/components/AiApi/keyFirst/AiKeyLoginSteps';
+import { useAiKeyOffer } from '@/components/AiApi/keyFirst/useAiKeyOffer';
 import { needsAiLogin, useAiKeyOverview } from '@/components/AiApi/keyFirst/useAiKeyOverview';
 import { useAiLoginLink } from '@/components/AiApi/keyFirst/useAiLoginLink';
 import { path } from '@/constants/path';
@@ -41,6 +42,7 @@ export default function AiApi3Account() {
   // A reload keeps what was sent. Not known while the page is drawn ahead of time.
   useEffect(() => setWait(readAiLoginWait()), []);
   const [email, setEmail] = useState('');
+  const { data: offer } = useAiKeyOffer();
   const { data: overview, error } = useAiKeyOverview(
     CAN_BUY_AI_API_CREDITS ? secret : null,
     wait ? WAITING_MS : undefined,
@@ -117,7 +119,11 @@ export default function AiApi3Account() {
   } else {
     content = (
       <AiKeyAccountLayout step={1} name="email" onBack={leave}>
-        <EnterEmail initialEmail={email} send={send} />
+        <EnterEmail
+          initialEmail={email}
+          send={send}
+          bonus={(offer?.available && offer.firstTopUpBonus) || null}
+        />
       </AiKeyAccountLayout>
     );
   }

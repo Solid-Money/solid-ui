@@ -3,10 +3,17 @@ import { View } from 'react-native';
 import { aiApiKeepsMinimum, formatAiApiLimit } from '@/components/AiApi/aiApiFormat';
 import { formatAiApiAmount } from '@/components/AiApi/aiApiPage';
 import { Amounts, Problem, Submit } from '@/components/AiApi/AiKeySheets';
+import {
+  BonusCard,
+  firstTopUpBonusOffer,
+  firstTopUpBonusOn,
+} from '@/components/AiApi/keyFirst/FirstTopUpBonus';
 import { Text } from '@/components/ui/text';
 
 import { formatUsdc, usdcOf } from './PayFromSolid';
 import { Label, OptionRow, PayTile, SheetImage, StepTitle } from './TopUpParts';
+
+import type { AiFirstTopUpBonus } from '@/lib/api/ai-key';
 
 export type TopUpMethod = 'card' | 'crypto' | 'solid' | 'cash-app';
 
@@ -34,6 +41,7 @@ const PickMethod = ({
   method,
   optionsUsd,
   amountUsd,
+  offer,
   minimumUsd,
   email,
   solid,
@@ -47,6 +55,8 @@ const PickMethod = ({
   method: TopUpMethod;
   optionsUsd: number[];
   amountUsd: number;
+  /** The first top-up bonus, while this account can have it. */
+  offer: AiFirstTopUpBonus | null;
   minimumUsd: number;
   email: string | null;
   solid: { signedIn: boolean; balance: bigint | undefined };
@@ -58,6 +68,7 @@ const PickMethod = ({
   onContinue: () => void;
 }) => {
   const { signedIn, balance } = solid;
+  const bonusUsd = firstTopUpBonusOn(offer, amountUsd);
   const short = signedIn && balance !== undefined && balance < usdcOf(amountUsd);
   let solidLine = 'Log in to use it';
   if (signedIn) {
@@ -74,7 +85,9 @@ const PickMethod = ({
   return (
     <>
       <StepTitle title="Top up">
-        One balance for chat and your API key. You only pay for what you use.
+        {offer
+          ? firstTopUpBonusOffer(offer)
+          : 'One balance for chat and your API key. You only pay for what you use.'}
       </StepTitle>
       <Amounts
         large
@@ -84,6 +97,13 @@ const PickMethod = ({
         disabled={busy}
         onPick={onAmount}
       />
+      {bonusUsd ? (
+        <BonusCard
+          bonusUsd={bonusUsd}
+          totalLabel="Total API credit"
+          totalUsd={amountUsd + bonusUsd}
+        />
+      ) : null}
       <View className="gap-2">
         <Label>Pay with</Label>
         <View accessibilityRole="radiogroup" className="gap-2">
