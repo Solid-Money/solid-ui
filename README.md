@@ -192,9 +192,7 @@ Key environment variables (see `.env.example`):
 - `EXPO_PUBLIC_BASE_URL`: Frontend domain URL (used for redirects and assets on Web)
 - `EXPO_PUBLIC_ALCHEMY_API_KEY`: Fallback Alchemy API key. Alchemy requests normally carry a short-lived JWT issued by the accounts API (`lib/alchemyAuth.ts`); the key is used only when no token is available, and should be left empty once tokens work
 - `EXPO_PUBLIC_ETHEREUM_API_KEY`: Ethereum API key
-- `EXPO_PUBLIC_PIMLICO_API_KEY`: Pimlico paymaster API key
-- `EXPO_PUBLIC_PIMLICO_SPONSORSHIP_POLICY_ID`: Pimlico sponsorship policy attached to every user operation
-- `EXPO_PUBLIC_FLASH_API_BASE_URL`: Solid API configuration
+- `EXPO_PUBLIC_FLASH_API_BASE_URL`: Solid API configuration. Bundler and paymaster calls go through its Pimlico proxy (`lib/pimlico.ts`), so the Pimlico key and sponsorship policy are backend settings, not app ones
 - `EXPO_PUBLIC_FLASH_ANALYTICS_API_BASE_URL`: Solid analytics endpoint
 - `EXPO_PUBLIC_BRIDGE_AUTO_DEPOSIT_ADDRESS`: Bridge auto-deposit address
 - `EXPO_PUBLIC_AMPLITUDE_API_KEY`: Amplitude analytics
