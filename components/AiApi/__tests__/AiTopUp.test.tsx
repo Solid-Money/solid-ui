@@ -3,6 +3,7 @@ import { Linking } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import { firstTopUpBonusOnSent } from '@/components/AiApi/keyFirst/FirstTopUpBonus';
 import TopUpSheet from '@/components/AiApi/keyFirst/topUp/TopUpSheet';
 import { useAiKeyDepositNotice } from '@/components/AiApi/keyFirst/useAiKeyDeposits';
 import { useAiKeyOverview } from '@/components/AiApi/keyFirst/useAiKeyOverview';
@@ -291,6 +292,102 @@ describe('by card', () => {
     expect(page()).not.toContain('Solid balance');
     expect(page()).not.toContain('Cash App');
     expect(sent('/crypto')).toHaveLength(0);
+  });
+});
+
+describe('with the first top-up bonus on', () => {
+  const offered = {
+    ...overview,
+    bonusUsd: 0,
+    firstTopUpBonus: { bonusUsd: 5, minimumUsd: 25 },
+  };
+  beforeEach(() => {
+    routes['/overview'] = () => reply(offered);
+  });
+
+  it('starts at the least that earns it, and says what it comes to', async () => {
+    routes['/checkout'] = () => reply({ url: 'https://stripe.test/pay' });
+    await open();
+    expect(page()).toContain('Get $5 extra on your first top-up of $25 or more.');
+    expect(page()).toContain('Total API credit$30.00');
+    await press('$10');
+    expect(page()).not.toContain('Total API credit');
+    await press('$50');
+    expect(page()).toContain('Total API credit$55.00');
+    await press('Continue to Stripe · $50');
+    expect(JSON.parse(storage['solid-ai-key-top-up'])).toEqual({
+      purchasedUsd: 0,
+      amountUsd: 50,
+      bonusUsd: 0,
+    });
+  });
+
+  it('uses the amounts it is given, cents and all', async () => {
+    routes['/overview'] = () =>
+      reply({ ...offered, firstTopUpBonus: { bonusUsd: 7.5, minimumUsd: 40 } });
+    await open();
+    expect(page()).toContain('Get $7.50 extra on your first top-up of $40 or more.');
+    expect(page()).toContain('Total API credit$57.50');
+  });
+
+  it('tells it along a crypto payment, and keeps the amount once it is gone', async () => {
+    await open();
+    await press('Crypto');
+    expect(page()).toContain('Get $5 extra when your first deposit clears at $25 or more.');
+    await press('Show address');
+    expect(page()).toContain('The $5 bonus is added separately after confirmation.');
+    expect(page()).toContain('25.00 USDC');
+
+    const paid = { ...deposit, amount: '25.00' };
+    routes['/crypto/deposits'] = () => reply({ deposits: [paid] });
+    await refetch();
+    expect(page()).toContain('Payment found');
+    expect(page()).toContain('First top-up bonus+$5.00');
+
+    routes['/crypto/deposits'] = () => reply({ deposits: [{ ...paid, addedUsd: 24.97 }] });
+    await refetch();
+    expect(page()).toContain('$29.97 will be added after confirmation.');
+
+    // Taken up, so no longer offered.
+    routes['/overview'] = () =>
+      reply({ ...overview, purchasedUsd: 24.97, bonusUsd: 5, firstTopUpBonus: null });
+    routes['/crypto/deposits'] = () =>
+      reply({ deposits: [{ ...paid, state: 'added', addedUsd: 24.97, bonusUsd: 5 }] });
+    await refetch();
+    expect(page()).toContain('$29.97 added');
+    expect(page()).toContain('Total API credit$29.97');
+  });
+
+  it.each([
+    ['USDC', '25', 5],
+    ['USDT', '25.000000000000000000', 5],
+    // As a number this is 25.
+    ['USDC', '24.999999999999999999', 0],
+    ['ETH', '25', 0],
+    ['USDC', 'unknown', 0],
+    ['USDC', null, 0],
+  ])('measures what was sent to the last digit: %s %s', (symbol, amount, bonusUsd) => {
+    expect(firstTopUpBonusOnSent(offered.firstTopUpBonus, { symbol, amount })).toBe(bonusUsd);
+  });
+
+  it('does not change what is being sent when the offer ends meanwhile', async () => {
+    await open();
+    await press('Crypto');
+    await press('Show address');
+    routes['/overview'] = () => reply({ ...offered, firstTopUpBonus: null });
+    await refetch();
+    expect(page()).toContain('25.00 USDC');
+    expect(page()).not.toContain('bonus');
+  });
+
+  it('is part of what a Solid balance payment adds', async () => {
+    mockUsers = [{ selected: true, safeAddress: '0x5afe' }];
+    mockBalance.mockResolvedValue(124_500_000n);
+    await open();
+    await press('Solid balance');
+    expect(page()).toContain('First top-up bonus+$5.00');
+    expect(page()).toContain('About $30.00');
+    expect(page()).toContain('$99.50');
   });
 });
 

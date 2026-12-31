@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, View } from 'react-native';
 import { Image } from 'expo-image';
-import { ArrowUpRight, CreditCard } from 'lucide-react-native';
+import { ArrowUpRight, CreditCard, Gift } from 'lucide-react-native';
 
 import {
   aiApiKeepsMinimum,
@@ -30,10 +30,21 @@ import type { AiWorkspaceContext } from './AiWorkspace';
 
 const PAYMENT_LABELS: Record<string, string> = {
   top_up: 'Top up by card',
+  bonus: 'First top-up bonus',
   refund: 'Refund',
   refund_failed: 'Refund returned to your balance',
   dispute: 'Payment disputed with your bank',
   dispute_won: 'Dispute settled, returned to your balance',
+};
+
+/** The server lists the last 50: at that many, there may be more. */
+const PAYMENTS_LISTED = 50;
+
+const paymentLabel = ({ type, description, amountUsd }: AiKeyPayment): string => {
+  if (type === 'top_up' && description) return `Top up · ${description}`;
+  // Goes with a payment that was refunded or disputed.
+  if (type === 'bonus' && amountUsd < 0) return 'First top-up bonus taken back';
+  return PAYMENT_LABELS[type] ?? 'Balance change';
 };
 
 const COINS: [RegExp, AssetPath][] = [
@@ -89,18 +100,19 @@ const Payment = ({ payment, secret }: { payment: AiKeyPayment; secret: string })
       <View className="flex-row items-center gap-3">
         {coin ? (
           <Image source={getAsset(coin)} style={{ width: 32, height: 32 }} contentFit="contain" />
+        ) : payment.type === 'bonus' ? (
+          <View className="h-8 w-8 items-center justify-center rounded-full bg-brand/15">
+            <Gift size={16} color="#94F27F" />
+          </View>
         ) : (
           <View className="h-8 w-8 items-center justify-center rounded-full bg-white/[0.08]">
             <CreditCard size={16} color="white" />
           </View>
         )}
         <View className="flex-1 gap-0.5">
-          <Text className="text-[15px] font-medium text-white">
-            {payment.type === 'top_up' && description
-              ? `Top up · ${description}`
-              : (PAYMENT_LABELS[payment.type] ?? 'Balance change')}
-          </Text>
+          <Text className="text-[15px] font-medium text-white">{paymentLabel(payment)}</Text>
           <Text className="text-[13px] text-white/55">
+            {payment.type === 'bonus' ? 'API credit · ' : ''}
             {formatAiApiLongDate(payment.createdAt)}
           </Text>
         </View>
@@ -155,6 +167,12 @@ const AiWorkspaceUsage = ({
 }) => {
   const { month, daily, topModels, balanceUsd, minimumUsd, purchasedUsd } = overview;
   const payments = useAiKeyPayments(secret, purchasedUsd);
+  const rows = payments.data ?? [];
+  // What it all came to, for someone who was given more than they paid.
+  const totalAdded =
+    rows.length < PAYMENTS_LISTED && rows.some(({ type }) => type === 'bonus')
+      ? rows.reduce((sum, { amountUsd }) => sum + amountUsd, 0)
+      : null;
   const totalDays = daysInMonth(month.key);
   const monthStart = `${month.key}-01T00:00:00Z`;
   const shortMonth = formatAiApiShortDate(monthStart).split(' ')[0];
@@ -231,8 +249,8 @@ const AiWorkspaceUsage = ({
         </Section>
         <Section title="Payments">
           <WorkspaceRows>
-            {payments.data?.length ? (
-              payments.data.map((payment, index) => (
+            {rows.length ? (
+              rows.map((payment, index) => (
                 <View key={payment.id}>
                   {index > 0 ? <WorkspaceLine /> : null}
                   <Payment payment={payment} secret={secret} />
@@ -246,6 +264,14 @@ const AiWorkspaceUsage = ({
                     ? 'No payments yet.'
                     : 'Loading your payments…'}
               </WorkspaceNote>
+            )}
+            {totalAdded === null ? null : (
+              <View className="flex-row items-center justify-between gap-3 bg-brand/10 px-[18px] py-3.5 md:px-6">
+                <Text className="text-[15px] font-medium text-white">Total added</Text>
+                <Text className="text-[15px] font-semibold" style={{ color: '#94F27F' }}>
+                  {formatAiApiUsd(totalAdded)}
+                </Text>
+              </View>
             )}
           </WorkspaceRows>
         </Section>

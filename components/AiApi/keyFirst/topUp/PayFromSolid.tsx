@@ -7,6 +7,7 @@ import { base } from 'viem/chains';
 import LoginKeyIcon from '@/assets/images/login_key_icon';
 import { formatAiApiUsd } from '@/components/AiApi/aiApiFormat';
 import { Problem, Submit } from '@/components/AiApi/AiKeySheets';
+import { firstTopUpBonusOn } from '@/components/AiApi/keyFirst/FirstTopUpBonus';
 import { startAiKeyDeposit } from '@/components/AiApi/keyFirst/useAiKeyDeposits';
 import { Text } from '@/components/ui/text';
 import { loginErrorMessage } from '@/constants/errors';
@@ -14,7 +15,7 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import useSend from '@/hooks/useSend';
 import useUser from '@/hooks/useUser';
 import { track } from '@/lib/analytics';
-import { aiKeyErrorMessage, fetchAiCryptoAddress } from '@/lib/api/ai-key';
+import { type AiFirstTopUpBonus, aiKeyErrorMessage, fetchAiCryptoAddress } from '@/lib/api/ai-key';
 import { ADDRESSES } from '@/lib/config';
 import { UserOperationRevertedError } from '@/lib/execute';
 import { TokenType, TransactionType } from '@/lib/types';
@@ -121,6 +122,7 @@ const LogIn = ({ amountUsd, onBack }: { amountUsd: number; onBack: () => void })
 const Confirm = ({
   secret,
   amountUsd,
+  offer,
   balance,
   unread,
   onRead,
@@ -129,6 +131,8 @@ const Confirm = ({
 }: {
   secret: string;
   amountUsd: number;
+  /** The first top-up bonus, while this account can have it. */
+  offer: AiFirstTopUpBonus | null;
   balance: bigint | undefined;
   /** The balance couldn't be read, and `onRead` tries again. */
   unread: boolean;
@@ -146,6 +150,7 @@ const Confirm = ({
     tokenType: TokenType.ERC20,
   });
   const amount = amountUsd.toFixed(2);
+  const bonusUsd = firstTopUpBonusOn(offer, amountUsd);
   const enough = balance !== undefined && balance >= usdcOf(amountUsd);
 
   const pay = async () => {
@@ -209,7 +214,13 @@ const Confirm = ({
       <StepTitle title="Pay from Solid balance" onBack={busy ? undefined : onBack} />
       <InfoCard>
         <InfoRow label="You pay" value={`${amount} USDC`} />
-        <InfoRow label="Added to AI balance" value={`About ${formatAiApiUsd(amountUsd)}`} />
+        {bonusUsd ? (
+          <InfoRow green label="First top-up bonus" value={`+${formatAiApiUsd(bonusUsd)}`} />
+        ) : null}
+        <InfoRow
+          label="Added to AI balance"
+          value={`About ${formatAiApiUsd(amountUsd + bonusUsd)}`}
+        />
         <InfoRow
           label="Left in Solid"
           value={enough ? formatUsdc(balance - usdcOf(amountUsd)) : '—'}
