@@ -87,3 +87,11 @@ it('points the standalone key page at its own address', () => {
   expect(result).toContain('<link rel="canonical" href="https://app.solid.xyz/ai-api-2"/>');
   expect(result).toContain('<meta property="og:url" content="https://app.solid.xyz/ai-api-2"/>');
 });
+
+it('gives the agent comparison its own canonical URL without hard-coding an offer', () => {
+  const result = applyAiPreview(EXPORTED_HEAD, 'ai4');
+  expect(result).toContain('<title>Solid AI API | Save on AI agent runs</title>');
+  expect(result).toContain('<link rel="canonical" href="https://app.solid.xyz/ai4"/>');
+  expect(result).toContain('<meta property="og:url" content="https://app.solid.xyz/ai4"/>');
+  expect(result).not.toMatch(/\d+%|\$5/);
+});

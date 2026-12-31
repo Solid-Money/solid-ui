@@ -68,7 +68,6 @@ export function Guide({ quotes, action }: { quotes: Quote[]; action: ReactNode }
 }
 
 export function Questions({ topUp, minimumBalance }: { topUp: string; minimumBalance?: number }) {
-  const [open, setOpen] = useState<number | null>(0);
   const minimum =
     minimumBalance && minimumBalance > 0
       ? dollars(minimumBalance, Number.isInteger(minimumBalance) ? 0 : 2)
@@ -109,9 +108,16 @@ export function Questions({ topUp, minimumBalance }: { topUp: string; minimumBal
         : 'Yes. You need to keep a minimum balance to send requests. Free requests don’t use up that credit.',
     },
   ];
+  return <Faq heading="Before you switch" items={items} />;
+}
+
+type Question = { question: string; answer: string; link?: { href: string; label: string } };
+
+export function Faq({ heading, items }: { heading: string; items: Question[] }) {
+  const [open, setOpen] = useState<number | null>(0);
   return (
     <section id="faq" className="wrap faq">
-      <h2>Before you switch</h2>
+      <h2>{heading}</h2>
       <div>
         {items.map(({ question, answer, link }, index) => (
           <div className="question" key={question}>
