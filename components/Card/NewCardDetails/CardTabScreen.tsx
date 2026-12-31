@@ -7,6 +7,7 @@ import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { BalanceAmount } from '@/components/BalanceHeadline';
 import AddToWalletModal from '@/components/Card/AddToWalletModal';
 import CardDirectDepositModal from '@/components/Card/CardDirectDepositModal';
+import CardSplitNote from '@/components/Card/CardSplitNote';
 import CardFuseMigration from '@/components/Card/FuseMigration/CardFuseMigration';
 import CardRevealSection from '@/components/Card/NewCardDetails/CardRevealSection';
 import ManageCardSheet from '@/components/Card/NewCardDetails/ManageCardSheet';
@@ -271,6 +272,8 @@ export default function CardTabScreen({
           spendLabel={isWirex ? undefined : 'Card balance'}
           variant="card"
         />
+        {/* Where the rest is when the balance sits on two networks: one payment uses one. */}
+        {isWirex && <CardSplitNote className="-mt-3 px-[18px]" />}
         {isWirex &&
           (borrowPosition.isError ? (
             <Pressable
