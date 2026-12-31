@@ -89,6 +89,7 @@
     "@turnkey/react-native-wallet-kit": "^1.5.2",
     "@turnkey/sdk-browser": "^5.16.1",
     "@turnkey/viem": "^0.14.28",
+    "@vercel/functions": "3.13.0",
     "@vercel/speed-insights": "^2.0.0",
     "@voltage-finance/sdk-core": "^1.0.5",
     "@wirexapp/card-wallet-topup-web": "1.1.0",

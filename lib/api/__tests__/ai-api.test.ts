@@ -1,4 +1,4 @@
-import { fetchAiApiAgentSetup, fetchAiApiPricing } from '@/lib/api/ai-api';
+import { fetchAiApiAgentSetup, fetchAiApiPricing, loadPublicPricing } from '@/lib/api/ai-api';
 
 jest.mock('@/lib/api', () => ({
   getJWTToken: jest.fn(),
@@ -116,6 +116,33 @@ it('throws the answer when the agent setup card cannot be read', async () => {
   const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(answer);
   try {
     await expect(fetchAiApiAgentSetup()).rejects.toBe(answer);
+  } finally {
+    fetchMock.mockRestore();
+  }
+});
+
+it('uses the same anonymous public GET for page rendering and browser refreshes', async () => {
+  const catalog = {
+    available: false,
+    updatedAt: '2026-12-31T12:00:00Z',
+    baseUrl: null,
+    cashbackTiers: [],
+    cashbackSettlementDays: 14,
+    models: [],
+  };
+  const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+    ok: true,
+    json: async () => catalog,
+  } as Response);
+  try {
+    const signal = new AbortController().signal;
+    const url = 'https://api.example.test/accounts/v1/ai-api/public/pricing?video=1&media=1';
+    await expect(loadPublicPricing(signal)).resolves.toEqual(catalog);
+    await expect(fetchAiApiPricing()).resolves.toEqual(catalog);
+    expect(fetchMock.mock.calls).toEqual([
+      [url, { credentials: 'omit', signal }],
+      [url, { credentials: 'omit' }],
+    ]);
   } finally {
     fetchMock.mockRestore();
   }
