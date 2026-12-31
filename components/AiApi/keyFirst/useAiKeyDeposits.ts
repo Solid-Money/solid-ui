@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { logAiFirebaseEvent } from '@/lib/aiFirebase';
 import {
   markAiKeyDeposit,
   readAiKeyDepositWatch,
@@ -84,6 +85,7 @@ export const useAiKeyDepositNotice = (
       if (!markAiKeyDeposit('counted', id)) continue;
       void queries.invalidateQueries({ queryKey: ['ai-key-overview', secret], exact: true });
       track(TRACKING_EVENTS.AI_KEY_READY, { added_usd: addedUsd, method: 'crypto' });
+      void logAiFirebaseEvent('ai_topup');
       const isFirst =
         overview.purchasedUsd === 0 || Math.abs(overview.purchasedUsd - (addedUsd ?? 0)) < 0.005;
       // A key counts for the ads once it is paid for, however it is.

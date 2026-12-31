@@ -4,12 +4,14 @@ import { useAiKeyFirstPage } from '@/components/AiApi/keyFirst/useAiKeyFirstPage
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { aiApiAdSource, campaignForAiKey } from '@/lib/aiApiAttribution';
+import { logAiFirebaseEvent } from '@/lib/aiFirebase';
 import { useBrowserAiKey } from '@/lib/aiKeyBrowser';
 import { pushGetApiKeyClick } from '@/lib/gtm';
 import { leave, track } from '@/web/ai-landing/leave';
 
 import { art } from './art';
 import { dollars, openFamilies } from './prices';
+import { DEFAULT_TEXT, useCtaText } from './useCtaText';
 import { useSavingsOffers } from './useSavingsOffers';
 
 export function Brand() {
@@ -24,18 +26,19 @@ export function Brand() {
 export function useLanding(source: 'ai3' | 'ai4') {
   const page = useAiKeyFirstPage();
   const secret = useBrowserAiKey();
+  const ctaText = useCtaText(source === 'ai4');
   useEffect(() => {
     campaignForAiKey(undefined, aiApiAdSource(window.location.href));
   }, []);
   // Both buttons open the existing email flow unless this browser already holds a key.
-  const enter = () =>
-    void leave(String(secret ? path.AI_KEY_DASHBOARD : path.AI_KEY_ACCOUNT), !!secret);
+  const enter = (counted?: Promise<void>) =>
+    void leave(String(secret ? path.AI_KEY_DASHBOARD : path.AI_KEY_ACCOUNT), !!secret, counted);
   const getKey = () => {
     if (!secret) {
       track(TRACKING_EVENTS.AI_API_GET_KEY_PRESSED, { source, key_count: 0 });
       pushGetApiKeyClick();
     }
-    enter();
+    enter(source === 'ai4' ? logAiFirebaseEvent('ai_cta_click') : undefined);
   };
   const { featured, ranked, updatedAt } = useSavingsOffers(page.data);
   const [spend, setSpend] = useState(1000);
@@ -67,7 +70,7 @@ export function useLanding(source: 'ai3' | 'ai4') {
   const closed =
     !page.isLoading && (!page.canBuy || !page.data?.available || !page.data.models.length);
   const signIn = (
-    <button type="button" onClick={enter}>
+    <button type="button" onClick={() => enter()}>
       {secret ? 'My key' : 'Sign in'}
     </button>
   );
@@ -77,8 +80,12 @@ export function useLanding(source: 'ai3' | 'ai4') {
         Try again
       </button>
     ) : (
-      <button type="button" className="cta" onClick={getKey}>
-        Get API key
+      <button
+        type="button"
+        className={ctaText === DEFAULT_TEXT ? 'cta' : 'cta replaced'}
+        onClick={getKey}
+      >
+        {ctaText}
         <img src={art.arrow} alt="" />
       </button>
     );

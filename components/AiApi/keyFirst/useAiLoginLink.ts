@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useQueryClient } from '@tanstack/react-query';
 
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { logAiFirebaseEvent } from '@/lib/aiFirebase';
 import { getBrowserAiKey, setBrowserAiKey } from '@/lib/aiKeyBrowser';
 import { forgetAiLoginToken, getAiLoginToken, subscribeAiKeyLinkToken } from '@/lib/aiKeyLink';
 import { track } from '@/lib/analytics';
@@ -99,6 +100,8 @@ export const useAiLoginLink = () => {
           .catch(() => undefined);
         if (superseded()) return;
         track(TRACKING_EVENTS.AI_KEY_LOGGED_IN, { new_account: login.isNew });
+        // A new account comes with its key.
+        if (login.isNew) void logAiFirebaseEvent('ai_key_created');
         setBrowserAiKey(secret);
         forgetAiLoginToken();
       } catch (error) {

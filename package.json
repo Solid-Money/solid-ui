@@ -129,6 +129,7 @@
     "expo-updates": "~55.0.19",
     "expo-video": "~55.0.19",
     "expo-web-browser": "~55.0.13",
+    "firebase": "12.10.0",
     "fuse.js": "^7.1.0",
     "graphql": "^16.13.2",
     "https-browserify": "^1.0.0",

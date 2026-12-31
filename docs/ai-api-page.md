@@ -181,4 +181,14 @@ The web export writes [the agent landing page](/ai4) alongside `/ai3`. It shares
 
 **Copy agent prompt** copies one instruction with the current origin and [the public setup guide](/ai4/skill.md). The preview stays on the page. The URL contains no API key or tracking parameters. A local preview URL is only reachable from the same machine.
 
+#### Button text test
+
+The main button's text on `/ai4` can come from Firebase Remote Config, for a Firebase A/B test on visitors from Google Ads. `lib/aiFirebaseClient.ts` has all of it.
+
+- Parameter: `ai4_cta_text`. When it is empty, missing, or takes over 2.5 seconds, the button says "Get API key". A late answer isn't activated, so that visitor doesn't join the test.
+- Custom signals, set before fetching: `lp` is `ai4_ads` when the address has `gclid` or `ad`, and `ad` is the value of `?ad=`. A later visit without either keeps the earlier signals, so a returning visitor sees the same text.
+- Firebase Analytics events, in production only: `ai_cta_click`, `ai_key_created` (a new account's key, or an extra key) and `ai_topup` (a payment that has landed, by card or crypto).
+- Firebase shares its Analytics property and `dataLayer` with GTM, and sends no page views. On a separate queue, GTM's page views inside the app go missing.
+- The Google Ads "Get API key click" conversion fires on the `get_api_key_click` event in `dataLayer`, whatever the button says. Avoid "Get started" in the text: a GTM trigger for another pixel looks for those words.
+
 The $5 first top-up banner, details, FAQ and closing offer appear only when the guest offer API advertises `firstTopUpBonus` with `bonusUsd: 5`, `minimumUsd: 25` and an available $25 top-up. The payment service determines eligibility and awards credit. Savings estimates exclude the promotion.

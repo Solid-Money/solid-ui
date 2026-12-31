@@ -1208,3 +1208,25 @@ footer {
   max-width: 930px;
   text-wrap: balance;
 }
+/* Text from Remote Config can be longer than the button was drawn for. */
+#top .cta.replaced {
+  width: auto;
+  padding-inline: 22px;
+}
+#top header .cta.replaced {
+  padding-inline: 16px;
+}
+@media (max-width: 759px) {
+  #top .pitch .actions .cta.replaced {
+    width: min(47%, 170px);
+  }
+  #top header .cta.replaced {
+    width: 124px;
+  }
+  #top .pitch .actions .cta.replaced,
+  #top header .cta.replaced {
+    padding-inline: 10px;
+    line-height: 1.15;
+    white-space: normal;
+  }
+}
