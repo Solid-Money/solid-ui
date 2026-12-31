@@ -200,11 +200,14 @@ const SUBSCRIPTION_BRANDS: { name: string; category: string; aliases: string[] }
   { name: 'Apple TV', category: 'streaming', aliases: ['apple tv', 'appletv'] },
   { name: 'Spotify', category: 'music', aliases: ['spotify'] },
   { name: 'Apple Music', category: 'music', aliases: ['apple music'] },
+  // Premium is Streaming and Music is Music, as the backend bills them; the
+  // names match `subscriptionBrands.ts`, which is where the logos are found.
   {
-    name: 'Youtube Music',
-    category: 'music',
-    aliases: ['youtube music', 'youtube premium', 'youtubepremium'],
+    name: 'YouTube Premium',
+    category: 'streaming',
+    aliases: ['youtube premium', 'youtubepremium'],
   },
+  { name: 'YouTube Music', category: 'music', aliases: ['youtube music', 'youtubemusic'] },
 ];
 
 export type MatchedSubscriptionBrand = { name: string; category: string };

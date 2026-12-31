@@ -121,7 +121,9 @@ export const CATEGORY_CASHBACK_BRANDS: Record<CashbackCategoryKey, CategoryCashb
       ],
     },
     {
-      name: 'Prime Video',
+      // Prime Video is sold inside Amazon Prime in several markets (Germany
+      // among them), and the membership charge earns the Streaming rate.
+      name: 'Amazon Prime',
       background: { color: '#FFFFFF', size: 28, left: 1, top: 1 },
       layers: [
         {
@@ -145,6 +147,8 @@ export const CATEGORY_CASHBACK_BRANDS: Record<CashbackCategoryKey, CategoryCashb
         },
       ],
     },
+    // Streaming, as the help article and the backend's category list file it.
+    logoBrand('YouTube Premium', require('@/assets/images/subscription-cashback/youtube.svg')),
   ],
   music: [
     {
@@ -184,7 +188,6 @@ export const CATEGORY_CASHBACK_BRANDS: Record<CashbackCategoryKey, CategoryCashb
         },
       ],
     },
-    logoBrand('YouTube Premium', require('@/assets/images/subscription-cashback/youtube.svg')),
     logoBrand('Deezer', require('@/assets/images/subscription-cashback/deezer.svg')),
   ],
   gaming: [
