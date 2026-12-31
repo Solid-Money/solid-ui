@@ -16,6 +16,7 @@ import {
   BASE_SPEND_DEPLOYMENT,
   isSpendDeploymentConfigured,
 } from '@/constants/spendModuleDeployments';
+import { useBaseCore } from '@/hooks/useBaseCore';
 import { useCardSpendModeAccess } from '@/hooks/useCardSpendModeAccess';
 import {
   CARD_SPEND_REGISTRATION_QUERY_KEY,
@@ -37,6 +38,14 @@ const LENS_MODULE_ABI = [
   {
     type: 'function',
     name: 'v2',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'address' }],
+  },
+  // `SolidSpendLensV3` only, which answers for both Base cores. Reverts on a v2 lens.
+  {
+    type: 'function',
+    name: 'v3',
     stateMutability: 'view',
     inputs: [],
     outputs: [{ name: '', type: 'address' }],
@@ -266,10 +275,9 @@ export const useBaseCollateralCatalog = (moduleAddress: Address | undefined) =>
 /**
  * One instance's credit position, or null when the Safe has none there.
  *
- * Null covers every way an instance can have nothing to say: a Safe not operated by v2 there
- * (the Base lens reverts outright for a Safe it has not registered), and a lens paired with some
- * other module than the one the backend names. A read the chain never answered throws instead,
- * so the query retries it rather than caching it as a Safe with no line.
+ * An unregistered Safe on Base can make the lens revert. Check module registration before
+ * treating that as no position. Unanswered reads and failures for registered Safes reach the
+ * query as errors so the catalog can be retried.
  *
  * The lens is read with the whole allowlist, so `debit.perToken` (loose balances) and
  * `credit.perCollateral` (escrowed) both cover every token; which of them count as collateral
@@ -289,6 +297,7 @@ export const readCreditInstance = async (
 
   const [
     pairedModule,
+    pairedV3Module,
     availability,
     params,
     totalDebtUsd,
@@ -303,6 +312,7 @@ export const readCreditInstance = async (
     blockNumber,
     contracts: [
       { address: lensAddress, abi: LENS_MODULE_ABI, functionName: 'v2' },
+      { address: lensAddress, abi: LENS_MODULE_ABI, functionName: 'v3' },
       {
         address: lensAddress,
         abi: SolidSpendLens_ABI,
@@ -321,6 +331,7 @@ export const readCreditInstance = async (
   });
   throwUnansweredFailure([
     pairedModule,
+    pairedV3Module,
     availability,
     params,
     totalDebtUsd,
@@ -332,23 +343,53 @@ export const readCreditInstance = async (
     liquidationsPaused,
   ]);
 
+  // Which core `moduleAddress` is to this lens: its v2, or (a `SolidSpendLensV3`) its v3. A Safe on
+  // Base's v3 core is read from v3 through the v3 lens, and must answer as a v3 Safe.
+  const isV3Core =
+    pairedV3Module.status === 'success' && isAddressEqual(pairedV3Module.result, moduleAddress);
+  const isV2Core =
+    pairedModule.status === 'success' && isAddressEqual(pairedModule.result, moduleAddress);
+  if (!isV2Core && !isV3Core) return null;
+
+  if (availability.status === 'failure') {
+    const registered = await client.readContract({
+      ...module,
+      functionName: 'isRegistered',
+      args: [safeAddress],
+      blockNumber,
+    });
+    if (!registered) return null;
+    throw availability.error;
+  }
+
   if (
-    pairedModule.status !== 'success' ||
     params.status !== 'success' ||
     totalDebtUsd.status !== 'success' ||
     borrowApyPerSecond.status !== 'success' ||
-    healthFactor.status !== 'success' ||
-    !isAddressEqual(pairedModule.result, moduleAddress)
+    healthFactor.status !== 'success'
   ) {
     return null;
   }
 
-  const lens = availability.status === 'success' ? availability.result : undefined;
+  const lens = availability.result;
+  const expectedCohort = isV3Core ? SpendCohort.V3 : SpendCohort.V2;
+  if (Number(lens.cohort) !== expectedCohort) return null;
   const credit = lensCredit(availability);
-  if (!lens || !credit || Number(lens.cohort) !== SpendCohort.V2) return null;
+  if (!credit) throw new Error('Credit lens returned incomplete credit data');
 
   const loose = lens.debit.perToken as readonly TokenAvailability[];
-  const escrowed = lens.credit.perCollateral as readonly TokenAvailability[];
+  const perCollateral = lens.credit.perCollateral as readonly TokenAvailability[];
+  // v2's lens names every token in `perCollateral`; v3's names only what the Safe has escrowed (its
+  // list has no cap, so the read stays bounded). On v3 the loose list, which covers every token v3
+  // lists, fills in the rest at nothing escrowed, so both cores list the same set.
+  const escrowed: readonly TokenAvailability[] = isV3Core
+    ? [
+        ...perCollateral,
+        ...loose
+          .filter(entry => !perCollateral.some(held => isAddressEqual(held.token, entry.token)))
+          .map(entry => ({ ...entry, amount: 0n })),
+      ]
+    : perCollateral;
   const tokens = escrowed.map(entry => entry.token);
 
   const details = await client.multicall({
@@ -515,6 +556,7 @@ export const useBaseCreditInstance = () => {
     isEnabled: isSpendModeCohort,
     isLoading: isAccessLoading,
     isError: isAccessError,
+    hasAnswer: hasAccessAnswer,
     refetch: refetchAccess,
   } = useCardSpendModeAccess();
   const {
@@ -530,12 +572,30 @@ export const useBaseCreditInstance = () => {
   const baseDeployment = spendDeployments?.deployments.find(
     deployment => deployment.chainId === baseChain.id,
   );
-  const moduleAddress = (baseDeployment?.moduleAddress ?? BASE_SPEND_DEPLOYMENT.moduleAddress) as
-    | Address
-    | undefined;
-  const lensAddress = BASE_SPEND_DEPLOYMENT.spendLensAddress as Address | undefined;
+  // A Safe that moved to Base's v3 core is read and repaid there, through the v3 lens: the v2 lens
+  // reverts for a Safe that left v2. Every other Safe keeps the v2 core and lens, as before v3.
+  const core = useBaseCore();
+  // An enabled Base whose core is not known yet (loading, or a first read that failed) has no
+  // module and no lens: unknown is not v2, and a repay or a position read must not go to v2 for a
+  // Safe that may have left it.
+  const isCoreUnknown = baseDeployment?.enabled === true && core.isUnknown;
+  const moduleAddress = isCoreUnknown
+    ? undefined
+    : ((core.v3ModuleAddress ??
+        baseDeployment?.moduleAddress ??
+        BASE_SPEND_DEPLOYMENT.moduleAddress) as Address | undefined);
+  const lensAddress = isCoreUnknown
+    ? undefined
+    : ((core.onV3 ? core.v3LensAddress : BASE_SPEND_DEPLOYMENT.spendLensAddress) as
+        | Address
+        | undefined);
+  // Not live while the core is unknown: the module above could still be v2 for a Safe on v3.
   const isLive =
-    isSpendModeCohort && baseDeployment?.enabled === true && !!moduleAddress && !!lensAddress;
+    isSpendModeCohort &&
+    baseDeployment?.enabled === true &&
+    !isCoreUnknown &&
+    !!moduleAddress &&
+    !!lensAddress;
   const collateralPreview = useMemo<BaseCollateralPreview | undefined>(
     () =>
       !isLive &&
@@ -554,17 +614,32 @@ export const useBaseCreditInstance = () => {
 
   // `isLive` reads false until both gates answer; this says whether that false is final yet.
   // A gate that failed leaves it false too, which is not a Safe with no Base loan.
-  const isError = isAccessError || (isSpendModeCohort && isDeploymentsError);
+  // The core lookup counts as a gate: a failed one leaves `isLive` false, which is not a Safe with
+  // no Base loan either.
+  const isCoreError = isSpendModeCohort && baseDeployment?.enabled === true && core.isError;
+  const isError = isAccessError || (isSpendModeCohort && isDeploymentsError) || isCoreError;
+  // Failed with no earlier answer to fall back on. A refetch that failed keeps the last answer,
+  // and `isLive` with it, so that false is still a known one.
+  const isUnanswered =
+    (isAccessError && !hasAccessAnswer) ||
+    (isSpendModeCohort && isDeploymentsError && spendDeployments === undefined) ||
+    (isCoreError && core.isUnanswered);
   return {
     isLive,
     collateralPreview,
-    isLoading: isAccessLoading || isDeploymentsLoading,
+    // Until the core is known the module above may be the wrong one, so nothing may act on it.
+    isLoading:
+      isAccessLoading ||
+      isDeploymentsLoading ||
+      (baseDeployment?.enabled === true && core.isPending),
     isError,
-    /** Retries whichever gate failed. */
+    isUnanswered,
+    /** Retries whichever gate failed, the core lookup included. */
     refetchGate: () =>
       Promise.all([
         isAccessError ? refetchAccess() : undefined,
         isDeploymentsError ? refetchDeployments() : undefined,
+        isCoreError ? core.refetch() : undefined,
       ]),
     moduleAddress,
     lensAddress,
@@ -597,6 +672,14 @@ export const useBaseSpendMode = ({
   mode: SpendMode | null;
   isLoading: boolean;
   isError: boolean;
+  /** This Safe's Base mode read is in flight, a background refetch included. */
+  isFetching: boolean;
+  /** This Safe's Base mode read is waiting for the network to come back (offline). */
+  isReadPaused: boolean;
+  /** When the Base mode last arrived, 0 before it ever did. */
+  updatedAt: number;
+  /** The Base module the mode is read from: the backend's, which can change while the app is open. */
+  moduleAddress: Address | undefined;
   refetch: () => Promise<unknown>;
 } => {
   const { user } = useUser();
@@ -606,6 +689,7 @@ export const useBaseSpendMode = ({
     moduleAddress,
     isLoading: isGateLoading,
     isError: isGateError,
+    isUnanswered: isGateUnanswered,
     refetchGate,
   } = useBaseCreditInstance();
   const canRead = isLive && !!safeAddress && !!moduleAddress;
@@ -625,10 +709,19 @@ export const useBaseSpendMode = ({
       enabled &&
       !hasAnswer &&
       (isGateLoading || (canRead && query.isPending && query.fetchStatus !== 'idle')),
-    isError: enabled && !hasAnswer && (isGateError || (canRead && query.isError)),
-    // Only what failed: a manual refetch ignores `enabled` and would read without an address.
-    refetch: () =>
-      isGateError ? refetchGate() : canRead ? query.refetch() : Promise.resolve(undefined),
+    // A gate whose refetch failed keeps its last answer, so "no Base" is still a known one;
+    // only a gate that never answered leaves Base unreadable.
+    isError: enabled && !hasAnswer && (isGateUnanswered || (canRead && query.isError)),
+    isFetching: query.isFetching,
+    isReadPaused: query.fetchStatus === 'paused',
+    updatedAt: query.dataUpdatedAt,
+    moduleAddress,
+    // A failed gate is retried first; one that kept its last answer leaves the mode readable, and
+    // that is read again too. Never without an address: a manual refetch ignores `enabled`.
+    refetch: async () => {
+      if (isGateError) await refetchGate();
+      return canRead ? query.refetch() : undefined;
+    },
   };
 };
 
@@ -652,7 +745,7 @@ export const creditInstanceQuery = (
   ],
   queryFn: () => readCreditInstance(chainId, moduleAddress!, lensAddress!, safeAddress!),
   enabled: enabled && !!safeAddress && !!moduleAddress && !!lensAddress,
-  // Only reads the chain never answered get here; a Safe with no position resolves to null.
+  // A Safe with no position resolves to null. Read failures can be retried.
   retry: 2,
   staleTime: 15_000,
   refetchInterval,

@@ -33,6 +33,7 @@ import { useNotificationPermissionReminder } from '@/hooks/useNotificationPermis
 import { detectPasskeyBlock, passkeyNotSupportedHref } from '@/hooks/usePasskey';
 import { usePendingTierLockReconciler } from '@/hooks/usePendingTierLockReconciler';
 import { usePostSignupInit } from '@/hooks/usePostSignupInit';
+import { useQrPayFundingReconciler } from '@/hooks/useQrPay';
 import { useRealtime } from '@/hooks/useRealtime';
 import useUser from '@/hooks/useUser';
 import { useWebhookStatus } from '@/hooks/useWebhookStatus';
@@ -155,6 +156,8 @@ export default function ProtectedLayout() {
   // Finishes a tier lock that was sent but never confirmed — the receipt wait
   // does not survive the app being backgrounded. Idle unless one is pending.
   usePendingTierLockReconciler(user?.userId);
+  // A Scan to Pay transfer that left the wallet but never reached the backend.
+  useQrPayFundingReconciler(user?.userId);
 
   // MeaWallet MPP: initialize once on native (required before any MPP API use).
   // Deferred off the first-paint critical path — MPP isn't needed at startup.
@@ -312,6 +315,13 @@ export default function ProtectedLayout() {
           />
           <Stack.Screen name="all-assets" options={{ headerShown: false }} />
           <Stack.Screen
+            name="business-preorder"
+            options={{
+              headerShown: false,
+              animation: 'slide_from_right',
+            }}
+          />
+          <Stack.Screen
             name="deposit"
             options={{
               headerShown: false,
@@ -366,6 +376,19 @@ export default function ProtectedLayout() {
               animation: 'slide_from_right',
             }}
           />
+          {/* Gift links. Screens dissolve into one another, as drawn. */}
+          {(['gifts/index', 'gifts/send', 'gifts/open'] as const).map(name => (
+            <Stack.Screen
+              key={name}
+              name={name}
+              options={{
+                headerShown: false,
+                animation: 'fade',
+                animationDuration: 300,
+                contentStyle: { backgroundColor: '#111111' },
+              }}
+            />
+          ))}
           <Stack.Screen
             name="help/collections/[slug]"
             options={{

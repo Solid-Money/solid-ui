@@ -542,3 +542,100 @@ describe('buildCashbackBreakdown on cashback bands', () => {
     expect(breakdown.band).toBeUndefined();
   });
 });
+
+/**
+ * A purchase the per-purchase limit cut: only its first part earned, and the
+ * stored rate is scaled to the whole purchase (3% on $500 of $2,000 = 0.75%).
+ */
+describe('buildCashbackBreakdown on a purchase the per-purchase limit cut', () => {
+  const limitedRow = (overrides: Partial<Cashback> = {}) =>
+    row({
+      fiatAmount: '2000.00',
+      cashbackEligibleAmount: '500.00',
+      cashbackPercentage: 0.0075,
+      cashbackPercentageSource: 'Tier',
+      projectedUsdValue: 15,
+      ...overrides,
+    });
+
+  it('quotes the rate the first part earned, and says what it earned on', () => {
+    const breakdown = buildCashbackBreakdown({
+      info: info({ amount: '+$15.00' }),
+      cashback: limitedRow(),
+      purchaseUsd: 2000,
+      rewardsData: rewards(RewardsTier.CORE),
+    });
+
+    expect(breakdown).toMatchObject({
+      amountLabel: '+$15.00',
+      rateLabel: '3%',
+      tierLabel: 'Core',
+      purchaseLimit: { valueLabel: '$500.00 of $2,000.00' },
+    });
+    expect(breakdown.purchaseLimit?.note).toContain('Only the first $500.00 of this one');
+  });
+
+  it('prices the upsell on the part that earns, not the whole purchase', () => {
+    const breakdown = buildCashbackBreakdown({
+      info: info({ amount: '+$15.00' }),
+      cashback: limitedRow(),
+      purchaseUsd: 2000,
+      rewardsData: rewards(RewardsTier.CORE),
+    });
+
+    // Prime's 4% on $500, not on $2,000 ($80).
+    expect(footerText(breakdown)).toBe(
+      'Prime would have paid you $20.00 on this purchase, plus 10% on subscriptions. ',
+    );
+  });
+
+  it('names the tier from the earning rate, not the scaled one', () => {
+    const breakdown = buildCashbackBreakdown({
+      info: info({ amount: '+$20.00' }),
+      // Paid at Prime's 4%, stored as 1% of the whole purchase.
+      cashback: limitedRow({ cashbackPercentage: 0.01, projectedUsdValue: 20 }),
+      purchaseUsd: 2000,
+      rewardsData: rewards(RewardsTier.ULTRA),
+    });
+
+    expect(breakdown).toMatchObject({ rateLabel: '4%', tierLabel: 'Prime' });
+  });
+
+  it('says so in euros on a euro purchase', () => {
+    const breakdown = buildCashbackBreakdown({
+      info: info({ amount: '+€15.00' }),
+      cashback: limitedRow({
+        currency: 'EUR',
+        fiatCurrency: 'EUR',
+        projectedUsdValue: undefined,
+        projectedEurValue: 15,
+      }),
+      purchaseUsd: 2340,
+      rewardsData: rewards(RewardsTier.CORE),
+    });
+
+    expect(breakdown.purchaseLimit?.valueLabel).toBe('€500.00 of €2,000.00');
+    expect(footerText(breakdown)).toBe(
+      'Prime would have paid you €20.00 on this purchase, plus 10% on subscriptions. ',
+    );
+  });
+
+  it('leaves a whole purchase, and an ineligible one, without the line', () => {
+    expect(
+      buildCashbackBreakdown({
+        info: info(),
+        cashback: row({ fiatAmount: '100.00', cashbackPercentage: 0.03 }),
+        purchaseUsd: 100,
+        rewardsData: rewards(RewardsTier.CORE),
+      }).purchaseLimit,
+    ).toBeUndefined();
+    expect(
+      buildCashbackBreakdown({
+        info: info({ isIneligible: true }),
+        cashback: limitedRow(),
+        purchaseUsd: 2000,
+        rewardsData: rewards(RewardsTier.CORE),
+      }).purchaseLimit,
+    ).toBeUndefined();
+  });
+});

@@ -33,9 +33,16 @@ export interface CountryInfo {
 /** Products gated on where the user is. */
 export type GatedProduct = 'card' | 'virtual_account';
 
+/**
+ * Products the "not in your region yet" screen is shown for. The wallet top-up
+ * is gated by the backend on the country Wirex verified, not by a country the
+ * app picks, so it is not a `GatedProduct`.
+ */
+export type RegionInterestProduct = GatedProduct | 'wallet_topup';
+
 /** Body of `POST /accounts/v1/region-interest`. */
 export interface RegionInterestPayload {
-  product: GatedProduct;
+  product: RegionInterestProduct;
   countryCode: string;
   countryName?: string;
   state?: string;
@@ -113,8 +120,16 @@ export interface DepositFeeQuote {
   applies: boolean;
   /** Why it is or is not (a backend `DepositFeeReason`). */
   reason: string;
-  /** The rate, in parts per million (0.03% = 300). 0 when free. */
+  /**
+   * The rate, in parts per million (0.03% = 300). 0 when free, and 0 for a
+   * tier that pays only the flat fee.
+   */
   ratePpm: number;
+  /**
+   * The flat fee the user's tier pays on top of the rate, in USD. 0 (or absent,
+   * from a backend that predates it) when there is none.
+   */
+  flatFeeUsd?: number;
   /** Chain the deposit is delivered on; deposits sent from it are free. */
   deliveryChainId: number;
 }
@@ -714,6 +729,36 @@ interface Balances {
    * what a euro main currency shows. Absent when the backend could not read the EURC price.
    */
   available_in_eur?: CardEurAmount;
+  /**
+   * What each network can put toward one payment, once the cardholder spends from more than one.
+   * `available` is the largest of these, never their sum: one payment is paid from one network.
+   */
+  available_by_network?: CardSpendByNetwork[];
+  /** Set when the balance is split across networks enough to tell the cardholder. */
+  split_across_networks?: CardSplitAcrossNetworks;
+}
+
+/** One network's share of a Wirex card's balance: what it can put toward one payment. */
+export interface CardSpendByNetwork {
+  chain_id: number;
+  /** "Fuse", "Base". */
+  network: string;
+  /** Decimal USD string: "9.17". */
+  amount: string;
+  currency: 'usd';
+}
+
+/**
+ * A Wirex card balance split across networks (the backend decides when, from the admin
+ * dashboard's split notice settings). One payment is paid from one network, so `stranded` is
+ * money the cardholder holds that is not in Available to spend.
+ */
+export interface CardSplitAcrossNetworks {
+  stranded: { amount: string; currency: 'usd' };
+  /** The network Available to spend is paid from. */
+  largest_network: string;
+  /** The networks holding the rest, largest first. */
+  other_networks: { network: string; amount: string; currency: 'usd' }[];
 }
 
 /**
@@ -748,6 +793,8 @@ export interface CardSpendableResponse {
   available: { amount: string; currency: 'usd' };
   available_in_card_currency?: CardCurrencyAmount;
   available_in_eur?: CardEurAmount;
+  available_by_network?: CardSpendByNetwork[];
+  split_across_networks?: CardSplitAcrossNetworks;
   main_currency?: MainCurrency;
 }
 
@@ -1002,6 +1049,12 @@ export interface CardActivationFailure {
   /** False when retrying is genuinely worth a try; true when it cannot help. */
   terminal: boolean;
   occurredAt?: string | null;
+  /**
+   * When the server reopens card activation by itself, for a card name error
+   * the issuer's card system raised. Missing when nothing will reopen it, and
+   * from servers that predate it.
+   */
+  retryAt?: string | null;
 }
 
 /**
@@ -1041,9 +1094,90 @@ export interface RainSunsetStatus {
   maxLeftoverUsd: number;
 }
 
+/**
+ * Wirex's KYC questionnaire, for a Wirex cardholder who has to answer it.
+ * Present on `/cards/status` only while it asks something of the user:
+ * `required` (not answered) or `processing` (answered, on its way to Wirex).
+ * Gone once Wirex has the answers, or when the rollout does not cover them.
+ */
+export interface WirexQuestionnaireStatus {
+  questionnaireId: string;
+  state: 'required' | 'processing';
+  /** The last day to answer (YYYY-MM-DD), or null when none is set. */
+  deadline: string | null;
+  /** The notice's copy, deadline already filled in. */
+  title: string;
+  body: string;
+  /** The notice may be closed for the session. */
+  dismissible: boolean;
+}
+
+export interface WirexQuestionnaireCondition {
+  sectionId: string;
+  itemId: string;
+  operator: 'equals' | 'notEquals';
+  value: string;
+}
+
+export type WirexQuestionnaireItemType =
+  | 'select'
+  | 'selectDropdown'
+  | 'multiSelect'
+  | 'text'
+  | 'textArea';
+
+export interface WirexQuestionnaireItem {
+  id: string;
+  title: string;
+  description: string;
+  placeholder: string;
+  type: WirexQuestionnaireItemType;
+  required: boolean;
+  condition: WirexQuestionnaireCondition | null;
+  options: { value: string; title: string }[];
+}
+
+export interface WirexQuestionnaireSection {
+  id: string;
+  title: string;
+  description: string;
+  condition: WirexQuestionnaireCondition | null;
+  items: WirexQuestionnaireItem[];
+}
+
+export interface WirexQuestionnaireDefinition {
+  id: string;
+  title: string;
+  sections: WirexQuestionnaireSection[];
+}
+
+/** Answers by section id, then item id: always a list, one entry for a single choice. */
+export type WirexQuestionnaireAnswers = Record<string, Record<string, string[]>>;
+
+/** `GET /cards/wirex-questionnaire`. */
+export interface WirexQuestionnaireForUser {
+  questionnaire: WirexQuestionnaireDefinition;
+  state: 'required' | 'processing' | 'submitted';
+  deadline: string | null;
+  title: string;
+  body: string;
+  dismissible: boolean;
+  /** The longest a typed answer may be. */
+  textMaxLength: number;
+}
+
+/** One answer the server refused, by question. */
+export interface WirexQuestionnaireAnswerError {
+  sectionId: string;
+  itemId: string;
+  message: string;
+}
+
 export interface CardStatusResponse {
   /** Rain sunset — see {@link RainSunsetStatus}. */
   rainSunset?: RainSunsetStatus;
+  /** Wirex's KYC questionnaire — see {@link WirexQuestionnaireStatus}. */
+  wirexQuestionnaire?: WirexQuestionnaireStatus;
   status?: CardStatus;
   activationBlocked?: boolean;
   activationBlockedReason?: string;
@@ -1061,6 +1195,16 @@ export interface CardStatusResponse {
    * Rain card is replaced by support. See `canReplaceClosedCard`.
    */
   canRequestNewCard?: boolean;
+  /**
+   * Why a closed card was closed, when Solid closed it: `dormant` for a Wirex
+   * card closed for going unused (an admin's dormant card run). Only with
+   * `canRequestNewCard`; absent for a card closed any other way.
+   */
+  closedReason?: 'dormant';
+  /** When it was closed (ISO), with `closedReason`. */
+  closedAt?: string | null;
+  /** The line to show the cardholder about it, as the dashboard words it. */
+  closedMessage?: string;
   /** Internal KYC status (covers Didit rejection before Rain is reached) */
   kycStatus?: KycStatus;
   /** Warning entries from Didit verification (e.g. DOCUMENT_EXPIRED) and Rain forward failures. */
@@ -1453,7 +1597,14 @@ export interface WirexThreeDsDecisionResponse {
  * Features held back from the public. The server's whitelist decides who has
  * them — see useHasFeature.
  */
-export type WhitelistedFeature = 'cashApp' | 'onramper' | 'cashout' | 'supportChat' | 'swap';
+export type WhitelistedFeature =
+  | 'cashApp'
+  | 'onramper'
+  | 'cashout'
+  | 'supportChat'
+  | 'swap'
+  /** Scan to Pay: paying merchant QR codes (PIX, VietQR, QRIS, QR Ph) with USDC. */
+  | 'qrPay';
 
 /** `GET /accounts/v1/feature-access`. */
 export interface FeatureAccessResponse {
@@ -1552,8 +1703,20 @@ export interface CardSpendDeployment {
   enabledAt: string | null;
   enableTxHash: string | null;
   safeAddress: string | null;
-  /** Assets this instance may draw from, lowercased, in draw order. */
+  /** Assets this instance may draw from, lowercased, in draw order. The v2 core's list on Base. */
   spendTokens: string[];
+  /**
+   * Base's v3 core and its lens, beside `moduleAddress` (which stays the v2 core). Null until the
+   * backend configures v3; absent on an older backend.
+   */
+  moduleV3Address?: string | null;
+  spendLensV3Address?: string | null;
+  /**
+   * What only the v3 core spends (the stocks and Stock Yield shares), drawn after `spendTokens` by
+   * a Safe on v3 and never by one on v2. Empty until v3 lists priced stocks; absent on an older
+   * backend.
+   */
+  v3SpendTokens?: string[];
 }
 
 export interface CardSpendDeploymentsResponse {
@@ -1987,6 +2150,21 @@ export enum TransactionType {
    * wallet, so the row is written server-side and carries no user operation.
    */
   YIELD_BOOST_CLAIM = 'yield_boost_claim',
+  /**
+   * Rewards claimed from Your rewards (card cashback, referral rewards, AI API
+   * cashback in the asset the user picked): sent from the payout wallet, so
+   * the row is written server-side once the transfer is confirmed.
+   */
+  REWARD_CLAIM = 'reward_claim',
+  /** soFUSE for a new friend's first card purchase, paid to either side of a gift link. */
+  GIFT_BONUS = 'gift_bonus',
+  /**
+   * A gift link's money leaving the sender, reaching whoever opened it, or
+   * coming back. Written server-side once the chain confirms each step.
+   */
+  GIFT_SENT = 'gift_sent',
+  GIFT_RECEIVED = 'gift_received',
+  GIFT_RETURNED = 'gift_returned',
   CARD_WELCOME_BONUS = 'card_welcome_bonus',
   DEPOSIT_BONUS = 'deposit_bonus',
   FUND = 'fund',
@@ -2009,16 +2187,38 @@ export enum TransactionType {
   TIER_LOCK = 'tier_lock',
   TIER_SUBSCRIPTION = 'tier_subscription',
   /**
+   * A paid membership refunded by Solid: the USDC sent back to the Safe on
+   * Fuse from the Tier Refund Payout Wallet. Incoming money.
+   */
+  TIER_REFUND = 'tier_refund',
+  /**
    * One day of AI API usage, charged from the Wallet's USDC by the AI API's
    * billing module. Every key's usage that day is one row.
    */
   AI_API_CHARGE = 'ai_api_charge',
+  /**
+   * A one-time fee paid from the Wallet: the card setup fee, the bank account
+   * setup fee, or a Solid Business pre-order. Written by the server once the
+   * payment is credited. Not SEND: Solid's treasury is not a recipient to
+   * offer among recent contacts.
+   */
+  FEE_PAYMENT = 'fee_payment',
+  /** A fee paid back, e.g. a refunded Solid Business pre-order. Incoming money. */
+  FEE_REFUND = 'fee_refund',
   /**
    * Cash-out to a bank account or mobile wallet: the USDC sent from the Safe to
    * a TransFi deposit address. Not SEND — a deposit address is not a contact,
    * and under SEND it would be offered as a recent recipient.
    */
   CASH_OUT = 'cash_out',
+  /**
+   * Scan to Pay: the USDC sent from the Safe to Solid's collection wallet to
+   * pay a merchant's QR code (PIX, VietQR, QRIS, QR Ph) through TransFi. Its
+   * own type for the same reason as CASH_OUT: the collection wallet is not a
+   * recipient to offer among recent contacts. Mirrors the backend's
+   * `ActivityType.QR_PAYMENT`.
+   */
+  QR_PAYMENT = 'qr_payment',
 }
 
 export enum TransactionDirection {
@@ -2049,6 +2249,8 @@ export enum TransactionCategory {
   TIER_MEMBERSHIP = 'Tier membership',
   RECEIVE = 'Receive',
   AI_API = 'AI API',
+  SCAN_TO_PAY = 'Scan to pay',
+  FEE = 'One-time fee',
 }
 
 export enum TransactionStatus {
@@ -2308,6 +2510,18 @@ export enum CashbackType {
   SubscriptionDiscount = 'SubscriptionDiscount',
 }
 
+/** A per-purchase cashback limit: cashback on the first `amount` of each purchase. */
+export interface RewardsCashbackPurchaseLimit {
+  amount: number;
+  currency: CashbackCurrency;
+  /**
+   * ISO. Set while the limit does not reach this cardholder yet — its start,
+   * or the end of a paid member's exemption — so the app can say so ahead.
+   * Absent once it does.
+   */
+  startsAt?: string;
+}
+
 export interface Cashback {
   _id: string;
   transactionId: string;
@@ -2404,6 +2618,17 @@ export interface Cashback {
    * part of the purchase earned.
    */
   cashbackBand?: CashbackRowBand;
+  /**
+   * The part of the purchase that earns cashback, in the row's own currency
+   * (`"500.00"` of a $2,000 purchase), when a per-purchase limit cut it.
+   * Absent when the whole purchase earns.
+   *
+   * `fiatAmount` stays the whole purchase, and {@link cashbackPercentage} is
+   * the earning rate scaled to it (rate × eligible ÷ amount), so amounts need
+   * nothing from here. What the receipt quotes as the rate is the earning
+   * rate — see `limitedPurchaseOf`.
+   */
+  cashbackEligibleAmount?: string;
   createdAt: string;
 }
 
@@ -2520,13 +2745,35 @@ export interface TokenBalance {
   tokenIcon?: TokenIcon;
   commonId?: string;
   tokenId?: string;
+  /**
+   * Set when `quoteRate` is CoinGecko's price (or is worked out from one), so the
+   * screen showing it can carry CoinGecko's attribution. Unset for every other source.
+   */
+  priceSource?: PriceSource;
 }
+
+/** A price provider whose licence asks for attribution where its price is shown. */
+export type PriceSource = 'coingecko';
 
 export enum RewardsType {
   DEPOSIT = 'holding_deposited_funds',
+  /** Holding points a past deposit award paid short, credited by a correction. */
+  DEPOSIT_CORRECTION = 'holding_points_correction',
+  /** Holding points for hours no deposit award paid, credited by a backfill. */
+  DEPOSIT_BACKFILL = 'holding_points_backfill',
+  CARD_BALANCE = 'holding_card_balance',
+  CARD_SPEND = 'card_spend',
+  SWAP = 'swap',
   REFERRAL_SIGNUP = 'referral_signup',
   RECURRING_REFERRAL = 'recurring_referral',
+  BOOST = 'boost',
   DAILY_LOGIN = 'daily_login',
+  /** Points Season 2: the daily points on every balance (Earn, card, Credit). */
+  SEASON_BALANCE = 'season_balance',
+  AI_API_SPEND = 'ai_api_spend',
+  MEMBERSHIP = 'membership',
+  /** Points Season 2: a first-time bonus. */
+  BONUS = 'bonus',
 }
 
 export enum FromCurrency {
@@ -2562,6 +2809,11 @@ export interface Points {
   };
   userRefferer: string;
   leaderboardPosition?: number;
+  /**
+   * Points earned since the points season started; null (or absent, on an
+   * older backend) when no season is running.
+   */
+  seasonPoints?: number | null;
 }
 
 export enum RewardsTier {
@@ -2614,6 +2866,23 @@ export interface RewardsUserData {
    */
   cashbackPendingThisMonth?: number;
   /**
+   * All the dollar cashback this cardholder has earned, in USD: everything
+   * paid on any card they have held, plus what is still in escrow, held to the
+   * monthly caps. The "Lifetime cashback" figure — read it through
+   * `resolveLifetimeCashback`, which falls back when this is absent (an older
+   * backend, or a paid total the backend couldn't read). Euro cashback has its
+   * own, in `cashbackLifetimeEur`.
+   */
+  cashbackLifetime?: number;
+  /**
+   * All the euro cashback this cardholder has earned, in EUR: paid on any card,
+   * plus euro escrow for a euro cardholder. Reported whatever the currency now,
+   * so euros earned before a switch to dollars still count. Kept apart from
+   * `cashbackLifetime`; the app converts the two into one total to show.
+   * Absent on older backends.
+   */
+  cashbackLifetimeEur?: number;
+  /**
    * The monthly cap of the tier the user holds now — what the tier advertises.
    * For "how much can this month pay", read `monthlyCashbackCap` instead.
    */
@@ -2655,6 +2924,12 @@ export interface RewardsUserData {
    * instead. Absent on older backends.
    */
   onCashbackBands?: boolean;
+  /**
+   * Present when this cardholder's purchases are limited, or will be from
+   * `startsAt`: cashback is earned on the first `amount` of each purchase
+   * only, in their cashback currency. Absent otherwise, and on older backends.
+   */
+  cashbackPurchaseLimit?: RewardsCashbackPurchaseLimit;
   /** Whether the user has joined the new rewards program. */
   hasOptedIn?: boolean;
   /** The user's old Solid Points total prior to conversion. */
@@ -2762,6 +3037,12 @@ export interface RewardsCashbackBands {
   state: 'inside' | 'after';
   /** Every tier's band. */
   tiers: CashbackBandsTier[];
+  /**
+   * ISO; when the user is kept on the previous terms at the tier they hold
+   * now, until when (the rates above are those terms). Null or absent
+   * otherwise, and from older backends.
+   */
+  postponedUntil?: string | null;
 }
 
 /** A euro cardholder's month of cashback: the USD fields of the same names, in EUR. */
@@ -3112,6 +3393,11 @@ export interface PointsEarningConfig {
   holdingFundsMultiplier: number;
   /** Points per $1 of card balance held, per HOUR. */
   cardBalancePointsPerDollarPerHour?: number;
+  /**
+   * The vaults whose savings earn holding points (soUsd, soEth, soFuse, soEur, soBtc), and
+   * soFuseLocked: soFUSE locked for a tier.
+   */
+  holdingFundsCountedVaults?: string[];
 }
 
 export interface FullRewardsConfig {
@@ -3166,6 +3452,8 @@ export interface ProductFeeRates {
 export enum OnboardingFeeProduct {
   RAIN_CARD = 'rain_card',
   RAIN_VIRTUAL_ACCOUNT = 'rain_virtual_account',
+  /** The Solid Business pre-order: a purchase, not a gate, priced on its own. */
+  BUSINESS_PREORDER = 'business_preorder',
 }
 
 /** What this user owes to open a Rain product, and whether they have paid. */
@@ -3339,6 +3627,8 @@ export enum CardFeeCategory {
   FX = 'fx',
   /** Funds moved off the card. */
   OFF_RAMP = 'offramp',
+  /** Purchase paid with Credit. Added to the debt it opened, not to its amount. */
+  CREDIT_SPEND = 'credit_spend',
 }
 
 export enum CardFeeStatus {
@@ -3584,8 +3874,108 @@ export interface LeaderboardUser {
   walletAgeInDays?: number;
 }
 
+/** The points season a leaderboard ranks. */
+export interface LeaderboardSeason {
+  id: string;
+  name: string;
+  startAt: string | null;
+}
+
 export interface LeaderboardResponse {
   users: LeaderboardUser[];
+  /**
+   * Set while the leaderboard ranks a points season: `points` are then the
+   * season's points. Null, or absent on an older backend, for all-time points.
+   */
+  season?: LeaderboardSeason | null;
+}
+
+/** Points Season 2: points per $1 per day held, per balance. */
+export interface PointsProgramBalanceRates {
+  /** USD Yield (soUSD). */
+  usd: number;
+  /** EUR Yield (soEUR). */
+  eur: number;
+  /** BTC vault. */
+  btc: number;
+  /** ETH vault. */
+  eth: number;
+  /** FUSE in Earn, not locked. */
+  fuse: number;
+  lockedFuse: number;
+  /** What the user borrowed through Credit. */
+  creditBorrowed: number;
+  /** Balance left on the card. */
+  idleCardBalance: number;
+  /**
+   * Stock savings vaults (soAAPL…). Absent from a backend that does not read
+   * stocks held yet.
+   */
+  stocksVault?: number;
+  /** Stock tokens (AAPLc…) in the wallet. Absent like {@link stocksVault}. */
+  stocksWallet?: number;
+}
+
+export type PointsProgramBonusKey =
+  | 'card'
+  | 'firstDeposit'
+  | 'firstSwap'
+  | 'firstStock'
+  | 'firstEarnDeposit'
+  | 'firstAiApiCall';
+
+/**
+ * How points are earned for the signed-in user (`GET /rewards/v1/points/program`).
+ *
+ * While `live` is false the Season 1 rules still apply: `legacy` holds their
+ * rates, and `season` (when set) is a season that is announced but has not
+ * started yet. A rate of 0 means that source earns nothing.
+ */
+export interface PointsProgramView {
+  /** Season rules are in force now. */
+  live: boolean;
+  /** A season is announced and starts later. */
+  scheduled: boolean;
+  /** Null when no season is set up. */
+  season: { id: string; name: string; startAt: string | null; endAt: string | null } | null;
+  rates: {
+    cardSpendPerUsd: number;
+    cardSpendFuseCashbackPerUsd: number;
+    /** Swaps, stock buys included. */
+    swapPerUsd: number;
+    /** Swap volume per day that earns points; 0 = no cap. */
+    swapDailyCapUsd: number;
+    aiApiPerUsd: number;
+    membershipPerUsd: number;
+    balances: PointsProgramBalanceRates;
+  };
+  /** Season 1 rates: what applies while `live` is false. */
+  legacy: {
+    cardSpendPerUsd: number;
+    swapPerUsd: number;
+    holdingPerUsdPerHour: number;
+    cardBalancePerUsdPerHour: number;
+  };
+  multipliers: { prime: number; ultra: number };
+  /** 1 Core, 2 Prime, 3 Ultra. */
+  myTier: 1 | 2 | 3;
+  /** What the user's own activity and balance points are multiplied by. */
+  myMultiplier: number;
+  referral: {
+    recurringEnabled: boolean;
+    /** Fraction of friends' points, e.g. 0.1. */
+    recurringShare: number;
+    boostEnabled: boolean;
+    /** Fraction, e.g. 0.1. */
+    boostShare: number;
+    /** The friend's boost lasts this many days after they sign up. */
+    boostWindowDays: number;
+  };
+  bonuses: { key: PointsProgramBonusKey; points: number; earned: boolean }[];
+  /** Points earned since the season started (0 before). */
+  seasonPoints: number;
+  /** All-time points. */
+  totalPoints: number;
 }
 
 export interface ActivityEventMetadata {
@@ -4300,6 +4690,99 @@ export interface TransfiCashoutDepositInstructions {
   payoutLabel: string;
 }
 
+// -----------------------------------------------------------------------------
+// Scan to Pay (TransFi QR payouts). Mirrors the backend's client-facing types in
+// transfi/interfaces/transfi-qr-pay.interface.ts.
+// -----------------------------------------------------------------------------
+
+/** A coin a chain takes for Scan to Pay, as the config lists it. */
+export interface QrPayTokenOption {
+  symbol: string;
+  address: string;
+  decimals: number;
+}
+
+/** `GET /transfi/qr-pay/config`. */
+export interface QrPayConfig {
+  /** Currencies Scan to Pay is open in, with the rail's name ("PIX"). */
+  currencies: { currency: string; rail: string; country?: string }[];
+  /**
+   * Chains a payment can be sent from, in order of preference. `tokens`: the
+   * coins taken there, in the order to try them (USDC, then USDT); a server
+   * without it takes only `tokenSymbol`.
+   */
+  chains: { chainId: number; tokenSymbol: string; tokens?: QrPayTokenOption[] }[];
+  quoteTtlSeconds: number;
+}
+
+/** `POST /transfi/qr-pay/decode`: a scanned code, read by TransFi. */
+export interface QrPayDecodeResult {
+  decodeId: string;
+  currency: string;
+  rail: string;
+  merchantName?: string;
+  bankName?: string;
+  /** Set when the code fixes the amount (a dynamic code): no amount step. */
+  fixedAmount?: string;
+}
+
+/** `POST /transfi/qr-pay/quote`: what the merchant gets and the dollars it costs. */
+export interface QrPayQuote {
+  quoteId: string;
+  currency: string;
+  /** What the merchant receives, in major units. */
+  localAmount: string;
+  /** What the user sends, in dollars: paid in USDC or USDT, 1:1. */
+  usdcAmount: string;
+  exchangeRate?: number;
+  totalFee?: number;
+  /** ISO time after which the quote can't open a payment. */
+  expiresAt: string;
+}
+
+/**
+ * Where a payment is, from the user's side. awaiting_funds, funded and paying
+ * all read "Paying…"; paid, refunded and expired are final.
+ */
+export type QrPayPhase =
+  | 'awaiting_funds'
+  | 'funded'
+  | 'paying'
+  | 'paid'
+  | 'refunding'
+  | 'refunded'
+  | 'expired';
+
+/** `POST /transfi/qr-pay/payments` and `GET …/payments/:id`. */
+export interface QrPayPayment {
+  paymentId: string;
+  phase: QrPayPhase;
+  currency: string;
+  localAmount: string;
+  merchantName?: string;
+  bankName?: string;
+  /** Exactly what to send, in `tokenSymbol`. */
+  usdcAmount: string;
+  chainId: number;
+  /** "USDC" or "USDT". Unset from a server that only takes USDC. */
+  tokenSymbol?: string;
+  tokenAddress: string;
+  /** Where to send it. Only ever read from this response. */
+  collectAddress: string;
+  fundingDeadline: string;
+  fundingTxHash?: string;
+  /** Present while a reported transfer couldn't be confirmed yet. */
+  fundingError?: string;
+  /** TransFi's order id: the reference on the receipt. */
+  orderId?: string;
+  refundReason?: string;
+  refundAmount?: string;
+  refundTxHash?: string;
+  failureCode?: string;
+  createdAt: string;
+  paidAt?: string;
+}
+
 export type TransfiCashoutPhase =
   | 'awaiting_deposit'
   | 'processing'
@@ -4366,6 +4849,7 @@ export enum VaultType {
   TSLA = 'tsla',
   GOOGL = 'googl',
   SPCX = 'spcx',
+  ANT = 'ant',
 }
 
 /** A stock vault's type. */
@@ -4377,12 +4861,20 @@ export type StockVaultType =
   | VaultType.META
   | VaultType.TSLA
   | VaultType.GOOGL
-  | VaultType.SPCX;
+  | VaultType.SPCX
+  | VaultType.ANT;
 
 export interface SavingsDataQuality {
-  balanceSource: 'on-chain' | 'cached' | 'fallback';
+  /** '-partial', here and below: a chain or a principal source could not be read. */
+  balanceSource: 'on-chain' | 'on-chain-partial' | 'cached' | 'fallback';
   rateSource: 'on-chain' | 'cached' | 'fallback';
-  depositedAccuracy: 'historical-rates' | 'current-rate-fallback' | 'explorer' | 'subgraph';
+  depositedAccuracy:
+    | 'historical-rates'
+    | 'historical-rates-partial'
+    | 'current-rate-fallback'
+    | 'explorer'
+    | 'subgraph'
+    | 'subgraph-partial';
 }
 
 export interface SavingsSummaryResponse {

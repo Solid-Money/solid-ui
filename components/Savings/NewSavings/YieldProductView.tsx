@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { ChevronRight, Info } from 'lucide-react-native';
 
@@ -11,6 +12,10 @@ import {
   yieldProductName,
 } from '@/components/Earn/yieldProducts';
 import HeaderHelpButton from '@/components/Navbar/HeaderHelpButton';
+import {
+  SoFuseBridgeModal,
+  SoFuseBridgeRow,
+} from '@/components/Savings/SoFuseBridge/SoFuseBridgeModal';
 import { BackButton } from '@/components/ui/back-button';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
@@ -18,7 +23,7 @@ import { byStockVaultType, getStockVault } from '@/constants/stockVaults';
 import { PendingWithdrawal } from '@/hooks/useBaseWithdrawRequests';
 import { formatApyPercent } from '@/lib/displayApy';
 import { formatTokenAmount, yieldEstimate } from '@/lib/portfolio';
-import { VaultType } from '@/lib/types';
+import { TokenBalance, VaultType } from '@/lib/types';
 import { getVaultCurrencySymbol, isEurVault } from '@/lib/vaultCurrency';
 
 import SavingsFundedActions from './SavingsFundedActions';
@@ -100,6 +105,7 @@ export interface YieldProductViewProps {
   exchangeRate: number | undefined;
   /** A stock vault only: the stock tokens the balance redeems for, shown under it. */
   underlyingAmount?: number;
+  sendToken?: TokenBalance;
   onOpenHelp: () => void;
   onOpenWallet?: () => void;
   onOpenCredit?: () => void;
@@ -132,12 +138,16 @@ export default function YieldProductView({
   debtUsd,
   exchangeRate,
   underlyingAmount,
+  sendToken,
   onOpenHelp,
   onOpenWallet,
   onOpenCredit,
   pendingWithdrawals = [],
 }: YieldProductViewProps) {
   const name = yieldProductName(vaultType);
+  // Held here, outside the funded view: a move of every share empties the balance for a moment,
+  // and the sheet following it must not close when the page switches views.
+  const [isSoFuseBridgeOpen, setSoFuseBridgeOpen] = useState(false);
   const isEur = isEurVault(vaultType);
   const stock = getStockVault(vaultType);
   const formatAmount = (value: number | undefined) => formatYieldAmount(value, vaultType);
@@ -218,7 +228,12 @@ export default function YieldProductView({
 
           {withdrawing}
 
-          <SavingsFundedActions vaultType={vaultType} />
+          <SavingsFundedActions vaultType={vaultType} sendToken={sendToken} />
+
+          {/* soFUSE sits on Fuse and Base: moving it between them, where both are deployed. */}
+          {vaultType === VaultType.FUSE ? (
+            <SoFuseBridgeRow onPress={() => setSoFuseBridgeOpen(true)} />
+          ) : null}
 
           {/* A stock vault has no deposit history to work its interest out from yet. */}
           {stock ? null : (
@@ -316,6 +331,10 @@ export default function YieldProductView({
           {footer}
         </View>
       )}
+
+      {vaultType === VaultType.FUSE ? (
+        <SoFuseBridgeModal isOpen={isSoFuseBridgeOpen} onOpenChange={setSoFuseBridgeOpen} />
+      ) : null}
     </View>
   );
 }

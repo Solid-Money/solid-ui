@@ -1,3 +1,5 @@
+import type { AiApiModel } from '@/lib/types/ai-api';
+
 const shortDate = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   day: 'numeric',
@@ -24,6 +26,9 @@ const upToOneDecimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1
 
 /** `$42.80` — every spend and cashback figure. */
 export const formatAiApiUsd = (value: number): string => `$${usd.format(Math.max(0, value || 0))}`;
+
+/** Whether a balance has to stay above more than nothing for requests to be let in. */
+export const aiApiKeepsMinimum = (minimumUsd: number): boolean => minimumUsd > 0.01;
 
 /** `+$21.40` — cashback, which is always money coming back. */
 export const formatAiApiCashback = (value: number): string => `+${formatAiApiUsd(value)}`;
@@ -85,6 +90,7 @@ export const formatAiApiTokenPrice = (usdPerMTok: number): string => {
 };
 
 type AiApiPricedModel = {
+  serviceKind?: AiApiModel['serviceKind'];
   inputUsdPerMTok: number;
   outputUsdPerMTok: number;
   cachedInputUsdPerMTok?: number | null;
@@ -105,7 +111,7 @@ const modelPricesAtBlend = (model: AiApiPricedModel) => {
   };
 };
 
-const percentBelowOfficial = (price: number, official: number | null): number | null => {
+export const percentBelowOfficial = (price: number, official: number | null): number | null => {
   if (official == null || official <= 0) return null;
   // The epsilon keeps a float like 0.9399999 from reading as 93%.
   const percent = Math.floor((1 - price / official) * 100 + 1e-9);
@@ -132,9 +138,11 @@ export const aiApiModelPriceExample = (model: AiApiPricedModel, cashbackRate: nu
  * cached prices of 0 decide.
  */
 export const aiApiModelIsFree = (model: AiApiPricedModel): boolean =>
-  typeof model.free === 'boolean'
-    ? model.free
-    : model.inputUsdPerMTok === 0 && model.outputUsdPerMTok === 0 && !model.cachedInputUsdPerMTok;
+  model.serviceKind
+    ? false
+    : typeof model.free === 'boolean'
+      ? model.free
+      : model.inputUsdPerMTok === 0 && model.outputUsdPerMTok === 0 && !model.cachedInputUsdPerMTok;
 
 /**
  * How far below the model maker's list price ours is, as a whole percent, on
@@ -149,7 +157,8 @@ export const aiApiModelIsFree = (model: AiApiPricedModel): boolean =>
  */
 export const aiApiModelDiscount = (model: AiApiPricedModel): number | null => {
   const { officialInputUsdPerMTok: officialIn, officialOutputUsdPerMTok: officialOut } = model;
-  if (!officialIn || !officialOut || officialIn <= 0 || officialOut <= 0) return null;
+  if (model.serviceKind || !officialIn || !officialOut || officialIn <= 0 || officialOut <= 0)
+    return null;
   const { solid, official } = modelPricesAtBlend(model);
   if (solid <= 0) return null;
   return percentBelowOfficial(solid, official);

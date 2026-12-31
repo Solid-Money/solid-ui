@@ -79,7 +79,7 @@ type CardFundOptionsProps = {
    */
   onBuyCryptoPress?: () => void;
   /**
-   * The Apple Pay / Google Pay top-up row, first on the screen. Pass it only once
+   * The Apple Pay / Google Pay top-up row, after the cash deposits. Pass it only once
    * `useCanWalletTopUp` says to show it; like the local currencies, it also needs
    * its section on (`walletTopUp`), which only Wirex has.
    */
@@ -132,17 +132,6 @@ const CardFundOptions = ({
 
   return (
     <View className="gap-y-8">
-      {walletTopUpRow && walletTopUpCopy ? (
-        <CardFundGroup>
-          <CardFundRow
-            icon={<WalletTopUpIcon method={walletTopUpRow.method} size={TOKEN_ICON_SIZE} />}
-            title={walletTopUpCopy.title}
-            subtitle={walletTopUpCopy.subtitle}
-            onPress={walletTopUpRow.onPress}
-          />
-        </CardFundGroup>
-      ) : null}
-
       {sections.stablecoins ? (
         <CardFundGroup
           label="Stablecoins"
@@ -211,6 +200,19 @@ const CardFundOptions = ({
                 />
               ))
             : null}
+        </CardFundGroup>
+      ) : null}
+
+      {/* After every other way to add money, above moving what is already in
+          Solid: a card payment through Wirex is the likeliest to be declined. */}
+      {walletTopUpRow && walletTopUpCopy ? (
+        <CardFundGroup>
+          <CardFundRow
+            icon={<WalletTopUpIcon method={walletTopUpRow.method} size={TOKEN_ICON_SIZE} />}
+            title={walletTopUpCopy.title}
+            subtitle={walletTopUpCopy.subtitle}
+            onPress={walletTopUpRow.onPress}
+          />
         </CardFundGroup>
       ) : null}
 

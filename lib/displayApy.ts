@@ -11,9 +11,9 @@ export const APY_WINDOW_DAYS = {
 } as const;
 
 /**
- * How long a new vault is shown at its trailing day's APY. Until then its 7,
- * 15 and 30-day windows still reach back to its first days, before it earned:
- * they read low, and move as those days drop out.
+ * How long a new vault is shown at its all-time APY. Until then its 7, 15 and
+ * 30-day windows still reach back to its first days, before it earned: they
+ * read low, and move as those days drop out.
  */
 export const NEW_VAULT_DAYS = 15;
 
@@ -51,17 +51,26 @@ export const newVaultChangesAt = (
 };
 
 /**
- * A new vault's trailing-day APY, when there is a positive one. Undefined for
- * any other vault, and for a new one whose last day earned nothing.
+ * A new vault's all-time APY, when there is a positive one. Undefined for any
+ * other vault, and for a new one that has earned nothing yet.
  */
 export const newVaultApy = (apys: APYs | undefined, now: Now = Date.now()) => {
-  const oneDay = apys?.oneDay ?? 0;
-  return isNewVault(apys, now) && oneDay > 0 ? oneDay : undefined;
+  const allTime = apys?.allTime ?? 0;
+  return isNewVault(apys, now) && allTime > 0 ? allTime : undefined;
+};
+
+/**
+ * The whole days a new vault's all-time APY covers: its age, at least 1. Only
+ * read for a new vault, whose start is known and behind the clock.
+ */
+const daysSinceStart = (apys: APYs | undefined, now: Now) => {
+  const startedAt = Date.parse(apys?.firstRateAt ?? '');
+  return Math.max(1, Math.floor((Number(now) - startedAt) / DAY_MS));
 };
 
 /**
  * The best of the 7, 15 and 30-day windows, and the days it covers (30 days, at
- * 0%, when none is positive). Never the trailing day.
+ * 0%, when none is positive). Never the all-time rate.
  */
 export const bestWindowApy = (apys: APYs | undefined): { apy: number; days: number } => {
   const best = [
@@ -79,21 +88,23 @@ export const bestWindowApy = (apys: APYs | undefined): { apy: number; days: numb
 };
 
 /**
- * The APY a vault is shown at, and the days it covers: a new vault's trailing
- * day, otherwise its best window (see bestWindowApy).
+ * The APY a vault is shown at, and the days it covers: a new vault's all-time
+ * rate over its age so far, otherwise its best window (see bestWindowApy).
  */
 export const displayApy = (
   apys: APYs | undefined,
   now: Now = Date.now(),
 ): { apy: number; days: number } => {
-  const oneDay = newVaultApy(apys, now);
-  return oneDay !== undefined ? { apy: oneDay, days: APY_WINDOW_DAYS.oneDay } : bestWindowApy(apys);
+  const allTime = newVaultApy(apys, now);
+  return allTime !== undefined
+    ? { apy: allTime, days: daysSinceStart(apys, now) }
+    : bestWindowApy(apys);
 };
 
 /**
  * The APY the last 30 days' interest is read from (see interestOverPastDays):
  * the 30-day window, or the best window while it has none. Never a new vault's
- * trailing day, so the headline leaving it at day 15 doesn't change what was
+ * all-time rate, so the headline leaving it at day 15 doesn't change what was
  * earned.
  */
 export const pastThirtyDaysApy = (apys: APYs | undefined) =>

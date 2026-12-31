@@ -8,8 +8,7 @@ import { getAsset } from '@/lib/assets';
 import { VaultType } from '@/lib/types';
 
 // ETH and FUSE include their circles; the other glyphs get the same circle here.
-export const YIELD_ICON_CANVAS_RATIO = 40.7692 / 40;
-const CANVAS_RATIO = YIELD_ICON_CANVAS_RATIO;
+const CANVAS_RATIO = 40.7692 / 40;
 const GLYPHS: Partial<
   Record<VaultType, { source: ImageProps['source']; width: number; height: number }>
 > = {
@@ -39,7 +38,7 @@ interface YieldIconProps {
   ringColor?: string;
 }
 
-/** Yield product icons (a stock vault's is its ticker), and with `live` their share tokens. */
+/** Yield product icons (a stock vault's is its company logo), and with `live` their share tokens. */
 export default function YieldIcon({
   vaultType,
   size = 40,

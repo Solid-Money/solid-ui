@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 import { USER } from '@/lib/config';
+import { stripGiftSecret } from '@/lib/gifts/incomingLink';
 import mmkvStorage from '@/lib/mmvkStorage';
 import { referralCodeFromParams } from '@/lib/referral/inviteCode';
 
@@ -257,7 +258,9 @@ export const useAttributionStore = create<AttributionState>()(
         if (Platform.OS !== 'web') return null;
 
         try {
-          const targetUrl = url || (typeof window !== 'undefined' ? window.location.href : '');
+          const targetUrl = stripGiftSecret(
+            url || (typeof window !== 'undefined' ? window.location.href : ''),
+          );
           if (!targetUrl) return null;
 
           const parsed = parseAttributionFromURL(targetUrl);

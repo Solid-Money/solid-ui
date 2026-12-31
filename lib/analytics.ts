@@ -35,6 +35,7 @@ import {
   EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
 } from '@/lib/config';
 import { trackGTMEvent } from '@/lib/gtm';
+import { identifyPostHog, trackPostHog, trackPostHogPage } from '@/lib/posthog';
 import { isErrorEvent } from '@/lib/telemetry/errorEvents';
 import { isErrorIngestEnabled } from '@/lib/telemetry/errorIngestQueue';
 import { sanitize, toTitleCase } from '@/lib/utils/utils';
@@ -277,6 +278,7 @@ export const track = (
       amplitude ? Promise.resolve(trackAmplitudeEvent(event, sanitizedParams)) : undefined,
       trackFirebaseEvent(event, sanitizedParams),
       Promise.resolve(trackGTMEvent(event, sanitizedParams)),
+      Promise.resolve(trackPostHog(event, sanitizedParams)),
     ]);
   } catch (error) {
     console.error('Error tracking event:', error);
@@ -349,6 +351,18 @@ export const trackScreen = (pathname: string, params: Record<string, any> = {}) 
     ]);
   } catch (error) {
     console.error('Error tracking screen:', error);
+  }
+};
+
+/**
+ * The same for PostHog, which only has the AI pages. On its own: trackScreen
+ * waits for Amplitude to start, and an ad blocker can keep that from happening.
+ */
+export const trackPostHogScreen = (pathname: string) => {
+  try {
+    trackPostHogPage(pathname, sanitize(enrichEventParams({})));
+  } catch (error) {
+    console.error('Error tracking PostHog screen:', error);
   }
 };
 
@@ -431,6 +445,7 @@ export const trackIdentity = (id: string, params: Record<string, any> = {}) => {
     Promise.allSettled([
       Promise.resolve(trackAmplitudeIdentity(id, sanitizedParams)),
       trackFirebaseIdentity(id, sanitizedParams),
+      Promise.resolve(identifyPostHog(id)),
     ]);
 
     // Push user identification to GTM dataLayer with full attribution

@@ -1,3 +1,7 @@
+import { aiApiModelIsFree } from './aiApiFormat';
+
+import type { AiApiModel } from '@/lib/types/ai-api';
+
 /** The agents the setup tabs cover, in tab order. */
 export type AiApiAgent = 'claude-code' | 'codex' | 'openclaw' | 'opencode' | 'other';
 
@@ -27,19 +31,76 @@ export interface AiApiSetupGuide {
 /** What the guide shows in place of a key it does not have. */
 export const AI_API_KEY_PLACEHOLDER = '<your-api-key>';
 
+/** A key by its last characters, which is how the key list knows one too. */
+export const maskAiApiKey = (last4: string): string => `sk_solid_ai_…${last4}`;
+
 /**
- * A key as the code blocks show it: the first part and an ellipsis, as the
- * design does. Copy always takes the whole key, so a shortened block is still
- * a working one once pasted.
+ * A key as the guides show it. Copy always takes the whole key, so a block with
+ * a hidden key is still a working one once pasted.
  */
-const shortenKey = (key: string): string =>
-  key === AI_API_KEY_PLACEHOLDER || key.length <= 20 ? key : `${key.slice(0, 18)}…`;
+export const shortenKey = (key: string): string =>
+  key === AI_API_KEY_PLACEHOLDER || key.length <= 20 ? key : maskAiApiKey(key.slice(-4));
+
+/** What the help center's setup article starts each app on. Change both together. */
+const FIRST_MODEL = 'claude-sonnet-5-5';
+const FIRST_CODEX_MODEL = 'gpt-6.1-sol';
+
+/** The model a guide names: the article's, or else the first paid one that can chat. */
+export const guideModel = (models: AiApiModel[], agent?: AiApiAgent): string => {
+  const wanted = agent === 'codex' ? FIRST_CODEX_MODEL : FIRST_MODEL;
+  const { paid, free } = firstCallModels(models, wanted);
+  return (paid ?? free)?.id ?? wanted;
+};
 
 const block = (label: string, lines: (key: string) => string, key: string): AiApiSnippetBlock => ({
   label,
   display: lines(shortenKey(key)),
   copy: lines(key),
 });
+
+/** Pick from the current catalog. Older catalogs have no capability tags. */
+export function firstCallModels(models: AiApiModel[], defaultModel: string) {
+  const chat = models.filter(m => !m.capabilities?.length || m.capabilities.includes('chat'));
+  const free = chat.find(aiApiModelIsFree);
+  const paid = chat.filter(m => !aiApiModelIsFree(m));
+  return {
+    free,
+    paid: paid.find(m => m.id === defaultModel) ?? paid[0],
+  };
+}
+
+// Model IDs come from the live catalog. Quote each shell argument separately.
+const shellQuote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
+
+export function buildAiApiRequest({
+  baseUrl,
+  apiKey,
+  model,
+  freeOnly = false,
+}: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  freeOnly?: boolean;
+}): AiApiSnippetBlock {
+  const body = JSON.stringify({
+    model,
+    messages: [{ role: 'user', content: 'Reply with Hello' }],
+    max_tokens: 64,
+  });
+  return block(
+    'Terminal',
+    key =>
+      [
+        `curl ${shellQuote(`${baseUrl}/v1/chat/completions`)}`,
+        `  -H ${shellQuote(`Authorization: Bearer ${key}`)}`,
+        "  -H 'Content-Type: application/json'",
+        ...(freeOnly ? ["  -H 'X-Solid-Free-Only: true'"] : []),
+        `  -d ${shellQuote(body)}`,
+      ].join(' \\\n'),
+    apiKey,
+  );
+}
 
 /**
  * OpenCode's config for the Solid provider: every model the key can call,
@@ -182,19 +243,7 @@ export function buildAiApiSetupGuide(params: {
 
     default:
       return {
-        blocks: [
-          block(
-            'Terminal',
-            key =>
-              [
-                `curl ${v1}/chat/completions \\`,
-                `  -H "Authorization: Bearer ${key}" \\`,
-                '  -H "Content-Type: application/json" \\',
-                `  -d '{"model":"${model}","messages":[{"role":"user","content":"Hello"}]}'`,
-              ].join('\n'),
-            apiKey,
-          ),
-        ],
+        blocks: [buildAiApiRequest({ baseUrl, apiKey, model })],
         hint: `Any agent that speaks the OpenAI or Anthropic API works: use ${v1} as the base URL and your key as the API key.`,
       };
   }

@@ -5,6 +5,7 @@
  * including Ethereum addresses, EIP-681 URIs, WalletConnect, and more.
  */
 
-export * from './types';
-export * from './patterns';
+export * from './emvco';
 export * from './handlers';
+export * from './patterns';
+export * from './types';

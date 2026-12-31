@@ -35,6 +35,21 @@ export const TRANSFI_ERROR_CODE = {
   CASHOUT_AMOUNT_OUT_OF_LIMITS: 'TRANSFI_CASHOUT_AMOUNT_OUT_OF_LIMITS',
   /** TransFi doesn't serve the country the user's profile is opened under. */
   COUNTRY_NOT_ALLOWED: 'COUNTRY_NOT_ALLOWED',
+  // --- Scan to Pay ---------------------------------------------------------
+  /** Not a PIX, VietQR, QRIS or QR Ph code, or one for a currency that isn't open. */
+  QR_PAY_UNSUPPORTED_CODE: 'TRANSFI_QR_PAY_UNSUPPORTED_CODE',
+  /** TransFi couldn't read the code, or it has expired. */
+  QR_PAY_INVALID_QR: 'INVALID_QR_DETAILS',
+  /** No amount on a static code, or one that isn't a positive number. */
+  QR_PAY_INVALID_AMOUNT: 'TRANSFI_QR_PAY_INVALID_AMOUNT',
+  /** The decode or quote behind the request is gone or too old (410). */
+  QR_PAY_QUOTE_EXPIRED: 'TRANSFI_QR_PAY_QUOTE_EXPIRED',
+  /** Switched off, or nowhere to collect the USDC. */
+  QR_PAY_TEMPORARILY_UNAVAILABLE: 'TRANSFI_QR_PAY_TEMPORARILY_UNAVAILABLE',
+  /** The reported transaction moved no USDC from the user to the collection wallet. */
+  QR_PAY_FUNDING_NOT_FOUND: 'TRANSFI_QR_PAY_FUNDING_NOT_FOUND',
+  /** The reported transaction already funded a different payment. */
+  QR_PAY_FUNDING_MISMATCH: 'TRANSFI_QR_PAY_FUNDING_MISMATCH',
   UNKNOWN: 'TRANSFI_UNKNOWN_ERROR',
 } as const;
 
@@ -84,6 +99,13 @@ const TITLE_BY_CODE: Record<string, string> = {
   DECLINED_BY_BANK: 'Your bank declined this',
   [TRANSFI_ERROR_CODE.STANDARD_KYC_REQUIRED]: 'Upgrade your verification',
   [TRANSFI_ERROR_CODE.ENHANCED_KYC_REQUIRED]: 'Upgrade your verification',
+  [TRANSFI_ERROR_CODE.QR_PAY_UNSUPPORTED_CODE]: 'This code isn’t supported yet',
+  [TRANSFI_ERROR_CODE.QR_PAY_INVALID_QR]: 'We couldn’t read this code',
+  [TRANSFI_ERROR_CODE.QR_PAY_INVALID_AMOUNT]: 'Enter an amount',
+  [TRANSFI_ERROR_CODE.QR_PAY_QUOTE_EXPIRED]: 'Price expired',
+  [TRANSFI_ERROR_CODE.QR_PAY_TEMPORARILY_UNAVAILABLE]: 'Scan to Pay is paused',
+  [TRANSFI_ERROR_CODE.QR_PAY_FUNDING_NOT_FOUND]: 'We couldn’t find your transfer',
+  [TRANSFI_ERROR_CODE.QR_PAY_FUNDING_MISMATCH]: 'Transfer already used',
 };
 
 const TITLE_BY_ACTION: Record<TransfiErrorAction, string> = {
@@ -197,6 +219,31 @@ export const unsupportedCountryError = (countryCode: string, isCashout: boolean)
     0,
   );
 };
+
+// -----------------------------------------------------------------------------
+// Scan to Pay copy the server can't supply: codes rejected on the phone before
+// any request, and the generic line for a failure with no body of ours.
+// -----------------------------------------------------------------------------
+
+/** The rails Scan to Pay accepts, as the scanner and the error sheets name them. */
+export const QR_PAY_RAILS_LINE = 'PIX, QRIS, VietQR and QR Ph';
+
+/**
+ * A code the phone already knows can't be paid — not EMVCo, or EMVCo for a
+ * currency Scan to Pay doesn't serve — so nothing was asked of the server.
+ */
+export const qrPayUnsupportedCodeError = (): TransfiError =>
+  new TransfiError(
+    TRANSFI_ERROR_CODE.QR_PAY_UNSUPPORTED_CODE,
+    'none',
+    `Scan to Pay works with ${QR_PAY_RAILS_LINE} codes. Nothing was charged.`,
+    0,
+  );
+
+/** Whether a decode failure is about the code itself, so scanning another is the fix. */
+export const isQrPayCodeError = (error: TransfiError): boolean =>
+  error.code === TRANSFI_ERROR_CODE.QR_PAY_UNSUPPORTED_CODE ||
+  error.code === TRANSFI_ERROR_CODE.QR_PAY_INVALID_QR;
 
 /** Profile fields a user can supply themselves; see TransfiProfileForm. */
 export const FILLABLE_PROFILE_FIELDS = ['residential address', 'phone number'] as const;

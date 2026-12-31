@@ -7,6 +7,7 @@ import { ChevronDown } from 'lucide-react-native';
 import CardFundGroup from '@/components/Card/CardFund/CardFundGroup';
 import CardFundRow from '@/components/Card/CardFund/CardFundRow';
 import CopyToClipboard from '@/components/CopyToClipboard';
+import UnsupportedExchangeWarning from '@/components/DepositOption/UnsupportedExchangeWarning';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { getBridgeChain } from '@/constants/bridge';
@@ -209,6 +210,8 @@ const RhinoDepositAddress = ({
           {copied ? 'Address copied' : 'Copy address'}
         </Text>
       </Button>
+
+      <UnsupportedExchangeWarning />
     </View>
   );
 };

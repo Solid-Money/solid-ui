@@ -18,6 +18,7 @@ import {
 } from '@/constants/spendModuleDeployments';
 import { useCardSpendRegistration } from '@/hooks/useCardSpendRegistration';
 import { CARD_STATUS_QUERY_KEY, useCardStatus } from '@/hooks/useCardStatus';
+import { useCardOnboardingCashbackStep } from '@/hooks/useCashbackAsset';
 import { useCardSpendDeployments, useEuroSpendEnablement } from '@/hooks/useEuroSpendEnablement';
 import { WALLET_ELIGIBILITY_KEY } from '@/hooks/useWalletEligibility';
 import { createCard, submitCardConsents } from '@/lib/api';
@@ -54,6 +55,8 @@ function IssuanceCardReady() {
   const { data: cardStatusResponse, refetch: refetchCardStatus } = useCardStatus();
   const [activationPhase, setActivationPhase] = useState<ActivationPhase>('idle');
   const activating = activationPhase !== 'idle';
+  // The cashback asset picker, once, right after the card is created (T-506).
+  const afterCard = useCardOnboardingCashbackStep();
 
   // Read the module state up front, before there is a card to resolve an issuer from —
   // this screen registers the Safe in the same press that creates the card, so waiting
@@ -297,7 +300,7 @@ function IssuanceCardReady() {
       if (card.status !== CardStatus.PENDING) {
         // BD users land on the issuance flow to complete the minimum-deposit
         // step before reaching card details; everyone else goes to details.
-        router.replace(getActiveCardRoute(cardStatusResponse));
+        router.replace(afterCard('card', getActiveCardRoute(cardStatusResponse)));
         return;
       }
 
@@ -313,7 +316,7 @@ function IssuanceCardReady() {
         text2: "We're finishing up your card — this page will update itself.",
         props: { badgeText: '' },
       });
-      router.replace(path.CARD_ACTIVATE);
+      router.replace(afterCard('activate', path.CARD_ACTIVATE));
     } catch (error) {
       console.error('Error activating card:', error);
       // The backend records why, and the issuance screen renders the full

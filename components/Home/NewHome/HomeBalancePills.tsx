@@ -3,7 +3,12 @@ import { Pressable, View } from 'react-native';
 
 import CardCreditSheet from '@/components/CardCredit/CardCreditSheet';
 import { ReferIcon } from '@/components/Referral/v4/ReferV4Primitives';
-import { TAB_SUMMARY_BADGE, TAB_SUMMARY_BADGE_LABEL } from '@/components/TabSummary';
+import {
+  TAB_SUMMARY_BADGE,
+  TAB_SUMMARY_BADGE_LABEL,
+  TAB_SUMMARY_BALANCE_BADGE_MARGIN,
+  TabSummaryBadgeRow,
+} from '@/components/TabSummary';
 import { Text } from '@/components/ui/text';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useCardCredit } from '@/hooks/useCardCredit';
@@ -56,26 +61,28 @@ const HomeBalancePills = ({
 
   return (
     <>
-      <View className="flex-row flex-wrap items-center justify-center gap-2">
-        {todayLabel ? (
-          <View className={`${TAB_SUMMARY_BADGE} bg-card`}>
-            <Text className={`${TAB_SUMMARY_BADGE_LABEL} text-brand`}>{todayLabel}</Text>
-          </View>
-        ) : null}
-        {showCredit && credit ? (
-          <Pressable
-            onPress={openCardCredit}
-            accessibilityRole="button"
-            accessibilityLabel={`${cardCreditPillLabel(credit.availableUsd)}. View card bonus details.`}
-            className={`${TAB_SUMMARY_BADGE} bg-card active:opacity-70 web:hover:bg-card-hover`}
-          >
-            <ReferIcon asset="images/referral-v4/card-bonus-16.svg" size={16} />
-            <Text className={`${TAB_SUMMARY_BADGE_LABEL} text-white`}>
-              {cardCreditPillLabel(credit.availableUsd)}
-            </Text>
-          </Pressable>
-        ) : null}
-      </View>
+      <TabSummaryBadgeRow className={TAB_SUMMARY_BALANCE_BADGE_MARGIN}>
+        <View className="flex-row flex-wrap items-center justify-center gap-2">
+          {todayLabel ? (
+            <View className={`${TAB_SUMMARY_BADGE} bg-card`}>
+              <Text className={`${TAB_SUMMARY_BADGE_LABEL} text-brand`}>{todayLabel}</Text>
+            </View>
+          ) : null}
+          {showCredit && credit ? (
+            <Pressable
+              onPress={openCardCredit}
+              accessibilityRole="button"
+              accessibilityLabel={`${cardCreditPillLabel(credit.availableUsd)}. View card bonus details.`}
+              className={`${TAB_SUMMARY_BADGE} bg-card active:opacity-70 web:hover:bg-card-hover`}
+            >
+              <ReferIcon asset="images/referral-v4/card-bonus-16.svg" size={16} />
+              <Text className={`${TAB_SUMMARY_BADGE_LABEL} text-white`}>
+                {cardCreditPillLabel(credit.availableUsd)}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </TabSummaryBadgeRow>
       {credit ? (
         <CardCreditSheet isOpen={isSheetOpen} onOpenChange={setIsSheetOpen} credit={credit} />
       ) : null}

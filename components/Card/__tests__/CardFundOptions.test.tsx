@@ -2,7 +2,11 @@ import React from 'react';
 
 import CardFundOptions from '@/components/Card/CardFund/CardFundOptions';
 import { RHINO_ASSETS, RHINO_ASSETS_WITH_BITCOIN } from '@/lib/__tests__/rhinoFixtures';
-import { RAIN_CARD_FUND_SECTIONS, WIREX_CARD_FUND_SECTIONS } from '@/lib/utils/cardFunding';
+import {
+  CARD_FUND_MOVE_COPY,
+  RAIN_CARD_FUND_SECTIONS,
+  WIREX_CARD_FUND_SECTIONS,
+} from '@/lib/utils/cardFunding';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require('react-test-renderer');
@@ -209,15 +213,17 @@ describe('crypto', () => {
 describe('Apple Pay / Google Pay top-up', () => {
   const WALLET_TOP_UP = { method: 'apple_pay' as const, needsCard: false, onPress: jest.fn() };
 
-  it('puts the row first for Wirex when it is passed', () => {
+  it('puts the row after the cash deposits for Wirex, above moving funds', () => {
     const onPress = jest.fn();
     const root = render({
       sections: WIREX_CARD_FUND_SECTIONS,
       onLocalCurrencyPress: jest.fn(),
+      onMoveFromSavingsPress: jest.fn(),
+      moveFromSolidCopy: CARD_FUND_MOVE_COPY.wirex,
       walletTopUp: { ...WALLET_TOP_UP, onPress },
     });
-    const row = rowsOf(root)[0];
-    expect(row.props.title).toBe('Apple Pay');
+    expect(titlesOf(root)).toEqual(['USDC', 'USDT', 'EUR', 'BRL', 'Apple Pay', 'Move from wallet']);
+    const row = rowTitled(root, 'Apple Pay');
     expect(row.props.subtitle).toBe('Top up instantly from a card in Apple Wallet');
     act(() => row.props.onPress());
     expect(onPress).toHaveBeenCalled();

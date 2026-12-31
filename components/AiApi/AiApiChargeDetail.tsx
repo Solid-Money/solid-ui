@@ -111,7 +111,16 @@ const AiApiChargeDetail = ({ activity }: { activity: ActivityEvent }) => {
             value={CASHBACK_STATUS[cashbackStatus]}
             valueClassName={cashbackStatus === 'paid' ? 'text-brand' : ''}
           />
-          {creditedOn ? (
+          {meta.cashbackToRewards ? (
+            <AiApiInfoRow
+              label="Credited"
+              value={
+                creditedOn
+                  ? `${formatAiApiShortDate(creditedOn)}, to your rewards`
+                  : 'To your rewards'
+              }
+            />
+          ) : creditedOn ? (
             <AiApiInfoRow
               label="Credited"
               value={`${formatAiApiShortDate(creditedOn)}, into USD Yield`}

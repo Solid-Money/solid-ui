@@ -15,6 +15,7 @@ import {
 import DepositScanningIndicator from '@/components/Card/CardFund/DepositScanningIndicator';
 import CopyToClipboard from '@/components/CopyToClipboard';
 import DepositFeeNotice from '@/components/DepositOption/DepositFeeNotice';
+import UnsupportedExchangeWarning from '@/components/DepositOption/UnsupportedExchangeWarning';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { useDetectedDirectDeposit } from '@/hooks/useDetectedDirectDeposit';
@@ -171,6 +172,8 @@ const CardFundDepositAddress = ({
           {copied ? 'Address copied' : 'Copy address'}
         </Text>
       </Button>
+
+      <UnsupportedExchangeWarning />
     </View>
   );
 };

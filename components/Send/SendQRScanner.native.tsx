@@ -8,6 +8,8 @@
  * - Uses existing QRScannerCamera for the camera UI
  * - Uses useQRScanner hook with autoNavigate=false (we handle navigation via modal)
  * - On successful scan, handleQRCode sets SEND_MODAL.OPEN_FORM
+ * - A merchant's PIX / QRIS / VietQR / QR Ph code, for a user with Scan to
+ *   Pay, is handed to Scan to Pay instead of being refused as "not an address"
  * - Camera cleanup happens automatically when React unmounts this component
  *
  * Note: Uses React Native's Modal component to render at root level,
@@ -22,23 +24,46 @@ import QRScannerCamera from '@/components/QRScanner/QRScannerCamera.native';
 import QRScannerPermission from '@/components/QRScanner/QRScannerPermission.native';
 import { Text } from '@/components/ui/text';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { useHasFeature } from '@/hooks/useFeatureAccess';
+import { useQrPayEntry } from '@/hooks/useQrPay';
 import { useQRScanner } from '@/hooks/useQRScanner';
 import { track } from '@/lib/analytics';
+import { useQrPayStore } from '@/store/useQrPayStore';
 import { useSendStore } from '@/store/useSendStore';
+
+import type { QRMerchantPayment } from '@/lib/qr/types';
 
 const SendQRScanner: React.FC = () => {
   const [permission, requestPermission] = useCameraPermissions();
   const setModal = useSendStore(state => state.setModal);
 
+  const hasQrPay = useHasFeature('qrPay');
+  const { startQrPay, cancelQrPay } = useQrPayEntry();
+
+  // Scan to Pay's own scanner reads the code once the KYC gate lets the user in.
+  const handleMerchantCode = useCallback(
+    (code: QRMerchantPayment) => {
+      const store = useQrPayStore.getState();
+      store.reset();
+      store.setPendingCode(code);
+      void startQrPay('recipient_scan');
+    },
+    [startQrPay],
+  );
+
   const { handleBarcodeScan, flashEnabled, toggleFlash } = useQRScanner({
     mode: 'send',
     autoNavigate: false, // We handle navigation via modal state change
+    onMerchantCode: hasQrPay ? handleMerchantCode : undefined,
   });
 
-  // Custom close handler - go back to search
+  // Custom close handler - go back to search. A merchant code handed to Scan
+  // to Pay whose KYC check hasn't come back yet is dropped with it.
   const handleClose = useCallback(() => {
+    cancelQrPay();
+    if (useQrPayStore.getState().pendingCode) useQrPayStore.getState().reset();
     setModal(useSendStore.getState().recipientModal);
-  }, [setModal]);
+  }, [cancelQrPay, setModal]);
 
   // Track scanner opened/closed
   useEffect(() => {

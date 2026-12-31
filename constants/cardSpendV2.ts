@@ -95,6 +95,13 @@ export enum SpendCohort {
    * migration batch does.
    */
   Both = 3,
+  /**
+   * Registered on Base's v3 core (`SolidSpendLensV3` only), which then operates the Safe. Reads
+   * like `V2`, from v3: the same functions, the core that moved to when its owner turned on Stocks.
+   */
+  V3 = 4,
+  /** Registered on v3 but unable to act (module disabled, or a legacy module re-enabled). */
+  V3Inert = 5,
 }
 
 /**

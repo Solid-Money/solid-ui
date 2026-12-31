@@ -9,24 +9,49 @@
  * The web build uses Cloudflare Turnstile instead (botProtection.web.ts); Metro
  * picks the right file per platform.
  *
- * Never throws and never holds a request up for long: when App Check can't
- * produce a token — a binary built before this module was added (it can still
- * receive this bundle over the air), a simulator whose debug token isn't
- * registered, a slow first attestation — the request goes without one and the
- * backend decides (monitor mode logs it, enforce refuses it). Each kind of
- * failure is reported to the admin Errors page once per launch, with the
- * Firebase app id this build runs as, so a platform that never gets a token
- * shows why.
+ * The first App Attest / Play Integrity token takes several seconds (5–8 s in
+ * production), so App Check starts when the app launches (startBotProtection)
+ * and screens that make protected requests fetch a token as they open
+ * (usePrefetchBotProtection). A request joins the fetch already in flight
+ * rather than starting its own, and later ones reuse the cached token.
+ *
+ * When App Check can't produce a token within TOKEN_WAIT_MS — a phone without
+ * Google Play services or whose attestation is refused, a binary built before
+ * this module was added (it can still receive this bundle over the air), a
+ * simulator whose debug token isn't registered — the app falls back on a
+ * Cloudflare Turnstile check on the web app's device-check page
+ * (lib/deviceCheckFallback.ts) and sends that token as `X-Turnstile-Token`.
+ * Once App Check has failed in a launch, later requests wait only
+ * RETRY_WAIT_MS for it before falling back. Each kind of App Check failure is
+ * reported to the admin Errors page once per launch, with the Firebase app id
+ * this build runs as, so a platform that never gets a token shows why.
+ *
+ * Never throws: with neither token, the request goes without one and the
+ * backend decides (monitor mode logs it, enforce refuses it).
  *
  * Development builds use the debug provider. On first launch it logs a debug
  * token to the device console; register that in the Firebase console (App
  * Check → Manage debug tokens). The token is a credential, so it is never
  * read from an EXPO_PUBLIC_ variable, which would ship it in the bundle.
  */
-export const APP_CHECK_HEADER = 'X-Firebase-AppCheck';
+import { requestDeviceCheckToken } from '@/lib/deviceCheckFallback';
 
-/** The first App Attest / Play Integrity round trip can take a few seconds. */
-const TOKEN_TIMEOUT_MS = 5000;
+export const APP_CHECK_HEADER = 'X-Firebase-AppCheck';
+/** The fallback's token (lib/deviceCheckFallback.ts); the web app sends it too. */
+export const TURNSTILE_HEADER = 'X-Turnstile-Token';
+
+/**
+ * How long a request waits for an App Check token before falling back on the
+ * device check. The first attestation on a device took 5–8 s in production; a
+ * prefetched or cached token comes back at once.
+ */
+const TOKEN_WAIT_MS = 15_000;
+/**
+ * Once App Check has given no token in this launch, how long a later request
+ * waits for it before using the fallback: enough for a cached token or a quick
+ * success, without another 15 s wait on a phone that can't attest.
+ */
+const RETRY_WAIT_MS = 3_000;
 
 type AppCheckModule = typeof import('@react-native-firebase/app-check');
 type AppCheckInstance = Awaited<ReturnType<AppCheckModule['initializeAppCheck']>>;
@@ -47,8 +72,15 @@ export type AppCheckFailureStage =
   | 'token_timeout'
   | 'no_token'; // the call succeeded without a token
 
-let appCheckReady: Promise<{ module: AppCheckModule; instance: AppCheckInstance } | null> | null =
-  null;
+type AppCheck = { module: AppCheckModule; instance: AppCheckInstance };
+
+let appCheckReady: Promise<AppCheck | null> | null = null;
+/** Whether initialization has finished, to tell a slow start from a slow token. */
+let appCheckSettled = false;
+/** The token fetch in flight, shared by every request that needs one meanwhile. */
+let pendingToken: Promise<string | null> | null = null;
+/** App Check gave no token (failed or too slow) earlier in this launch. */
+let appCheckFailed = false;
 
 /** Failures already reported this launch, by stage and error code. */
 const reportedFailures = new Set<string>();
@@ -144,9 +176,61 @@ function initializeAppCheck() {
       console.warn('[botProtection] App Check is unavailable on this build:', error);
       reportNoToken('init', error);
       return null;
+    } finally {
+      appCheckSettled = true;
     }
   })();
   return appCheckReady;
+}
+
+/**
+ * On the first launch after install, the iOS SDK creates App Check with
+ * auto-refresh on (its default until our setting is stored) and starts a
+ * refresh before React Native Firebase has installed the App Attest provider,
+ * so that refresh runs through the debug provider and fails at
+ * `exchangeDebugToken`. A token request made meanwhile joins it and fails the
+ * same way. By then App Attest is in place, so one more try gets a real token.
+ * Development builds use the debug provider on purpose: no retry there.
+ */
+const isDebugProviderRace = (error: unknown): boolean =>
+  !__DEV__ && /exchangeDebugToken/.test(describeError(error));
+
+async function requestToken({ module, instance }: AppCheck): Promise<string | null> {
+  try {
+    // Cached until it nears expiry, so repeat calls cost nothing.
+    let result: Awaited<ReturnType<AppCheckModule['getToken']>>;
+    try {
+      result = await module.getToken(instance, false);
+    } catch (error) {
+      if (!isDebugProviderRace(error)) throw error;
+      result = await module.getToken(instance, false);
+    }
+    if (!result?.token) {
+      reportNoToken('no_token');
+      return null;
+    }
+    return result.token;
+  } catch (error) {
+    console.warn('[botProtection] Could not get an App Check token:', error);
+    reportNoToken('token', error);
+    return null;
+  }
+}
+
+/** The token, from the fetch in flight or a new one; never rejects. */
+function fetchToken(): Promise<string | null> {
+  pendingToken ??= (async () => {
+    try {
+      const appCheck = await initializeAppCheck();
+      // A failed start was already reported by initializeAppCheck.
+      const token = appCheck ? await requestToken(appCheck) : null;
+      appCheckFailed = !token;
+      return token;
+    } finally {
+      pendingToken = null;
+    }
+  })();
+  return pendingToken;
 }
 
 const TIMED_OUT = Symbol('timed out');
@@ -159,40 +243,61 @@ const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | typeof TIM
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
 
-/** Headers proving this request comes from the app; `{}` when App Check can't say. */
+/**
+ * Start App Check when the app launches, so the native provider is in place
+ * long before a protected request. Fetches no token: that costs an App Attest
+ * or Play Integrity call, made only where one is about to be needed.
+ */
+export function startBotProtection() {
+  void initializeAppCheck();
+}
+
+/**
+ * Fetch a token ahead of a protected request (on opening sign-up, recovery or
+ * the email form), so the request doesn't wait for a first attestation.
+ * Reuses the cached token when there is one.
+ */
+export function prefetchBotProtection() {
+  void fetchToken();
+}
+
+/** The fallback's token as a header, or `{}`. */
+async function fallbackHeaders(): Promise<Record<string, string>> {
+  try {
+    const token = await requestDeviceCheckToken();
+    return token ? { [TURNSTILE_HEADER]: token } : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Headers proving this request comes from the app: an App Check token, else a
+ * device-check (Turnstile) token, else `{}`.
+ */
 export async function getBotProtectionHeaders(): Promise<Record<string, string>> {
   try {
-    const appCheck = await withTimeout(initializeAppCheck(), TOKEN_TIMEOUT_MS);
-    if (appCheck === TIMED_OUT) {
-      reportNoToken('init_timeout');
-      return {};
+    // A request that gives up leaves the fetch running: the next one joins it.
+    const token = await withTimeout(fetchToken(), appCheckFailed ? RETRY_WAIT_MS : TOKEN_WAIT_MS);
+    if (token === TIMED_OUT) {
+      reportNoToken(appCheckSettled ? 'token_timeout' : 'init_timeout');
+      appCheckFailed = true;
+      return fallbackHeaders();
     }
-    // Already reported by initializeAppCheck.
-    if (!appCheck) return {};
-
-    // Cached until it nears expiry, so repeat calls cost nothing.
-    const result = await withTimeout(
-      appCheck.module.getToken(appCheck.instance, false),
-      TOKEN_TIMEOUT_MS,
-    );
-    if (result === TIMED_OUT) {
-      reportNoToken('token_timeout');
-      return {};
-    }
-    if (!result?.token) {
-      reportNoToken('no_token');
-      return {};
-    }
-    return { [APP_CHECK_HEADER]: result.token };
+    if (token) return { [APP_CHECK_HEADER]: token };
   } catch (error) {
     console.warn('[botProtection] Could not get an App Check token:', error);
     reportNoToken('token', error);
-    return {};
   }
+  appCheckFailed = true;
+  return fallbackHeaders();
 }
 
 /** Test seam: forget the initialized App Check instance and what was reported. */
 export function resetBotProtectionForTests() {
   appCheckReady = null;
+  appCheckSettled = false;
+  pendingToken = null;
+  appCheckFailed = false;
   reportedFailures.clear();
 }

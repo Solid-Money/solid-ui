@@ -127,6 +127,40 @@ describe('CashbackDetailsCard', () => {
     expect(toggle(renderer)).toBeUndefined();
   });
 
+  it('says what a limited purchase earned on without opening the details', () => {
+    const renderer = render(
+      <CashbackDetailsCard
+        info={{
+          amount: '+$20.00',
+          isPending: true,
+          isEscrowed: true,
+          isPaid: false,
+          isIneligible: false,
+          payoutAt: '2026-10-12T10:00:00.000Z',
+        }}
+        cashback={
+          {
+            _id: 'cb',
+            transactionId: 'tx',
+            status: 'escrowed',
+            createdAt: '2026-09-28T10:00:00.000Z',
+            fiatAmount: '2000.00',
+            cashbackEligibleAmount: '500.00',
+            cashbackPercentage: 0.01,
+            cashbackPercentageSource: 'Tier',
+          } as never
+        }
+        purchaseUsd={2000}
+      />,
+    );
+
+    const text = textOf(renderer);
+    expect(text).toContain('"Earned on"');
+    expect(text).toContain('"$500.00 of $2,000.00"');
+    expect(text).toContain('"4%"');
+    expect(text).not.toContain('"1%"');
+  });
+
   it('notes that a pending charge does not include the cashback', () => {
     const renderer = render(
       <CashbackDetailsCard info={subscriptionInfo} purchaseUsd={20} isPendingCharge />,

@@ -29,6 +29,7 @@ import {
 } from './earnPortfolio';
 import EarnStocksSection from './EarnStocksSection';
 import EarnView, { type EarnProduct } from './EarnView';
+import { useStockTokens } from './useStockProducts';
 import { useVaultDetailPrefetch } from './useVaultDetailPrefetch';
 import { openYieldProduct } from './yieldProducts';
 
@@ -44,7 +45,7 @@ export default function EarnScreen() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   useVaultDetailPrefetch();
   const portfolio = usePortfolio();
-  // soEURC, in euros, apart from every dollar figure below (see lib/vaultCurrency).
+  // soEURC, in euros, for its own row; its dollar value (from the portfolio) counts in the total.
   const { eurValue, eurShares, isEurLoading } = useTotalSavingsUSD();
   const eurRate = useMaxAPY(VaultType.EUR);
   const rates = useMaxAPYs();
@@ -57,10 +58,11 @@ export default function EarnScreen() {
   };
   const interestOf = (type: YieldHolding['type']) =>
     isStockVaultType(type) ? NO_INTEREST : coreInterest[type];
-  // The rate each product's last 30 days are read from: never a new vault's trailing day.
+  // The rate each product's last 30 days are read from: never a new vault's all-time rate.
   const pastApyOf = (type: YieldHolding['type']) =>
     pastThirtyDaysApy(apysByAsset?.[type] ?? undefined);
   const { isEnabled: isStockVaultsEnabled } = useStockVaultsAccess();
+  const stockTokens = useStockTokens(isStockVaultsEnabled);
   const { data: stockQuotes } = useStockPrices();
 
   const isLoading = portfolio.isLoading;
@@ -94,32 +96,36 @@ export default function EarnScreen() {
     };
   });
 
-  // The headline, the rate chip and the interest stats are dollar figures: they cover the
-  // USD-valued products only. soEURC is held in EUR and never converted into them.
-  // TODO(soEURC): decide whether the Earn headline shows the EUR balance as its own € line.
+  // EUR Yield: its row reads in euros; its dollar value (at EURC's USD price, escrowed shares
+  // included, like every other product) counts in the headline and the average rate.
+  const eurProduct: EarnProduct = {
+    type: VaultType.EUR,
+    valueUsd: portfolio.eurYield?.valueUsdEstimate,
+    valueEur: isEurLoading ? undefined : eurValue,
+    shareAmount: eurShares ?? 0,
+    apy: resolveVaultApy(VaultType.EUR, eurRate.maxAPY),
+    isApyLoading: eurRate.isAPYsLoading,
+  };
+
+  // The headline and the rate chip are dollar figures over every product. The interest stats
+  // below cover the USD-valued products only: soEURC's interest is not read.
+  const valuedProducts = [...usdProducts, eurProduct];
   const total = isLoading
     ? undefined
-    : sumKnownValues(usdProducts.map(item => item.valueUsd)).total;
+    : sumKnownValues(valuedProducts.map(item => item.valueUsd)).total;
   const isFunded = (total ?? 0) > 0;
   const apyLabel = areRatesLoading
     ? undefined
     : isFunded
-      ? `${weightedApy(usdProducts.map(item => ({ valueUsd: item.valueUsd, apy: item.apy ?? 0 }))).toFixed(1)}% avg APY`
+      ? `${weightedApy(valuedProducts.map(item => ({ valueUsd: item.valueUsd, apy: item.apy ?? 0 }))).toFixed(1)}% avg APY`
       : `Up to ${Math.max(...usdProducts.map(item => item.apy ?? 0)).toFixed(1)}% APY`;
 
-  // EUR Yield: its own row, valued in euros, after the dollar products. The stock vaults
-  // count in the figures above but are listed in their own Stocks section.
+  // EUR Yield is listed after the dollar products. The stock vaults count in the figures above
+  // but are listed in their own Stocks section.
   const stockProducts = usdProducts.filter(product => isStockVaultType(product.type));
   const products: EarnProduct[] = [
     ...usdProducts.filter(product => !isStockVaultType(product.type)),
-    {
-      type: VaultType.EUR,
-      valueUsd: undefined,
-      valueEur: isEurLoading ? undefined : eurValue,
-      shareAmount: eurShares ?? 0,
-      apy: resolveVaultApy(VaultType.EUR, eurRate.maxAPY),
-      isApyLoading: eurRate.isAPYsLoading,
-    },
+    eurProduct,
   ];
 
   // Interest is read per product; a product with nothing in it has nothing to wait for.
@@ -175,9 +181,10 @@ export default function EarnScreen() {
           products={products}
           onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
           stocks={
-            stockProducts.length > 0 ? (
+            stockProducts.length > 0 || stockTokens.length > 0 ? (
               <EarnStocksSection
                 products={stockProducts}
+                stockTokens={stockTokens}
                 quotes={stockQuotes}
                 isLoading={isLoading}
                 onOpenProduct={type => router.push(openYieldProduct(type) as Href)}
@@ -185,13 +192,8 @@ export default function EarnScreen() {
               />
             ) : undefined
           }
-          boost={
-            <>
-              {/* Draws nothing unless the "Hold in Earn" tier route is staged to this user. */}
-              <EarnTierBalanceCard />
-              <EarnYieldBoostCard />
-            </>
-          }
+          tierBanner={<EarnTierBalanceCard />}
+          boost={<EarnYieldBoostCard embedded={uiRefresh} />}
         />
       </StocksTurnOnProvider>
     </PageLayout>

@@ -19,7 +19,12 @@ const WEB_OVERLAY_CLASS_NAME = 'z-[10000]';
  * How points work: a bottom sheet on phones, the standard `ResponsiveModal` from
  * `md` up.
  */
-const TierPointsSheet = ({ trigger, open: controlledOpen, onOpenChange }: TierPointsSheetProps) => {
+const TierPointsSheet = ({
+  trigger,
+  open: controlledOpen,
+  onOpenChange,
+  summary,
+}: TierPointsSheetProps) => {
   const { isScreenMedium } = useDimension();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const [animationSession, setAnimationSession] = useState(0);
@@ -47,6 +52,7 @@ const TierPointsSheet = ({ trigger, open: controlledOpen, onOpenChange }: TierPo
       animationSession={animationSession}
       isSheet={!isScreenMedium}
       onClose={() => handleOpenChange(false)}
+      summary={summary}
     />
   );
 

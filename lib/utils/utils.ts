@@ -7,6 +7,7 @@ import { Address, keccak256, toHex, zeroAddress } from 'viem';
 
 import { getUsdcAddress } from '@/constants/bridge';
 import { getStockVaultByShareAddress } from '@/constants/stockVaults';
+import { setAlchemyAuthPreflight } from '@/lib/alchemyAuth';
 import { refreshToken, setAuthPreflight } from '@/lib/api';
 import {
   ADDRESSES,
@@ -345,6 +346,8 @@ export const ensureFreshAccessToken = async (): Promise<void> => {
 // from here because lib/api.ts can't import this module (this one imports it).
 // Optional call: test suites that mock lib/api don't provide it.
 setAuthPreflight?.(ensureFreshAccessToken);
+// And so does the Alchemy token request, before it is sent.
+setAlchemyAuthPreflight?.(ensureFreshAccessToken);
 
 /**
  * Ends the session as suspended when `error` is the backend's suspension
@@ -466,10 +469,25 @@ export const isSoUSDFuse = (contractAddress: string): boolean => {
   return contractAddress.toLowerCase() === ADDRESSES.fuse.vault.toLowerCase();
 };
 
-export const isSoFUSEToken = (contractAddress: string): boolean => {
+/** soFUSE on Fuse. */
+export const isSoFUSEFuse = (contractAddress: string): boolean => {
   if (!contractAddress) return false;
   return contractAddress.toLowerCase() === ADDRESSES.fuse.fuseVault.toLowerCase();
 };
+
+/** soFUSE on Base: Base FUSE deposited on Base mints here, and shares move here from Fuse. */
+export const isSoFUSEBase = (contractAddress: string): boolean => {
+  if (!contractAddress || ADDRESSES.base.soFuseVault === zeroAddress) return false;
+  return contractAddress.toLowerCase() === ADDRESSES.base.soFuseVault.toLowerCase();
+};
+
+/** soFUSE on either chain it sits on (Fuse, Base). */
+export const isSoFUSEToken = (contractAddress: string): boolean =>
+  isSoFUSEFuse(contractAddress) || isSoFUSEBase(contractAddress);
+
+/** FUSE on Base: the ERC-20 the Fuse token bridge mints there, which Base soFUSE takes and pays. */
+export const isBaseFuseToken = (contractAddress: string | undefined): boolean =>
+  !!contractAddress && contractAddress.toLowerCase() === ADDRESSES.base.fuse.toLowerCase();
 
 /** soUSD on Base: deposits made on Base keep their shares there, where the card spends them. */
 export const isSoUSDBase = (contractAddress: string): boolean => {
@@ -656,6 +674,7 @@ export function getCardFundingAddress(
 // here so `@/lib/utils` stays the single import path for consumers.
 export {
   canReplaceClosedCard,
+  dormantClosureMessage,
   getActiveCardRoute,
   hasCard,
   hasCardStatusWithRainApplication,

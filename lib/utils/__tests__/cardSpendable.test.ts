@@ -272,6 +272,27 @@ describe('cardSpendableAssetsFor', () => {
     expect(cardSpendableAssetsFor(undefined)).toBe(CARD_SPENDABLE_ASSETS);
   });
 
+  describe('the v3-only stocks', () => {
+    // AAPLc and its Stock Yield share soAAPL on Base, as the backend serves them, lowercased.
+    const AAPLC = '0xb200000000000000000000c2e324d24d7eecd1fb';
+    const SOAAPL = '0xbfe0bf0097d9ab28928ecacda3e33366b36517cd';
+
+    it('lists them only for a Safe on v3, named by their own tickers', () => {
+      const deployments = [baseDeployment({ v3SpendTokens: [AAPLC, SOAAPL] })];
+      const symbols = (v3: readonly string[]) =>
+        cardSpendableAssetsFor(deployments, v3).map(asset => asset.symbol);
+
+      // A v2 Safe: the served v3 list is not passed, so nothing it cannot spend is listed.
+      expect(symbols([])).not.toContain('AAPLc');
+      expect(symbols([AAPLC, SOAAPL])).toEqual(expect.arrayContaining(['AAPLc', 'soAAPL']));
+    });
+
+    it('draws them after the v2 list, without repeating an address', () => {
+      const assets = cardSpendableAssetsFor([baseDeployment()], [BASE_EURC, AAPLC]);
+      expect(assets.map(asset => asset.symbol).slice(-2)).toEqual(['EURC', 'AAPLc']);
+    });
+  });
+
   it('is the Fuse set when Base has not been enabled', () => {
     expect(cardSpendableAssetsFor([baseDeployment({ enabled: false })])).toBe(
       CARD_SPENDABLE_ASSETS,

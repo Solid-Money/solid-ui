@@ -128,7 +128,7 @@ export const RhinoWalletDepositInstructions = ({
   onLearnMore,
 }: RhinoDepositDetailsProps & { onLearnMore: () => void }) => {
   const limits = formatRhinoUsdLimits(minimumUsd, maximumUsd);
-  const chainNote = getRhinoChainNote(chain);
+  const chainNote = getRhinoChainNote(chain, tokenSymbol);
   const receiveNetwork = receiveChainId ? getBridgeChain(receiveChainId)?.name : undefined;
   const conversion =
     receiveSymbol && receiveSymbol !== tokenSymbol

@@ -76,8 +76,9 @@ type Path = {
   CARD_MAIN_CURRENCY: Href;
   /** The credit page: total borrowed, loan statuses, available spending, collateral and interest. */
   CARD_CREDIT: Href;
+  CARD_ASSETS: Href;
   CARD_LOAN_SAFETY: Href;
-  /** The order a Wirex card spends balances in, from "Edit order" on the Cash panel. */
+  /** The order a Wirex card spends balances in, from "Edit order" on Card assets. */
   CARD_SPEND_ORDER: Href;
   /** The order a Wirex card locks collateral in, from "Edit order" on the Credit panel. */
   CARD_COLLATERAL_ORDER: Href;
@@ -89,6 +90,7 @@ type Path = {
   CARD_NEW_CARD: Href;
   /** Rain sunset: withdraw the whole balance on a closing card to the wallet. */
   CARD_CLOSING_WITHDRAW: Href;
+  CARD_QUESTIONNAIRE: Href;
   /** Rain sunset: the card the sunset closed, for a holder with no new card to go to. */
   CARD_CLOSED: Href;
   CARD_COUNTRY_SELECTION: Href;
@@ -98,6 +100,7 @@ type Path = {
   SETTINGS: Href;
   NOTIFICATIONS: Href;
   PASSKEY_NOT_SUPPORTED: Href;
+  WALLET_RETURN: Href;
   POINTS: Href;
   REFERRAL: Href;
   /**
@@ -115,7 +118,29 @@ type Path = {
   REWARDS_BENEFITS: Href;
   AI_API: Href;
   AI_API_KEY: Href;
+  AI_KEY_LANDING: string;
+  AI_KEY_DASHBOARD: Href;
+  AI_KEY_ACCOUNT: Href;
+  AI_KEY_KEYS: Href;
+  AI_KEY_USAGE: Href;
+  AI_KEY_CHAT: Href;
   AI_API_SETUP: Href;
+  /** The public Solid Business pre-order page, for links from the website. */
+  BUSINESS: Href;
+  /** The signed-in pre-order: the offer, or the user's pre-order once paid. */
+  BUSINESS_PREORDER: Href;
+  BUSINESS_PREORDER_PAY: Href;
+  BUSINESS_PREORDER_COMPANY: Href;
+  /** The cashback asset picker (T-505), for users the server gives it to. */
+  CASHBACK_ASSET: Href;
+  /** Your rewards (T-506): what is ready to claim, per asset, and what is pending. */
+  CASHBACK_REWARDS: Href;
+  /** Every cashback and referral reward, with its status. */
+  CASHBACK_REWARDS_HISTORY: Href;
+  /** The cashback asset picker, once, in card onboarding. */
+  CARD_CASHBACK_ASSET: Href;
+  /** The cashback asset picker, from its row in Settings. */
+  SETTINGS_CASHBACK_ASSET: Href;
   OVERVIEW: Href;
   /**
    * @deprecated Same story as `CARD` — `/card-onboard` served the standalone card
@@ -126,6 +151,9 @@ type Path = {
   CARD_COUNTRY_VERIFICATION_REQUIRED: Href;
   RECOVERY: Route;
   ADD_REFERRER: Href;
+  /** Your gifts: the gift links the user sent, and what they earned. */
+  GIFTS: Href;
+  GIFT_SEND: Href;
   QUEST_WALLET: Route;
   QR_SCANNER: Route;
   RESCUE_TOKEN: Href;
@@ -137,6 +165,8 @@ type Path = {
 };
 
 export const path: Path = {
+  GIFTS: '/gifts' as Href,
+  GIFT_SEND: '/gifts/send' as Href,
   ONBOARDING: '/onboarding',
   WELCOME: '/welcome',
   HOME: '/',
@@ -170,12 +200,14 @@ export const path: Path = {
   CARD_3DS: '/card/3ds' as Href,
   CARD_MAIN_CURRENCY: '/card/main-currency' as Href,
   CARD_CREDIT: '/card/credit' as Href,
+  CARD_ASSETS: '/card/assets' as Href,
   CARD_LOAN_SAFETY: '/card/credit/loan-safety' as Href,
   CARD_SPEND_ORDER: '/card/spend-order' as Href,
   CARD_COLLATERAL_ORDER: '/card/collateral-order' as Href,
   CARD_ACTIVATE: '/card/activate',
   CARD_NEW_CARD: '/card/new-card' as Href,
   CARD_CLOSING_WITHDRAW: '/card/closing-withdraw' as Href,
+  CARD_QUESTIONNAIRE: '/card/questionnaire' as Href,
   CARD_CLOSED: '/card/closed' as Href,
   CARD_COUNTRY_SELECTION: '/card-onboard/country_selection',
   EARN: '/earn',
@@ -183,6 +215,7 @@ export const path: Path = {
   SETTINGS: '/settings',
   NOTIFICATIONS: '/notifications',
   PASSKEY_NOT_SUPPORTED: '/passkey-not-supported',
+  WALLET_RETURN: '/wallet-return',
   POINTS: '/points',
   REFERRAL: '/referral',
   REFERRAL_PROGRAM: { pathname: '/rewards', params: { referral: 'open' } } as Href,
@@ -197,6 +230,25 @@ export const path: Path = {
   // The new key, shown once. Never carries the key itself — see useAiApiRevealStore.
   AI_API_KEY: '/rewards/ai-api-key' as Href,
   AI_API_SETUP: '/rewards/ai-api-setup' as Href,
+  // The landing page in front of the key's workspace. A page of its own, not a
+  // route of the app: load it with a link or `leaveForAiLanding`, never the router.
+  AI_KEY_LANDING: '/ai3',
+  AI_KEY_DASHBOARD: '/ai-api-3/dashboard' as Href,
+  AI_KEY_ACCOUNT: '/ai-api-3/account' as Href,
+  AI_KEY_KEYS: '/ai-api-3/keys' as Href,
+  AI_KEY_USAGE: '/ai-api-3/usage' as Href,
+  AI_KEY_CHAT: '/ai-api-3/chat' as Href,
+  // Note: Type assertion needed because Expo Router types are regenerated at dev server start
+  BUSINESS: '/business' as Href,
+  BUSINESS_PREORDER: '/business-preorder' as Href,
+  BUSINESS_PREORDER_PAY: '/business-preorder/pay' as Href,
+  BUSINESS_PREORDER_COMPANY: '/business-preorder/company' as Href,
+  // The cashback asset picker (T-505), for users the server gives it to.
+  CASHBACK_ASSET: '/rewards/cashback-asset' as Href,
+  CASHBACK_REWARDS: '/rewards/cashback-rewards' as Href,
+  CASHBACK_REWARDS_HISTORY: '/rewards/cashback-rewards-history' as Href,
+  CARD_CASHBACK_ASSET: '/card/cashback-asset' as Href,
+  SETTINGS_CASHBACK_ASSET: '/settings/cashback-asset' as Href,
   OVERVIEW: '/overview',
   CARD_WAITLIST: '/card-onboard',
   CARD_WAITLIST_SUCCESS: '/card-onboard/success',
@@ -303,3 +355,14 @@ export const cardThreeDsRequestPath = (
     // Expo Router's generated route types are rebuilt when the dev server
     // starts, so a route added in the same change is not in them yet.
   }) as unknown as Href;
+
+/** A stock's page (`/earn/stocks/AAPL`): its token and its yield, together. */
+export const stockPagePath = (ticker: string): Href => `/earn/stocks/${ticker}` as Href;
+
+/**
+ * Where a signed-in user opens the gift their link holds. The number is a query
+ * param, not a path segment, so the page survives a reload on the static web
+ * export. `isNew` follows someone through signup: it only changes the greeting.
+ */
+export const openGiftPath = (index: number, { isNew = false } = {}): string =>
+  `/gifts/open?index=${index}${isNew ? '&new=1' : ''}`;

@@ -40,6 +40,7 @@ import {
   blackFridayOfferForBands,
 } from '@/lib/blackFriday';
 import { resolveCashbackBands } from '@/lib/cashbackBands';
+import { resolvePurchaseLimit } from '@/lib/cashbackPurchaseLimit';
 import { isHigherTier } from '@/lib/rewardsUpgrade';
 import { activeTierBalance, tierBalanceTrack } from '@/lib/tierBalance';
 import {
@@ -117,8 +118,7 @@ const PremiumUpgradeFooter = ({
   // The last membership response can still contain the sale quote after the deadline.
   const awaitingCurrentPrice = purchaseAction && saleExpired && !!quoteSaleEndsAt;
   const canRetryPrice = awaitingCurrentPrice && quoteRefreshFailed;
-  const canPress =
-    canRetryPrice || (enabled && !(purchaseAction && sale?.preview) && !awaitingCurrentPrice);
+  const canPress = canRetryPrice || (enabled && !awaitingCurrentPrice);
 
   useEffect(() => {
     if (awaitingCurrentPrice) void onSaleExpired();
@@ -383,6 +383,9 @@ function RewardsBenefitsForAccount({ initialTier }: { initialTier: RewardsTier |
   // The backend's say on whether this user is on cashback bands; absent keeps
   // every page on today's caps.
   const cashbackBands = resolveCashbackBands(rewardsData);
+  // The cardholder's per-purchase limit, active or upcoming; absent for a user
+  // it will not reach.
+  const purchaseLimit = resolvePurchaseLimit(rewardsData?.cashbackPurchaseLimit);
   // On bands the campaign's cashback rate is the band's own, never its promotion.
   const saleFor = (tier: RewardsTier) =>
     blackFridayOfferForBands(
@@ -691,6 +694,7 @@ function RewardsBenefitsForAccount({ initialTier }: { initialTier: RewardsTier |
                   balanceTrack={balanceTrackFor(tier)}
                   onAddToEarn={addToEarn}
                   cashbackBands={cashbackBands}
+                  purchaseLimit={purchaseLimit}
                   blackFriday={saleFor(tier)}
                   showUpgradeSpace={
                     !ctaFor(tier).held &&

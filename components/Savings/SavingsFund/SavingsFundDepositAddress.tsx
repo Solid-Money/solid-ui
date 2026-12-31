@@ -10,6 +10,7 @@ import CardFundGroup from '@/components/Card/CardFund/CardFundGroup';
 import CardFundRow from '@/components/Card/CardFund/CardFundRow';
 import CopyToClipboard from '@/components/CopyToClipboard';
 import DepositFeeNotice from '@/components/DepositOption/DepositFeeNotice';
+import UnsupportedExchangeWarning from '@/components/DepositOption/UnsupportedExchangeWarning';
 import {
   getSavingsFundNetworks,
   getSavingsFundToken,
@@ -210,6 +211,8 @@ const SavingsFundDepositAddress = ({
           {copied ? 'Address copied' : 'Copy address'}
         </Text>
       </Button>
+
+      <UnsupportedExchangeWarning />
     </View>
   );
 };

@@ -7,6 +7,7 @@ import {
   EURC_TOKENS,
   SOBTC_DEPOSIT_TOKENS,
   SOETH_BASE_DEPOSIT_TOKENS,
+  SOFUSE_BASE_DEPOSIT_TOKENS,
 } from '@/constants/bridge';
 import { stockLogo } from '@/constants/stockLogos';
 import { getStockVault, getStockVaultByStockSymbol } from '@/constants/stockVaults';
@@ -14,6 +15,7 @@ import { VAULTS } from '@/constants/vaults';
 import { PRODUCTION_VAULT_ADDRESSES } from '@/lib/config';
 import { SOBTC_ADDRESSES } from '@/lib/soBtc';
 import { isSoEthBaseConfigured } from '@/lib/soEthWithdraw';
+import { isSoFuseBaseConfigured } from '@/lib/soFuseBase';
 import { DepositMethod, TokenBalance, Vault, VaultDepositConfig, VaultType } from '@/lib/types';
 
 const DEFAULT_METHODS: DepositMethod[] = [
@@ -57,6 +59,7 @@ const productionShares = [
   },
   { type: VaultType.ETH, chainId: fuse.id, address: PRODUCTION_VAULT_ADDRESSES.fuse.soEthVault },
   { type: VaultType.ETH, chainId: base.id, address: PRODUCTION_VAULT_ADDRESSES.base.soEthVault },
+  { type: VaultType.FUSE, chainId: base.id, address: PRODUCTION_VAULT_ADDRESSES.base.soFuseVault },
 ];
 
 /** Display APY only for known share contracts, including production shares in a dev wallet.
@@ -164,6 +167,10 @@ export const getAllowedTokensForChain = (chainId: number, vault?: Vault): string
   if (vault?.type === VaultType.ETH && chainId === base.id && isSoEthBaseConfigured) {
     tokens.push(...Object.keys(SOETH_BASE_DEPOSIT_TOKENS));
   }
+  // Likewise FUSE on Base (an ERC-20), offered to soFUSE alone.
+  if (vault?.type === VaultType.FUSE && chainId === base.id && isSoFuseBaseConfigured) {
+    tokens.push(...Object.keys(SOFUSE_BASE_DEPOSIT_TOKENS));
+  }
   // WBTC on Ethereum and on Base is offered to soBTC alone, from its own table.
   if (vault?.type === VaultType.BTC) {
     tokens.push(...Object.keys(SOBTC_DEPOSIT_TOKENS[chainId] ?? {}));
@@ -192,13 +199,14 @@ const getStockDepositToken = (chainId: number, symbol: string): BridgeToken | un
 
 /**
  * The token a vault deposit sends: BRIDGE_TOKENS for everything but EURC, soETH's
- * Base ETH/WETH, soBTC's WBTC and the stock tokens, which have their own tables so
+ * Base ETH/WETH, soFUSE's Base FUSE, soBTC's WBTC and the stock tokens, which have their own tables so
  * that listing them for their vault does not offer them anywhere else.
  */
 export const getVaultDepositToken = (chainId: number, symbol: string): BridgeToken | undefined =>
   BRIDGE_TOKENS[chainId]?.tokens?.[symbol] ??
   (symbol === EURC_SYMBOL ? EURC_TOKENS[chainId] : undefined) ??
   (chainId === base.id ? SOETH_BASE_DEPOSIT_TOKENS[symbol] : undefined) ??
+  (chainId === base.id ? SOFUSE_BASE_DEPOSIT_TOKENS[symbol] : undefined) ??
   SOBTC_DEPOSIT_TOKENS[chainId]?.[symbol] ??
   getStockDepositToken(chainId, symbol);
 
@@ -211,9 +219,9 @@ type DepositableToken = Pick<TokenBalance, 'chainId' | 'contractTickerSymbol' | 
  *
  * Not the same question as "does the wallet hold anything": the deposit-from-Solid
  * form is per-vault and per-chain (soUSD takes USDC/USDT on any bridged chain,
- * soETH takes ETH/WETH on Ethereum and Base, soFUSE takes FUSE/WFUSE on Fuse, soEURC takes
- * EURC on Base), so someone holding only FUSE has funds but none the USD vault
- * could take.
+ * soETH takes ETH/WETH on Ethereum and Base, soFUSE takes FUSE/WFUSE on Fuse and
+ * FUSE on Base, soEURC takes EURC on Base), so someone holding only FUSE has funds
+ * but none the USD vault could take.
  */
 export const hasDepositableWalletBalance = (tokens: DepositableToken[], vault?: Vault): boolean => {
   const { supportedChains, supportedTokens } = getVaultDepositConfig(vault);

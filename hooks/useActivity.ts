@@ -5,9 +5,11 @@ import { useShallow } from 'zustand/react/shallow';
 import { getStockVaultByTicker } from '@/constants/stockVaults';
 import { getVaultKey } from '@/constants/withdraw';
 import { isStockVaultRow } from '@/graphql/queries/stockVaults';
+import { useAddressPoisoningConfig } from '@/hooks/useAddressPoisoningConfig';
 import { useListedTokens } from '@/hooks/useListedTokens';
 import useUser from '@/hooks/useUser';
 import { constructActivity } from '@/lib/activityEvents';
+import { isPoisonedActivity } from '@/lib/addressPoisoning';
 import { fetchActivityEvents } from '@/lib/api';
 import { ActivityEvent, TransactionStatus, TransactionType, VaultType } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
@@ -125,6 +127,7 @@ export function useActivity() {
     hasStockWithdraws ? user?.safeAddress : undefined,
   );
   const listedTokens = useListedTokens();
+  const poisoningConfig = useAddressPoisoningConfig();
 
   const withdraws = userTransactions?.withdraws;
   const eurWithdraws = eurTransactions?.withdraws;
@@ -233,8 +236,8 @@ export function useActivity() {
 
     // Base withdraw requests are read from their Base queue itself - soUSD's, or
     // a stock vault's: none has a subgraph. A request still in the queue - or not
-    // read yet - is PROCESSING. A stock vault's that left is SUCCESS or CANCELLED
-    // as its queue's events say. soUSD's are not read that far, so a request the
+    // read yet - is PROCESSING. A stock vault's, or a Base soFUSE request, that left is
+    // SUCCESS or CANCELLED as its queue's events say. soUSD's are not read that far, so a request the
     // user cancelled in the app is CANCELLED and any other is SUCCESS; a request
     // the solver cancels after its deadline has no cancel activity, so it shows as
     // SUCCESS. The request id is attached so the activity screen can offer a cancel.
@@ -372,6 +375,10 @@ export function useActivity() {
         }
         // Airdropped spam tokens: hidden on the same list the balances use.
         if (isUnlistedTokenReceive(activity, listedTokens)) return false;
+        // Address poisoning the backend has not swept yet (or swept while the
+        // app was closed): zero-value transfers and fake-token sends an indexer
+        // wrote, per the dashboard's switches.
+        if (isPoisonedActivity(activity, listedTokens, poisoningConfig)) return false;
         return true;
       })
       .sort((a, b) => parseInt(b.timestamp) - parseInt(a.timestamp));
@@ -384,13 +391,20 @@ export function useActivity() {
     fuseWithdraws,
     stockWithdraws,
     listedTokens,
+    poisoningConfig,
     baseWithdrawRequests,
   ]);
 
   useEffect(() => {
-    if (!activities?.length) return;
-    setCachedActivities(activities);
-  }, [activities]);
+    if (activities?.length) {
+      setCachedActivities(activities);
+      return;
+    }
+    // Nothing stored yet (still loading): keep what an open screen already shows. Rows stored
+    // but all filtered out (hidden, spam, poisoning once the token list loads) are gone, though,
+    // and an open detail screen must drop the last of them too.
+    if (userEventsFromStore?.length) setCachedActivities([]);
+  }, [activities, userEventsFromStore]);
 
   // Get pending activities
   const pendingActivities = useMemo(() => {

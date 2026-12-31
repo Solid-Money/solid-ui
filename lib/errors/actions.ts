@@ -39,6 +39,7 @@ export const ERROR_ACTIONS = {
   claim: { title: 'Couldn’t claim', label: 'Claim', money: true },
   agent_fund: { title: 'Couldn’t fund your agent', label: 'Agent funding', money: true },
   rescue_token: { title: 'Couldn’t recover your tokens', label: 'Token recovery', money: true },
+  qr_pay: { title: 'Couldn’t pay the merchant', label: 'Scan to Pay', money: true },
 
   // Everything else — toast or inline.
   card_order: { title: 'Couldn’t order your card', label: 'Card order', money: false },

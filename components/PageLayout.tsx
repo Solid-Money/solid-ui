@@ -84,6 +84,7 @@ interface PageLayoutProps {
   scrollEnabled?: boolean;
   showsVerticalScrollIndicator?: boolean;
   sidebarTopGutter?: number;
+  sidebarWidthClassName?: string;
   onRefresh?: () => void;
   refreshing?: boolean;
   edges?: readonly Edge[]; // SafeAreaView edges
@@ -179,6 +180,7 @@ export default function PageLayout({
   scrollEnabled = true,
   showsVerticalScrollIndicator = true,
   sidebarTopGutter = SIDEBAR_BODY_TOP_GUTTER,
+  sidebarWidthClassName = SIDEBAR_BODY_WIDTH,
   onRefresh,
   refreshing = false,
   edges = ['right', 'left', 'bottom', 'top'],
@@ -271,7 +273,7 @@ export default function PageLayout({
     );
   };
 
-  // In the sidebar shell the page is a centred 40rem column beside the sidebar. The
+  // In the sidebar shell the page is centred in the space beside the sidebar. The
   // top gutter goes on the header when there is one, and on the content otherwise
   // (see contentTopOffset above).
   const renderHeader = () => {
@@ -279,7 +281,7 @@ export default function PageLayout({
     if (!isSidebarShell || !header) return header;
 
     return (
-      <View className={SIDEBAR_BODY_WIDTH} style={{ paddingTop: SIDEBAR_BODY_TOP_GUTTER }}>
+      <View className={sidebarWidthClassName} style={{ paddingTop: SIDEBAR_BODY_TOP_GUTTER }}>
         {header}
       </View>
     );
@@ -288,7 +290,7 @@ export default function PageLayout({
   const renderDesktopHeaderRightAction = () =>
     isLargeScreen && desktopHeaderRightAction ? (
       <View pointerEvents="box-none" style={styles.desktopHeaderRightAction}>
-        <View className={`${SIDEBAR_BODY_WIDTH} items-end`} pointerEvents="box-none">
+        <View className={`${sidebarWidthClassName} items-end`} pointerEvents="box-none">
           {desktopHeaderRightAction}
         </View>
       </View>
@@ -296,7 +298,7 @@ export default function PageLayout({
 
   const renderBody = (content: ReactNode, fill = false) =>
     isSidebarShell ? (
-      <View className={`${SIDEBAR_BODY_WIDTH} ${fill ? 'flex-1' : ''}`}>{content}</View>
+      <View className={`${sidebarWidthClassName} ${fill ? 'flex-1' : ''}`}>{content}</View>
     ) : (
       content
     );
@@ -330,7 +332,7 @@ export default function PageLayout({
         stickyHeaderIndices={stickyHeader && !isScreenMedium ? [0] : undefined}
       >
         {stickyHeader && (
-          <View className={`z-10 bg-background ${isSidebarShell ? SIDEBAR_BODY_WIDTH : ''}`}>
+          <View className={`z-10 bg-background ${isSidebarShell ? sidebarWidthClassName : ''}`}>
             {stickyHeader}
           </View>
         )}

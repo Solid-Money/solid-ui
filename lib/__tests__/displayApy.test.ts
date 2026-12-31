@@ -61,29 +61,35 @@ describe('isNewVault', () => {
 });
 
 describe('newVaultApy', () => {
-  it("is a new vault's trailing day", () => {
-    expect(newVaultApy(youngVault, NOW)).toBe(2.4);
+  it("is a new vault's all-time rate, not its trailing day", () => {
+    expect(newVaultApy(youngVault, NOW)).toBe(1.49);
   });
 
-  it('is undefined for a mature vault, or a new one whose day earned nothing', () => {
+  it('is undefined for a mature vault, or a new one that has earned nothing', () => {
     expect(newVaultApy(matureVault, NOW)).toBeUndefined();
-    expect(newVaultApy({ ...youngVault, oneDay: 0 }, NOW)).toBeUndefined();
-    expect(newVaultApy({ ...youngVault, oneDay: -0.5 }, NOW)).toBeUndefined();
-    expect(newVaultApy({ ...youngVault, oneDay: undefined }, NOW)).toBeUndefined();
+    expect(newVaultApy({ ...youngVault, allTime: 0 }, NOW)).toBeUndefined();
+    expect(newVaultApy({ ...youngVault, allTime: -0.5 }, NOW)).toBeUndefined();
   });
 });
 
 describe('displayApy', () => {
-  it('shows a new vault at its trailing day', () => {
-    expect(displayApy(youngVault, NOW)).toEqual({ apy: 2.4, days: 1 });
+  it('shows a new vault at its all-time rate, over the whole days since it started', () => {
+    expect(displayApy(youngVault, NOW)).toEqual({ apy: 1.49, days: 5 });
   });
 
-  it('shows a mature vault at its best window, never its trailing day', () => {
+  it('counts a vault under a day old as one day', () => {
+    expect(displayApy({ ...youngVault, firstRateAt: '2026-11-18T06:00:00Z' }, NOW)).toEqual({
+      apy: 1.49,
+      days: 1,
+    });
+  });
+
+  it('shows a mature vault at its best window, never its all-time rate', () => {
     expect(displayApy(matureVault, NOW)).toEqual({ apy: 5.94, days: 30 });
   });
 
-  it("falls back to the windows when a new vault's day earned nothing", () => {
-    expect(displayApy({ ...youngVault, oneDay: 0 }, NOW)).toEqual({ apy: 0.63, days: 7 });
+  it('falls back to the windows when a new vault has earned nothing', () => {
+    expect(displayApy({ ...youngVault, allTime: 0 }, NOW)).toEqual({ apy: 0.63, days: 7 });
   });
 
   it('keeps the windows on an API without the trailing day or start', () => {
@@ -100,7 +106,7 @@ describe('displayApy', () => {
 });
 
 describe('bestWindowApy', () => {
-  it("is the best window, never a new vault's trailing day", () => {
+  it("is the best window, never a new vault's all-time rate", () => {
     expect(bestWindowApy(youngVault)).toEqual({ apy: 0.63, days: 7 });
     expect(bestWindowApy(matureVault)).toEqual({ apy: 5.94, days: 30 });
   });
@@ -116,9 +122,9 @@ describe('pastThirtyDaysApy', () => {
     expect(pastThirtyDaysApy(youngVault)).toBe(0.15);
   });
 
-  it("is the best window, not the trailing day, while a new vault's 30 days are 0", () => {
-    const noThirtyDay = { ...youngVault, oneDay: 8, sevenDay: 4, thirtyDay: 0 };
-    expect(displayApy(noThirtyDay, NOW)).toEqual({ apy: 8, days: 1 });
+  it("is the best window, not the all-time rate, while a new vault's 30 days are 0", () => {
+    const noThirtyDay = { ...youngVault, allTime: 8, sevenDay: 4, thirtyDay: 0 };
+    expect(displayApy(noThirtyDay, NOW)).toEqual({ apy: 8, days: 5 });
     expect(pastThirtyDaysApy(noThirtyDay)).toBe(4);
   });
 

@@ -26,7 +26,7 @@ export const HEADER_HEIGHT = HEADER_TOP_PADDING + HEADER_BUTTON_SIZE;
 /** Figma puts the card body 48pt below the header. */
 export const CARD_TOP_GAP = 48;
 /**
- * visa-platinum-card.png bakes in a drop shadow above the card body: 7.387% of the
+ * The card artwork includes a drop shadow above the card body: 7.387% of the
  * artwork's height, which — the artwork being 861×555 — is 4.762% of its width.
  * The card slot cancels it with a negative margin, so the *box* starts this much
  * higher than the visible card.

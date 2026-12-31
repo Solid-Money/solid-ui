@@ -24,6 +24,7 @@ import { getRhinoChainIcon } from '@/components/DepositOption/RhinoDeposit/Rhino
 import RhinoDepositDetails from '@/components/DepositOption/RhinoDeposit/RhinoDepositDetails';
 import RhinoDepositStatus from '@/components/DepositOption/RhinoDeposit/RhinoDepositStatus';
 import { useRhinoAddressAnalytics } from '@/components/DepositOption/RhinoDeposit/useRhinoAddressAnalytics';
+import UnsupportedExchangeWarning from '@/components/DepositOption/UnsupportedExchangeWarning';
 import { Button } from '@/components/ui/button';
 import Skeleton from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
@@ -611,6 +612,7 @@ const WalletDepositAddress = () => {
             {copied ? 'Address copied' : 'Copy address'}
           </Text>
         </Button>
+        <UnsupportedExchangeWarning />
       </View>
     </View>
   );

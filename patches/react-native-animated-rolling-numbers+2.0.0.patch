@@ -47,3 +47,11 @@ index de112d4..9ba45b0 100644
            ) : COMPACT_NOTATIONS.includes(value.toUpperCase()) ? (
              COMPACT_NOTATIONS.map((char, index) => (
                <Text
+@@ -228,6 +237,6 @@ export const AnimatedDigit: React.FC<AnimatedDigitProps> = ({
+           compactNotationStyle,
+           othersTextStyle,
+         ]
+-      : [height, value]
++      : [height, value, textStyle]
+   );
+ };

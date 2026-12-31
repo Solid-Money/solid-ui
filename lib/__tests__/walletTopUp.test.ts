@@ -3,12 +3,16 @@ import {
   canGoBackFromWalletTopUp,
   checkWalletTopUpAmount,
   formatWalletTopUpMoney,
+  formatWalletTopUpSolidFee,
   formatWalletTopUpTokenAmount,
+  getEmbeddedWalletTopUpTarget,
   getWalletExecuteFailureAction,
   getWalletTopUpBackTarget,
+  getWalletTopUpBlockedCountry,
   getWalletTopUpPlatform,
   getWalletTopUpProgress,
   getWalletTopUpQuoteErrorMessage,
+  getWalletTopUpRegionTitle,
   getWalletTopUpRowCopy,
   getWalletTopUpTitle,
   getWalletTopUpToken,
@@ -16,14 +20,19 @@ import {
   isWalletTopUpAvailability,
   isWalletTopUpModal,
   isWalletTopUpQuoteResponse,
+  isWalletTopUpRegionModal,
   isWalletTopUpSettled,
+  readWalletTopUpActivityFee,
   readWalletTopUpResponse,
+  resolveRegionBlockedWalletTopUpEntry,
   resolveWalletTopUpEntry,
   sanitizeWalletTopUpAmount,
   toWalletTopUpRequestError,
   toWalletTopUpWireAmount,
+  WALLET_TOPUP_ENTRY,
   WALLET_TOPUP_INVALID_RESPONSE,
   WalletDeviceAvailability,
+  walletTopUpReceipt,
   WalletTopUpRequestError,
 } from '@/lib/walletTopUp';
 
@@ -90,6 +99,58 @@ describe('resolveWalletTopUpEntry', () => {
 
   it('hides the row on a browser that can pay with neither', () => {
     expect(resolveWalletTopUpEntry('web', true, device())).toEqual(HIDDEN_WALLET_TOPUP_ENTRY);
+  });
+});
+
+describe('a country Wirex does not serve', () => {
+  it('names the country only when that is why the backend refused', () => {
+    expect(getWalletTopUpBlockedCountry({ reason: 'country_not_supported', country: 'IL' })).toBe(
+      'IL',
+    );
+    expect(getWalletTopUpBlockedCountry({ reason: 'capability_inactive', country: 'IL' })).toBe(
+      null,
+    );
+    expect(getWalletTopUpBlockedCountry({ reason: 'ok', country: 'FR' })).toBe(null);
+    expect(getWalletTopUpBlockedCountry(undefined)).toBe(null);
+  });
+
+  it('reads the code in any casing, and nothing that is not one', () => {
+    expect(getWalletTopUpBlockedCountry({ reason: 'country_not_supported', country: ' il ' })).toBe(
+      'IL',
+    );
+    for (const country of [null, undefined, '', 'Israel', 'ISR']) {
+      expect(getWalletTopUpBlockedCountry({ reason: 'country_not_supported', country })).toBe(null);
+    }
+  });
+
+  it('reads no country off a body whose country is not a string, rather than throwing', () => {
+    // Off the wire: the type says string, the response may not.
+    for (const country of [123, true, { code: 'IL' }, ['IL']]) {
+      expect(
+        getWalletTopUpBlockedCountry({
+          reason: 'country_not_supported',
+          country: country as unknown as string,
+        }),
+      ).toBe(null);
+    }
+  });
+
+  it("offers the platform's own wallet, and on the web Apple Pay only where Safari has it", () => {
+    expect(resolveRegionBlockedWalletTopUpEntry('ios', false)).toEqual({
+      visible: true,
+      method: 'apple_pay',
+      needsCard: false,
+    });
+    expect(resolveRegionBlockedWalletTopUpEntry('android', true).method).toBe('google_pay');
+    expect(resolveRegionBlockedWalletTopUpEntry('web', true).method).toBe('apple_pay');
+    expect(resolveRegionBlockedWalletTopUpEntry('web', false).method).toBe('google_pay');
+  });
+
+  it('names the wallet in the headline', () => {
+    expect(getWalletTopUpRegionTitle('apple_pay')).toBe('No Apple Pay top-ups in your region yet');
+    expect(getWalletTopUpRegionTitle('google_pay')).toBe(
+      'No Google Pay top-ups in your region yet',
+    );
   });
 });
 
@@ -259,6 +320,34 @@ describe('responses', () => {
     );
   });
 
+  it("accepts Solid's fee only with a payout that says what arrives after it", () => {
+    const solidFee = {
+      amount: '0.50',
+      currency: 'USD',
+      rate: 0.005,
+      tierName: 'core',
+      waiveReason: null,
+    };
+    const payout = { token: 'USDC', chainId: 8453, amount: '99.50' };
+    expect(
+      isWalletTopUpQuoteResponse({ ...QUOTE, quote: { ...QUOTE.quote, solidFee }, payout }),
+    ).toBe(true);
+    expect(
+      isWalletTopUpQuoteResponse({ ...QUOTE, quote: { ...QUOTE.quote, solidFee: null }, payout }),
+    ).toBe(true);
+    const { payout: _none, ...withoutPayout } = { ...QUOTE, payout };
+    expect(
+      isWalletTopUpQuoteResponse({ ...withoutPayout, quote: { ...QUOTE.quote, solidFee } }),
+    ).toBe(false);
+    expect(
+      isWalletTopUpQuoteResponse({
+        ...QUOTE,
+        quote: { ...QUOTE.quote, solidFee: { ...solidFee, amount: 'half' } },
+        payout,
+      }),
+    ).toBe(false);
+  });
+
   it('refuses a quote missing what the review step or the checkout reads', () => {
     const quoteWithout = (key: keyof WalletTopUpQuoteResponse['quote']) => {
       const { [key]: _dropped, ...rest } = QUOTE.quote;
@@ -417,8 +506,24 @@ describe('flow', () => {
     expect(isWalletTopUpModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT)).toBe(true);
     expect(isWalletTopUpModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REVIEW)).toBe(true);
     expect(isWalletTopUpModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS)).toBe(true);
+    expect(isWalletTopUpModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION)).toBe(true);
     expect(isWalletTopUpModal(DEPOSIT_MODAL.OPEN_ORCHESTRA_AMOUNT)).toBe(false);
     expect(isWalletTopUpModal(null)).toBe(false);
+  });
+
+  it('tells the region step from the others', () => {
+    expect(isWalletTopUpRegionModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION)).toBe(true);
+    expect(isWalletTopUpRegionModal(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT)).toBe(false);
+    expect(isWalletTopUpRegionModal(DEPOSIT_MODAL.OPEN_VIRTUAL_ACCOUNT_APPLY)).toBe(false);
+    expect(isWalletTopUpRegionModal(null)).toBe(false);
+  });
+
+  it('goes back from the region step to the row, by its own button only', () => {
+    expect(getWalletTopUpBackTarget(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION)).toBe('entry');
+    expect(canGoBackFromWalletTopUp(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION)).toBe(false);
+    expect(getWalletTopUpTitle(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION, 'apple_pay')).toBe(
+      undefined,
+    );
   });
 
   it('animates forward into every step from the chooser', () => {
@@ -426,6 +531,7 @@ describe('flow', () => {
       DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT,
       DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REVIEW,
       DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS,
+      DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REGION,
     ]) {
       expect(modal.number).toBeGreaterThan(DEPOSIT_MODAL.OPEN_DEPOSIT_TYPE.number);
     }
@@ -458,5 +564,81 @@ describe('flow', () => {
     expect(getWalletTopUpBackTarget(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS)).toBe('close');
     expect(canGoBackFromWalletTopUp(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_STATUS)).toBe(false);
     expect(canGoBackFromWalletTopUp(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_REVIEW)).toBe(true);
+  });
+});
+
+describe('getEmbeddedWalletTopUpTarget', () => {
+  it("takes the chooser to the embedding modal's own options, and close out of it", () => {
+    expect(WALLET_TOPUP_ENTRY).toBe(DEPOSIT_MODAL.OPEN_DEPOSIT_TYPE);
+    expect(getEmbeddedWalletTopUpTarget(WALLET_TOPUP_ENTRY)).toBe('entry');
+    expect(getEmbeddedWalletTopUpTarget(DEPOSIT_MODAL.CLOSE)).toBe('close');
+    expect(getEmbeddedWalletTopUpTarget(DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT)).toBe(
+      DEPOSIT_MODAL.OPEN_WALLET_TOPUP_AMOUNT,
+    );
+  });
+});
+
+describe("Solid's fee on a top-up", () => {
+  const quote = {
+    quote: {
+      estimationId: 'est-1',
+      sourceAmount: { amount: '102.50', currency: 'USD' },
+      destinationAmount: { amount: '100.00', currency: 'USDC' },
+      fee: null,
+      rate: null,
+      expiresAtMs: 1,
+    },
+    payout: { token: 'USDC' as const, chainId: 8453, amount: '99.50' },
+  };
+
+  it('receives the payout, which is the top-up less the fee', () => {
+    expect(walletTopUpReceipt(quote)).toEqual({ amount: '99.50', currency: 'USDC' });
+    expect(walletTopUpReceipt({ ...quote, payout: undefined as any })).toEqual({
+      amount: '100.00',
+      currency: 'USDC',
+    });
+  });
+
+  it('shows the fee as money, or Free when it is waived', () => {
+    const fee = {
+      amount: '0.50',
+      currency: 'USD',
+      rate: 0.005,
+      tierName: 'core',
+      waiveReason: null,
+    };
+    expect(formatWalletTopUpSolidFee(fee)).toBe('$0.50');
+    expect(formatWalletTopUpSolidFee({ ...fee, currency: 'EUR', amount: '1.25' })).toBe('€1.25');
+    expect(formatWalletTopUpSolidFee({ ...fee, amount: '0.00', waiveReason: 'TierFree' })).toBe(
+      'Free',
+    );
+  });
+
+  it('reads the fee and the whole top-up from the activity row', () => {
+    expect(
+      readWalletTopUpActivityFee({
+        source: 'wirex_wallet_topup',
+        topupAmount: '100.00',
+        solidFeeAmount: '0.50',
+        solidFeeCurrency: 'USD',
+        solidFeeRate: 0.005,
+      }),
+    ).toEqual({ amount: '0.50', currency: 'USD', topupAmount: '100.00' });
+    expect(
+      readWalletTopUpActivityFee({
+        topupAmount: '100.00',
+        solidFeeAmount: '0.00',
+        solidFeeCurrency: 'USD',
+        solidFeeWaiveReason: 'TierFree',
+      }),
+    ).toEqual({ amount: '0.00', currency: 'USD', topupAmount: '100.00', waiveReason: 'TierFree' });
+  });
+
+  it('reads nothing from a row written before the fee, or without one', () => {
+    expect(readWalletTopUpActivityFee({ source: 'wirex_wallet_topup' })).toBeNull();
+    expect(
+      readWalletTopUpActivityFee({ topupAmount: '100.00', solidFeeAmount: '0.50' }),
+    ).toBeNull();
+    expect(readWalletTopUpActivityFee(null)).toBeNull();
   });
 });

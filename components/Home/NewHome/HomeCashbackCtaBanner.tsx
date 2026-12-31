@@ -26,11 +26,13 @@ import { RewardsTier } from '@/lib/types';
  * the rewards data is still in flight.
  */
 const HomeCashbackCtaBanner = ({ className }: { className?: string }) => {
-  const { data: rewardsData } = useRewardsUserData();
+  const { data: rewardsData, isError: isRewardsError } = useRewardsUserData();
   const { data: cardDetails } = useCardDetails();
 
   const rate = resolveUserCashbackRate(rewardsData) || TIER_CASHBACK_RATES[RewardsTier.CORE];
-  const cashbackDetails = useCashbackDetails(rewardsData, cardDetails);
+  const cashbackDetails = useCashbackDetails(rewardsData, cardDetails, {
+    rewardsFailed: isRewardsError,
+  });
 
   return (
     <CashbackDetailsSheet

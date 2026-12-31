@@ -10,10 +10,11 @@ import { cn } from '@/lib/utils';
 import { formatAiApiBillingFunds, formatAiApiLimit, formatAiApiRate } from './aiApiFormat';
 import AiApiIntroDisclosure from './AiApiIntroDisclosure';
 import { ANTSEED_DOCS_URL } from './aiApiLinks';
+import { type AiApiPayWith, billingAsset, usageLimitsCopy } from './aiApiPage';
 import { AI_API_BRAND, AI_API_ICON_STROKE, AiApiIntroChevron } from './AiApiPrimitives';
 
 const ANTSEED_POINTS = [
-  'One price per model, set by Solid',
+  'One API key for all available models',
   'We don’t store your prompts or answers',
   'Only usage is kept, for billing',
 ];
@@ -34,7 +35,7 @@ const SetupLink = ({ onPress }: { onPress: () => void }) => (
   <IntroLink label="See setup guides" onPress={onPress} />
 );
 
-const AntseedRow = () => {
+const AntSeedRow = ({ standalone }: { standalone: boolean }) => {
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -53,7 +54,7 @@ const AntseedRow = () => {
           />
         </View>
         <View className="flex-1 gap-px">
-          <Text className="text-[16px] font-semibold leading-5 text-white">Powered by Antseed</Text>
+          <Text className="text-[16px] font-semibold leading-5 text-white">Powered by AntSeed</Text>
           <Text className="text-[13px] leading-[17px] text-white/50">
             An open market for AI models
           </Text>
@@ -63,8 +64,8 @@ const AntseedRow = () => {
       {expanded ? (
         <>
           <Text className="text-[14px] leading-5 text-white/70">
-            Your requests run on Antseed’s network of AI providers. Solid sets one price for each
-            model, whichever provider serves it, and adjusts it as Antseed’s market rates move.
+            AntSeed connects your agent to providers that run each model. The price list shows what
+            Solid charges{standalone ? '' : ' before cashback'}.
           </Text>
           <View className="gap-2.5">
             {ANTSEED_POINTS.map(point => (
@@ -77,7 +78,7 @@ const AntseedRow = () => {
             ))}
           </View>
           <IntroLink
-            label="Learn about Antseed"
+            label="Learn about AntSeed"
             onPress={() => void Linking.openURL(ANTSEED_DOCS_URL).catch(() => undefined)}
           />
         </>
@@ -86,18 +87,34 @@ const AntseedRow = () => {
   );
 };
 
+/** Where usage is taken from, to end a sentence with. */
+const PAID_FROM: Record<AiApiPayWith, string> = {
+  wallet: 'your Wallet',
+  card: 'your credits',
+};
+
 export const AiApiIntroSteps = ({
   cashbackRate,
+  pay = 'wallet',
+  standalone = false,
+  keyFirst = false,
   onOpenSetup,
 }: {
   cashbackRate: number;
+  pay?: AiApiPayWith;
+  /** Sold with no Solid account, where there is no cashback to mention. */
+  standalone?: boolean;
+  /** Standalone, with the key made before anything is paid. */
+  keyFirst?: boolean;
   onOpenSetup: () => void;
 }) => {
   const rate = formatAiApiRate(cashbackRate);
   const steps = [
     {
       title: 'Get your API key',
-      body: 'One key for every model. Takes a few seconds.',
+      body: keyFirst
+        ? 'Enter your email and open the link we send. No password and no card.'
+        : 'One key for every model. Takes a few seconds.',
     },
     {
       title: 'Plug it into your agent',
@@ -105,10 +122,14 @@ export const AiApiIntroSteps = ({
       hasSetupLink: true,
     },
     {
-      title: `Get ${rate} back`,
-      body: `What your agents use is paid from your Wallet. ${
-        cashbackRate === 0.5 ? 'Half' : rate
-      } of it comes back as cashback.`,
+      title: keyFirst ? 'Top up' : cashbackRate ? `Get ${rate} back` : 'Pay as you go',
+      body: keyFirst
+        ? 'Pick an amount and pay. Your key works as soon as the payment lands.'
+        : !cashbackRate
+          ? `Paid usage comes from ${PAID_FROM[pay]}.`
+          : `What your agents use is paid from your Wallet. ${
+              cashbackRate === 0.5 ? 'Half' : rate
+            } of it comes back as cashback up to your monthly cap.`,
     },
   ];
 
@@ -133,29 +154,59 @@ export const AiApiIntroSteps = ({
           </View>
         </View>
       ))}
-      <AntseedRow />
+      <AntSeedRow standalone={standalone} />
     </View>
   );
 };
 
 export const AiApiIntroFaq = ({
+  desktop = false,
+  networkPricing = false,
   cashbackRate,
   cashbackMonthlyCapUsd,
   settlementDays,
   billingTokens,
+  freeRequestsPerDay,
+  maxConcurrentRequestsPerKey,
+  hideCashback = false,
+  pay = 'wallet',
+  standalone = false,
+  keyFirst = false,
+  crypto = false,
   onOpenSetup,
 }: {
   cashbackRate: number;
+  /** Leave the cashback questions out: the landing page doesn't mention cashback. */
+  hideCashback?: boolean;
+  desktop?: boolean;
+  /** Sold with no Solid account, where a key has no limit but its credits. */
+  standalone?: boolean;
+  /** Standalone, with the key made before anything is paid. */
+  keyFirst?: boolean;
+  /** Whether a key-first balance can be topped up with more than a card. */
+  crypto?: boolean;
+  pay?: AiApiPayWith;
+  networkPricing?: boolean;
   cashbackMonthlyCapUsd: number;
   settlementDays: number;
   billingTokens: string[];
+  /** From the backend; 0 means no daily cap. */
+  freeRequestsPerDay?: number;
+  /** From the backend; missing on an older one. */
+  maxConcurrentRequestsPerKey?: number;
   onOpenSetup: () => void;
 }) => {
   const [expanded, setExpanded] = useState<number | null>(0);
-  const rate = formatAiApiRate(cashbackRate);
   const funds = formatAiApiBillingFunds(billingTokens);
   const walletFunds = billingTokens.length === 1 ? funds : 'funds';
+  const limits = usageLimitsCopy({ freeRequestsPerDay, maxConcurrentRequestsPerKey }, !standalone);
   const questions = [
+    {
+      question: 'How does Solid choose the price?',
+      answer: networkPricing
+        ? 'We check seller health, trust and recent success, then choose the lowest total for 1M input and 1M output tokens. Free offers come first. If a rate goes up, we switch to another trusted seller at or under the price your key accepted. If there isn’t one, your key stops for that model. Review the new price before creating another key.'
+        : 'Solid sources models through AntSeed, a marketplace where providers compete on price. Savings compare your effective price with OpenRouter or Venice.',
+    },
     {
       question: 'How do I set it up?',
       answer:
@@ -169,39 +220,85 @@ export const AiApiIntroFaq = ({
     },
     {
       question: 'How do I pay for it?',
-      answer:
-        'You pay as you go from your Wallet. Set a monthly spending limit for each API key when you create it.',
+      answer: [
+        keyFirst
+          ? `Top up your balance ${
+              crypto ? 'by card, with crypto or from your Solid balance' : 'by card'
+            }. Your usage is taken from it.`
+          : pay === 'card'
+            ? 'With credits you buy by card. Your usage is taken from them.'
+            : `Only ${billingAsset(billingTokens)} counts toward your API balance. ETH doesn’t count.`,
+        keyFirst
+          ? 'Free models need a balance too, but don’t spend it.'
+          : 'Free models require the minimum balance but don’t spend it.',
+        standalone ? null : 'You can set a monthly limit for each key.',
+      ]
+        .filter(Boolean)
+        .join(' '),
     },
-    {
-      question: `When do I get my ${rate} back?`,
-      answer: `Cashback lands in USD Yield ${settlementDays} ${settlementDays === 1 ? 'day' : 'days'} after each charge.`,
-    },
-    {
-      question: 'Is there a cap on the cashback?',
-      answer:
-        cashbackMonthlyCapUsd > 0
-          ? `Your tier gets up to ${formatAiApiLimit(cashbackMonthlyCapUsd)} in AI cashback per month.`
-          : 'There’s no monthly AI cashback cap on your tier.',
-    },
-    {
-      question: 'Why is it so much cheaper?',
-      answer:
-        'Antseed is an open market of AI providers. Solid sets one price for each model from what that market charges, so you can see how it compares with the official API price.',
-    },
+    ...(hideCashback
+      ? []
+      : [
+          {
+            question: cashbackRate
+              ? `When do I get my ${formatAiApiRate(cashbackRate)} back?`
+              : 'When do I get my cashback?',
+            answer: `Cashback is credited ${settlementDays} ${settlementDays === 1 ? 'day' : 'days'} after each charge.`,
+          },
+          {
+            question: 'Is there a cap on the cashback?',
+            answer:
+              cashbackMonthlyCapUsd > 0
+                ? `Your tier gets up to ${formatAiApiLimit(cashbackMonthlyCapUsd)} in AI cashback per month.`
+                : 'There’s no monthly AI cashback cap on your tier.',
+          },
+        ]),
+    ...(keyFirst
+      ? [
+          {
+            question: 'Do I need a Solid account?',
+            answer:
+              'No. Enter your email and open the link we send you: that’s your account. If you already use Solid, enter the same email.',
+          },
+        ]
+      : []),
+    ...(limits ? [{ question: 'Are there usage limits?', answer: limits }] : []),
+    ...(standalone
+      ? [
+          {
+            question: 'What if I lose my key?',
+            answer: keyFirst
+              ? 'Choose “Log in” and enter your email. The link we send opens your account, with the same key and balance, on any device.'
+              : 'Choose “Manage your key” and enter the email you paid with. We’ll send you a link to a new key with your remaining credits.',
+          },
+        ]
+      : []),
     {
       question: 'Do you see my prompts?',
       answer: 'Solid doesn’t store your prompts or answers. We keep usage data for billing.',
     },
-    {
-      question: `What if my Wallet runs out of ${walletFunds}?`,
-      answer:
-        'New requests stop until your Wallet has enough to cover the charges. Add funds to start using your keys again.',
-    },
+    keyFirst
+      ? {
+          question: 'What if my balance runs out?',
+          answer: 'New requests stop until you top up. Your keys then work again right away.',
+        }
+      : {
+          question:
+            pay === 'card'
+              ? 'What if I run out of credits?'
+              : `What if my Wallet runs out of ${walletFunds}?`,
+          answer:
+            pay === 'card'
+              ? 'New requests stop until you have enough credits to cover the charges.'
+              : 'New requests stop until your Wallet has enough to cover the charges. Add funds to start using your keys again.',
+        },
   ];
 
   return (
     <View className="gap-1 rounded-twice bg-card px-4 pb-1 pt-[18px]">
-      <Text className="text-[16px] font-semibold leading-5 text-white">Questions</Text>
+      {!desktop ? (
+        <Text className="text-[16px] font-semibold leading-5 text-white">Questions</Text>
+      ) : null}
       <View className="pt-1">
         {questions.map(({ question, answer, hasSetupLink }, index) => {
           const isOpen = index === expanded;

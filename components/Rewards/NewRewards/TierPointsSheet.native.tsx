@@ -9,7 +9,12 @@ import type { TierPointsSheetProps } from './TierPointsSheet.types';
 
 const FIGMA_SHEET_HEIGHT = 792;
 
-const TierPointsSheet = ({ trigger, open: controlledOpen, onOpenChange }: TierPointsSheetProps) => {
+const TierPointsSheet = ({
+  trigger,
+  open: controlledOpen,
+  onOpenChange,
+  summary,
+}: TierPointsSheetProps) => {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const sheetRef = useRef<BottomSheetModal>(null);
@@ -84,7 +89,11 @@ const TierPointsSheet = ({ trigger, open: controlledOpen, onOpenChange }: TierPo
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: insets.bottom + 7 }}
         >
-          <TierPointsSheetContent animationSession={animationSession} onClose={dismiss} />
+          <TierPointsSheetContent
+            animationSession={animationSession}
+            onClose={dismiss}
+            summary={summary}
+          />
         </BottomSheetScrollView>
       </BottomSheetModal>
     </View>

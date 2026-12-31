@@ -18,6 +18,9 @@ export const TRACKING_EVENTS = {
   SEND_PAGE_TRANSACTION_INITIATED: 'send_page_transaction_initiated',
   SEND_PAGE_TRANSACTION_COMPLETED: 'send_page_transaction_completed',
   SEND_PAGE_TRANSACTION_FAILED: 'send_page_transaction_failed',
+  // The review screen's address-poisoning check (thresholds set on the dashboard).
+  SEND_LOOKALIKE_WARNING_SHOWN: 'send_lookalike_warning_shown',
+  SEND_LOOKALIKE_WARNING_CONFIRMED: 'send_lookalike_warning_confirmed',
 
   // Transaction Flow Events - Withdraw
   WITHDRAW_TRANSACTION_INITIATED: 'withdraw_transaction_initiated',
@@ -51,6 +54,12 @@ export const TRACKING_EVENTS = {
   BRIDGE_TO_MAINNET_COMPLETED: 'bridge_to_mainnet_completed',
   BRIDGE_TO_MAINNET_CANCELLED: 'bridge_to_mainnet_cancelled',
   BRIDGE_TO_MAINNET_ERROR: 'bridge_to_mainnet_error',
+  // Moving soFUSE shares between Fuse and Base (the user pays the LayerZero fee).
+  SOFUSE_BRIDGE_OPENED: 'sofuse_bridge_opened',
+  SOFUSE_BRIDGE_INITIATED: 'sofuse_bridge_initiated',
+  SOFUSE_BRIDGE_COMPLETED: 'sofuse_bridge_completed',
+  SOFUSE_BRIDGE_DELIVERED: 'sofuse_bridge_delivered',
+  SOFUSE_BRIDGE_ERROR: 'sofuse_bridge_error',
 
   // Transaction Flow Events - Bridge to Arbitrum
   BRIDGE_TO_ARBITRUM_INITIATED: 'bridge_to_arbitrum_initiated',
@@ -190,6 +199,16 @@ export const TRACKING_EVENTS = {
   ONBOARDING_FEE_PAID: 'onboarding_fee_paid',
   ONBOARDING_FEE_DISMISSED: 'onboarding_fee_dismissed',
 
+  // Solid Business pre-order
+  BUSINESS_PREORDER_VIEWED: 'business_preorder_viewed',
+  BUSINESS_PREORDER_STARTED: 'business_preorder_started',
+  BUSINESS_PREORDER_PAY_PRESSED: 'business_preorder_pay_pressed',
+  BUSINESS_PREORDER_PAID: 'business_preorder_paid',
+  BUSINESS_PREORDER_PAY_FAILED: 'business_preorder_pay_failed',
+  BUSINESS_PREORDER_ADD_FUNDS_PRESSED: 'business_preorder_add_funds_pressed',
+  BUSINESS_PREORDER_DETAILS_SUBMITTED: 'business_preorder_details_submitted',
+  BUSINESS_PREORDER_ENTRY_PRESSED: 'business_preorder_entry_pressed',
+
   // Deposit Method: Buy Crypto (Onramper widget) — upstream KYC. _VIEWED when
   // the consent step is shown, _ACCEPTED/_DECLINED on the user's answer, and
   // _RESULT with `shared` once the session says whether the share went through.
@@ -212,6 +231,25 @@ export const TRACKING_EVENTS = {
   CASH_OUT_BRIDGE_SENT: 'cash_out_bridge_sent',
   CASH_OUT_BRIDGE_DELIVERED: 'cash_out_bridge_delivered',
   CASH_OUT_BRIDGE_FAILED: 'cash_out_bridge_failed',
+  // Scan to Pay (TransFi QR payouts), from the Send drawer. The backend sends
+  // the server-side ones (qr_pay_decode_failed, _quote_failed,
+  // _payment_created, _funded, _paid, _refunded, _expired…), so these names
+  // stay clear of them and cover only what the server can't see.
+  QR_PAY_STARTED: 'qr_pay_started',
+  QR_PAY_CODE_SCANNED: 'qr_pay_code_scanned',
+  /** A code turned away, on the phone or by decode; `reason` says which. */
+  QR_PAY_CODE_REJECTED: 'qr_pay_code_rejected',
+  QR_PAY_AMOUNT_SUBMITTED: 'qr_pay_amount_submitted',
+  QR_PAY_REVIEW_VIEWED: 'qr_pay_review_viewed',
+  QR_PAY_QUOTE_REFRESHED: 'qr_pay_quote_refreshed',
+  QR_PAY_INSUFFICIENT_BALANCE: 'qr_pay_insufficient_balance',
+  QR_PAY_CONFIRMED: 'qr_pay_confirmed',
+  QR_PAY_PAYMENT_REFUSED: 'qr_pay_payment_refused',
+  QR_PAY_FUNDING_SENT: 'qr_pay_funding_sent',
+  QR_PAY_FUNDING_FAILED: 'qr_pay_funding_failed',
+  QR_PAY_FUNDING_REPORT_FAILED: 'qr_pay_funding_report_failed',
+  QR_PAY_TAKING_LONGER: 'qr_pay_taking_longer',
+  QR_PAY_OUTCOME_VIEWED: 'qr_pay_outcome_viewed',
   BUY_CRYPTO_KYC_CONSENT_VIEWED: 'buy_crypto_kyc_consent_viewed',
   BUY_CRYPTO_KYC_CONSENT_ACCEPTED: 'buy_crypto_kyc_consent_accepted',
   BUY_CRYPTO_KYC_SHARE_RESULT: 'buy_crypto_kyc_share_result',
@@ -290,6 +328,18 @@ export const TRACKING_EVENTS = {
   // checkout token.
   /** The row was offered: the backend and the device both said yes. */
   WALLET_TOPUP_ROW_VIEWED: 'wallet_topup_row_viewed',
+  /**
+   * What the device's wallet check answered on a screen that offers the row, for a
+   * user the backend offers it to: `apple_pay`, `google_pay` (and on the web
+   * `google_pay_handoff`, `google_pay_needs_card`), and `row_shown`. Once per
+   * distinct answer per app session — the one place a hidden row says why.
+   */
+  WALLET_TOPUP_DEVICE_CHECKED: 'wallet_topup_device_checked',
+  /**
+   * The device's wallet check had not answered 15 s after the screen opened;
+   * `check` is `not_started` (never ran), `checking` (no answer) or `failed`.
+   */
+  WALLET_TOPUP_DEVICE_CHECK_NO_ANSWER: 'wallet_topup_device_check_no_answer',
   WALLET_TOPUP_AMOUNT_SUBMITTED: 'wallet_topup_amount_submitted',
   /** `during`: `amount` (Continue) or `refresh` (re-arming an expired quote). */
   WALLET_TOPUP_QUOTE_FAILED: 'wallet_topup_quote_failed',
@@ -303,12 +353,22 @@ export const TRACKING_EVENTS = {
   WALLET_TOPUP_ATTEMPT_FAILED: 'wallet_topup_attempt_failed',
   /** Desktop web: the QR handed the payment to a phone. */
   WALLET_TOPUP_HANDOFF_STARTED: 'wallet_topup_handoff_started',
+  /** Android: the checkout opened in a Chrome Custom Tab, where Google Pay can run. */
+  WALLET_TOPUP_LAUNCH_OPENED: 'wallet_topup_launch_opened',
+  /**
+   * Android: the Custom Tab is gone. `via`: `return_link` (Wirex's page sent the
+   * user back; `outcome` is what it said) or `closed` (closed without it).
+   */
+  WALLET_TOPUP_LAUNCH_RETURNED: 'wallet_topup_launch_returned',
   WALLET_TOPUP_EXECUTED: 'wallet_topup_executed',
   /** `reason` is Wirex's slug; `action` is what the app did about it. */
   WALLET_TOPUP_EXECUTE_FAILED: 'wallet_topup_execute_failed',
   WALLET_TOPUP_COMPLETED: 'wallet_topup_completed',
   /** Fired for failed, expired and held-for-review alike; `status` says which. */
   WALLET_TOPUP_FAILED: 'wallet_topup_failed',
+  /** A failed top-up's two ways on: the other ways to deposit, or the card again. */
+  WALLET_TOPUP_DEPOSIT_ANOTHER_WAY: 'wallet_topup_deposit_another_way',
+  WALLET_TOPUP_TRY_AGAIN: 'wallet_topup_try_again',
 
   // Deposit Bonus Banner Events
   DEPOSIT_BONUS_BANNER_VIEWED: 'deposit_bonus_banner_viewed',
@@ -413,6 +473,13 @@ export const TRACKING_EVENTS = {
   CARD_ACTIVATION_SIGNATURES: 'card_activation_signatures',
   CARD_LIVE_POPUP_SHOWN: 'card_live_popup_shown',
   CARD_LIVE_POPUP_ACTION: 'card_live_popup_action',
+  // Wirex's KYC questionnaire for existing cardholders: the card-screen notice (`action`: open or
+  // dismiss), the screen, and the send (`state`: submitted or processing; failures carry `code`).
+  WIREX_QUESTIONNAIRE_NOTICE_SHOWN: 'wirex_questionnaire_notice_shown',
+  WIREX_QUESTIONNAIRE_NOTICE_ACTION: 'wirex_questionnaire_notice_action',
+  WIREX_QUESTIONNAIRE_VIEWED: 'wirex_questionnaire_viewed',
+  WIREX_QUESTIONNAIRE_SUBMITTED: 'wirex_questionnaire_submitted',
+  WIREX_QUESTIONNAIRE_SUBMIT_FAILED: 'wirex_questionnaire_submit_failed',
   // Fuse-to-Base migration: the one-time popup, the banner, the token sheet and the move itself.
   // `usd` on each is the movable Fuse balance at that moment.
   FUSE_MIGRATION_POPUP_SHOWN: 'fuse_migration_popup_shown',
@@ -497,8 +564,9 @@ export const TRACKING_EVENTS = {
   CARD_EURO_SPEND_ENABLE_FAILED: 'card_euro_spend_enable_failed',
   CARD_EURO_SPEND_ENABLE_CANCELLED: 'card_euro_spend_enable_cancelled',
   // Turning on Stocks: the consent that moves a Base card from the capped v2 core to v3.
-  // Prompted is the sheet opening on a first stock tap (source: stock_yield_row |
-  // stock_row | see_all); blocked carries the reason (credit | pending | paused).
+  // Prompted is the sheet opening on a first stock tap, or as a stock's page opens (source:
+  // stock_yield_row | stock_row | see_all | stock_page); blocked carries the reason
+  // (credit | pending | paused).
   STOCKS_TURN_ON_PROMPTED: 'stocks_turn_on_prompted',
   STOCKS_TURN_ON_DISMISSED: 'stocks_turn_on_dismissed',
   STOCKS_TURN_ON_BLOCKED: 'stocks_turn_on_blocked',
@@ -709,10 +777,49 @@ export const TRACKING_EVENTS = {
   AI_API_MANDATE_SIGNED: 'ai_api_mandate_signed',
   AI_API_KEY_CREATE_FAILED: 'ai_api_key_create_failed',
   AI_API_KEY_COPIED: 'ai_api_key_copied',
+  AI_API_FIRST_CALL_COPIED: 'ai_api_first_call_copied',
   AI_API_SETUP_SNIPPET_COPIED: 'ai_api_setup_snippet_copied',
   AI_API_KEY_LIMIT_CHANGED: 'ai_api_key_limit_changed',
   AI_API_KEY_RENAMED: 'ai_api_key_renamed',
   AI_API_ADD_FUNDS_PRESSED: 'ai_api_add_funds_pressed',
+  // The workspace behind the key (/ai-api-3). Its funnel is in docs/ai-api-page.md.
+  AI_KEY_TOP_UP_PRESSED: 'ai_key_top_up_pressed',
+  AI_KEY_EXTRA_CREATED: 'ai_key_extra_created',
+  AI_KEY_EXTRA_DELETED: 'ai_key_extra_deleted',
+  AI_KEY_GUIDE_OPENED: 'ai_key_guide_opened',
+  AI_KEY_CHAT_SENT: 'ai_key_chat_sent',
+  AI_KEY_CHAT_NEEDS_BALANCE: 'ai_key_chat_needs_balance',
+  AI_KEY_CHECKOUT_OPENED: 'ai_key_checkout_opened',
+  AI_KEY_CHECKOUT_CANCELLED: 'ai_key_checkout_cancelled',
+  AI_KEY_READY: 'ai_key_ready',
+  AI_KEY_LOGIN_LINK_SENT: 'ai_key_login_link_sent',
+  AI_KEY_LOGIN_LINK_EXPIRED: 'ai_key_login_link_expired',
+  AI_KEY_LOGGED_IN: 'ai_key_logged_in',
+  AI_KEY_LOGGED_OUT: 'ai_key_logged_out',
+  AI_KEY_ADDED_TO_ACCOUNT: 'ai_key_added_to_account',
+  AI_KEY_PAY_METHOD_PICKED: 'ai_key_pay_method_picked',
+  AI_KEY_CRYPTO_ADDRESS_SHOWN: 'ai_key_crypto_address_shown',
+  AI_KEY_CRYPTO_SENT: 'ai_key_crypto_sent',
+  AI_KEY_LINK_REQUESTED: 'ai_key_link_requested',
+  AI_KEY_REPLACED: 'ai_key_replaced',
+
+  // Cashback asset (T-505): the asset cashback and referral rewards are paid
+  // in, picked from the Rewards tab or Settings. `asset` / `from` are the
+  // asset keys; `entry_pressed` carries `entry`: `rewards_card` or `settings`.
+  CASHBACK_ASSET_ENTRY_PRESSED: 'cashback_asset_entry_pressed',
+  CASHBACK_ASSET_SCREEN_VIEWED: 'cashback_asset_screen_viewed',
+  CASHBACK_ASSET_CHANGE_COMPLETED: 'cashback_asset_change_completed',
+  CASHBACK_ASSET_CHANGE_FAILED: 'cashback_asset_change_failed',
+  // T-506. A first pick (the user had never picked) is `picked`; any later one
+  // is `change_completed`. `source` is `settings` or `onboarding`.
+  CASHBACK_ASSET_PICKED: 'cashback_asset_picked',
+  CASHBACK_ASSET_REWARDS_VIEWED: 'cashback_asset_rewards_viewed',
+  CASHBACK_ASSET_PENDING_INFO_OPENED: 'cashback_asset_pending_info_opened',
+  CASHBACK_ASSET_HISTORY_VIEWED: 'cashback_asset_history_viewed',
+  // `scope` is `all` or `asset`; `assets` the keys claimed; `usd` the total.
+  CASHBACK_ASSET_CLAIM_STARTED: 'cashback_asset_claim_started',
+  CASHBACK_ASSET_CLAIM_COMPLETED: 'cashback_asset_claim_completed',
+  CASHBACK_ASSET_CLAIM_FAILED: 'cashback_asset_claim_failed',
 
   // Referral program v4: invite bonuses paid as card credit, plus a share of what
   // friends spend. The referrer's side first, then card credit itself, then the
@@ -737,6 +844,20 @@ export const TRACKING_EVENTS = {
   WHATS_NEW_CLICKED: 'whats_new_clicked',
   WHATS_NEW_DISMISSED: 'whats_new_dismissed',
   WHATS_NEW_SOUND_ON: 'whats_new_sound_on',
+
+  // Christmas gift links. The link's secret is never a property.
+  GIFT_BANNER_TAPPED: 'gift_banner_tapped',
+  GIFT_BANNER_DISMISSED: 'gift_banner_dismissed',
+  GIFT_TILE_TAPPED: 'gift_tile_tapped',
+  GIFT_SCREEN_VIEWED: 'gift_screen_viewed',
+  GIFT_CREATED: 'gift_created',
+  GIFT_CREATE_FAILED: 'gift_create_failed',
+  GIFT_LINK_SHARED: 'gift_link_shared',
+  GIFT_PAGE_VIEWED: 'gift_page_viewed',
+  GIFT_OPENED: 'gift_opened',
+  GIFT_CLAIMED: 'gift_claimed',
+  GIFT_CLAIM_FAILED: 'gift_claim_failed',
+  GIFT_TAKEN_BACK: 'gift_taken_back',
 
   // "Follow us" in Settings (`network`: x / telegram)
   SOCIAL_LINK_OPENED: 'social_link_opened',

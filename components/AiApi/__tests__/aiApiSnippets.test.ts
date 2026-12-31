@@ -1,8 +1,13 @@
 import {
   AI_API_AGENT_TABS,
   AI_API_KEY_PLACEHOLDER,
+  buildAiApiRequest,
   buildAiApiSetupGuide,
+  firstCallModels,
+  guideModel,
 } from '@/components/AiApi/aiApiSnippets';
+
+import type { AiApiModel } from '@/lib/types/ai-api';
 
 const BASE_URL = 'https://api.solid.xyz/accounts/v1/ai';
 const KEY = 'sk_solid_ai_0123456789abcdefghijklmnopqrstuvwxyz';
@@ -18,6 +23,49 @@ const guideFor = (
   models = MODELS,
   model = MODEL,
 ) => buildAiApiSetupGuide({ agent, baseUrl: BASE_URL, apiKey, model, models });
+
+describe('first call', () => {
+  it('uses live chat models, honoring the server free flag, cached rates and default paid model', () => {
+    const chat: AiApiModel = {
+      id: 'free-model',
+      name: 'Free model',
+      provider: null,
+      logoUrl: null,
+      inputUsdPerMTok: 0,
+      outputUsdPerMTok: 0,
+      officialInputUsdPerMTok: null,
+      officialOutputUsdPerMTok: null,
+      capabilities: ['chat'],
+    };
+    const paid = { ...chat, id: MODEL, free: false };
+    const cached = { ...chat, id: 'cached', cachedInputUsdPerMTok: 1 };
+    expect(
+      firstCallModels(
+        [{ ...chat, id: 'vision', capabilities: ['vision'] }, cached, paid, chat],
+        MODEL,
+      ),
+    ).toEqual({ free: chat, paid });
+    expect(firstCallModels([cached], MODEL)).toEqual({ free: undefined, paid: cached });
+    expect(firstCallModels([], MODEL)).toEqual({ free: undefined, paid: undefined });
+  });
+
+  it('shows a shortened key but copies a runnable free-only command with quoted arguments', () => {
+    const { copy, display } = buildAiApiRequest({
+      baseUrl: BASE_URL,
+      apiKey: KEY,
+      model: "lab's-model",
+      freeOnly: true,
+    });
+    expect(display).not.toContain(KEY);
+    expect(copy).toContain(BASE_URL + '/v1/chat/completions');
+    expect(copy).toContain('Authorization: Bearer ' + KEY);
+    expect(copy).toContain('X-Solid-Free-Only: true');
+    expect(copy.split(' \\\n')).toHaveLength(5);
+    expect(copy).toContain("lab'\\''s-model");
+    expect(copy).toContain('"max_tokens":64');
+    expect(guideFor('other').blocks[0].copy).not.toContain('X-Solid-Free-Only');
+  });
+});
 
 describe('buildAiApiSetupGuide', () => {
   it('has a guide for every tab', () => {
@@ -35,7 +83,7 @@ describe('buildAiApiSetupGuide', () => {
       expect(withKey.length).toBeGreaterThan(0);
       for (const block of withKey) {
         expect(block.display).not.toContain(KEY);
-        expect(block.display).toContain(KEY.slice(0, 18));
+        expect(block.display).toContain('sk_solid_ai_…wxyz');
       }
     }
   });
@@ -103,5 +151,21 @@ describe('buildAiApiSetupGuide', () => {
     const [terminal] = guideFor('claude-code', AI_API_KEY_PLACEHOLDER).blocks;
     expect(terminal.display).toContain(AI_API_KEY_PLACEHOLDER);
     expect(terminal.copy).toContain(AI_API_KEY_PLACEHOLDER);
+  });
+});
+
+describe('guideModel', () => {
+  const model = (id: string, usd = 1) =>
+    ({ id, name: id, inputUsdPerMTok: usd, outputUsdPerMTok: usd }) as AiApiModel;
+  const listed = ['gpt-6-luna', 'gpt-6.1-sol', 'claude-sonnet-5-5'].map(id => model(id));
+
+  it('names the models of the help article, whatever the order of the list', () => {
+    expect(guideModel(listed, 'codex')).toBe('gpt-6.1-sol');
+    expect(guideModel(listed, 'claude-code')).toBe('claude-sonnet-5-5');
+    expect(guideModel(listed)).toBe('claude-sonnet-5-5');
+  });
+
+  it('takes the first paid model when that one is gone', () => {
+    expect(guideModel([model('free', 0), model('kimi-k3')], 'codex')).toBe('kimi-k3');
   });
 });

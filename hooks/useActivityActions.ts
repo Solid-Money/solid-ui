@@ -2,7 +2,8 @@ import { useCallback, useMemo } from 'react';
 import { Hash } from 'viem';
 
 import { createActivityEvent, updateActivityEvent } from '@/lib/api';
-import { activityFailureMetadata } from '@/lib/errors';
+import { activityFailureMetadata, isReceiptWaitMessage } from '@/lib/errors';
+import { isStoppedBeforeSend } from '@/lib/errors/StoppedBeforeSendError';
 import { USER_CANCELLED_TRANSACTION } from '@/lib/execute';
 import { ActivityEvent, TransactionStatus, User } from '@/lib/types';
 import { withRefreshToken } from '@/lib/utils';
@@ -31,6 +32,38 @@ function getTransactionHash(transaction: any): string {
     return (transaction as any).transactionHash || (transaction as any).hash;
   }
   return '';
+}
+
+/**
+ * A FAILED for a user operation the app only stopped waiting for.
+ *
+ * When viem's receipt wait times out ("Timed out while waiting for User
+ * Operation…"), or the app is backgrounded long enough for it to, the
+ * operation has been sent and usually landed seconds later. Every flow's catch
+ * marked that FAILED, which took the row out of the backend monitor's sight
+ * (it only checks pending and processing rows), so it stayed failed for good:
+ * on Dec 14 2026 a stock deposit that went through read as failed, and the
+ * transfer sync then added the same transaction as a plain send. The user still
+ * sees the error copy, which says it may still go through.
+ */
+function isReceiptTimeoutFailure(existing: ActivityEvent, updates: UpdateActivityParams): boolean {
+  return (
+    updates.status === TransactionStatus.FAILED &&
+    !!(existing.userOpHash || updates.userOpHash) &&
+    isReceiptWaitMessage(updates.metadata?.error)
+  );
+}
+
+/**
+ * The update without its failure. The metadata goes too: the backend replaces
+ * a row's metadata with an update's, and a failure's carries only the error.
+ */
+function withoutFailure({
+  status: _status,
+  metadata: _metadata,
+  ...rest
+}: UpdateActivityParams): UpdateActivityParams {
+  return rest;
 }
 
 // ---------------------------------------------------------------------------
@@ -122,6 +155,14 @@ export function useActivityActions() {
       const existing = existingActivities.find(a => a.clientTxId === clientTxId);
 
       if (!existing) return;
+
+      // Not a failure: the operation went out and the app stopped waiting for
+      // it. The row stays as it is, pending, and the backend's transaction
+      // monitor settles it from the chain. See isReceiptTimeoutFailure.
+      if (isReceiptTimeoutFailure(existing, updates)) {
+        updates = withoutFailure(updates);
+        if (Object.values(updates).every(value => value === undefined)) return;
+      }
 
       // Guard: SUCCESS is the highest-priority status. Once an activity
       // reaches SUCCESS, no other status can overwrite it — this prevents
@@ -237,7 +278,9 @@ export function useActivityActions() {
 
         return result;
       } catch (error: any) {
-        if (isSuccess) {
+        // A send its caller stopped before broadcast attempted nothing: no row,
+        // failed or otherwise, for something that never went out.
+        if (isSuccess || isStoppedBeforeSend(error)) {
           throw error;
         }
 

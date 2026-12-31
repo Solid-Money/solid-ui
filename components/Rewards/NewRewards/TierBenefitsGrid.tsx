@@ -9,7 +9,12 @@ import { cn, formatNumber } from '@/lib/utils';
 
 import CashbackDetailsSheet from './CashbackDetailsSheet';
 import SubscriptionCashbackSheet from './SubscriptionCashbackSheet';
-import { chunkIntoRows, resolveTierBenefitKeys, type TierBenefitKey } from './tierBenefitCards';
+import {
+  cashbackBenefitDescription,
+  chunkIntoRows,
+  resolveTierBenefitKeys,
+  type TierBenefitKey,
+} from './tierBenefitCards';
 import { CashbackIcon, ReferralsIcon, SubscriptionIcon, YieldBoostIcon } from './tierBenefitIcons';
 import YieldBoostSheet from './YieldBoostSheet';
 
@@ -27,7 +32,7 @@ interface BenefitCardProps {
  * One tier benefit: icon, what the benefit is, and what it applies to. Cards
  * that open a details sheet get their `onPress` from the sheet wrapper.
  */
-const BenefitCard = ({ title, description, icon, onPress }: BenefitCardProps) => {
+export const BenefitCard = ({ title, description, icon, onPress }: BenefitCardProps) => {
   const isSidebarShell = useIsSidebarShell();
   const useDesktopSpacing = Platform.OS === 'web' && isSidebarShell;
 
@@ -73,7 +78,8 @@ interface TierBenefitsGridProps extends CashbackDetailsData, YieldBoostData {
    * The AI API card, full width below the grid. Left out for anyone the AI
    * API is not open to.
    */
-  aiApi?: { cashbackRate: number; isNew: boolean; onPress: () => void };
+  /** The AI API banner above the grid, when the user can use the AI API. */
+  aiApi?: { onPress: () => void };
 }
 
 /**
@@ -111,13 +117,7 @@ const TierBenefitsGrid = ({
         trigger={
           <BenefitCard
             title={`${formatNumber(cashbackData.cashbackRate || 0, 2, 0)}% Cashback`}
-            // On bands the rate holds for the first part of the month's spend
-            // only, so the card says how much (Figma 31658:17751).
-            description={
-              cashbackData.bands
-                ? `On your first ${cashbackData.bands.limitLabel}`
-                : 'On every purchase'
-            }
+            description={cashbackBenefitDescription(cashbackData)}
             icon={<CashbackIcon />}
           />
         }
@@ -141,7 +141,7 @@ const TierBenefitsGrid = ({
         trigger={
           <BenefitCard
             title={`+${formatNumber(yieldBoostPercentage || 0, 2, 0)}% Yield Boost`}
-            description="On your savings"
+            description="On your Earn balance"
             icon={<YieldBoostIcon />}
           />
         }
@@ -178,6 +178,11 @@ const TierBenefitsGrid = ({
 
   return (
     <View className="gap-[15px] px-4">
+      {aiApi ? (
+        <View className="pb-[5px]">
+          <AiApiBenefitCard {...aiApi} />
+        </View>
+      ) : null}
       <Text className="text-base text-white/50">Your tier benefits</Text>
       {rows.map((row, index) => (
         <View key={index} className="flex-row gap-[15px]">
@@ -185,7 +190,6 @@ const TierBenefitsGrid = ({
           {row.length === 1 ? <View className="flex-1" /> : null}
         </View>
       ))}
-      {aiApi ? <AiApiBenefitCard {...aiApi} /> : null}
     </View>
   );
 };

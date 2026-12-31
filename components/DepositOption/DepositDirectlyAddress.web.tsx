@@ -9,6 +9,7 @@ import {
   SOUSD_ICON,
   useDepositDirectlyData,
 } from '@/components/DepositOption/DepositDirectlyAddress.shared';
+import UnsupportedExchangeWarning from '@/components/DepositOption/UnsupportedExchangeWarning';
 import NeedHelp from '@/components/NeedHelp';
 import ResponsiveDialog from '@/components/ResponsiveDialog';
 import TooltipPopover from '@/components/Tooltip';
@@ -281,6 +282,8 @@ const DepositDirectlyAddress = () => {
       <Button variant="brand" onPress={handleDone} className="mt-2 w-full">
         <Text className="text-base font-bold text-black">Done</Text>
       </Button>
+
+      <UnsupportedExchangeWarning />
 
       <View className="flex items-center justify-center pb-4">
         <NeedHelp />

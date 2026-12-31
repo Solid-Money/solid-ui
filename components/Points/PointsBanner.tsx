@@ -10,11 +10,15 @@ import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { useDimension } from '@/hooks/useDimension';
 import { useHoldingFundsPointsMultiplier } from '@/hooks/useHoldingFundsPointsMultiplier';
+import { usePointsProgram } from '@/hooks/useRewards';
 import { getAsset } from '@/lib/assets';
 
 const PointsBanner = () => {
   const { isScreenMedium } = useDimension();
+  const { data: program } = usePointsProgram();
   const { multiplier } = useHoldingFundsPointsMultiplier();
+  // Season 1's hourly rate on deposits; a live season pays per day instead.
+  const hourlyRate = program ? program.legacy.holdingPerUsdPerHour : multiplier;
 
   return (
     <SwipeableBanner onPress={() => router.push(path.POINTS)}>
@@ -45,7 +49,16 @@ const PointsBanner = () => {
           <View className="flex-1 items-start justify-between py-5 md:gap-2 md:py-8">
             <View className="inline max-w-40 md:max-w-64">
               <Text className="native:text-lg text-xl font-semibold md:text-3xl">
-                Earn <Text className="text-rewards">{multiplier}X</Text> points on your deposits
+                {!program?.live && hourlyRate ? (
+                  <>
+                    Earn <Text className="text-rewards">{hourlyRate}X</Text> points on your deposits
+                  </>
+                ) : (
+                  <>
+                    Earn <Text className="text-rewards">points</Text>{' '}
+                    {program?.live ? 'every day on your deposits' : 'on your deposits'}
+                  </>
+                )}
               </Text>
             </View>
             <View className="flex-row items-center gap-4">

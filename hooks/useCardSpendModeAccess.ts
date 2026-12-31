@@ -34,6 +34,8 @@ export const useCardSpendModeAccess = (): {
   isLoading: boolean;
   /** The read failed: `isEnabled` is false for want of an answer, not because it said no. */
   isError: boolean;
+  /** An answer is held, fresh or kept from before a refetch that failed. */
+  hasAnswer: boolean;
   refetch: () => Promise<unknown>;
 } => {
   const { user } = useUser();
@@ -55,6 +57,7 @@ export const useCardSpendModeAccess = (): {
     // offline: an unanswered gate must not read as a "no".
     isLoading: !!user?.userId && isPending && fetchStatus !== 'idle',
     isError: !!user?.userId && isError,
+    hasAnswer: data !== undefined,
     refetch,
   };
 };

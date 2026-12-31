@@ -22,6 +22,7 @@ const INCOMING_BADGE_TYPES = new Set<TransactionType>([
   TransactionType.WIREX_WALLET_TOPUP,
   TransactionType.MERCURYO_TRANSACTION,
   TransactionType.RESCUE_TOKEN,
+  TransactionType.FEE_REFUND,
 ]);
 
 const OUTGOING_BADGE_TYPES = new Set<TransactionType>([
@@ -34,6 +35,8 @@ const OUTGOING_BADGE_TYPES = new Set<TransactionType>([
   TransactionType.WITHDRAW_COLLATERAL,
   TransactionType.WIREX_BANK_PAYOUT,
   TransactionType.CASH_OUT,
+  TransactionType.QR_PAYMENT,
+  TransactionType.FEE_PAYMENT,
 ]);
 
 type ActivityTokenIconProps = {

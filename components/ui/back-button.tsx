@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, type PressableProps } from 'react-native';
 import { Href, useRouter } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 
@@ -12,6 +12,7 @@ interface BackButtonProps {
   accessibilityLabel?: string;
   variant?: 'default' | 'header' | 'hero';
   className?: string;
+  style?: PressableProps['style'];
   icon?: ReactNode;
 }
 
@@ -21,6 +22,7 @@ export function BackButton({
   accessibilityLabel = 'Go back',
   variant = 'default',
   className,
+  style,
   icon,
 }: BackButtonProps) {
   const router = useRouter();
@@ -32,6 +34,7 @@ export function BackButton({
   return (
     <Pressable
       onPress={handlePress}
+      style={style}
       className={cn(
         'flex items-center justify-center rounded-full border-0',
         isCompactHeaderButton

@@ -1,6 +1,7 @@
 import React from 'react';
 
 import EarnView, { type EarnProduct } from '@/components/Earn/EarnView';
+import GreenStatsCard from '@/components/GreenStatsCard';
 import { VaultType } from '@/lib/types';
 
 const { act, create } = jest.requireActual('react-test-renderer');
@@ -76,12 +77,23 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-it('only uses the refreshed balances layout for the pilot', () => {
-  render({ uiRefresh: true, boost: React.createElement('Text', null, 'Yield boost') });
+it('shows the two balances and Yield boost in one card above the tier banner', () => {
+  render({
+    uiRefresh: true,
+    total: 5.17,
+    totalEarned: 0,
+    past30: 0.02,
+    boost: React.createElement('Text', null, 'Yield boost'),
+    tierBanner: React.createElement('Text', null, 'Hold $35,000 to unlock Ultra'),
+  });
 
+  const summaryCard = root.root.findByType(GreenStatsCard);
+  expect(summaryCard.findByProps({ children: 'Yield boost' })).toBeDefined();
+  expect(summaryCard.findAllByProps({ children: 'Hold $35,000 to unlock Ultra' })).toHaveLength(0);
   expect(textContent()).toContain(
-    'Balances | Total earned | $104.20 | Last 30 days | +$10.95 | Yield boost | Yields',
+    'Total earned | $0.00 | Last 30 days | +$0.02 | Yield boost | Hold $35,000 to unlock Ultra | Yields',
   );
+  expect(textContent()).not.toContain('Balances');
   expect(textContent()).not.toContain('Interest added');
   expect(root.root.findAllByType('FundedActions')).toHaveLength(0);
 });

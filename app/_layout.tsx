@@ -37,6 +37,7 @@ import { injectSpeedInsights } from '@vercel/speed-insights';
 import { WagmiProvider } from 'wagmi';
 
 import DeferredModalProviders from '@/components/DeferredModalProviders';
+import { DeviceCheckHost } from '@/components/DeviceCheckHost';
 import AppErrorBoundary from '@/components/ErrorBoundary';
 import Intercom from '@/components/Intercom/index';
 import { LazyThirdwebProvider } from '@/components/LazyThirdwebProvider';
@@ -44,6 +45,7 @@ import LazyWhatsNewModal from '@/components/LazyWhatsNewModal';
 import OtaUpdateGate from '@/components/OtaUpdateGate';
 import AppOpenStoreReviewTrigger from '@/components/StoreReview/AppOpenStoreReviewTrigger';
 import CashbackStoreReviewTrigger from '@/components/StoreReview/CashbackStoreReviewTrigger';
+import StoreUpdateGate from '@/components/StoreUpdateGate';
 import ThirdwebConnectionBridge from '@/components/ThirdwebConnectionBridge';
 import { AppToast } from '@/components/Toast';
 import { TurnkeyProvider } from '@/components/TurnkeyProvider';
@@ -56,7 +58,8 @@ import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useTrackingTransparency } from '@/hooks/useTrackingTransparency';
 import { useTrackUserPlatform } from '@/hooks/useTrackUserPlatform';
 import { useWhatsNew } from '@/hooks/useWhatsNew';
-import { initAnalytics, track, trackScreen } from '@/lib/analytics';
+import { initAnalytics, track, trackPostHogScreen, trackScreen } from '@/lib/analytics';
+import { startBotProtection } from '@/lib/botProtection';
 import {
   EXPO_PUBLIC_ENVIRONMENT,
   EXPO_PUBLIC_SENTRY_DSN,
@@ -88,6 +91,8 @@ import { ensureFreshAccessToken } from '@/lib/utils';
 import { isCancelledByUser } from '@/lib/utils/passkeyErrors';
 import { redactSecretsDeep } from '@/lib/utils/userFacingError';
 import { config } from '@/lib/wagmi';
+import { useAttributionStore } from '@/store/useAttributionStore';
+import { useStoreUpdateGateStore } from '@/store/useStoreUpdateGateStore';
 import { useUserStore } from '@/store/useUserStore';
 import { useWhatsNewStore } from '@/store/useWhatsNewStore';
 
@@ -226,18 +231,48 @@ function WhatsNewWrapper() {
   const { whatsNew, isVisible, initialStep, closeWhatsNew, abandonWhatsNew } = useWhatsNew(
     pathname === path.HOME && isHomeReady,
   );
+  // Its Modal would show above the "Update Solid" gate. Held closed rather
+  // than dismissed, it isn't marked as seen, so it shows once the app is updated.
+  const storeUpdateBlocking = useStoreUpdateGateStore(state => state.blocking);
 
   if (!whatsNew) return null;
 
   return (
     <LazyWhatsNewModal
       whatsNew={whatsNew}
-      isOpen={isVisible}
+      isOpen={isVisible && !storeUpdateBlocking}
       onClose={closeWhatsNew}
       initialStep={initialStep}
       onFailed={abandonWhatsNew}
     />
   );
+}
+
+function WhatsNewRouteGate() {
+  const { notificationPermission } = useGlobalSearchParams();
+  return notificationPermission === 'open' ? null : <WhatsNewWrapper />;
+}
+
+function RouteTracking({ analyticsReady }: { analyticsReady: boolean }) {
+  const pathname = usePathname();
+  const params = useGlobalSearchParams();
+
+  useEffect(() => {
+    // Wait for the analytics SDK so the first page view has the configured endpoint.
+    if (analyticsReady) trackScreen(pathname, params);
+  }, [pathname, params, analyticsReady]);
+
+  // Once the ad they came from is known, which goes with it.
+  const attributionReady = useAttributionStore(state => state._hasHydrated);
+  useEffect(() => {
+    if (attributionReady) trackPostHogScreen(pathname);
+  }, [pathname, attributionReady]);
+
+  useEffect(() => {
+    setCurrentScreen(pathname);
+  }, [pathname]);
+
+  return null;
 }
 
 // On native, React Query's focus and online managers have no default wiring:
@@ -290,6 +325,10 @@ installHomeLoadTiming(queryClient);
 // Start renewing an expired session now, while the bundle finishes loading, so
 // the first requests go out with a valid token instead of failing with 401.
 void ensureFreshAccessToken();
+
+// Start App Check now (native only; no token is fetched), so its App Attest /
+// Play Integrity provider is in place before sign-up or recovery asks for one.
+startBotProtection();
 
 function RootLayout() {
   const [appIsReady, setAppIsReady] = useState(false);
@@ -368,9 +407,6 @@ function RootLayout() {
       }).catch(e => console.warn('Error loading secondary fonts:', e));
     }
   }, [criticalFontsLoaded]);
-  const pathname = usePathname();
-  const params = useGlobalSearchParams();
-
   useEffect(() => {
     // Only run on Web and only in production
     if (Platform.OS === 'web' && isProduction) {
@@ -427,36 +463,13 @@ function RootLayout() {
     }
   }, [splashScreenHidden]);
 
-  // Track screen views on all platforms (web, iOS, Android)
-  // trackScreen() handles platform-specific routing internally:
-  // - Amplitude: tracks on all platforms
-  // - Firebase: tracks on web only
-  useEffect(() => {
-    // Wait until analytics is initialized before tracking screen views. On
-    // web the SDK has no proxy/serverUrl configured until init() runs, so an
-    // early Page Viewed would be queued and flushed to the wrong endpoint (or
-    // lost). Gating on analyticsReady also re-fires this effect once init
-    // completes, capturing the landing screen with full attribution context.
-    if (!analyticsReady) return;
-    trackScreen(pathname, params);
-  }, [pathname, params, analyticsReady]);
-
-  // Error reports carry the screen the user was on.
-  useEffect(() => {
-    setCurrentScreen(pathname);
-  }, [pathname]);
-
   useEffect(() => {
     if (fontError) {
       console.error('Error loading fonts:', fontError);
     }
   }, [fontError]);
 
-  if (!appIsReady || !criticalFontsLoaded) {
-    return null;
-  }
-
-  return (
+  const app = appIsReady && criticalFontsLoaded && (
     <SafeAreaProvider style={{ flex: 1 }}>
       {Platform.OS === 'android' && (
         <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
@@ -525,6 +538,13 @@ function RootLayout() {
                           }}
                         />
                         <Stack.Screen
+                          name="wallet-return"
+                          options={{
+                            headerShown: false,
+                            animation: 'none',
+                          }}
+                        />
+                        <Stack.Screen
                           name="onboarding"
                           options={{
                             headerShown: false,
@@ -545,6 +565,51 @@ function RootLayout() {
                             animation: 'none',
                           }}
                         />
+                        <Stack.Screen
+                          name="ai"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
+                        <Stack.Screen
+                          name="ai-api-2"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
+                        <Stack.Screen
+                          name="ai2"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
+                        <Stack.Screen
+                          name="ai-api-3"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
+                        <Stack.Screen
+                          name="ai-api-3/dashboard"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
+                        <Stack.Screen
+                          name="ai-api-3/keys"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
+                        <Stack.Screen
+                          name="ai-api-3/usage"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
+                        <Stack.Screen
+                          name="ai-api-3/chat"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
+                        <Stack.Screen
+                          name="ai-api-3/account"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
+                        <Stack.Screen
+                          name="ai-key"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
+                        {/* The public Solid Business pre-order page. */}
+                        <Stack.Screen
+                          name="business"
+                          options={{ headerShown: false, animation: 'none' }}
+                        />
                         {/* The public invite page an invite link opens. */}
                         <Stack.Screen
                           name="invite/[code]"
@@ -553,12 +618,18 @@ function RootLayout() {
                             animation: 'none',
                           }}
                         />
+                        {/* The public page a gift link opens. */}
+                        <Stack.Screen
+                          name="gift/[index]"
+                          options={{
+                            headerShown: false,
+                            animation: 'fade',
+                          }}
+                        />
                       </Stack>
                       <PortalHost />
                       <DeferredModalProviders />
-                      {hasSelectedUser && params.notificationPermission !== 'open' && (
-                        <WhatsNewWrapper />
-                      )}
+                      {hasSelectedUser && <WhatsNewRouteGate />}
                       {hasSelectedUser && Platform.OS !== 'web' && (
                         <>
                           <CashbackStoreReviewTrigger />
@@ -567,6 +638,9 @@ function RootLayout() {
                       )}
                     </BottomSheetModalProvider>
                     {Platform.OS !== 'web' && <OtaUpdateGate />}
+                    {/* Above the OTA gate: a build below the minimum version can only be fixed from the store. */}
+                    {Platform.OS !== 'web' && <StoreUpdateGate />}
+                    {Platform.OS !== 'web' && <DeviceCheckHost />}
                   </GestureHandlerRootView>
                 </Intercom>
               </ApolloProvider>
@@ -576,6 +650,13 @@ function RootLayout() {
         <AppToast />
       </TurnkeyProvider>
     </SafeAreaProvider>
+  );
+
+  return (
+    <>
+      <RouteTracking analyticsReady={analyticsReady} />
+      {app}
+    </>
   );
 }
 

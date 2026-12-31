@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { ReactNode, useEffect, useRef } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -13,7 +13,7 @@ import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { track } from '@/lib/analytics';
 import { logRegionInterest } from '@/lib/api';
 import { getAsset } from '@/lib/assets';
-import { GatedProduct, RegionInterestPayload } from '@/lib/types';
+import { RegionInterestPayload, RegionInterestProduct } from '@/lib/types';
 
 /** Where the blocked user is, for the lead record and analytics. */
 export interface RegionUnavailableGeo {
@@ -25,7 +25,14 @@ export interface RegionUnavailableGeo {
 }
 
 export interface RegionUnavailableViewProps {
-  product: GatedProduct;
+  product: RegionInterestProduct;
+  /**
+   * Replaces the product's headline — for a product that names something
+   * chosen on the way in, as the top-up names the wallet its row offered.
+   */
+  title?: string;
+  /** Replaces the product's hero image, for the same reason. */
+  hero?: ReactNode;
   /** Where the user is — logged as a lead so we can activate them later. */
   geo: RegionUnavailableGeo;
   /** Entry point that surfaced the pop-up, for funnel attribution. */
@@ -69,9 +76,11 @@ const FADE_EXTENT = 120;
  * Copy per product, straight from Figma nodes 925:1364 and 925:1518.
  *
  * `gridGap` is the design's subtitle-to-grid distance, which differs because
- * the card's subtitle is one line and the virtual account's is two.
+ * the card's subtitle is one line and the virtual account's is two. The top-up
+ * follows the virtual account's layout, a one-line product over two lines of
+ * subtitle; its host passes a title naming the wallet.
  */
-const COPY: Record<GatedProduct, { title: string; subtitle: string; gridGap: number }> = {
+const COPY: Record<RegionInterestProduct, { title: string; subtitle: string; gridGap: number }> = {
   card: {
     title: 'No card in your region yet\neverything else is live',
     subtitle: 'See what you can still do',
@@ -79,6 +88,11 @@ const COPY: Record<GatedProduct, { title: string; subtitle: string; gridGap: num
   },
   virtual_account: {
     title: 'No USD virtual accounts in your region yet',
+    subtitle: 'Everything else is live.\nSee what you can still do',
+    gridGap: 54,
+  },
+  wallet_topup: {
+    title: 'No wallet top-ups in your region yet',
     subtitle: 'Everything else is live.\nSee what you can still do',
     gridGap: 54,
   },
@@ -94,16 +108,15 @@ const CardHero = () => (
 );
 
 /**
- * USD hero — a green radial glow, a black disc and the US flag, concentric.
+ * A green radial glow and a black disc, concentric, with `children` at their
+ * centre — the USD hero's setting, for any product whose mark sits on it.
  *
  * Sizes are percentages of the 419pt Figma frame so the stack scales with the
  * device instead of clipping on narrow screens. The disc is drawn rather than
  * exported: Figma bakes the frame background into a PNG of a node that has no
- * clip of its own, which shows up as a lighter square against #111. The flag
- * is exported (it's a real image) and round-clipped for the same reason —
- * oversized inside its clip so the flag's own circle meets the edge exactly.
+ * clip of its own, which shows up as a lighter square against #111.
  */
-const VirtualAccountHero = () => (
+export const RegionGlowHero = ({ children }: { children: ReactNode }) => (
   <View className="w-full items-center justify-center" style={styles.vaHero}>
     <Image
       source={getAsset('images/region-unavailable-glow.svg')}
@@ -111,6 +124,17 @@ const VirtualAccountHero = () => (
       contentFit="contain"
     />
     <View style={styles.vaHeroDisc} />
+    {children}
+  </View>
+);
+
+/**
+ * USD hero — the US flag on the glow and disc. The flag is exported (it's a
+ * real image) and round-clipped for the same reason the disc is drawn —
+ * oversized inside its clip so the flag's own circle meets the edge exactly.
+ */
+const VirtualAccountHero = () => (
+  <RegionGlowHero>
     <View style={styles.vaHeroFlagClip}>
       <Image
         source={getAsset('images/region-unavailable-va-flag.png')}
@@ -118,7 +142,7 @@ const VirtualAccountHero = () => (
         contentFit="contain"
       />
     </View>
-  </View>
+  </RegionGlowHero>
 );
 
 const BenefitCell = ({
@@ -198,6 +222,8 @@ const BenefitsGrid = () => (
  */
 export const RegionUnavailableView = ({
   product,
+  title: titleOverride,
+  hero,
   geo,
   source,
   onBack,
@@ -210,7 +236,8 @@ export const RegionUnavailableView = ({
   // than the system nav bar inside a dialog portal, leaving the pinned CTA too
   // close to the edge. Floor it; iOS keeps its correct home-indicator inset.
   const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 24 : 0);
-  const { title, subtitle, gridGap } = COPY[product];
+  const { subtitle, gridGap } = COPY[product];
+  const title = titleOverride ?? COPY[product].title;
   const contentTop = insets.top + topOffset;
   const logged = useRef(false);
 
@@ -282,7 +309,7 @@ export const RegionUnavailableView = ({
           }}
           showsVerticalScrollIndicator={false}
         >
-          {product === 'card' ? <CardHero /> : <VirtualAccountHero />}
+          {hero ?? (product === 'card' ? <CardHero /> : <VirtualAccountHero />)}
 
           {/* The Figma text boxes are 345/315 wide on a 419 frame; the 18pt
             gutter keeps them off the edge on narrower devices. */}

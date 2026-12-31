@@ -11,6 +11,7 @@ import {
   combinedBorrowRate,
   formatApy,
 } from '@/constants/cardSpendV2';
+import { STOCK_VAULTS } from '@/constants/stockVaults';
 import {
   type CardCreditPositions,
   type CreditCollateralAsset,
@@ -29,6 +30,7 @@ import {
   DEFAULT_COLLATERAL_ORDER,
   sortByCollateralOrder,
 } from '@/lib/utils/collateralOrder';
+import { type StockAssetIcon, stockAssetIcon } from '@/lib/utils/stockAssetIcon';
 
 import type { BorrowedSummaryFigures } from '@/components/Card/NewCardDetails/SpendMode/SpendModePanels';
 import type { SpendModeFigures } from '@/components/Card/NewCardDetails/SpendMode/useSpendModeFigures';
@@ -50,7 +52,8 @@ export type CollateralIcon =
   | 'weth'
   | 'sol'
   | 'aave'
-  | 'zec';
+  | 'zec'
+  | StockAssetIcon;
 
 /** One "Collateral assets" row (Figma 29123:9528, 29123:9541). */
 export interface CollateralRowFigures {
@@ -122,6 +125,13 @@ export const COLLATERAL_LABEL: Readonly<Record<string, { label: string; icon: Co
   SOL: { label: 'Solana', icon: 'sol' },
   AAVE: { label: 'Aave', icon: 'aave' },
   cbZEC: { label: 'Zcash', icon: 'zec' },
+  // v3 collateral only: the stock by its company ("Apple"), its share as Earn names it ("AAPL Yield").
+  ...Object.fromEntries(
+    STOCK_VAULTS.flatMap(({ ticker, displayName, stockToken, shareSymbol }) => [
+      [stockToken.symbol, { label: displayName, icon: stockAssetIcon(ticker, false) }],
+      [shareSymbol, { label: `${ticker} Yield`, icon: stockAssetIcon(ticker, true) }],
+    ]),
+  ),
 };
 
 const isBase = (asset: Pick<CreditCollateralAsset, 'chainId'>): boolean =>

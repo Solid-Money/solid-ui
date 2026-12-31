@@ -387,6 +387,25 @@ describe('buildCardSteps - replacing a closed card', () => {
     expect(activate.onPress).toBeDefined();
   });
 
+  it('says why when the card was closed for going unused', () => {
+    const steps = build({
+      options: {
+        cardIssuer: CardProvider.WIREX,
+        rainApplicationStatus: undefined,
+        kycStatus: KycStatus.APPROVED,
+        replacingClosedCard: true,
+        closedCardMessage: 'We closed this card because it was not used for 60 days.',
+      },
+    });
+    const activate = steps.find(step => step.key === 'activate')!;
+
+    expect(activate.description).toMatch(
+      /^We closed this card because it was not used for 60 days\. /,
+    );
+    expect(activate.description).toMatch(/Get new card/);
+    expect(activate.description).not.toMatch(/previous card was closed/);
+  });
+
   it('leaves the first-card wording alone otherwise', () => {
     const activate = build().find(step => step.key === 'activate')!;
 

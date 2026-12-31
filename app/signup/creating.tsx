@@ -27,6 +27,7 @@ import { getAttributionChannel } from '@/lib/attribution';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { pushSignUp } from '@/lib/gtm';
 import { isSharedReviewAccessEmail } from '@/lib/reviewerAccess';
+import { finishSignup, signupDestination } from '@/lib/signupDestination';
 import { User } from '@/lib/types';
 import {
   AccountCreationRecovery,
@@ -215,15 +216,10 @@ export default function SignupCreating() {
     // If a selected user already exists, signup previously succeeded.
     // Redirect to avoid duplicate createAccount() calls on revisit.
     if (hasSelectedUser) {
-      const { redirectFrom, setRedirectFrom } = useUserStore.getState();
-      if (redirectFrom) {
-        setRedirectFrom(null);
-        router.replace(redirectFrom as any);
-      } else {
-        // Signup already completed on a previous render/session. Returning to
-        // this screen must not replay notification onboarding.
-        router.replace(path.HOME);
-      }
+      // The only place this screen leaves a finished signup from. Storing the
+      // account remounts the app, so this runs again on a new mount; a second
+      // redirect in `createAccount` raced it, and people landed on home.
+      router.replace(signupDestination() as any);
       return;
     }
 
@@ -322,6 +318,8 @@ export default function SignupCreating() {
         credentialId: user.credentialId ?? credentialId,
         hasPasskey: user.hasPasskey ?? !isSharedReviewAccess,
       };
+      // Before the account is stored: that is what sends this screen on.
+      finishSignup();
       storeUser(selectedUser);
 
       // Track identity with attribution for user profile enrichment
@@ -360,18 +358,7 @@ export default function SignupCreating() {
       useReferralStore.getState().clearReferralCode();
       useAttributionStore.getState().clearReferralAttribution();
 
-      // Navigate to home/notifications or redirectFrom page
       setStep('complete');
-
-      const { redirectFrom, setRedirectFrom } = useUserStore.getState();
-      if (redirectFrom) {
-        setRedirectFrom(null);
-        router.replace(redirectFrom as any);
-      } else if (Platform.OS === 'web') {
-        router.replace(path.HOME);
-      } else {
-        router.replace(path.NOTIFICATIONS);
-      }
     } catch (err: any) {
       console.error('Failed to create account:', err);
 
@@ -466,8 +453,8 @@ export default function SignupCreating() {
         // The username and passkey are kept, and once the code is in, the
         // username step comes straight back here with them.
         try {
-          const { otpId } = await initSignupOtp(email);
-          setOtpId(otpId);
+          const { otpId, otpEncryptionTargetBundle } = await initSignupOtp(email);
+          setOtpId(otpId, otpEncryptionTargetBundle);
           setLastOtpSentAt(Date.now());
           track(TRACKING_EVENTS.EMAIL_OTP_REQUESTED, { email, context: 'signup_reverify' });
         } catch (otpError) {
@@ -501,47 +488,44 @@ export default function SignupCreating() {
   }
 
   if (failure) {
+    const failureContent = (
+      <View className="w-full max-w-[400px] items-center">
+        <Text className="mb-4 text-center text-[30px] font-semibold leading-[34px] -tracking-[1px] text-white">
+          {FAILURE_TITLES[failure.recovery]}
+        </Text>
+        <View className="mb-3 flex-row items-center gap-2">
+          <InfoError />
+          <Text className="flex-shrink text-sm text-red-400">{failure.message}</Text>
+        </View>
+        {failure.recovery === 'retry' && !isSharedReviewAccess ? (
+          <Text className="mb-8 text-center text-base text-white/60">
+            Your passkey is ready, so you won&apos;t need to create another one.
+          </Text>
+        ) : (
+          <View className="mb-8" />
+        )}
+        <Button variant="brand" className="h-14 w-full rounded-xl" onPress={handleFailureAction}>
+          <Text className="text-base font-semibold text-black">
+            {FAILURE_ACTIONS[failure.recovery]}
+          </Text>
+        </Button>
+        {failure.recovery === 'retry' &&
+        !isSharedReviewAccess &&
+        !failure.accountCreated &&
+        failure.attempt >= NEW_PASSKEY_AFTER_ATTEMPTS ? (
+          <Button variant="ghost" className="mt-3 h-12 w-full" onPress={handleNewPasskey}>
+            <Text className="text-base font-semibold text-white/70">
+              Create a new passkey instead
+            </Text>
+          </Button>
+        ) : null}
+      </View>
+    );
     return (
       // Keyed apart from the progress view below: on web, React reused that
       // view's nodes and the title kept the old line's `text-white/60`.
       <SafeAreaView key="failure" className="flex-1 bg-background text-foreground">
-        <View className="flex-1 items-center justify-center px-6">
-          <View className="w-full max-w-[400px] items-center">
-            <Text className="mb-4 text-center text-[30px] font-semibold leading-[34px] -tracking-[1px] text-white">
-              {FAILURE_TITLES[failure.recovery]}
-            </Text>
-            <View className="mb-3 flex-row items-center gap-2">
-              <InfoError />
-              <Text className="flex-shrink text-sm text-red-400">{failure.message}</Text>
-            </View>
-            {failure.recovery === 'retry' && !isSharedReviewAccess ? (
-              <Text className="mb-8 text-center text-base text-white/60">
-                Your passkey is ready, so you won&apos;t need to create another one.
-              </Text>
-            ) : (
-              <View className="mb-8" />
-            )}
-            <Button
-              variant="brand"
-              className="h-14 w-full rounded-xl"
-              onPress={handleFailureAction}
-            >
-              <Text className="text-base font-semibold text-black">
-                {FAILURE_ACTIONS[failure.recovery]}
-              </Text>
-            </Button>
-            {failure.recovery === 'retry' &&
-            !isSharedReviewAccess &&
-            !failure.accountCreated &&
-            failure.attempt >= NEW_PASSKEY_AFTER_ATTEMPTS ? (
-              <Button variant="ghost" className="mt-3 h-12 w-full" onPress={handleNewPasskey}>
-                <Text className="text-base font-semibold text-white/70">
-                  Create a new passkey instead
-                </Text>
-              </Button>
-            ) : null}
-          </View>
-        </View>
+        <View className="flex-1 items-center justify-center px-6">{failureContent}</View>
       </SafeAreaView>
     );
   }

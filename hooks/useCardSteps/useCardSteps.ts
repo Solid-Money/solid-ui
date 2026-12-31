@@ -20,6 +20,7 @@ import { redirectToRainVerification } from '@/lib/rainVerification';
 import { CardProvider, CardStatusResponse, KycProvider, KycStatus } from '@/lib/types';
 import {
   canReplaceClosedCard,
+  dormantClosureMessage,
   hasMetSavingsDeposit,
   requiresCardDeposit,
   withRefreshToken,
@@ -213,6 +214,8 @@ export function useCardSteps(
   // A closed card its holder can replace: the activate step stays open and
   // orders the new card, rather than reading as already done.
   const replacingClosedCard = canReplaceClosedCard(cardStatusResponse);
+  // Why it was closed, when Solid closed it for going unused.
+  const closedCardMessage = dormantClosureMessage(cardStatusResponse);
 
   // Sync card activation state with server
   useEffect(() => {
@@ -440,6 +443,7 @@ export function useCardSteps(
           submitPendingApplication,
           isSubmittingPendingApplication,
           replacingClosedCard,
+          closedCardMessage,
         },
       ),
     [
@@ -465,6 +469,7 @@ export function useCardSteps(
       submitPendingApplication,
       isSubmittingPendingApplication,
       replacingClosedCard,
+      closedCardMessage,
     ],
   );
 

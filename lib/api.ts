@@ -14,14 +14,17 @@ import {
 } from '@/constants/alchemy';
 import { MOCK_REWARDS_USER_DATA, MOCK_TIER_BENEFITS } from '@/constants/rewards';
 import { isStockVaultType } from '@/constants/stockVaults';
+import { authorizeAlchemyAxiosRequest, forgetRefusedAlchemyToken } from '@/lib/alchemyAuth';
 import { Cooldown, createBatchedLoader } from '@/lib/batchedLoader';
 import { getBotProtectionHeaders } from '@/lib/botProtection';
 import { readCashoutLimits } from '@/lib/cashoutLimits';
 import { fetchTokenTransferWithFallback } from '@/lib/data-source';
 import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { parsePointsProgramView } from '@/lib/pointsProgramView';
+import { readQrPayConfig } from '@/lib/qrPay';
 import { TIER_MEMBERSHIP_PAYMENT_MODES } from '@/lib/tierUpgrade';
-import { toTransfiError } from '@/lib/transfiErrors';
+import { toTransfiError, TRANSFI_ERROR_CODE, TransfiError } from '@/lib/transfiErrors';
 import { BridgeApiTransfer } from '@/lib/types/bank-transfer';
 import {
   WalletTopUpAvailability,
@@ -142,6 +145,7 @@ import {
   OnrampAutomationRail,
   OnrampAutomationResponseDto,
   Points,
+  PointsProgramView,
   ProductFeeQuote,
   ProductFeeRates,
   PromotionsBannerResponse,
@@ -151,6 +155,10 @@ import {
   ProvisioningSessionRequest,
   ProvisioningSessionResponse,
   ProvisioningStepInput,
+  QrPayConfig,
+  QrPayDecodeResult,
+  QrPayPayment,
+  QrPayQuote,
   RainConsumerType,
   RainContractResponseDto,
   RainKycSubmitResponse,
@@ -222,6 +230,9 @@ import {
   WhatsNew,
   WirexCardRegistrationConfirmRequest,
   WirexCardRegistrationResponse,
+  WirexQuestionnaireAnswerError,
+  WirexQuestionnaireAnswers,
+  WirexQuestionnaireForUser,
   WirexRevealSessionResponse,
   WirexThreeDsDecisionResponse,
   WirexThreeDsRequestsResponse,
@@ -236,6 +247,7 @@ import { requireOrderArrays, requirePreviewLines } from './utils/orderPreview';
 import { decryptSecret, generateSessionId } from './utils/rainCardSecrets';
 import { revealWirexCardWithSession } from './utils/wirexCardReveal';
 
+import type { OtpCodeBody } from '@/lib/turnkeyOtp';
 import type { UserFeePromotionsResponse } from '@/lib/utils/feePromotion';
 
 // Helper function to get platform-specific headers
@@ -351,14 +363,19 @@ axios.interceptors.response.use(response => response, captureAxiosError);
  * returns null on web and no header is attached there.
  *
  * `axios.create()` starts with no interceptors, so this instance sends neither
- * the JWT nor the platform headers. Error reporting is kept so failures against
- * these hosts stay visible in Sentry.
+ * the JWT nor the platform headers; Alchemy requests get the Alchemy JWT (or
+ * the fallback API key) from lib/alchemyAuth.ts instead. Error reporting is
+ * kept so failures against these hosts stay visible in Sentry.
  *
  * Same reasoning as the dedicated instance in `lib/alchemy.ts`.
  */
 export const externalAxios = axios.create();
 
-externalAxios.interceptors.response.use(response => response, captureAxiosError);
+externalAxios.interceptors.request.use(authorizeAlchemyAxiosRequest);
+externalAxios.interceptors.response.use(
+  response => response,
+  error => forgetRefusedAlchemyToken(error).catch(captureAxiosError),
+);
 
 export const refreshToken = async () => {
   const refreshTokenValue = getRefreshToken();
@@ -660,7 +677,8 @@ const fetchBackendPrices = async (body: {
 
 const fetchAlchemyPricesBySymbol = async (symbols: string[]) => {
   // externalAxios (not the global axios): Alchemy 401s when the Solid JWT is
-  // attached, which zeroes out every price on native builds.
+  // attached, which zeroes out every price on native builds. Its own
+  // interceptor attaches the Alchemy JWT instead.
   const response = await externalAxios.get<TokenPriceUsd>(
     `${ALCHEMY_PRICES_URL}/by-symbol?${symbols.map(s => `symbols=${encodeURIComponent(s)}`).join('&')}`,
     { timeout: ALCHEMY_REQUEST_TIMEOUT_MS },
@@ -1555,6 +1573,160 @@ export const getPhysicalCardShippingData = async (): Promise<{
   return response.json();
 };
 
+// --- Wirex KYC questionnaire ---
+
+/**
+ * A refused questionnaire submission: the {@link ApiError} with the server's
+ * per-question errors (`WIREX_QUESTIONNAIRE_INVALID`), so the screen can put
+ * each message under its question.
+ */
+export class WirexQuestionnaireError extends ApiError {
+  readonly answerErrors: WirexQuestionnaireAnswerError[];
+
+  constructor(base: ApiError, answerErrors: WirexQuestionnaireAnswerError[]) {
+    super(base.status, base.message, base.code, base.requestId);
+    this.name = 'WirexQuestionnaireError';
+    this.answerErrors = answerErrors;
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/** Text the screen may render: a string, or absent (nothing is shown). Never an object. */
+const isOptionalText = (value: unknown): boolean =>
+  value === undefined || value === null || typeof value === 'string';
+
+/**
+ * A condition the visibility rules can evaluate, or none. A partial one would
+ * never hold, hiding its section or question without a word.
+ */
+const isCondition = (value: unknown): boolean =>
+  value === undefined ||
+  value === null ||
+  (isRecord(value) &&
+    typeof value.sectionId === 'string' &&
+    typeof value.itemId === 'string' &&
+    (value.operator === 'equals' || value.operator === 'notEquals') &&
+    typeof value.value === 'string');
+
+/**
+ * Every level of the definition the screen reads: sections, their items, and
+ * their options, including the text each one renders.
+ */
+const isQuestionnaireShape = (questionnaire: unknown): boolean =>
+  isRecord(questionnaire) &&
+  typeof questionnaire.id === 'string' &&
+  Array.isArray(questionnaire.sections) &&
+  questionnaire.sections.every(
+    (section: unknown) =>
+      isRecord(section) &&
+      typeof section.id === 'string' &&
+      isOptionalText(section.title) &&
+      isOptionalText(section.description) &&
+      isCondition(section.condition) &&
+      Array.isArray(section.items) &&
+      section.items.every(
+        (item: unknown) =>
+          isRecord(item) &&
+          typeof item.id === 'string' &&
+          typeof item.type === 'string' &&
+          typeof item.required === 'boolean' &&
+          isCondition(item.condition) &&
+          isOptionalText(item.title) &&
+          isOptionalText(item.description) &&
+          isOptionalText(item.placeholder) &&
+          Array.isArray(item.options) &&
+          item.options.every(
+            (option: unknown) =>
+              isRecord(option) && typeof option.value === 'string' && isOptionalText(option.title),
+          ),
+      ),
+  );
+
+const QUESTIONNAIRE_STATES: unknown[] = ['required', 'processing', 'submitted'];
+
+/** The whole response the screen renders: the questionnaire and the copy and limits around it. */
+const isQuestionnaireResponse = (result: unknown): result is WirexQuestionnaireForUser =>
+  isRecord(result) &&
+  isQuestionnaireShape(result.questionnaire) &&
+  QUESTIONNAIRE_STATES.includes(result.state) &&
+  (result.deadline === null || typeof result.deadline === 'string') &&
+  typeof result.title === 'string' &&
+  typeof result.body === 'string' &&
+  typeof result.dismissible === 'boolean' &&
+  typeof result.textMaxLength === 'number' &&
+  Number.isFinite(result.textMaxLength) &&
+  result.textMaxLength > 0;
+
+/** The questionnaire for this user, or null when they are not asked (404). */
+export const getWirexQuestionnaire = async (): Promise<WirexQuestionnaireForUser | null> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/cards/wirex-questionnaire`,
+    {
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+    },
+  );
+
+  if (response.status === 404) return null;
+
+  if (!response.ok) throw await toApiError(response, 'Could not load the questions.');
+
+  const result: unknown = await response.json();
+  // Network data is untrusted: a malformed response fails the query, not the render.
+  if (!isQuestionnaireResponse(result)) {
+    throw new Error('Could not load the questions.');
+  }
+  return result;
+};
+
+/** Send the answers. `submitted`: Wirex has them; `processing`: they are on their way. */
+export const submitWirexQuestionnaire = async (body: {
+  questionnaireId: string;
+  answers: WirexQuestionnaireAnswers;
+}): Promise<{ state: 'submitted' | 'processing' }> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/cards/wirex-questionnaire`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+        'Content-Type': 'application/json',
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      body: JSON.stringify(body),
+    },
+  );
+
+  if (!response.ok) {
+    const details = await response
+      .clone()
+      .json()
+      .catch(() => null);
+    const base = await toApiError(response, 'Could not send your answers.');
+    const answerErrors: WirexQuestionnaireAnswerError[] = Array.isArray(details?.errors)
+      ? details.errors.filter(
+          (entry: Partial<WirexQuestionnaireAnswerError> | null) =>
+            typeof entry?.sectionId === 'string' &&
+            typeof entry.itemId === 'string' &&
+            typeof entry.message === 'string',
+        )
+      : [];
+    throw new WirexQuestionnaireError(base, answerErrors);
+  }
+
+  return response.json();
+};
+
 export const getCardStatus = async (): Promise<CardStatusResponse | null> => {
   const jwt = getJWTToken();
 
@@ -2257,6 +2429,122 @@ export const getTransfiCashoutOrder = async (
   return response.json();
 };
 
+// -----------------------------------------------------------------------------
+// Scan to Pay (TransFi QR payouts). Same error contract as cash-out:
+// `{ code, message, action }`, read into a TransfiError.
+// -----------------------------------------------------------------------------
+
+const QR_PAY_BASE = () => `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/transfi/qr-pay`;
+
+/**
+ * Currencies open, the chains the USDC can come from, and how long a quote
+ * lasts. A body without those is refused like a failed request.
+ */
+export const getQrPayConfig = async (): Promise<QrPayConfig> => {
+  const response = await fetch(`${QR_PAY_BASE()}/config`, {
+    credentials: 'include',
+    headers: transfiHeaders(),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  const config = readQrPayConfig(await response.json().catch(() => undefined));
+  if (!config) {
+    throw new TransfiError(
+      TRANSFI_ERROR_CODE.UNKNOWN,
+      'retry',
+      'Scan to Pay isn’t available right now. Try again in a moment.',
+      0,
+    );
+  }
+  return config;
+};
+
+/**
+ * Read a scanned code: its rail, merchant, and amount if it fixes one. A POST,
+ * so the raw code never lands in a URL. `currency` is only a hint for a code
+ * that isn't EMVCo (TransFi's `sandbox_qr_…` codes).
+ */
+export const decodeQrPayCode = async (
+  qrCode: string,
+  currency?: string,
+): Promise<QrPayDecodeResult> => {
+  const response = await fetch(`${QR_PAY_BASE()}/decode`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+    body: JSON.stringify(currency ? { qrCode, currency } : { qrCode }),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Price a decoded code. `localAmount` is required for a static code only. */
+export const getQrPayQuote = async (
+  decodeId: string,
+  localAmount?: string,
+  signal?: AbortSignal,
+): Promise<QrPayQuote> => {
+  const response = await fetch(`${QR_PAY_BASE()}/quote`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+    body: JSON.stringify(localAmount ? { decodeId, localAmount } : { decodeId }),
+    signal,
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/**
+ * Open a payment from a live quote; resolves with where to send exactly how
+ * much USDC. The same `idempotencyKey` returns the same payment, so a retried
+ * press never opens a second one.
+ */
+export const createQrPayment = async (
+  body: { quoteId: string; chainId: number; tokenSymbol: string },
+  idempotencyKey: string,
+): Promise<QrPayPayment> => {
+  const response = await fetch(`${QR_PAY_BASE()}/payments`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+      ...transfiHeaders(),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Report the on-chain hash of the USDC transfer that funds a payment. */
+export const submitQrPayFunding = async (
+  paymentId: string,
+  txHash: string,
+): Promise<QrPayPayment> => {
+  const response = await fetch(
+    `${QR_PAY_BASE()}/payments/${encodeURIComponent(paymentId)}/funding`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...transfiHeaders() },
+      body: JSON.stringify({ txHash }),
+    },
+  );
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
+/** Poll a payment. */
+export const getQrPayment = async (paymentId: string): Promise<QrPayPayment> => {
+  const response = await fetch(`${QR_PAY_BASE()}/payments/${encodeURIComponent(paymentId)}`, {
+    credentials: 'include',
+    headers: transfiHeaders(),
+  });
+  if (!response.ok) throw await toTransfiError(response);
+  return response.json();
+};
+
 /** Rain MPP: wallet eligibility, or null when there is no card to provision. */
 export const getWalletEligibility = async (): Promise<WalletEligibilityResponse | null> => {
   const jwt = getJWTToken();
@@ -2489,24 +2777,6 @@ export const logRegionInterest = async (payload: RegionInterestPayload): Promise
   }
 };
 
-export const getSubOrgIdByUsername = async (username: string) => {
-  const response = await fetch(`${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/sub-org-id`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getPlatformHeaders(),
-      ...(await getBotProtectionHeaders()),
-    },
-    credentials: 'include',
-    body: JSON.stringify({
-      filterType: 'USERNAME',
-      filterValue: username,
-    }),
-  });
-  if (!response.ok) throw response;
-  return response.json();
-};
-
 export const fetchPoints = async (): Promise<Points> => {
   const jwt = getJWTToken();
 
@@ -2525,6 +2795,34 @@ export const fetchPoints = async (): Promise<Points> => {
 
   if (!response.ok) throw response;
   return response.json();
+};
+
+/**
+ * How points are earned for the signed-in user: the season (if any), its rates,
+ * the Season 1 rates that apply until it starts, and the user's own multiplier,
+ * bonuses and season points. A backend without points seasons answers 404, so
+ * callers treat any failure as "no season info", never as a blocker.
+ */
+export const fetchPointsProgram = async (): Promise<PointsProgramView> => {
+  const jwt = getJWTToken();
+
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_REWARDS_API_BASE_URL}/rewards/v1/points/program`,
+    {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) throw response;
+  // Checked before use: a malformed reply fails the query, and callers fall
+  // back to the Season 1 copy instead of throwing while they render.
+  return parsePointsProgramView(await response.json());
 };
 
 export const fetchReferralSummary = async (): Promise<ReferralSummary> => {
@@ -3359,6 +3657,14 @@ export const bridgeDepositTransactions = async (
   return response.json();
 };
 
+/**
+ * What every code request answers with. The code the user types is encrypted
+ * to `otpEncryptionTargetBundle` before it is sent back (`prepareOtpCode`). It
+ * is absent for the App Store reviewer account and from a backend that
+ * predates encrypted codes; the code then goes as typed.
+ */
+export type OtpChallenge = { otpId: string; otpEncryptionTargetBundle?: string };
+
 export const initGenericOtp = async (
   email: string,
   otpLength?: number,
@@ -3388,7 +3694,7 @@ export const initGenericOtp = async (
   );
   const data = await response.json();
   if (!response.ok) throw data;
-  return data;
+  return data as OtpChallenge;
 };
 
 export const createBridgeTransfer = async (params: {
@@ -3431,7 +3737,8 @@ export type VerifyGenericOtpResponse = {
 
 export const verifyGenericOtp = async (
   otpId: string,
-  otpCode: string,
+  /** The code from `prepareOtpCode`: encrypted to the challenge's target. */
+  code: OtpCodeBody,
   email: string,
 ): Promise<VerifyGenericOtpResponse> => {
   const jwt = getJWTToken();
@@ -3448,7 +3755,7 @@ export const verifyGenericOtp = async (
       credentials: 'include',
       body: JSON.stringify({
         otpId,
-        otpCode,
+        ...code,
         email,
         // This build finishes the change with a passkey (confirmEmailChange).
         // The backend refuses builds that don't, before the code is spent:
@@ -3967,7 +4274,7 @@ export const initSignupOtp = async (email: string) => {
   );
   const data = await response.json();
   if (!response.ok) throw data;
-  return data as { otpId: string };
+  return data as OtpChallenge;
 };
 
 /**
@@ -3977,12 +4284,13 @@ export const initSignupOtp = async (email: string) => {
  */
 export const verifySignupOtp = async (
   otpId: string,
-  otpCode: string,
+  /** The code from `prepareOtpCode`: encrypted to the challenge's target. */
+  code: OtpCodeBody,
   email: string,
   referralCode?: string,
   marketingConsent?: boolean,
 ) => {
-  const body: Record<string, any> = { otpId, otpCode, email };
+  const body: Record<string, any> = { otpId, ...code, email };
   if (referralCode) body.referralCode = referralCode;
   if (marketingConsent !== undefined) body.marketingConsent = marketingConsent;
 
@@ -5306,6 +5614,113 @@ export const fetchActivityEvent = async (clientTxId: string): Promise<ActivityEv
   return response.json();
 };
 
+/** Rows the backend hid since `since`, for the stored feed to drop. See `syncDeletedActivity`. */
+export interface DeletedActivityPage {
+  clientTxIds: string[];
+  /** The last hide this page covers (or now, once nothing is left). */
+  until: string;
+  /** More rows were hidden than one page holds; ask again from `next`. */
+  hasMore: boolean;
+  /**
+   * Where to resume: pass back as `after`. Unlike `until` it also names the
+   * last row, so a batch hidden in one millisecond is read past, not again.
+   */
+  next?: string;
+}
+
+/**
+ * A wallet refresh reads the hidden rows before it polls pending transactions,
+ * so the read gives up rather than hold the refresh; it is retried on the next.
+ */
+const DELETED_ACTIVITY_TIMEOUT_MS = 15000;
+
+/**
+ * The page as the server sent it, or an error. A page the sync cannot use must
+ * not move its cursor past hides it never applied: `clientTxIds` must be a list
+ * of strings (empty is fine), `until` a time and `hasMore` a boolean. `next`
+ * is optional (an older server sends none).
+ */
+export function parseDeletedActivityPage(raw: unknown): DeletedActivityPage {
+  const page = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const { clientTxIds, until, hasMore, next } = page;
+  if (
+    !Array.isArray(clientTxIds) ||
+    !clientTxIds.every(id => typeof id === 'string' && id.length > 0) ||
+    typeof until !== 'string' ||
+    !Number.isFinite(Date.parse(until)) ||
+    typeof hasMore !== 'boolean' ||
+    (next != null && typeof next !== 'string')
+  ) {
+    throw new Error('Unexpected deleted-activity page');
+  }
+  return { clientTxIds, until, hasMore, ...(next ? { next } : {}) };
+}
+
+/**
+ * `after`: the `next` of an earlier page (an ISO time is accepted too). Its time
+ * also goes as `since`, for a server that does not read `after` yet.
+ */
+export const fetchDeletedActivityIds = async (after?: string): Promise<DeletedActivityPage> => {
+  const jwt = getJWTToken();
+  const since = after?.split('~')[0];
+  const query = after
+    ? `?since=${encodeURIComponent(since ?? after)}&after=${encodeURIComponent(after)}`
+    : '';
+
+  return fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/activity/deleted${query}`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+    DELETED_ACTIVITY_TIMEOUT_MS,
+    // The body is read inside the timeout too: a stalled body must not hold the refresh.
+    async response => {
+      if (!response.ok) throw response;
+      return parseDeletedActivityPage(await response.json());
+    },
+  );
+};
+
+/** The paid-recipient list holds the send review's lookalike check, so it fails rather than hangs. */
+const PAID_RECIPIENTS_TIMEOUT_MS = 15000;
+
+/** The addresses in a paid-recipients response; throws on any other shape. */
+export function parsePaidRecipients(body: unknown): string[] {
+  const addresses = (body as { addresses?: unknown } | null)?.addresses;
+  if (!Array.isArray(addresses)) throw new Error('Invalid paid recipients response');
+  return addresses.filter((address): address is string => typeof address === 'string');
+}
+
+/**
+ * The addresses the user paid from the app most recently, as the server's
+ * address-poisoning check counts them (up to the dashboard's known-recipient
+ * limit). The send review checks a lookalike against these too: the app holds
+ * only the activity pages it has loaded, so someone paid on an older page
+ * would otherwise be a stranger there.
+ */
+export const fetchPaidRecipients = async (): Promise<string[]> => {
+  const jwt = getJWTToken();
+  return fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/activity/paid-recipients`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+    PAID_RECIPIENTS_TIMEOUT_MS,
+    async response => {
+      if (!response.ok) throw response;
+      return parsePaidRecipients(await response.json());
+    },
+  );
+};
+
 // Direct Deposit Session API
 
 /**
@@ -5655,25 +6070,6 @@ export const fetchHistoricalAPY = async (
 };
 
 /**
- * @deprecated Use initRecoveryOtp instead (new OTP-based flow)
- */
-export const startPasskeyRecovery = async (username: string, targetPublicKey: string) => {
-  const response = await axios.post(
-    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/init-user-email-recovery`,
-    {
-      username,
-      targetPublicKey,
-    },
-    { headers: await getBotProtectionHeaders() },
-  );
-  return response.data;
-};
-
-/**
- * Step 1: Initiate OTP for passkey recovery (public - no auth required)
- * Sends OTP to user's registered email
- */
-/**
  * Step 1: Ask for a recovery code.
  *
  * `identifier` is an email or a username. `email` is sent alongside it only
@@ -5682,14 +6078,15 @@ export const startPasskeyRecovery = async (username: string, targetPublicKey: st
  */
 export const initRecoveryOtp = async (
   identifier: string,
-): Promise<{
-  otpId: string;
-  /**
-   * Masked address the code went to, e.g. `o•••••@gmail.com`. Absent from an
-   * older backend; the caller falls back to what the user typed.
-   */
-  emailHint?: string;
-}> => {
+): Promise<
+  OtpChallenge & {
+    /**
+     * Masked address the code went to, e.g. `o•••••@gmail.com`. Absent from an
+     * older backend; the caller falls back to what the user typed.
+     */
+    emailHint?: string;
+  }
+> => {
   const trimmed = identifier.trim();
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/init-recovery-otp`,
@@ -5711,21 +6108,8 @@ export const initRecoveryOtp = async (
   return data;
 };
 
-/**
- * Step 2: Verify OTP for passkey recovery (public - no auth required)
- * Backend verifies OTP and calls otpLogin, returns credentialBundle for SDK session
- */
-export const verifyRecoveryOtp = async (
-  otpId: string,
-  otpCode: string,
-  /**
-   * The address the code went to, when this recovery started from one. Omitted
-   * for a username recovery, which never learns it — the backend resolves the
-   * account from the address the challenge was issued against instead.
-   */
-  email: string | undefined,
-  publicKey: string,
-): Promise<{
+/** The session a recovery opens, ready for `storeSession`. */
+export type RecoverySession = {
   credentialBundle: string;
   userId: string;
   organizationId: string;
@@ -5735,7 +6119,40 @@ export const verifyRecoveryOtp = async (
    * than offering a retry that cannot succeed.
    */
   expiresAt?: number;
-}> => {
+};
+
+/**
+ * The code checked out, and the login waits for this device's signature:
+ * sign `loginMessage` with the key the code was encrypted with
+ * (`signRecoveryLogin`) and send it to {@link completeRecoveryLogin}
+ * before `loginExpiresAt` (epoch ms).
+ */
+export type RecoveryLoginRequired = {
+  loginRequired: true;
+  loginMessage: string;
+  loginExpiresAt: number;
+};
+
+/**
+ * Step 2: Verify the recovery code (public, no auth).
+ *
+ * The backend answers with the login for this device to sign. A backend that
+ * predates encrypted codes (or the code going as typed) answers with the
+ * session directly.
+ */
+export const verifyRecoveryOtp = async (
+  otpId: string,
+  /** The code from `prepareOtpCode`: encrypted to the challenge's target. */
+  code: OtpCodeBody,
+  /**
+   * The address the code went to, when this recovery started from one. Omitted
+   * for a username recovery, which never learns it — the backend resolves the
+   * account from the address the challenge was issued against instead.
+   */
+  email: string | undefined,
+  /** The session key the recovered session is opened for (`createApiKeyPair`). */
+  publicKey: string,
+): Promise<RecoverySession | RecoveryLoginRequired> => {
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/verify-recovery-otp`,
     {
@@ -5744,7 +6161,33 @@ export const verifyRecoveryOtp = async (
         'Content-Type': 'application/json',
         ...getPlatformHeaders(),
       },
-      body: JSON.stringify({ otpId, otpCode, ...(email && { email }), publicKey }),
+      body: JSON.stringify({ otpId, ...code, ...(email && { email }), publicKey }),
+    },
+  );
+  const data = await response.json();
+  if (!response.ok) throw data;
+  return data;
+};
+
+/**
+ * Step 3: Open the recovered session (public, no auth) with this device's
+ * signature over the login message step 2 returned. A wrong signature is
+ * refused without spending the login, so a retry can still succeed.
+ */
+export const completeRecoveryLogin = async (
+  otpId: string,
+  /** Hex r||s over the login message, from `signRecoveryLogin`. */
+  signature: string,
+): Promise<RecoverySession> => {
+  const response = await fetch(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/auths/complete-recovery-login`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPlatformHeaders(),
+      },
+      body: JSON.stringify({ otpId, signature }),
     },
   );
   const data = await response.json();
@@ -5954,6 +6397,31 @@ export const getCardDepositBonusConfig = async (): Promise<CardDepositBonusConfi
         ...getPlatformHeaders(),
       },
     },
+  );
+
+  if (!response.ok) throw response;
+
+  return response.json();
+};
+
+/** The defaults apply until it answers, so a slow request only delays a dashboard change. */
+const ADDRESS_POISONING_CONFIG_TIMEOUT_MS = 10_000;
+
+/**
+ * The address-poisoning protections, as set on the admin dashboard (Config →
+ * Address poisoning). Public, like the other config endpoints. Read through
+ * `parseAddressPoisoningConfig`, which keeps a default for anything missing.
+ */
+export const getAddressPoisoningConfig = async (): Promise<unknown> => {
+  const response = await fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/app-config/address-poisoning`,
+    {
+      credentials: 'include',
+      headers: {
+        ...getPlatformHeaders(),
+      },
+    },
+    ADDRESS_POISONING_CONFIG_TIMEOUT_MS,
   );
 
   if (!response.ok) throw response;
@@ -6298,4 +6766,81 @@ export const fetchSavingsSummary = async (
   if (!response.ok) throw response;
 
   return response.json();
+};
+
+/** A stock token's market data from the backend's shared CoinGecko cache. */
+export type StockMarket = {
+  priceUsd: number;
+  /** Over the last 24 hours: the tokens trade around the clock. */
+  change24hUsd: number | null;
+  change24hPercent: number | null;
+  /** The token's own 24-hour trading volume. */
+  volume24hUsd: number | null;
+  high24hUsd: number | null;
+  low24hUsd: number | null;
+};
+
+/** The ranges the stock chart takes. */
+export type StockChartRange = '1D' | '1W' | '1M' | '3M' | '1Y' | 'ALL';
+
+/** `[timestamp ms, USD price]`, oldest first. */
+export type StockPricePoint = [number, number];
+
+const STOCK_MARKET_TIMEOUT_MS = 8_000;
+
+const fetchStockRoute = async <T>(route: string): Promise<T> => {
+  const jwt = getJWTToken();
+  const response = await fetchWithTimeout(
+    `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/prices/stocks${route}`,
+    {
+      headers: {
+        ...getPlatformHeaders(),
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
+      credentials: 'include',
+    },
+    STOCK_MARKET_TIMEOUT_MS,
+  );
+  if (!response.ok) throw new Error(`Stock market data responded ${response.status}`);
+  return (await response.json()) as T;
+};
+
+const finiteOrNull = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+/**
+ * Every stock token's market data (price, the last 24 hours' change and volume), by
+ * ticker. A stock with no data is left out.
+ */
+export const fetchStockMarkets = async (): Promise<Record<string, StockMarket>> => {
+  const data = await fetchStockRoute<{ stocks?: Record<string, Partial<StockMarket>> }>('');
+  const markets: Record<string, StockMarket> = {};
+  for (const [ticker, row] of Object.entries(data?.stocks ?? {})) {
+    const price = finiteOrNull(row?.priceUsd);
+    if (price === null || price <= 0) continue;
+    markets[ticker] = {
+      priceUsd: price,
+      change24hUsd: finiteOrNull(row.change24hUsd),
+      change24hPercent: finiteOrNull(row.change24hPercent),
+      volume24hUsd: finiteOrNull(row.volume24hUsd),
+      high24hUsd: finiteOrNull(row.high24hUsd),
+      low24hUsd: finiteOrNull(row.low24hUsd),
+    };
+  }
+  return markets;
+};
+
+/** A stock token's USD price over `range`, oldest first; malformed points dropped. */
+export const fetchStockChart = async (
+  ticker: string,
+  range: StockChartRange,
+): Promise<StockPricePoint[]> => {
+  const data = await fetchStockRoute<{ points?: unknown }>(
+    `/${encodeURIComponent(ticker)}/chart?range=${range}`,
+  );
+  if (!Array.isArray(data?.points)) return [];
+  return data.points.filter(
+    (point): point is StockPricePoint =>
+      Array.isArray(point) && finiteOrNull(point[0]) !== null && (finiteOrNull(point[1]) ?? 0) > 0,
+  );
 };

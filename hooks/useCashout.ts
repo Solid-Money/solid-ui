@@ -5,6 +5,7 @@ import { DEPOSIT_MODAL, SEND_MODAL } from '@/constants/modals';
 import { useBuyCryptoEntry } from '@/hooks/useBuyCryptoEntry';
 import { useWalletTokens } from '@/hooks/useWalletTokens';
 import { useCashoutStore } from '@/store/useCashoutStore';
+import { useQrPayStore } from '@/store/useQrPayStore';
 import { useSendStore } from '@/store/useSendStore';
 
 import type { DepositModal } from '@/lib/types';
@@ -14,8 +15,9 @@ import type { DepositModal } from '@/lib/types';
  *
  * Those screens are shared with buy crypto and speak in deposit-drawer steps,
  * so this translates: their "amount" step — where a verified user goes next —
- * is the start of the cash-out; "close" closes the Send drawer; "options" is
- * back to search; every other step is a KYC screen, shown in OPEN_CASHOUT_KYC.
+ * is the start of the cash-out (or the scanner, when Scan to Pay opened the
+ * gate); "close" closes the Send drawer; "options" is back to search; every
+ * other step is a KYC screen, shown in OPEN_CASHOUT_KYC.
  */
 export const useCashoutKycNavigate = () => {
   const setModal = useSendStore(state => state.setModal);
@@ -34,7 +36,11 @@ export const useCashoutKycNavigate = () => {
           return;
         case DEPOSIT_MODAL.OPEN_BUY_CRYPTO_AMOUNT.name:
           setKycModal(null);
-          setModal(SEND_MODAL.OPEN_CASHOUT_CURRENCY);
+          setModal(
+            useQrPayStore.getState().kycActive
+              ? SEND_MODAL.OPEN_QR_PAY_SCAN
+              : SEND_MODAL.OPEN_CASHOUT_CURRENCY,
+          );
           return;
         default:
           setKycModal(modal);
@@ -53,7 +59,12 @@ export const useCashoutKycNavigate = () => {
 export const useCashoutEntry = () => {
   const navigate = useCashoutKycNavigate();
   const { handleBuyCryptoPress, isChecking } = useBuyCryptoEntry(navigate, 'transfi_cashout');
-  return { startCashout: handleBuyCryptoPress, isChecking };
+  const startCashout = useCallback(() => {
+    // The KYC screens are shared with Scan to Pay; this gate leads to cash-out.
+    useQrPayStore.getState().setKycActive(false);
+    return handleBuyCryptoPress();
+  }, [handleBuyCryptoPress]);
+  return { startCashout, isChecking };
 };
 
 /** The USDC the user can cash out: their balance on the chain the cash-out sends from. */

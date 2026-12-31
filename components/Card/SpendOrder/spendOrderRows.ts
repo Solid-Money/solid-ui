@@ -1,9 +1,12 @@
 import { REORDER_DIVIDER } from '@/components/Card/OrderList/reorder';
+import { STOCK_VAULTS } from '@/constants/stockVaults';
 import {
   type SpendAssetKey,
   spendAssetKeyOf,
   type SpendOrderPreference,
+  type StockSpendAssetKey,
 } from '@/lib/utils/spendOrder';
+import { stockAssetIcon } from '@/lib/utils/stockAssetIcon';
 
 import type {
   SpendableAssetIcon,
@@ -41,6 +44,13 @@ const EMPTY_ROW: Record<SpendAssetKey, Omit<SpendOrderRow, 'key' | 'value'> & { 
     SOL: { icon: 'sol', name: 'Solana' },
     AAVE: { icon: 'aave', name: 'Aave' },
     ZEC: { icon: 'zec', name: 'Zcash' },
+    // v3 only: the stock by its company ("Apple"), its share as Earn names it ("AAPL Yield").
+    ...(Object.fromEntries(
+      STOCK_VAULTS.flatMap(({ ticker, displayName }) => [
+        [ticker, { icon: stockAssetIcon(ticker, false), name: displayName }],
+        [`${ticker}_YIELD`, { icon: stockAssetIcon(ticker, true), name: `${ticker} Yield` }],
+      ]),
+    ) as Record<StockSpendAssetKey, { icon: SpendableAssetIcon; name: string }>),
   };
 
 /** Figma 30971:15192: what each asset is for, under its name. */
@@ -56,6 +66,12 @@ const SUBTITLE: Partial<Record<SpendAssetKey, string>> = {
   SOL: 'Sold at market price',
   AAVE: 'Sold at market price',
   ZEC: 'Sold at market price',
+  ...Object.fromEntries(
+    STOCK_VAULTS.flatMap(({ ticker }) => [
+      [ticker, 'Sold at market price'],
+      [`${ticker}_YIELD`, 'Earning until it’s needed'],
+    ]),
+  ),
 };
 
 const money = (amount: number, currency: 'USD' | 'EUR'): string =>

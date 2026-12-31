@@ -39,20 +39,20 @@ export interface UseSavingsYieldParams {
   tokenAddress?: string;
   /** When true, treat interest inputs as loaded. Omit to use internal buckets. */
   inputsReady?: boolean;
-  /** Backend savings summary — used for soFUSE and soEURC interest (no subgraph available) */
+  /** Backend savings summary: where every core vault's interest comes from. */
   summary?: SavingsSummaryResponse | null;
-  /**
-   * Vault name ('USDC' | 'FUSE' | 'ETH' | 'EUR') — FUSE and EUR use the backend
-   * summary, USDC and ETH the subgraph.
-   */
+  /** Vault name ('USDC' | 'FUSE' | 'ETH' | 'EUR' | 'BTC'). */
   vault?: string;
 }
 
 /**
- * Vaults with no subgraph, whose interest comes from the backend savings summary, in the
- * vault's own asset (FUSE, EURC, BTC): the caller converts it to dollars where it needs to.
+ * Vaults whose interest comes from the backend savings summary, in the vault's own asset
+ * (USDC, ETH, FUSE, EURC, BTC): the caller converts it to dollars where it needs to.
+ *
+ * soUSD and soETH used to be worked out here from Ethereum's deposit history, which has no
+ * deposit made through Base: each of those showed up as interest.
  */
-const SUMMARY_VAULTS = ['FUSE', 'EUR', 'BTC'];
+const SUMMARY_VAULTS = ['USDC', 'ETH', 'FUSE', 'EUR', 'BTC'];
 
 export function useSavingsYield({
   balance,
@@ -98,9 +98,8 @@ export function useSavingsYield({
 
   // Full calc only when inputs change (no animation). For TOTAL_USD use redeemable only so display matches withdraw.
   useEffect(() => {
-    // soFUSE / soEURC / soBTC CURRENT mode: interest comes from the backend summary (no
-    // subgraph for either) and stays valid even if the on-chain balance read is
-    // momentarily 0 (slow/failed RPC poll or a vault switch). Handle it BEFORE the
+    // CURRENT mode: interest comes from the backend summary and stays valid even if the
+    // on-chain balance read is momentarily 0 (slow/failed RPC poll or a vault switch). Handle it BEFORE the
     // balance<=0 guard so a transient 0 balance can't wipe the anchor and snap
     // interest to 0. A summary the backend cannot serve (an API that predates
     // `?vault=EUR`, or a failed request) leaves the interest at 0 rather than
@@ -133,7 +132,7 @@ export function useSavingsYield({
       return;
     }
 
-    // soUSD / soETH: subgraph-based calculation
+    // Callers that name no summary vault: worked out from the deposit history given
     let cancelled = false;
     const now = Math.floor(Date.now() / 1000);
     calculateYield(

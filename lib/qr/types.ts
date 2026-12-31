@@ -19,6 +19,12 @@ export enum QRCodeType {
   ENS_NAME = 'ENS_NAME',
   /** Solid app profile link */
   SOLID_PROFILE = 'SOLID_PROFILE',
+  /**
+   * A merchant's payment code: EMVCo merchant-presented (PIX, VietQR, QRIS,
+   * QR Ph, and every other EMVCo rail), or a TransFi sandbox code. Paid
+   * through Scan to Pay.
+   */
+  MERCHANT_PAYMENT = 'MERCHANT_PAYMENT',
   /** Unrecognized QR code format */
   UNKNOWN = 'UNKNOWN',
 }
@@ -26,7 +32,7 @@ export enum QRCodeType {
 /**
  * Scanner modes that restrict which QR types are accepted
  */
-export type QRScannerMode = 'send' | 'connect' | 'all';
+export type QRScannerMode = 'send' | 'connect' | 'merchant' | 'all';
 
 /**
  * Base interface for all parsed QR data
@@ -86,6 +92,24 @@ export interface QRSolidProfile extends QRDataBase {
 }
 
 /**
+ * A merchant payment code. `currency` is set only when the code names one a
+ * Scan to Pay rail serves (BRL, VND, IDR, PHP); an EMVCo code without it is a
+ * rail we don't support.
+ */
+export interface QRMerchantPayment extends QRDataBase {
+  type: QRCodeType.MERCHANT_PAYMENT;
+  format: 'emvco' | 'sandbox';
+  currency?: string;
+  /** "PIX", "QRIS"… for a supported currency. */
+  rail?: string;
+  merchantName?: string;
+  /** Tag 54: the amount a dynamic code fixes, in major units. */
+  amount?: string;
+  /** Tag 01 is `12`, or the code carries an amount. */
+  isDynamic: boolean;
+}
+
+/**
  * Unknown QR code data
  */
 export interface QRUnknown extends QRDataBase {
@@ -101,6 +125,7 @@ export type QRParsedData =
   | QRWalletConnectV2
   | QRENSName
   | QRSolidProfile
+  | QRMerchantPayment
   | QRUnknown;
 
 /**

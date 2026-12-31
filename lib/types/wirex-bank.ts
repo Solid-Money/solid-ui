@@ -19,6 +19,8 @@ export enum WirexBankAccountStatus {
   ACTIVE = 'Active',
   BLOCKED = 'Blocked',
   CLOSED = 'Closed',
+  /** Provisioning gave up: no requisites will ever arrive on this account. */
+  FAILED = 'Failed',
 }
 
 /**

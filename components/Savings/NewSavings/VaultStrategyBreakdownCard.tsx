@@ -190,12 +190,12 @@ const VaultStrategyBreakdownCard = ({ vaultType, className }: VaultStrategyBreak
   const { data: strategies = [], isLoading: isBreakdownLoading } = useVaultBreakdown(
     vault.name.toLowerCase(),
   );
-  // A vault in its first weeks shows its trailing day: its 7 days still reach back to
+  // A vault in its first weeks shows its all-time rate: its 7 days still reach back to
   // before it earned (see displayApy).
-  const oneDayApy = newVaultApy(apys);
-  const apyTitle = oneDayApy !== undefined ? '1D APY' : '7D APY';
+  const allTimeApy = newVaultApy(apys);
+  const apyTitle = allTimeApy !== undefined ? 'All-time APY' : '7D APY';
   // Two decimals like the rows: one decimal rounds EUR's 0.04% down to "0%".
-  const apyLabel = formatPercent(oneDayApy ?? apys?.sevenDay ?? 0);
+  const apyLabel = formatPercent(allTimeApy ?? apys?.sevenDay ?? 0);
   const selectedStrategy = strategies[selectedStrategyIndex] ?? strategies[0];
   const visibleStrategies = isExpanded ? strategies : strategies.slice(0, COLLAPSED_STRATEGY_COUNT);
   const hasHiddenStrategies = strategies.length > COLLAPSED_STRATEGY_COUNT;

@@ -5,6 +5,7 @@ import { Image } from 'expo-image';
 import { ChevronRight } from 'lucide-react-native';
 
 import CopyToClipboard from '@/components/CopyToClipboard';
+import UnsupportedExchangeWarning from '@/components/DepositOption/UnsupportedExchangeWarning';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { BRIDGE_TOKENS } from '@/constants/bridge';
@@ -152,6 +153,7 @@ const DepositPublicAddress = ({
           <Text className="text-lg font-semibold text-black">Done</Text>
         </Button>
       ) : null}
+      <UnsupportedExchangeWarning className="mt-4" />
     </View>
   );
 };

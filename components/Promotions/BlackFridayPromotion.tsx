@@ -27,7 +27,7 @@ export default function BlackFridayPromotion({
         isOpen={open}
         onOpenChange={setOpen}
         onSeeTiers={
-          banner?.link?.trim()
+          banner.link?.trim()
             ? getBannerPress(banner)
             : () => router.push({ pathname: '/rewards/benefits', params: { tier: 'prime' } })
         }

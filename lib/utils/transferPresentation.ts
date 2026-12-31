@@ -1,5 +1,6 @@
 import { formatDecimalAmount } from '@/lib/support/formatAmount';
 import { ActivityEvent, TransactionStatus, TransactionType } from '@/lib/types';
+import { formatActivitySymbol } from '@/lib/utils/activity';
 
 /**
  * Saying what a wallet send or receive actually was.
@@ -178,7 +179,7 @@ export const getTransferTitle = (activity: TransferActivity, contacts?: ContactN
   // Minted rather than sent: a bridge's or a cross-chain swap's output (Stargate mints USDC.e on
   // Fuse). "Received from 0x0000...0000" names nobody.
   if (activity.type === TransactionType.RECEIVE && counterparty.toLowerCase() === ZERO_ADDRESS) {
-    const symbol = displaySymbol(activity.symbol);
+    const symbol = formatActivitySymbol(activity.symbol);
     return symbol ? `Received ${symbol}` : 'Received';
   }
 
@@ -187,14 +188,6 @@ export const getTransferTitle = (activity: TransferActivity, contacts?: ContactN
   if (isUnfinished(activity.status)) return `Sending to ${who}`;
   if (didNotHappen(activity.status)) return `Send to ${who}`;
   return `Sent to ${who}`;
-};
-
-const displaySymbol = (symbol?: string): string => {
-  const trimmed = symbol?.trim();
-  if (!trimmed) return '';
-  if (trimmed.toLowerCase() === 'usdc.e') return 'USDC.e';
-  if (trimmed.toLowerCase() === 'sousd') return 'soUSD';
-  return trimmed;
 };
 
 /**
@@ -220,8 +213,8 @@ export const getTransferSummary = (
   const value = [
     // From the decimal string, not the float, so the digits match the detail screen's support
     // card exactly.
-    Number.isFinite(amount) && amount > 0 ? formatDecimalAmount(activity.amount) : '',
-    displaySymbol(activity.symbol),
+    Number.isFinite(amount) && amount > 0 ? formatDecimalAmount(activity.amount, Infinity) : '',
+    formatActivitySymbol(activity.symbol),
   ]
     .filter(Boolean)
     .join(' ');

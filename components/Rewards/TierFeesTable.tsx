@@ -40,6 +40,8 @@ const TierFeesTable = ({ tierBenefits }: TierFeesTableProps) => {
       return line ? { title: line.value } : null;
     });
 
+  const creditSpend = feeValues('credit_spend');
+
   const rows: RewardTableRow[] = [
     {
       label: 'Card cashback',
@@ -56,6 +58,16 @@ const TierFeesTable = ({ tierBenefits }: TierFeesTableProps) => {
       subtitle: row.subtitle,
       values: feeValues(row.key),
     })),
+    // The backend sends this line only to tiers that pay it.
+    ...(creditSpend.some(Boolean)
+      ? [
+          {
+            label: 'Spending on credit',
+            subtitle: 'Added to what you borrow',
+            values: creditSpend.map(value => value ?? { title: 'Free' }),
+          },
+        ]
+      : []),
     {
       label: 'FUSE unlock',
       subtitle: 'Stake to hold the tier outright',

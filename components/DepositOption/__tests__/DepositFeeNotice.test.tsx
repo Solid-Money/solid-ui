@@ -13,7 +13,7 @@ jest.mock('@/lib/utils', () => ({
 }));
 
 type QuoteState = {
-  data?: { applies: boolean; ratePpm: number };
+  data?: { applies: boolean; ratePpm: number; flatFeeUsd?: number };
   isError: boolean;
 };
 
@@ -232,3 +232,20 @@ function rainCardNotice() {
     />,
   );
 }
+
+describe('the flat fee', () => {
+  test('is named before the rate when the tier pays both', () => {
+    mockQuote = { data: { applies: true, ratePpm: 300, flatFeeUsd: 1 }, isError: false };
+    expect(rainCardNotice()).toEqual([feeLine('$1.00 + 0.03%')]);
+  });
+
+  test('is shown alone for a tier that pays no rate', () => {
+    mockQuote = { data: { applies: true, ratePpm: 0, flatFeeUsd: 1 }, isError: false };
+    expect(rainCardNotice()).toEqual([feeLine('$1.00')]);
+  });
+
+  test('is left off, with the rate, for a tier the backend does not charge', () => {
+    mockQuote = { data: { applies: false, ratePpm: 0, flatFeeUsd: 0 }, isError: false };
+    expect(rainCardNotice()).toEqual([]);
+  });
+});

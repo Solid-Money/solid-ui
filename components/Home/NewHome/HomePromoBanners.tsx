@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 
 import { HERO_EXIT, HeroExit } from '@/components/Card/NewCardDetails/heroMotion';
+import { useGiftBanners } from '@/components/Gifts/GiftPromo';
 import { HOME_BANNER_RADIUS } from '@/components/Home/NewHome/homeBannerStyle';
 import HomeCashbackPromoBanner from '@/components/Home/NewHome/HomeCashbackPromoBanner';
 import BlackFridayPromotion from '@/components/Promotions/BlackFridayPromotion';
@@ -67,11 +68,12 @@ const PromoImageBanner = ({ uri, onPress }: { uri: string; onPress: () => void }
 };
 
 /**
- * The Black Friday banner sits above the tier trial. Other promotions keep
+ * Gift banners come first, then Black Friday, above the tier trial. Other promotions keep
  * their slot below it and follow the order from the admin dashboard.
  */
 const HomePromoBanners = ({ children }: { children: React.ReactNode }) => {
   const { isScreenMedium } = useDimension();
+  const giftBanners = useGiftBanners();
   const { banners, promotion } = useBlackFridayPromotion();
   const getBannerPress = usePromotionsBannerPress();
   const [blackFridayDismissed, setBlackFridayDismissed] = useState(
@@ -83,6 +85,11 @@ const HomePromoBanners = ({ children }: { children: React.ReactNode }) => {
 
   return (
     <>
+      {giftBanners.length > 0 && (
+        <PromoSlot>
+          <View style={styles.stack}>{giftBanners}</View>
+        </PromoSlot>
+      )}
       {visiblePromotion && (
         <PromoSlot>
           <BlackFridayPromotion

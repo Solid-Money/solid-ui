@@ -31,9 +31,12 @@ import WalletActions from '@/components/Home/NewHome/WalletActions';
 import PageLayout from '@/components/PageLayout';
 import TierTrialSlot from '@/components/Rewards/NewRewards/TierTrialSlot';
 import {
+  TAB_SUMMARY_BALANCE_BADGE_MARGIN,
+  TAB_SUMMARY_BALANCE_GAP,
   TAB_SUMMARY_LABEL,
   TabSummary,
   TabSummaryActionSkeleton,
+  TabSummaryBadgeRow,
   TabSummaryHeadline,
 } from '@/components/TabSummary';
 import Skeleton from '@/components/ui/skeleton';
@@ -53,6 +56,7 @@ import { useHomePrompt } from '@/hooks/useHomePrompt';
 import { useCardDisplayCurrency } from '@/hooks/useMainCurrency';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { MONITORED_COMPONENTS, useRenderMonitor } from '@/hooks/useRenderMonitor';
+import { useRewardsUserData } from '@/hooks/useRewards';
 import { useTotalSavingsUSD } from '@/hooks/useTotalSavingsUSD';
 import useUser from '@/hooks/useUser';
 import { useVaultBalance } from '@/hooks/useVault';
@@ -60,7 +64,7 @@ import { useWalletTokens } from '@/hooks/useWalletTokens';
 import { readHomeSnapshot, saveHomeSnapshot } from '@/lib/homeSnapshot';
 import { useIntercom } from '@/lib/intercom';
 import { markStartup, reportHomeContentReady } from '@/lib/startupTiming';
-import { CardProvider } from '@/lib/types';
+import { CardProvider, RewardsTier } from '@/lib/types';
 import { formatBalance, hasCard } from '@/lib/utils';
 import { cardHoldsBalance } from '@/lib/utils/cardHelpers';
 import { useCardPaneStore } from '@/store/useCardPaneStore';
@@ -100,10 +104,12 @@ export default function HomeScreenNew() {
   const cardStatusQuery = useCardStatus();
   const { data: cardStatus, isLoading: isCardStatusLoading } = cardStatusQuery;
   const { data: cardDetails, isLoading: isCardDetailsLoading } = useCardDetails();
+  const { data: rewardsData } = useRewardsUserData();
   const { provider: cardProvider } = useCardProvider();
   const { symbol: displaySymbol, toDisplayAmount } = useCardDisplayCurrency();
 
   const userHasCard = hasCard(cardStatus);
+  const cardTier = rewardsData?.currentTier ?? RewardsTier.CORE;
   const showWirexTiles = userHasCard && cardProvider === CardProvider.WIREX;
   // Wirex mode and availability use the same figures as the card's mode picker.
   const spendModeFigures = useSpendModeFigures();
@@ -308,7 +314,7 @@ export default function HomeScreenNew() {
   // in the Assets section keeps the holdings apart. The mobile header title
   // is the same figure, so scrolling the headline away doesn't change the number.
   // Balance is what the user holds net of what they've borrowed (Figma v2, credit home):
-  // the Assets rows, Borrowed included, add up to it. Gross holdings are "Total assets" on the
+  // the Assets rows minus card debt add up to it. Gross holdings are "Total assets" on the
   // overview. If debt couldn't be read the figure is flagged incomplete below the headline.
   const totalBalance = portfolio.netBalance;
   // Shown in the main currency, like the card tiles beside it. The card details it reads are
@@ -367,7 +373,6 @@ export default function HomeScreenNew() {
     portfolio.pendingWithdrawals,
     portfolio.hasCardBalance,
     portfolio.cardBalance,
-    portfolio.debt,
     portfolio.lockedFuse,
     uiRefresh,
   ]);
@@ -393,7 +398,7 @@ export default function HomeScreenNew() {
       animateCardHeroExit
       additionalContent={
         <>
-          <CardDetailsPane uiRefresh={uiRefresh} />
+          <CardDetailsPane uiRefresh={uiRefresh} tier={cardTier} />
           {(!uiRefresh || isFocused) && <SpendModeModals figures={spendModeFigures} />}
           <IncidentNoticeSheet />
           {/* Rain sunset: opened from the Home banner and the card notice alike. */}
@@ -417,6 +422,7 @@ export default function HomeScreenNew() {
             Card closing banner"). Nothing for anyone it does not affect. */}
         <RainClosingHomeBanner className="px-4" />
         <TabSummary
+          className={TAB_SUMMARY_BALANCE_GAP}
           headline={
             <HeroExit spec={HERO_EXIT.balance}>
               <TabSummaryHeadline
@@ -443,15 +449,17 @@ export default function HomeScreenNew() {
                     <BalanceAmount balance={displayTotal} symbol={displaySymbol} />
                   )
                 }
-                badge={
+                badgeRow={
                   lastKnown ? (
-                    <Text
-                      className="text-sm text-white/50"
-                      accessibilityLabel="Balances updating"
-                      accessibilityState={{ busy: true }}
-                    >
-                      Updating…
-                    </Text>
+                    <TabSummaryBadgeRow className={TAB_SUMMARY_BALANCE_BADGE_MARGIN}>
+                      <Text
+                        className="text-sm text-white/50"
+                        accessibilityLabel="Balances updating"
+                        accessibilityState={{ busy: true }}
+                      >
+                        Updating…
+                      </Text>
+                    </TabSummaryBadgeRow>
                   ) : isBalanceSectionLoading || displayTotal === undefined ? null : (
                     <HomeBalancePills
                       dailyYield={
@@ -470,15 +478,11 @@ export default function HomeScreenNew() {
           actions={
             <HeroExit spec={HERO_EXIT.actions}>
               {lastKnown ? (
-                <WalletActions
-                  hasFunds={lastKnown.hasFunds}
-                  hasCard={lastKnown.hasCard}
-                  uiRefresh={uiRefresh}
-                />
+                <WalletActions hasFunds={lastKnown.hasFunds} hasCard={lastKnown.hasCard} />
               ) : isBalanceSectionLoading ? (
                 <TabSummaryActionSkeleton count={3} />
               ) : (
-                <WalletActions hasFunds={hasFunds} hasCard={userHasCard} uiRefresh={uiRefresh} />
+                <WalletActions hasFunds={hasFunds} hasCard={userHasCard} />
               )}
             </HeroExit>
           }
@@ -487,11 +491,12 @@ export default function HomeScreenNew() {
         {/* HomeWalletCard brings its own px-4 and bleeds back out by the shadow the
             PNG bakes into each side, so the visible card lines up with the sections
             below rather than sitting inset. */}
-        <View className={uiRefresh ? undefined : 'gap-5'}>
+        <View className={uiRefresh ? 'gap-3' : 'gap-5'}>
           {!uiRefresh && !isBalanceSectionLoading && (
             <HomeWalletCard
               hasCard={userHasCard}
               last4={cardDetails?.card_details?.last_4}
+              tier={cardTier}
               depositCompleted={depositCompleted}
               hasCtaBanner={isPromptReady}
               spendMode={homeSpendMode}
@@ -522,10 +527,6 @@ export default function HomeScreenNew() {
             <HomeAssetsSummaryCard
               portfolio={portfolio}
               lastKnown={lastKnown?.assetsSummary ? lastKnown.assets : undefined}
-              borrowApy={spendModeFigures.isLoading ? undefined : spendModeFigures.borrowApy}
-              onBorrowPress={
-                spendModeFigures.hasPosition ? () => router.push(path.CARD_CREDIT) : undefined
-              }
             />
           ) : (
             <HomeAssetsCard

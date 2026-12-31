@@ -43,17 +43,15 @@ describe('getTokenIcon', () => {
     expect(getTokenIcon({ tokenSymbol: 'EURC' }).source).toEqual({ asset: 'images/eurc.png' });
   });
 
-  // A stock vault's share is drawn as its ticker, like its yield; the stock token as the
-  // company's bundled logo, so the two never look alike, unless it carries a logo of its own.
-  it('draws a stock vault share as its ticker and the stock token as its logo', () => {
-    type StockIcon = { component: { props: { ticker: string; logo: boolean } } };
-    for (const tokenSymbol of ['soAAPL', 'SOAAPL']) {
+  // A stock vault's share and the stock token both draw the company's bundled logo
+  // (StockTickerIcon), unless the token carries a logo of its own.
+  it('draws a stock vault share and the stock token as the company logo', () => {
+    type StockIcon = { component: { props: { ticker: string } } };
+    for (const tokenSymbol of ['soAAPL', 'SOAAPL', 'AAPLc']) {
       const icon = getTokenIcon({ tokenSymbol });
       expect(icon.type).toBe('component');
-      expect((icon as StockIcon).component.props).toMatchObject({ ticker: 'AAPL', logo: false });
+      expect((icon as StockIcon).component.props).toEqual({ size: 24, ticker: 'AAPL' });
     }
-    const token = getTokenIcon({ tokenSymbol: 'AAPLc' });
-    expect((token as StockIcon).component.props).toMatchObject({ ticker: 'AAPL', logo: true });
     expect(getTokenIcon({ tokenSymbol: 'GOOGLc', logoUrl: 'https://logo/googl.png' })).toEqual({
       type: 'image',
       source: { uri: 'https://logo/googl.png' },

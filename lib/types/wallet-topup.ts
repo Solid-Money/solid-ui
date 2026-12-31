@@ -14,6 +14,8 @@ export type WalletTopUpAvailabilityReason =
   | 'disabled'
   | 'not_in_cohort'
   | 'not_wirex_user'
+  /** Wirex does not serve the country it verified the user in; `country` names it. */
+  | 'country_not_supported'
   | 'capability_inactive'
   | 'wirex_unavailable';
 
@@ -59,6 +61,11 @@ export interface WalletTopUpLimit {
 export interface WalletTopUpAvailability {
   available: boolean;
   reason: WalletTopUpAvailabilityReason;
+  /**
+   * The country the region check was made on (ISO 3166-1 alpha-2), or null.
+   * Absent from a backend older than the check.
+   */
+  country?: string | null;
   /** Raw Wirex `WalletTopup` capability status, or null. */
   capabilityStatus: string | null;
   /** Null unless available. */
@@ -80,6 +87,12 @@ export interface WalletTopUpQuoteRequest {
   currency: WalletTopUpCurrency;
   paymentMethod: WalletTopUpMethod;
   platform: WalletTopUpPlatform;
+  /**
+   * This build shows Solid's fee on the review step. The backend prices the fee
+   * only for a request that says so, so an older build that would show the
+   * whole top-up as what arrives is never charged it.
+   */
+  showsSolidFee?: boolean;
 }
 
 export interface WalletTopUpMoney {
@@ -87,14 +100,34 @@ export interface WalletTopUpMoney {
   currency: string;
 }
 
+/**
+ * Solid's own fee on the top-up, priced by the user's tier and withheld from
+ * the payout. `amount` is "0.00" when it is waived (`waiveReason` says why).
+ */
+export interface WalletTopUpSolidFee {
+  amount: string;
+  /** The top-up's currency: USD or EUR. */
+  currency: string;
+  /** As a fraction: 0.005 is 0.5%. */
+  rate: number;
+  tierName: string;
+  waiveReason: string | null;
+}
+
 /** What Wirex's checkout renders and binds the payment sheet to. */
 export interface WalletTopUpQuote {
   estimationId: string;
   /** The fiat amount the sheet charges. */
   sourceAmount: WalletTopUpMoney;
-  /** What the user gets, in the payout token. */
+  /**
+   * The whole top-up, in the payout token: what Wirex is asked for and binds
+   * the sheet to. What reaches the wallet is `payout.amount`, after Solid's fee.
+   */
   destinationAmount: WalletTopUpMoney;
+  /** Wirex's fee, on the card charge. */
   fee: WalletTopUpMoney | null;
+  /** Solid's fee. Null (or absent, from an older backend) when none is charged. */
+  solidFee?: WalletTopUpSolidFee | null;
   /** Display string, or null. */
   rate: string | null;
   /** Epoch milliseconds. */
@@ -104,6 +137,7 @@ export interface WalletTopUpQuote {
 export interface WalletTopUpPayout {
   token: WalletTopUpToken;
   chainId: number;
+  /** What reaches the wallet: the top-up less Solid's fee. */
   amount: string;
 }
 
@@ -151,9 +185,14 @@ export interface WalletTopUpRecord {
   wirexStatus: WalletTopUpWirexStatus | null;
   payoutStatus: WalletTopUpPayoutStatus;
   payoutTxHash: string | null;
+  /** The whole top-up. */
   amount: string;
   currency: WalletTopUpCurrency;
   token: WalletTopUpToken;
+  /** What reaches the wallet: `amount` less Solid's fee. Absent from an older backend. */
+  receiveAmount?: string;
+  /** Solid's fee, or null when none was charged. */
+  solidFeeAmount?: string | null;
   sourceAmount: string;
   sourceCurrency: string;
   paymentMethod: WalletTopUpMethod;

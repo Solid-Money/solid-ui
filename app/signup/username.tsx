@@ -73,6 +73,7 @@ export default function SignupUsername() {
     }
     if (isSharedReviewAccess) {
       router.replace(path.SIGNUP_CREATING);
+      return;
     }
   }, [_hasHydrated, verificationToken, email, isSharedReviewAccess, router]);
 

@@ -7,12 +7,12 @@ import { ScrollViewStyleReset } from 'expo-router/html';
  * and cannot import from files with React Native dependencies.
  */
 const SEO = {
-  OG_IMAGE_URL: 'https://app.solid.xyz/assets/images/solid-open-graph.png',
+  OG_IMAGE_URL: 'https://app.solid.xyz/assets/images/solid-open-graph-v2.jpg',
   SITE_URL: 'https://app.solid.xyz',
   SITE_NAME: 'Solid',
-  TITLE: 'Solid - The Savings Super-App',
+  TITLE: 'Solid: The stablecoin money app',
   DESCRIPTION:
-    'Solid is a yield-bearing account that works in the background—earning on your money while you live your life. No stress, no spreadsheets, no jargon.',
+    'Hold digital dollars and euros, earn yield on them and spend anywhere Visa is accepted, with cashback.',
   SHORT_DESCRIPTION:
     'Solid is the savings super-app that combines DeFi yields with traditional banking. Earn competitive yields on your savings with institutional-grade security.',
 } as const;
@@ -66,49 +66,6 @@ export default function Root({ children }: PropsWithChildren) {
         {/* DNS-prefetch for secondary origins (lower priority than preconnect) */}
         <link rel="dns-prefetch" href="https://li.quest" />
         <link rel="dns-prefetch" href="https://www.googletagmanager.com" />
-
-        {/* Preload critical onboarding images - starts loading immediately, parallel to JS */}
-        <link
-          rel="preload"
-          href="/assets/images/purple_onboarding_bg.png"
-          as="image"
-          type="image/png"
-        />
-        <link
-          rel="preload"
-          href="/assets/images/green_onboarding_bg.png"
-          as="image"
-          type="image/png"
-        />
-        <link
-          rel="preload"
-          href="/assets/images/yellow_onboarding_bg.png"
-          as="image"
-          type="image/png"
-        />
-
-        {/* Preload Lottie animations used in onboarding */}
-        <link
-          rel="preload"
-          href="/assets/animations/rocket.json"
-          as="fetch"
-          type="application/json"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="preload"
-          href="/assets/animations/card.json"
-          as="fetch"
-          type="application/json"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="preload"
-          href="/assets/animations/vault.json"
-          as="fetch"
-          type="application/json"
-          crossOrigin="anonymous"
-        />
 
         <style
           dangerouslySetInnerHTML={{

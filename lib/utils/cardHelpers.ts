@@ -3,6 +3,7 @@ import { parseUnits } from 'viem';
 import { CARD_FROZEN_BY_SOLID_CODE } from '@/constants/errors';
 import {
   CardCollateralTokenBalanceDto,
+  CardFeeCategory,
   CardFeeInfo,
   CardFeeStatus,
   CardFeeWaiveReason,
@@ -960,6 +961,17 @@ export const getCardFeeInfo = (transaction: Pick<CardTransaction, 'fees'>): Card
     waivedNote: tierLabel ? `Waived on ${tierLabel}` : 'Waived',
   };
 };
+
+/** The fee a purchase paid on Credit added to the debt, if it was charged one. */
+export const getCreditSpendFee = (
+  transaction: Pick<CardTransaction, 'fees'>,
+): CardTransactionFee | undefined =>
+  transaction.fees?.find(
+    fee =>
+      fee.category === CardFeeCategory.CREDIT_SPEND &&
+      !isWaivedFee(fee) &&
+      parseFloat(fee.amount) > 0,
+  );
 
 const isWaivedFee = (fee: CardTransactionFee): boolean => fee.status === CardFeeStatus.Waived;
 

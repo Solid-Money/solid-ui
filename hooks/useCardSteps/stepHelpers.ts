@@ -66,6 +66,11 @@ export function buildCardSteps(
      * the activate step says so instead of greeting them as a first-timer.
      */
     replacingClosedCard?: boolean;
+    /**
+     * Why the card was closed, when Solid closed it for going unused (the
+     * backend's `closedMessage`); said in place of the generic first line.
+     */
+    closedCardMessage?: string | null;
   },
 ): Step[] {
   // The Bridge endorsement is a fallback for Bridge-only users, who have no card
@@ -117,7 +122,7 @@ export function buildCardSteps(
   const orderCardDesc = activationBlocked
     ? 'On hold — see the message above for what happened and what to do next.'
     : replacingClosedCard
-      ? 'Your previous card was closed and can no longer be used. Click on "Get new card" to review the agreements and issue a new virtual card with a new number — your balance stays where it is.'
+      ? `${options?.closedCardMessage?.trim() || 'Your previous card was closed and can no longer be used.'} Click on "Get new card" to review the agreements and issue a new virtual card with a new number — your balance stays where it is.`
       : 'All is set! Click on "Activate card" to review the agreements and issue your new card.';
 
   const kycStepOnPress =

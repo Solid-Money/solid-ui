@@ -18,6 +18,12 @@ interface SignupFlowState {
 
   // OTP verification data
   otpId: string;
+  /**
+   * What the code for `otpId` gets encrypted to before it is sent. Absent for
+   * the App Store reviewer account and from a backend that predates encrypted
+   * codes, where the code goes as typed.
+   */
+  otpEncryptionTargetBundle?: string;
   verificationToken: string;
 
   // Passkey data (from WebAuthn creation before account creation)
@@ -47,7 +53,8 @@ interface SignupFlowActions {
   setUsername: (username: string) => void;
   setMarketingConsent: (consent: boolean) => void;
   setReferralCode: (code: string) => void;
-  setOtpId: (otpId: string) => void;
+  /** A new code: its id and what it gets encrypted to, always replaced together. */
+  setOtpId: (otpId: string, otpEncryptionTargetBundle?: string) => void;
   setVerificationToken: (token: string) => void;
   setPasskeyData: (data: { challenge: string; attestation: any; credentialId: string }) => void;
 
@@ -71,6 +78,7 @@ const initialState: SignupFlowState = {
   marketingConsent: false,
   referralCode: '',
   otpId: '',
+  otpEncryptionTargetBundle: undefined,
   verificationToken: '',
   challenge: '',
   attestation: null,
@@ -112,7 +120,7 @@ export const useSignupFlowStore = create<SignupFlowState & SignupFlowActions>()(
       setUsername: username => set({ username }),
       setMarketingConsent: marketingConsent => set({ marketingConsent }),
       setReferralCode: referralCode => set({ referralCode }),
-      setOtpId: otpId => set({ otpId }),
+      setOtpId: (otpId, otpEncryptionTargetBundle) => set({ otpId, otpEncryptionTargetBundle }),
       setVerificationToken: verificationToken => set({ verificationToken }),
       setPasskeyData: ({ challenge, attestation, credentialId }) =>
         set({ challenge, attestation, credentialId }),
@@ -144,6 +152,9 @@ export const useSignupFlowStore = create<SignupFlowState & SignupFlowActions>()(
         marketingConsent: state.marketingConsent,
         referralCode: state.referralCode,
         otpId: state.otpId,
+        // Kept with the id so a code typed after an app restart can still be
+        // encrypted. A signed public key: nothing secret is stored.
+        otpEncryptionTargetBundle: state.otpEncryptionTargetBundle,
         step: state.step,
         lastOtpSentAt: state.lastOtpSentAt,
       }),

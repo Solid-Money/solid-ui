@@ -20,7 +20,7 @@ const prime: TierOffer = {
   lockFuse: 49_000,
   held: false,
 };
-const live = { enabled: true, preview: false };
+const live = { enabled: true };
 
 describe('Black Friday tier presentation', () => {
   it('uses the quoted introductory price, renewal, lock and expiry', () => {
@@ -30,7 +30,6 @@ describe('Black Friday tier presentation', () => {
       beforeFuse: 70_000,
       lockFuse: 49_000,
       endsAt,
-      preview: false,
     });
   });
 
@@ -105,7 +104,7 @@ describe('Black Friday tier presentation', () => {
     ).toBeUndefined();
   });
 
-  it('requires an active sale quote in release builds', () => {
+  it('requires an active, discounted sale quote', () => {
     expect(blackFridayOffer(RewardsTier.PRIME, undefined, undefined, live, now)).toBeUndefined();
     expect(
       blackFridayOffer(RewardsTier.PRIME, prime, undefined, live, Date.parse(endsAt)),
@@ -132,40 +131,25 @@ describe('Black Friday tier presentation', () => {
       ),
     ).toMatchObject({ cashback: 10, cashbackCap: '€200' });
   });
-
-  it('lets development preview the design with no billable quote', () => {
-    expect(
-      blackFridayOffer(
-        RewardsTier.ULTRA,
-        undefined,
-        undefined,
-        { enabled: true, preview: true },
-        now,
-      ),
-    ).toMatchObject({
-      beforeUsd: 999,
-      saleUsd: 699,
-      lockFuse: 420_000,
-      earnHoldUsd: 35_000,
-      cashback: 10,
-      preview: true,
-    });
-    expect(
-      blackFridayOffer(
-        RewardsTier.PRIME,
-        undefined,
-        undefined,
-        { enabled: true, preview: true },
-        now,
-      ),
-    ).toMatchObject({ earnHoldUsd: 7_500 });
-  });
 });
 
 describe('Black Friday cashback on cashback bands', () => {
-  const preview = { enabled: true, preview: true };
-  const ultra = () => blackFridayOffer(RewardsTier.ULTRA, undefined, undefined, preview, now);
-  const primeSale = () => blackFridayOffer(RewardsTier.PRIME, undefined, undefined, preview, now);
+  const ultraQuote: TierOffer = {
+    ...prime,
+    tier: RewardsTier.ULTRA,
+    annualFeeUsd: 999,
+    firstYearFeeUsd: 699,
+    lockFuse: 420_000,
+  };
+  const ultra = () =>
+    blackFridayOffer(
+      RewardsTier.ULTRA,
+      ultraQuote,
+      { cardCashback: { title: '10%' }, cardCashbackCap: { title: '$200' } },
+      live,
+      now,
+    );
+  const primeSale = () => blackFridayOffer(RewardsTier.PRIME, prime, undefined, live, now);
   // Band rates are their own, and deliberately not the launch 3/4/5 here.
   const bands = {
     tier: RewardsTier.PRIME,

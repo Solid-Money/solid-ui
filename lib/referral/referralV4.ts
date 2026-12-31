@@ -48,6 +48,39 @@ export const isReferralV4Live = (summary: ReferralV4Summary | null | undefined):
   (summary?.friends ?? []).some(friend => friend.program === 'v4') ||
   summary?.asFriend?.program === 'v4';
 
+/**
+ * How long after signing up a referrer can still be added and count: the
+ * backend's `linkMaxDaysAfterSignup` launch value. The summary does not carry
+ * it, so the app knows this one number on its own.
+ */
+export const ADD_REFERRER_WINDOW_DAYS = 7;
+
+/**
+ * Until when this user can still add a referrer that counts, or null when the
+ * "Add a referrer" entry should not show: they already have one, their sign-up
+ * date is unknown, or the window after signing up has passed.
+ */
+export const addReferrerDeadline = (
+  {
+    createdAt,
+    hasReferrer,
+  }: {
+    createdAt: string | Date | null | undefined;
+    hasReferrer: boolean;
+  },
+  now: number = Date.now(),
+): Date | null => {
+  if (hasReferrer || !createdAt) return null;
+  const signedUpAt = new Date(createdAt).getTime();
+  if (!Number.isFinite(signedUpAt)) return null;
+  const deadline = signedUpAt + ADD_REFERRER_WINDOW_DAYS * DAY_MS;
+  return now < deadline ? new Date(deadline) : null;
+};
+
+/** The caption on the "Add a referrer" entry: who it is for and its last day. */
+export const addReferrerCaption = (deadline: Date): string =>
+  `Invited by a friend? Enter their code by ${format(deadline, 'd MMM')}.`;
+
 /** "$2,000" — whole dollars, for terms and targets. */
 export const formatUsdWhole = (value: number): string =>
   `$${Math.round(value || 0).toLocaleString('en-US')}`;

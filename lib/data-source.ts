@@ -4,6 +4,7 @@ import { arbitrum, base, fuse, mainnet, optimism, polygon } from 'viem/chains';
 import { isAlchemyChain } from '@/constants/alchemy';
 import { explorerUrls } from '@/constants/explorers';
 import { fetchAlchemyTokenBalances, fetchAlchemyTokenTransfers } from '@/lib/alchemy';
+import { sanitizeTechnicalMessage } from '@/lib/errors/sanitize';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import { BlockscoutTransactions } from '@/lib/types';
 
@@ -87,7 +88,9 @@ export const fetchTokenBalancesWithFallback = async (
   } catch (alchemyErr) {
     console.warn(
       `[data-source] alchemy balances failed for chain ${chainId}, falling back to blockscout`,
-      alchemyErr,
+      // Never the raw error: its request config holds the Alchemy JWT (or the
+      // key in the URL).
+      sanitizeTechnicalMessage(alchemyErr),
     );
     return fetchBlockscoutTokenBalances(chainId, address);
   }
@@ -120,7 +123,7 @@ export const fetchTokenTransferWithFallback = async ({
   } catch (err) {
     console.warn(
       `[data-source] alchemy transfers failed for chain ${chainId}, falling back to blockscout`,
-      err,
+      sanitizeTechnicalMessage(err),
     );
     return fetchBlockscoutTokenTransfers({
       chainId,
