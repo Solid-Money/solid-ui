@@ -114,7 +114,7 @@ export function Questions({ topUp, minimumBalance }: { topUp: string; minimumBal
 type Question = { question: string; answer: string; link?: { href: string; label: string } };
 
 export function Faq({ heading, items }: { heading: string; items: Question[] }) {
-  const [open, setOpen] = useState<number | null>(0);
+  const [open, setOpen] = useState<string | null>(items[0]?.question ?? null);
   return (
     <section id="faq" className="wrap faq">
       <h2>{heading}</h2>
@@ -124,15 +124,15 @@ export function Faq({ heading, items }: { heading: string; items: Question[] }) 
             <h3>
               <button
                 type="button"
-                aria-expanded={open === index}
+                aria-expanded={open === question}
                 aria-controls={`answer-${index}`}
-                onClick={() => setOpen(open === index ? null : index)}
+                onClick={() => setOpen(open === question ? null : question)}
               >
                 {question}
-                <img alt="" src={open === index ? art.minus : art.plus} />
+                <img alt="" src={open === question ? art.minus : art.plus} />
               </button>
             </h3>
-            <div id={`answer-${index}`} hidden={open !== index}>
+            <div id={`answer-${index}`} hidden={open !== question}>
               <p>{answer}</p>
               {link && (
                 <a href={link.href} className="green">

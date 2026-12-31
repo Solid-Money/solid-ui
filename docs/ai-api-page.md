@@ -70,7 +70,7 @@
 
 ### PostHog
 
-`lib/posthog.ts` sends these pages' events to PostHog as well as to Amplitude and GTM: `/ai-api-3`, `/ai2`, `/ai3`, the log-in and everything behind the key. No other page is sent.
+`lib/posthog.ts` sends events for `/ai-api-3`, `/ai2`, `/ai3`, `/ai4`, sign-in and the pages behind the key to PostHog as well as Amplitude and GTM. No other page is sent.
 
 - Production sends to Solid's project, in the US region: its token, public by design, is in `lib/config.ts`. Other builds send nothing unless `EXPO_PUBLIC_POSTHOG_KEY` holds a token, which also replaces the built-in one. A project in the EU also needs `EXPO_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com`. PostHog answers "Ok" to a wrong token or region, so check that events arrive.
 - The funnel: `$pageview` on `/ai-api-3`, `ai_api_get_key_pressed`, `ai_key_login_link_sent`, `ai_key_logged_in` (`new_account` says whether it made the account and its key), `ai_key_top_up_pressed`, `ai_key_checkout_opened` (or `ai_key_crypto_address_shown`), `ai_key_ready`. The last is the payment landing, as the browser sees it. A log-in link opened in another browser counts as another visitor.

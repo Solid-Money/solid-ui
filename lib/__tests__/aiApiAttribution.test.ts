@@ -38,6 +38,7 @@ it('keeps only numeric campaign fields from the tested Ads URL, despite duplicat
     'https://app.solid.xyz/ai?utm_campaign=solid_ai_paid&solid_ai_campaign=24672400208&solid_ai_adgroup=203132406717&solid_ai_ad=836001299693&utm_campaign=&gclid=ignored&email=ignore';
   expect(aiApiAdSource(url)).toEqual(source);
   expect(aiApiAdSource(url.replace('/ai?', '/ai3?'))).toEqual(source);
+  expect(aiApiAdSource(url.replace('/ai?', '/ai4?'))).toEqual(source);
   expect(aiApiAdSource(url.replace('/ai?', '/rewards/ai-api?'))).toEqual(source);
   expect(aiApiAdSource(url.replace('/ai?', '/signup?'))).toBeUndefined();
   expect(aiApiAdSource(url.replace('24672400208', 'someone@example.com'))).toBeUndefined();

@@ -13,7 +13,7 @@ import { mediaRate, mediaUnits } from './models';
 
 import type { AiApiModel } from '@/lib/types/ai-api';
 
-function PriceRow({ model }: { model: AiApiModel }) {
+function PriceRow({ model, mixed }: { model: AiApiModel; mixed: boolean }) {
   const family = familyOf(model);
   const icon = family
     ? logos[family]
@@ -23,7 +23,7 @@ function PriceRow({ model }: { model: AiApiModel }) {
   const comparison = estimate?.source === 'OpenRouter' ? estimate.percent : undefined;
   const kind = model.serviceKind;
   if (kind && kind !== 'decision') {
-    const quote = mediaRate(kind, model);
+    const quote = mixed ? undefined : mediaRate(kind, model);
     return (
       <li className="media-price">
         <div>
@@ -106,7 +106,11 @@ export function Pricing({
   const [query, setQuery] = useState('');
   const models = groups[value];
   const results = searchModels(models, query);
-  const unit = value === 'text' || value === 'decision' ? null : mediaUnits[value].per;
+  const media = value === 'text' || value === 'decision' ? null : value;
+  // A video model may charge per generation instead of per second. In a mixed
+  // catalog let each row name its own unit, including when a search is active.
+  const mixed = !!media && models.some(model => !mediaRate(media, model));
+  const unit = media && !mixed ? mediaUnits[media].per : null;
   return (
     <Dialog className="pricing-dialog" labelledBy="prices-title" onClose={onClose}>
       <h2 id="prices-title">Models and prices</h2>
@@ -127,12 +131,12 @@ export function Pricing({
           onChange={e => setQuery(e.target.value)}
         />
       </div>
-      {unit ? (
+      {media ? (
         <div className="media-price price-labels">
           <span>
             Model<span className="desktop"> and ID</span>
           </span>
-          <span>Price per {unit}</span>
+          <span>{unit ? 'Price per ' + unit : 'Unit rates'}</span>
         </div>
       ) : (
         <div className="price-row price-labels">
@@ -175,7 +179,7 @@ export function Pricing({
         ) : (
           <ul>
             {results.map(m => (
-              <PriceRow key={m.id} model={m} />
+              <PriceRow key={m.id} model={m} mixed={mixed} />
             ))}
           </ul>
         )}
@@ -189,7 +193,11 @@ export function Pricing({
               year: 'numeric',
               timeZone: 'UTC',
             })}{' '}
-          {unit ? '· USD per ' + unit : '· 4 input tokens per output token'}
+          {mixed
+            ? '· Rates in USD'
+            : unit
+              ? '· USD per ' + unit
+              : '· 4 input tokens per output token'}
         </p>
         {action}
       </div>

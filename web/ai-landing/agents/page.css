@@ -961,6 +961,11 @@ footer {
   gap: 12px;
   min-height: 68px;
 }
+.media-price .unit-rate {
+  grid-column: 2;
+  max-width: min(40vw, 350px);
+  text-align: right;
+}
 .media-row > div,
 .media-price > div {
   min-width: 0;
