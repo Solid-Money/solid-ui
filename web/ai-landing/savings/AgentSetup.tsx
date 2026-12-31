@@ -146,13 +146,15 @@ export function SetupPrompt({ agents }: { agents: AiApiAgentPrompt[] }) {
   useEffect(() => {
     current.current = chosen.id;
   }, [chosen.id]);
-  const [feedback, setFeedback] = useState<'copied' | 'failed' | null>(null);
+  // Kept with the agent it is about: another shown in its place starts without it.
+  const [said, setFeedback] = useState<{ id: string; kind: 'copied' | 'failed' } | null>(null);
+  const feedback = said?.id === chosen.id ? said.kind : null;
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!feedback) return;
+    if (!said) return;
     const timer = setTimeout(() => setFeedback(null), COPIED_MS);
     return () => clearTimeout(timer);
-  }, [feedback]);
+  }, [said]);
 
   async function copy() {
     const copying = chosen;
@@ -164,14 +166,14 @@ export function SetupPrompt({ agents }: { agents: AiApiAgentPrompt[] }) {
         source: 'ai3',
       });
       // Said only of the agent still shown: the clipboard holds this one's.
-      if (current.current === copying.id) setFeedback('copied');
+      if (current.current === copying.id) setFeedback({ id: copying.id, kind: 'copied' });
     } catch {
       if (current.current !== copying.id) return;
       // Selected instead, for the keyboard to copy.
       const target =
         copying.kind === 'connector' ? body.current?.querySelector('.prompt-url') : body.current;
       if (target) document.getSelection?.()?.selectAllChildren(target);
-      setFeedback('failed');
+      setFeedback({ id: copying.id, kind: 'failed' });
     }
   }
 

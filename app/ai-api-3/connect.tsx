@@ -115,7 +115,7 @@ const Approve = ({
   funds: ReturnType<typeof useAgentFunds>;
   onLogIn: () => void;
   onAnswer: (next: AiAgentSignIn) => Promise<void>;
-  onStale: () => void;
+  onStale: (refusal: number) => void;
 }) => {
   const { userCode, agent, agentLabel: label } = signIn;
   const limit = useAiKeyLimit(
@@ -128,7 +128,8 @@ const Approve = ({
       return await answer();
     } catch (error) {
       // Decided elsewhere, expired, or the key stopped working: say what is so now.
-      if (STALE.includes(aiKeyRefusal(error) ?? 0)) onStale();
+      const refusal = aiKeyRefusal(error) ?? 0;
+      if (STALE.includes(refusal)) onStale(refusal);
       throw error;
     }
   };
@@ -201,6 +202,8 @@ export default function AiApi3Connect() {
   const userCode = entered ?? agentCodeFrom(linkCode);
   const funds = useAgentFunds(secret, firstParam(params.credits));
   const [wantsLogIn, setWantsLogIn] = useState(false);
+  /** The key an answer was refused for: no need to read the sign-in again to know. */
+  const [refusedKey, setRefusedKey] = useState<string | null>(null);
 
   const query = signInQuery(secret, userCode);
   const signIn = useQuery({
@@ -211,7 +214,7 @@ export default function AiApi3Connect() {
     refetchInterval: false,
   });
   const refusal = aiKeyRefusal(signIn.error);
-  const refused = refusal === 401;
+  const refused = refusal === 401 || (!!secret && refusedKey === secret);
   const working = !!signIn.data;
   useEffect(() => {
     if (working) keepAiLoginWait(null);
@@ -308,7 +311,10 @@ export default function AiApi3Connect() {
     await queries.cancelQueries({ queryKey: query.queryKey });
     queries.setQueryData(query.queryKey, next);
   };
-  const stale = () => void queries.invalidateQueries({ queryKey: query.queryKey });
+  const stale = (refusal: number) => {
+    if (refusal === 401) setRefusedKey(secret);
+    void queries.invalidateQueries({ queryKey: query.queryKey });
+  };
   let content: ReactNode;
   if (status === 'pending') {
     content = (

@@ -376,6 +376,16 @@ describe('/ai-api-3/connect', () => {
     expect(page()).toContain('Log in again');
   });
 
+  it('asks to log in again when an answer is refused for the key, even offline', async () => {
+    routes[`/agent/sign-ins/${CODE}/approve`] = () => reply({ message: 'Invalid key' }, 401);
+    await open(AiApi3Connect);
+    // The sign-in can't be read again either: the gate doesn't wait for it.
+    routes[`/agent/sign-ins/${CODE}`] = () => reply({ message: 'Unavailable' }, 503);
+    await press('Approve');
+    expect(page()).toContain('[1:email]');
+    expect(page()).toContain('Log in again');
+  });
+
   it('offers to try again, not to approve, once an expired sign-in can’t be checked', async () => {
     jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'queueMicrotask'] });
     try {
