@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/react-native';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
+import { withoutAgentSecrets } from '@/lib/aiAgentSignIn';
 import { USER } from '@/lib/config';
 import { stripGiftSecret } from '@/lib/gifts/incomingLink';
 import mmkvStorage from '@/lib/mmvkStorage';
@@ -258,8 +259,9 @@ export const useAttributionStore = create<AttributionState>()(
         if (Platform.OS !== 'web') return null;
 
         try {
-          const targetUrl = stripGiftSecret(
-            url || (typeof window !== 'undefined' ? window.location.href : ''),
+          // Nor an agent's sign-in code or a connector's OAuth request.
+          const targetUrl = withoutAgentSecrets(
+            stripGiftSecret(url || (typeof window !== 'undefined' ? window.location.href : '')),
           );
           if (!targetUrl) return null;
 
@@ -314,7 +316,7 @@ export const useAttributionStore = create<AttributionState>()(
        */
       captureFromDeepLink: (deepLinkUrl: string) => {
         try {
-          const parsed = parseAttributionFromDeepLink(deepLinkUrl);
+          const parsed = parseAttributionFromDeepLink(withoutAgentSecrets(deepLinkUrl));
 
           if (Object.keys(parsed).length > 0) {
             const existing = get().attributionData;

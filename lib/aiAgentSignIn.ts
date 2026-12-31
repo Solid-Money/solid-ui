@@ -120,6 +120,28 @@ const PRIVATE_SCREEN_PARAMS = new Map<string, readonly string[] | 'all'>([
   ['/ai-api-3/authorize', 'all'],
 ]);
 
+/**
+ * `url` without what these pages are given in confidence, for anything that
+ * records URLs (attribution's landing page, logs): the same parameters as
+ * `screenParamsToTrack`. Works on web addresses and on the app's deep links.
+ */
+export const withoutAgentSecrets = (url: string): string => {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  // `https://app…/ai-api-3/connect` and `solid://ai-api-3/connect` alike.
+  const where = (parsed.host + parsed.pathname).replace(/\/+$/, '');
+  const page = [...PRIVATE_SCREEN_PARAMS.keys()].find(route => where.endsWith(route.slice(1)));
+  if (!page || !parsed.search) return url;
+  const hidden = PRIVATE_SCREEN_PARAMS.get(page)!;
+  if (hidden === 'all') parsed.search = '';
+  else hidden.forEach(name => parsed.searchParams.delete(name));
+  return parsed.toString();
+};
+
 /** The page's query parameters that may go to analytics. */
 export const screenParamsToTrack = (
   pathname: string,

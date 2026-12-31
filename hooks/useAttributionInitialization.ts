@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import * as Linking from 'expo-linking';
 import * as Sentry from '@sentry/react-native';
 
+import { withoutAgentSecrets } from '@/lib/aiAgentSignIn';
 import { aiApiAdSource, campaignForAiKey } from '@/lib/aiApiAttribution';
 import { formatAttributionForLogging, getCurrentURL, getReferrer } from '@/lib/attribution';
 import { stripGiftSecret } from '@/lib/gifts/incomingLink';
@@ -117,7 +118,7 @@ export const useAttributionInitialization = () => {
           // This handles app launches from Layer3 links, referral links, etc.
           // Gift links carry their money after the `#`: never logged or stored.
           const openedWith = await Linking.getInitialURL();
-          const initialUrl = openedWith && stripGiftSecret(openedWith);
+          const initialUrl = openedWith && withoutAgentSecrets(stripGiftSecret(openedWith));
 
           if (initialUrl) {
             console.warn('Initial deep link detected:', initialUrl);
@@ -138,7 +139,7 @@ export const useAttributionInitialization = () => {
           // Set up listener for subsequent deep links
           // This handles deep links received while app is already running
           subscriptionRef.current = Linking.addEventListener('url', event => {
-            const url = stripGiftSecret(event.url);
+            const url = withoutAgentSecrets(stripGiftSecret(event.url));
             console.warn('Deep link received while app running:', url);
             const captured = attributionStore.captureFromDeepLink(url);
 
