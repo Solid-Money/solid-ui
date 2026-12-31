@@ -6,10 +6,10 @@
  *
  * Not through `track()`: these are the test's own goals, and only for Firebase.
  */
-import { initializeAnalytics, logEvent } from 'firebase/analytics';
 import { initializeApp } from 'firebase/app';
 import {
   activate,
+  ensureInitialized,
   fetchConfig,
   getRemoteConfig,
   getString,
@@ -24,16 +24,19 @@ import {
   EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
   EXPO_PUBLIC_FIREBASE_PROJECT_ID,
   EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
-  isProduction,
 } from '@/lib/config';
 
 import type { AiFirebaseEvent } from './aiFirebase';
+import type { startAiAnalytics } from './aiFirebaseAnalytics';
+
+/** Null outside production. */
+type StartAnalytics = typeof startAiAnalytics | null;
 
 const APP_NAME = 'solid-ai';
 /** Remote Config refuses all signals when one is longer. */
 const MAX_SIGNAL_LENGTH = 500;
 
-const start = () => {
+const start = (startAnalytics: StartAnalytics) => {
   if (!EXPO_PUBLIC_FIREBASE_APP_ID || !EXPO_PUBLIC_FIREBASE_API_KEY) return null;
   const app = initializeApp(
     {
@@ -47,29 +50,22 @@ const start = () => {
     },
     APP_NAME,
   );
-  // QA would report to the same Analytics property, as with the ad conversions.
-  if (!isProduction) return { app, log: null };
   try {
-    // GTM already reports page views to this property, so Firebase must not. It
-    // shares GTM's `dataLayer`: on a queue of its own, a second Google tag takes
-    // over from GTM's, and page views inside the app go missing.
-    const analytics = initializeAnalytics(app, { config: { send_page_view: false } });
-    const log = (event: string) =>
-      new Promise<void>(resolve => {
-        logEvent(analytics, event, { event_callback: () => resolve() });
-      });
-    return { app, log };
+    return { app, log: startAnalytics?.(app) };
   } catch {
     // The text doesn't depend on it.
-    return { app, log: null };
+    return { app };
   }
 };
 
 let started: ReturnType<typeof start> | null = null;
-const firebase = () => (started ??= start());
+const firebase = (startAnalytics: StartAnalytics) => (started ??= start(startAnalytics));
 
-export const logAiFirebaseEvent = async (event: AiFirebaseEvent): Promise<void> => {
-  await firebase()?.log?.(event);
+export const logAiFirebaseEvent = async (
+  event: AiFirebaseEvent,
+  startAnalytics: StartAnalytics,
+): Promise<void> => {
+  await firebase(startAnalytics)?.log?.(event);
 };
 
 const adSignals = (url: string) => {
@@ -80,11 +76,18 @@ const adSignals = (url: string) => {
 };
 
 /** Rejects when Firebase can't be reached. */
-export const fetchAiCtaText = async (url: string, deadline: number): Promise<string> => {
-  const ready = firebase();
-  const patience = deadline - Date.now();
-  if (!ready || patience <= 0) return '';
+export const fetchAiCtaText = async (
+  url: string,
+  deadline: number,
+  startAnalytics: StartAnalytics,
+): Promise<string> => {
+  const ready = firebase(startAnalytics);
+  if (!ready) return '';
   const config = getRemoteConfig(ready.app);
+  // Fetching doesn't wait for the signals an earlier visit left.
+  await ensureInitialized(config);
+  const patience = deadline - Date.now();
+  if (patience <= 0) return '';
   // By default an answer is kept for 12 hours, even for a visit from another ad.
   config.settings = { minimumFetchIntervalMillis: 0, fetchTimeoutMillis: patience };
   const signals = adSignals(url);
@@ -93,5 +96,6 @@ export const fetchAiCtaText = async (url: string, deadline: number): Promise<str
   // Activating puts the visitor in the test, so not once it's too late to show.
   if (Date.now() > deadline) return '';
   await activate(config);
+  // In the test from here on, so the text is shown even if storing that took a moment.
   return getString(config, 'ai4_cta_text').trim();
 };

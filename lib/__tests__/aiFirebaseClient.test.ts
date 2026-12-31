@@ -1,12 +1,18 @@
 import { initializeAnalytics, logEvent } from 'firebase/analytics';
-import { activate, fetchConfig, getString, setCustomSignals } from 'firebase/remote-config';
+import {
+  activate,
+  ensureInitialized,
+  fetchConfig,
+  getString,
+  setCustomSignals,
+} from 'firebase/remote-config';
 
-const mockConfig = {
-  isProduction: true,
+import { startAiAnalytics } from '@/lib/aiFirebaseAnalytics';
+
+jest.mock('@/lib/config', () => ({
   EXPO_PUBLIC_FIREBASE_APP_ID: 'app',
   EXPO_PUBLIC_FIREBASE_API_KEY: 'key',
-};
-jest.mock('@/lib/config', () => mockConfig);
+}));
 jest.mock('firebase/app', () => ({ initializeApp: jest.fn(() => 'app') }));
 jest.mock('firebase/analytics', () => ({
   initializeAnalytics: jest.fn(() => 'analytics'),
@@ -14,6 +20,7 @@ jest.mock('firebase/analytics', () => ({
 }));
 jest.mock('firebase/remote-config', () => ({
   activate: jest.fn(),
+  ensureInitialized: jest.fn(),
   fetchConfig: jest.fn(),
   getRemoteConfig: jest.fn(() => ({})),
   getString: jest.fn(() => ' From Firebase '),
@@ -33,7 +40,6 @@ const load = () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockConfig.isProduction = true;
 });
 
 it.each([
@@ -41,7 +47,7 @@ it.each([
   ['?ad=cheap', { lp: 'ai4_ads', ad: 'cheap' }],
   ['?gclid=1', { lp: 'ai4_ads', ad: null }],
 ])('sets the signals for %s before fetching', async (query, signals) => {
-  expect(await load().fetchAiCtaText(PAGE + query, soon())).toBe('From Firebase');
+  expect(await load().fetchAiCtaText(PAGE + query, soon(), startAiAnalytics)).toBe('From Firebase');
   expect(setCustomSignals).toHaveBeenCalledWith(expect.anything(), signals);
   expect((setCustomSignals as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
     (fetchConfig as jest.Mock).mock.invocationCallOrder[0],
@@ -49,17 +55,17 @@ it.each([
 });
 
 it('sets no signals without an ad', async () => {
-  await load().fetchAiCtaText(PAGE, soon());
+  await load().fetchAiCtaText(PAGE, soon(), startAiAnalytics);
   expect(setCustomSignals).not.toHaveBeenCalled();
 });
 
 it('gives no text, and joins no test, when the answer fails or is late', async () => {
   (fetchConfig as jest.Mock).mockRejectedValueOnce(new Error('offline'));
-  await expect(load().fetchAiCtaText(PAGE, soon())).rejects.toThrow('offline');
+  await expect(load().fetchAiCtaText(PAGE, soon(), startAiAnalytics)).rejects.toThrow('offline');
 
   const now = jest.spyOn(Date, 'now').mockReturnValue(0);
   (fetchConfig as jest.Mock).mockImplementationOnce(async () => void now.mockReturnValue(9000));
-  expect(await load().fetchAiCtaText(PAGE, soon())).toBe('');
+  expect(await load().fetchAiCtaText(PAGE, soon(), startAiAnalytics)).toBe('');
   now.mockRestore();
 
   expect(activate).not.toHaveBeenCalled();
@@ -67,15 +73,21 @@ it('gives no text, and joins no test, when the answer fails or is late', async (
 });
 
 it('logs events without a second page view', async () => {
-  await load().logAiFirebaseEvent('ai_cta_click');
+  await load().logAiFirebaseEvent('ai_cta_click', startAiAnalytics);
   expect(initializeAnalytics).toHaveBeenCalledWith('app', { config: { send_page_view: false } });
   expect(logEvent).toHaveBeenCalledWith('analytics', 'ai_cta_click', expect.anything());
 });
 
-it('logs nothing outside production, where the text still works', async () => {
-  mockConfig.isProduction = false;
+it('logs nothing without Analytics, where the text still works', async () => {
   const { fetchAiCtaText, logAiFirebaseEvent } = load();
-  await logAiFirebaseEvent('ai_cta_click');
-  expect(initializeAnalytics).not.toHaveBeenCalled();
-  expect(await fetchAiCtaText(PAGE, soon())).toBe('From Firebase');
+  await logAiFirebaseEvent('ai_cta_click', null);
+  expect(await fetchAiCtaText(PAGE, soon(), null)).toBe('From Firebase');
+  expect(logEvent).not.toHaveBeenCalled();
+});
+
+it('reads the signals of an earlier visit before fetching', async () => {
+  await load().fetchAiCtaText(PAGE, soon(), null);
+  expect((ensureInitialized as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+    (fetchConfig as jest.Mock).mock.invocationCallOrder[0],
+  );
 });
