@@ -12,6 +12,7 @@ import {
   BonusLine,
   firstTopUpBonusOn,
   firstTopUpBonusOnDeposit,
+  firstTopUpBonusOnSent,
 } from '@/components/AiApi/keyFirst/FirstTopUpBonus';
 import { Text } from '@/components/ui/text';
 import { fetchTokenPricesBySymbol } from '@/lib/api';
@@ -318,9 +319,7 @@ export const PaymentProgress = ({
   }
   let bonusUsd = 0;
   if (deposit) bonusUsd = firstTopUpBonusOnDeposit(offer, deposit);
-  else if (sent && STABLE.includes(sent.symbol)) {
-    bonusUsd = firstTopUpBonusOn(offer, Number(sent.amount));
-  }
+  else if (sent) bonusUsd = firstTopUpBonusOnSent(offer, sent);
   // What the balance goes up by in all, once the network fee is known.
   const totalUsd = deposit?.addedUsd == null ? null : deposit.addedUsd + bonusUsd;
   const addedUsd = totalUsd === null ? null : formatAiApiUsd(totalUsd);

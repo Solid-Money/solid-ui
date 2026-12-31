@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 import { Gift } from 'lucide-react-native';
+import { parseUnits } from 'viem';
 
 import { formatAiApiUsd } from '@/components/AiApi/aiApiFormat';
 import { formatAiApiAmount } from '@/components/AiApi/aiApiPage';
@@ -11,12 +12,26 @@ import type { AiCryptoDeposit, AiFirstTopUpBonus } from '@/lib/api/ai-key';
 const GREEN = '#94F27F';
 /** Worth a dollar each: what was sent counts, whatever the network took of it. */
 const DOLLAR_COINS = ['USDC', 'USDT'];
+/** As fine as any network keeps them, so no amount is rounded up to the minimum. */
+const COIN_DECIMALS = 18;
 
 type Offer = AiFirstTopUpBonus | null | undefined;
 
 /** What a top-up of `amountUsd` would earn: 0 when nothing is offered, or it is too small. */
 export const firstTopUpBonusOn = (offer: Offer, amountUsd: number): number =>
   offer && amountUsd >= offer.minimumUsd ? offer.bonusUsd : 0;
+
+/** The same for coins sent, compared as they are. 0 for a coin with a price of its own. */
+export const firstTopUpBonusOnSent = (
+  offer: Offer,
+  { symbol, amount }: { symbol: string | null; amount: string | null },
+): number => {
+  if (!offer || !DOLLAR_COINS.includes(symbol ?? '') || !/^\d+(\.\d+)?$/.test(amount ?? '')) {
+    return 0;
+  }
+  const minimum = parseUnits(offer.minimumUsd.toFixed(2), COIN_DECIMALS);
+  return parseUnits(amount ?? '0', COIN_DECIMALS) >= minimum ? offer.bonusUsd : 0;
+};
 
 /** What a payment to the account's address earned, or will once it is added. */
 export const firstTopUpBonusOnDeposit = (
@@ -32,8 +47,9 @@ export const firstTopUpBonusOnDeposit = (
   // Said by the backend: by then the offer is gone, as it was taken up.
   if (state === 'added') return bonusUsd ?? 0;
   if (state === 'returned') return 0;
-  const sentUsd = DOLLAR_COINS.includes(symbol ?? '') ? Number(amount) || 0 : 0;
-  return firstTopUpBonusOn(offer, Math.max(sentUsd, addedUsd ?? 0));
+  return (
+    firstTopUpBonusOnSent(offer, { symbol, amount }) || firstTopUpBonusOn(offer, addedUsd ?? 0)
+  );
 };
 
 /** "Get $5 extra on your first top-up of $25 or more." */

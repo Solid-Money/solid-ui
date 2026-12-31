@@ -41,8 +41,9 @@ export const useAiKeyPayment = (
   const [dismissed, setDismissed] = useState(false);
   // To the cent: the two are sums of cents kept as dollars. This payment's own
   // amount, since what was bought can also rise from another device.
-  const landed =
-    !!topUp && !!overview && overview.purchasedUsd - topUp.purchasedUsd > topUp.amountUsd - 0.005;
+  const extraUsd =
+    topUp && overview ? overview.purchasedUsd - topUp.purchasedUsd - topUp.amountUsd : NaN;
+  const landed = extraUsd > -0.005;
   const reported = useRef(false);
 
   // Not as the page is first drawn: that can be ahead of time, where neither
@@ -77,9 +78,10 @@ export const useAiKeyPayment = (
       ? {
           step: 'added',
           amountUsd: topUp.amountUsd,
-          // Added in one go with the payment that earned it.
+          // Added in one go with the payment that earned it. With another one in
+          // between it can be that one's, so then nothing is said of it here.
           bonusUsd:
-            topUp.bonusUsd === undefined
+            topUp.bonusUsd === undefined || extraUsd > 0.005
               ? 0
               : Math.max(0, (overview?.bonusUsd ?? 0) - topUp.bonusUsd),
         }

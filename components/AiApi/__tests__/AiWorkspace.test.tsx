@@ -347,6 +347,16 @@ it('does not take an earlier bonus for this payment’s', async () => {
   expect(page()).not.toContain('first top-up bonus');
 });
 
+it('does not take the bonus of a payment from another device for this one’s', async () => {
+  mockParams = { credits: 'success' };
+  storage['solid-ai-key-top-up'] = JSON.stringify({ purchasedUsd: 0, amountUsd: 10, bonusUsd: 0 });
+  routes['GET /ai-api/guest/overview'] = () =>
+    reply({ ...overview, purchasedUsd: 25, balanceUsd: 30, bonusUsd: 5 });
+  await openOverview();
+  expect(page()).toContain('$10.00 added');
+  expect(page()).not.toContain('first top-up bonus');
+});
+
 it('offers the bonus while it can be had', async () => {
   routes['GET /ai-api/guest/overview'] = () =>
     reply({ ...overview, firstTopUpBonus: { bonusUsd: 5, minimumUsd: 25 } });

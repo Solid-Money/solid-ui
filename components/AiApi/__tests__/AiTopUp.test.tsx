@@ -3,6 +3,7 @@ import { Linking } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import { firstTopUpBonusOnSent } from '@/components/AiApi/keyFirst/FirstTopUpBonus';
 import TopUpSheet from '@/components/AiApi/keyFirst/topUp/TopUpSheet';
 import { useAiKeyDepositNotice } from '@/components/AiApi/keyFirst/useAiKeyDeposits';
 import { useAiKeyOverview } from '@/components/AiApi/keyFirst/useAiKeyOverview';
@@ -355,6 +356,18 @@ describe('with the first top-up bonus on', () => {
     await refetch();
     expect(page()).toContain('$29.97 added');
     expect(page()).toContain('Total API credit$29.97');
+  });
+
+  it.each([
+    ['USDC', '25', 5],
+    ['USDT', '25.000000000000000000', 5],
+    // As a number this is 25.
+    ['USDC', '24.999999999999999999', 0],
+    ['ETH', '25', 0],
+    ['USDC', 'unknown', 0],
+    ['USDC', null, 0],
+  ])('measures what was sent to the last digit: %s %s', (symbol, amount, bonusUsd) => {
+    expect(firstTopUpBonusOnSent(offered.firstTopUpBonus, { symbol, amount })).toBe(bonusUsd);
   });
 
   it('does not change what is being sent when the offer ends meanwhile', async () => {
