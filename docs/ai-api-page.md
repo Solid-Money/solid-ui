@@ -80,7 +80,7 @@ The `/ai3` card "Keep your agent. Cut your costs." gives a prompt to paste into 
 
 ### PostHog
 
-`lib/posthog.ts` sends these pages' events to PostHog as well as to Amplitude and GTM: `/ai-api-3`, `/ai2`, `/ai3`, the log-in and everything behind the key. No other page is sent.
+`lib/posthog.ts` sends events for `/ai-api-3`, `/ai2`, `/ai3`, `/ai4`, sign-in and the pages behind the key to PostHog as well as Amplitude and GTM. No other page is sent.
 
 - Production sends to Solid's project, in the US region: its token, public by design, is in `lib/config.ts`. Other builds send nothing unless `EXPO_PUBLIC_POSTHOG_KEY` holds a token, which also replaces the built-in one. A project in the EU also needs `EXPO_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com`. PostHog answers "Ok" to a wrong token or region, so check that events arrive.
 - The funnel: `$pageview` on `/ai-api-3`, `ai_api_get_key_pressed`, `ai_key_login_link_sent`, `ai_key_logged_in` (`new_account` says whether it made the account and its key), `ai_key_top_up_pressed`, `ai_key_checkout_opened` (or `ai_key_crypto_address_shown`), `ai_key_ready`. The last is the payment landing, as the browser sees it. A log-in link opened in another browser counts as another visitor.
@@ -184,3 +184,11 @@ Get API key and Sign in open the same email login at `/ai-api-3/account` as on `
 `prices.ts` groups the current Solid catalog by model family and keeps the full model IDs, including publisher prefixes. The page uses the same AntSeed usage ranking as `/ai2` when available. It features one model per family, preferring savings on both input and the combined workload. It compares four uncached input tokens and one output token using each version's own Solid and OpenRouter rates. Each row represents the full selected spend. The headline, highlights and setup example use the open models. The calculator lists these first, followed by Claude and GPT. For each of those two families it uses the setup guide’s default when comparable or the first ranked comparable chat model in that family. These are API rates and exclude subscriptions. Missing reference prices, prompt tiers and catalogs over a day old are excluded. A higher Solid cost stays visible.
 
 The [models and prices dialog](/ai3#models) opens from the calculator or navigation. It includes every current Solid offer and shares the calculator’s spend selection, 60-second pricing query and 4-to-1 token ratio. Each comparable offer names its benchmark. Text comparisons use OpenRouter or Venice. Media comparisons require a matching live unit rate. Free, tiered and unpriced comparisons do not show estimated savings. The AntSeed section explains provider selection inline. Both it and the FAQ describe the service independently of the featured models.
+
+### Agent landing page at `/ai4`
+
+The web export writes [the agent landing page](/ai4) alongside `/ai3`. It shares the live catalog, freshness checks, AntSeed ranking and email/account handoff. The calculator and searchable catalog share a model type. Counts include every current offer in each type. Text comparisons use OpenRouter. Media estimates use starting prices per image, second of video or million input characters. Rates with incompatible units stay in the catalog.
+
+**Copy agent prompt** copies one instruction with the current origin and [the public setup guide](/ai4/skill.md). The preview stays on the page. The URL contains no API key or tracking parameters. A local preview URL is only reachable from the same machine.
+
+The $5 first top-up banner, details, FAQ and closing offer appear only when the guest offer API advertises `firstTopUpBonus` with `bonusUsd: 5`, `minimumUsd: 25` and an available $25 top-up. The payment service determines eligibility and awards credit. Savings estimates exclude the promotion.

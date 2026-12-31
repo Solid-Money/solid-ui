@@ -31,6 +31,7 @@ export const useAiKeyFirstPage = () => {
   const canBuy = methods.card || methods.crypto || methods.cashApp;
   return {
     data,
+    offer: offer.data,
     isLoading: pricing.isLoading || offer.isLoading,
     failed: !data || !offer.data,
     canBuy,

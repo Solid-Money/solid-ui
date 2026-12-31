@@ -1,5 +1,5 @@
 /**
- * Builds the lightweight key-first landing pages at /ai-api-3, /ai2 and /ai3.
+ * Builds the lightweight key-first landing pages at /ai-api-3, /ai2, /ai3 and /ai4.
  *
  * The app's web export is a single bundle of several megabytes, which a visitor
  * from an ad shouldn't have to wait for. This builds the same page, from the
@@ -163,9 +163,10 @@ const buildClient = async (entry, name) => {
   return { script, metafile: client.metafile };
 };
 
-// Separate builds keep /ai2 independent of /ai3's CSS, artwork and JavaScript.
+// Each page has its own script and loads only the artwork it needs.
 const client = await buildClient('client.tsx', 'client');
 const savings = await buildClient('savings/client.tsx', 'savings');
+const agents = await buildClient('agents/client.tsx', 'agents');
 if (process.env.AI_LANDING_META) {
   writeFileSync(process.env.AI_LANDING_META, JSON.stringify(client.metafile));
 }
@@ -185,7 +186,7 @@ await esbuild.build({
   // Only their addresses are wanted: the client build has written the files.
   write: true,
 });
-const { draw, drawSavings } = require(drawer);
+const { draw, drawSavings, drawAgents, skillMarkdown, skillPath } = require(drawer);
 
 const FONTS = { 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold' };
 const fonts = Object.entries(FONTS).map(([weight, name]) => {
@@ -288,16 +289,16 @@ const original = documentHtml(
 writeFileSync(PAGE, original);
 writeFileSync(ALSO, original);
 
-// /ai3 is only a landing page. Let the existing app handle recovery and
+// /ai3 and /ai4 are landing pages. Let the existing app handle recovery and
 // checkout returns before the marketing script can read the URL.
-const savingsOpener = `${appFiles}
+const savingsOpener = script => `${appFiles}
 (function(){
 var q=new URLSearchParams(location.search);
 if(q.has("credits")||q.has("view")||/^#replace=/.test(location.hash)){
   location.replace("/ai-api-3"+location.search+location.hash);return
 }
 var s=document.createElement("script");
-s.type="module";s.src="${PUBLIC}${savings.script}";document.head.appendChild(s);
+s.type="module";s.src="${PUBLIC}${script}";document.head.appendChild(s);
 })();`;
 const savingsFonts = fonts
   .filter(font => font.weight !== '700')
@@ -313,11 +314,29 @@ const savingsCss = await esbuild.transform(
 const savingsPage = path.join(DIST, 'ai3.html');
 writeFileSync(
   savingsPage,
-  documentHtml(savingsOpener, savingsFonts + savingsCss.code, drawSavings()),
+  documentHtml(savingsOpener(savings.script), savingsFonts + savingsCss.code, drawSavings()),
+);
+
+const agentCss = await esbuild.transform(
+  readFileSync(path.join(LANDING, 'agents/page.css'), 'utf8'),
+  { loader: 'css', minify: true },
+);
+const skillFile = path.join(DIST, skillPath);
+mkdirSync(path.dirname(skillFile), { recursive: true });
+writeFileSync(skillFile, skillMarkdown);
+const agentPage = path.join(DIST, 'ai4.html');
+writeFileSync(
+  agentPage,
+  documentHtml(
+    savingsOpener(agents.script),
+    savingsFonts + savingsCss.code + agentCss.code,
+    drawAgents(),
+  ),
 );
 
 const kb = file => Math.round(readFileSync(file).length / 1024);
 console.log(`[ai-landing] page ${kb(PAGE)} KB, script ${kb(path.join(OUT, script))} KB`);
 console.log(
-  `[ai-landing] /ai3 page ${kb(savingsPage)} KB, script ${kb(path.join(OUT, savings.script))} KB`,
+  `[ai-landing] /ai3 page ${kb(savingsPage)} KB, script ${kb(path.join(OUT, savings.script))} KB` +
+    `\n[ai-landing] /ai4 page ${kb(agentPage)} KB, script ${kb(path.join(OUT, agents.script))} KB`,
 );

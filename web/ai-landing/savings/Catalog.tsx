@@ -23,7 +23,7 @@ function matches(model: AiApiModel, category: Category) {
   return (model.serviceKind ?? 'text') === category.toLowerCase();
 }
 
-function ModelId({ id }: { id: string }) {
+export function ModelId({ id }: { id: string }) {
   const [feedback, setFeedback] = useState('');
   useEffect(() => {
     if (!feedback) return;
@@ -61,7 +61,7 @@ function ModelId({ id }: { id: string }) {
   );
 }
 
-function UnitRates({ model }: { model: AiApiModel }) {
+export function UnitRates({ model }: { model: AiApiModel }) {
   const prices = model.unitPrices ?? [];
   if (prices.length <= 1) return <span className="unit-rate">{chargedPair(model)}</span>;
   return (

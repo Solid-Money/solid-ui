@@ -204,13 +204,14 @@ export function unitPriceLabel(price: AiApiUnitPrice, rate = 0) {
   return unitAmount(price.unit, price.priceUsd, rate) + ' / ' + unitNames[price.unit];
 }
 
-function lowestUnitPrice(prices: AiApiUnitPrice[], rate: number) {
+export function minimumUnitPrice(prices: AiApiUnitPrice[]) {
+  if (!prices.length) return;
   const unit = prices[0].unit;
   const totals = new Map<string, number>();
   let base = 0;
   for (const price of prices) {
     // Different units add up on a single request, so show each separately.
-    if (price.unit !== unit) return 'See unit rates';
+    if (price.unit !== unit) return;
     const match = Object.entries(price.match ?? {}).filter(([key]) => key !== 'model');
     if (!match.length) {
       base += price.priceUsd;
@@ -222,8 +223,14 @@ function lowestUnitPrice(prices: AiApiUnitPrice[], rate: number) {
   const amounts = [...totals.values()].map(price => base + price);
   if (!amounts.length || base) amounts.push(base);
   const lowest = Math.min(...amounts);
-  const prefix = amounts.some(amount => amount > lowest) ? 'From ' : '';
-  return prefix + unitAmount(unit, lowest, rate) + ' / ' + unitNames[unit];
+  return { unit, minimum: lowest, variable: amounts.some(amount => amount > lowest) };
+}
+
+function lowestUnitPrice(prices: AiApiUnitPrice[], rate: number) {
+  const quote = minimumUnitPrice(prices);
+  if (!quote) return 'See unit rates';
+  const { unit, minimum, variable } = quote;
+  return (variable ? 'From ' : '') + unitAmount(unit, minimum, rate) + ' / ' + unitNames[unit];
 }
 
 export function chargedPair(model: AiApiModel, rate = 0) {

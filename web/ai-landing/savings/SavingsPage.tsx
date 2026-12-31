@@ -1,13 +1,4 @@
-import { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-
-import { useAiKeyFirstPage } from '@/components/AiApi/keyFirst/useAiKeyFirstPage';
-import { path } from '@/constants/path';
-import { TRACKING_EVENTS } from '@/constants/tracking-events';
-import { aiApiAdSource, campaignForAiKey } from '@/lib/aiApiAttribution';
-import { useBrowserAiKey } from '@/lib/aiKeyBrowser';
-import { pushGetApiKeyClick } from '@/lib/gtm';
-import { leave, track } from '@/web/ai-landing/leave';
 
 import { AgentSetup, useAgentSetup } from './AgentSetup';
 import { AntSeed } from './AntSeed';
@@ -16,87 +7,35 @@ import { Calculator, Highlights } from './Calculator';
 import { Catalog } from './Catalog';
 import { Flight } from './Flight';
 import { Guide, Questions } from './Guide';
-import { dollars, openFamilies, percentLabel } from './prices';
-import { useSavingsOffers } from './useSavingsOffers';
-
-function Brand() {
-  return (
-    <a className="brand" href="#top">
-      <img alt="" src={art.symbol} />
-      <img alt="Solid" src={art.solid} />
-    </a>
-  );
-}
+import { percentLabel } from './prices';
+import { Brand, useLanding } from './useLanding';
 
 function Savings() {
-  const page = useAiKeyFirstPage();
-  const secret = useBrowserAiKey();
-  useEffect(() => {
-    campaignForAiKey(undefined, aiApiAdSource(window.location.href));
-  }, []);
-  // Both buttons open the existing email flow unless this browser already holds a key.
-  const enter = () =>
-    void leave(String(secret ? path.AI_KEY_DASHBOARD : path.AI_KEY_ACCOUNT), !!secret);
-  const getKey = () => {
-    if (!secret) {
-      track(TRACKING_EVENTS.AI_API_GET_KEY_PRESSED, { source: 'ai3', key_count: 0 });
-      pushGetApiKeyClick();
-    }
-    enter();
-  };
-  const { featured, ranked, updatedAt } = useSavingsOffers(page.data);
+  const {
+    page,
+    signIn,
+    action,
+    alert,
+    featured,
+    ranked,
+    updatedAt,
+    spend,
+    setSpend,
+    catalogOpen,
+    openModels,
+    closeModels,
+    openQuotes,
+    best,
+    amount,
+    topUp,
+  } = useLanding('ai3');
   // Its section, and the links to it, only once the backend has it on.
   const agents = useAgentSetup();
-  const [spend, setSpend] = useState(1000);
-  const [catalogOpen, setCatalogOpen] = useState(false);
-  const openModels = () => setCatalogOpen(true);
-  useEffect(() => {
-    // Keep links to the former inline catalog working.
-    const sync = () => setCatalogOpen(location.hash === '#models');
-    sync();
-    window.addEventListener('hashchange', sync);
-    return () => window.removeEventListener('hashchange', sync);
-  }, []);
-  function closeModels() {
-    if (location.hash === '#models')
-      history.replaceState(history.state, '', location.pathname + location.search);
-    setCatalogOpen(false);
-  }
-  const openQuotes = featured.filter(q => openFamilies.some(family => family === q.family));
-  const best = openQuotes.filter(q => q.percent >= 0.5).sort((a, b) => b.percent - a.percent)[0];
   const names = ['DeepSeek', 'GLM', 'Kimi', 'MiniMax', 'Qwen'].filter(
     name => !openQuotes.length || openQuotes.some(quote => quote.family === name),
   );
   const models =
     names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
-  const minimum = Math.min(
-    ...page.optionsUsd.filter(amount => Number.isFinite(amount) && amount > 0),
-  );
-  const amount = Number.isFinite(minimum)
-    ? dollars(minimum, Number.isInteger(minimum) ? 0 : 2)
-    : null;
-  const topUp = amount
-    ? `Top up from ${amount}. No monthly fee.`
-    : 'Pay as you go. No monthly fee.';
-  const closed =
-    !page.isLoading && (!page.canBuy || !page.data?.available || !page.data.models.length);
-  const signIn = (
-    <button type="button" onClick={enter}>
-      {secret ? 'My key' : 'Sign in'}
-    </button>
-  );
-  const action =
-    closed && !secret ? (
-      <button type="button" className="cta" onClick={page.retry}>
-        Try again
-      </button>
-    ) : (
-      <button type="button" className="cta" onClick={getKey}>
-        Get API key
-        <img src={art.arrow} alt="" />
-      </button>
-    );
-
   return (
     <>
       <header className="wrap" id="top">
@@ -220,14 +159,7 @@ function Savings() {
           <div className="mobile green">{signIn}</div>
         </nav>
       </footer>
-      {closed && !secret && (
-        <div role="alert">
-          {page.failed ? 'We couldn’t load the offer.' : 'New keys are unavailable right now.'}
-          <button type="button" className="green" onClick={page.retry}>
-            Try again
-          </button>
-        </div>
-      )}
+      {alert}
     </>
   );
 }

@@ -10,7 +10,7 @@ export const openFamilies = ['GLM', 'DeepSeek', 'Kimi', 'MiniMax', 'Qwen'] as co
 const families = [...openFamilies, 'Claude', 'GPT'] as const;
 type Family = (typeof families)[number];
 
-function familyOf(model: AiApiModel) {
+export function familyOf(model: AiApiModel) {
   if (model.serviceKind) return;
   const id = model.id.slice(model.id.lastIndexOf('/') + 1);
   const family = families.find(name => new RegExp('^' + name + '(?=$|[- .0-9])', 'i').test(id));
