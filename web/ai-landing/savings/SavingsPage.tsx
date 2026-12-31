@@ -9,6 +9,7 @@ import { useBrowserAiKey } from '@/lib/aiKeyBrowser';
 import { pushGetApiKeyClick } from '@/lib/gtm';
 import { leave, track } from '@/web/ai-landing/leave';
 
+import { AgentSetup, useAgentSetup } from './AgentSetup';
 import { AntSeed } from './AntSeed';
 import { art } from './art';
 import { Calculator, Highlights } from './Calculator';
@@ -44,6 +45,8 @@ function Savings() {
     enter();
   };
   const { featured, ranked, updatedAt } = useSavingsOffers(page.data);
+  // Its section, and the links to it, only once the backend has it on.
+  const agents = useAgentSetup();
   const [spend, setSpend] = useState(1000);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const openModels = () => setCatalogOpen(true);
@@ -106,6 +109,7 @@ function Savings() {
           <a className="desktop" href="#antseed">
             AntSeed
           </a>
+          {agents && <a href="#agent-setup">Agent setup</a>}
           <a href="#setup">How it works</a>
           <a href="#faq">FAQ</a>
         </nav>
@@ -153,6 +157,12 @@ function Savings() {
                 </a>
               </div>
               <p className="terms">{topUp}</p>
+              {agents && (
+                <a className="agent-link" href="#agent-setup">
+                  Set up your agent
+                  <img alt="" src={art.down} />
+                </a>
+              )}
             </div>
           </div>
         </section>
@@ -174,6 +184,7 @@ function Savings() {
           />
         )}
         <AntSeed />
+        {agents && <AgentSetup agents={agents} action={action} />}
         <Guide quotes={openQuotes} action={action} />
         <Questions topUp={topUp} minimumBalance={page.data?.walletMinimumUsd} />
         <section className="closing">
@@ -195,6 +206,11 @@ function Savings() {
           <a className="desktop" href="#antseed">
             AntSeed
           </a>
+          {agents && (
+            <a className="desktop" href="#agent-setup">
+              Agent setup
+            </a>
+          )}
           <a href="#setup">How it works</a>
           <a href="#faq">FAQ</a>
           <a className="desktop green" href="#top">

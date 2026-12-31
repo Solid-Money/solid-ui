@@ -1,6 +1,15 @@
 // The web landing build resolves the artwork to content-hashed URLs.
 import GPT from '@/assets/ai-brands/openai.png?url';
+import claudeCode from '@/assets/images/ai-api/agent-claude-code.svg?url';
+import cline from '@/assets/images/ai-api/agent-cline.svg?url';
+import codex from '@/assets/images/ai-api/agent-codex.svg?url';
+import hermes from '@/assets/images/ai-api/agent-hermes.svg?url';
+import kiloCode from '@/assets/images/ai-api/agent-kilo-code.svg?url';
+import openclaw from '@/assets/images/ai-api/agent-openclaw.svg?url';
+import opencode from '@/assets/images/ai-api/agent-opencode.svg?url';
 import Claude from '@/assets/images/ai-api/model-claude.svg?url';
+import claudeApp from '@/assets/images/subscription-cashback/claude.svg?url';
+import chatgpt from '@/assets/images/subscription-cashback/openai.svg?url';
 
 import antseed from './art/antseed.svg?url';
 import arrow from './art/arrow-up-right.svg?url';
@@ -39,3 +48,15 @@ export const art = {
   valley,
 };
 export const logos = { GLM, DeepSeek, Kimi, MiniMax, Qwen, Claude, GPT };
+/** The setup card's agents, by the backend's IDs. Their discs' colours are in page.css. */
+export const agentLogos: Record<string, string> = {
+  'claude-code': claudeCode,
+  codex,
+  opencode,
+  openclaw,
+  hermes,
+  cline,
+  'kilo-code': kiloCode,
+  chatgpt,
+  claude: claudeApp,
+};

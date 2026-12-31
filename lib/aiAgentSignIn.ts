@@ -1,0 +1,106 @@
+/**
+ * What `/ai-api-3/connect` and `/ai-api-3/authorize` read from their address,
+ * and the way back to them from Stripe. No imports: `app/ai-api-3.tsx` uses
+ * the last, and the landing page builds that page on its own.
+ */
+const CODE_LETTERS = 8;
+const WHOLE_CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+
+/**
+ * An agent's sign-in code as it is written, ABCD-EFGH, from whatever was typed
+ * or pasted: small letters, spaces, a missing dash, or the whole approve link.
+ */
+export const formatAgentCode = (typed: string): string => {
+  const inLink = /[?&]code=([^&#\s]+)/i.exec(typed);
+  let text = typed;
+  if (inLink) {
+    try {
+      text = decodeURIComponent(inLink[1]);
+    } catch {
+      text = inLink[1];
+    }
+  }
+  const plain = text
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, CODE_LETTERS);
+  return plain.length > 4 ? `${plain.slice(0, 4)}-${plain.slice(4)}` : plain;
+};
+
+/** A whole code from the address or the field, or null. */
+export const agentCodeFrom = (value: string | string[] | null | undefined): string | null => {
+  const text = Array.isArray(value) ? value[0] : value;
+  if (!text) return null;
+  const code = formatAgentCode(text);
+  return WHOLE_CODE.test(code) ? code : null;
+};
+
+/** Said by these pages to themselves, never by the app that asks for access. */
+const OWN_PARAMS = ['credits'];
+
+/**
+ * The OAuth request a connector sent the browser here with, as the backend
+ * reads it back: each parameter once, as text.
+ */
+export const connectorQueryFrom = (
+  params: Record<string, string | string[] | undefined>,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(params).flatMap(([name, value]) => {
+      const text = Array.isArray(value) ? value[0] : value;
+      return text === undefined || OWN_PARAMS.includes(name) ? [] : [[name, text]];
+    }),
+  );
+
+/** Where this tab is, without what Stripe adds on the way back. */
+export const addressWithoutCredits = (href: string): string => {
+  const url = new URL(href, 'https://solid.invalid');
+  url.searchParams.delete('credits');
+  return url.pathname + url.search;
+};
+
+/** `href` with Stripe's answer, for the page it returns to. */
+export const withCredits = (href: string, credits: string): string => {
+  const url = new URL(href, 'https://solid.invalid');
+  url.searchParams.set('credits', credits);
+  return url.pathname + url.search;
+};
+
+const RETURN = 'solid-ai-key-return';
+/** Longer than anyone stays on Stripe's page, shorter than a sign-in is worth coming back to. */
+const RETURN_MS = 60 * 60_000;
+const RETURNS_TO = /^\/ai-api-3\/(connect|authorize)(\?|$)/;
+
+/**
+ * Stripe comes back to `/ai-api-3`, which goes on to the dashboard. A top up
+ * started while approving an agent goes on to that page instead, so it is kept
+ * here, in this tab, while the top up is open. Null forgets it.
+ */
+export const keepAiKeyReturn = (href: string | null, now = Date.now()): void => {
+  try {
+    if (href) window.sessionStorage.setItem(RETURN, JSON.stringify({ href, at: now }));
+    else window.sessionStorage.removeItem(RETURN);
+  } catch {
+    // Blocked: Stripe comes back to the dashboard, as from anywhere else.
+  }
+};
+
+/** The page to go back to after paying, while it is still worth it. */
+export const readAiKeyReturn = (now = Date.now()): string | null => {
+  try {
+    const kept = JSON.parse(window.sessionStorage.getItem(RETURN) ?? 'null') as {
+      href?: unknown;
+      at?: unknown;
+    } | null;
+    const { href, at } = kept ?? {};
+    return typeof href === 'string' &&
+      RETURNS_TO.test(href) &&
+      typeof at === 'number' &&
+      now - at >= 0 &&
+      now - at < RETURN_MS
+      ? href
+      : null;
+  } catch {
+    return null;
+  }
+};

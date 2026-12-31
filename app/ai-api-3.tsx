@@ -15,6 +15,7 @@ import { Text } from '@/components/ui/text';
 import { path } from '@/constants/path';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
 import { useDimension } from '@/hooks/useDimension';
+import { readAiKeyReturn, withCredits } from '@/lib/aiAgentSignIn';
 import { aiApiAdSource, campaignForAiKey } from '@/lib/aiApiAttribution';
 import { CAN_BUY_AI_API_CREDITS } from '@/lib/aiApiCredits';
 import { waitingAiChat } from '@/lib/aiChat';
@@ -70,10 +71,13 @@ export default function AiApi3Page() {
     }
   }, [credits]);
   // Stripe returns here; the workspace shows what came of it. To the chat, when
-  // a question there was waiting for the money.
+  // a question there was waiting for the money, or back to approving an agent
+  // when the top up was started there (that page forgets it).
   const returned = (credits === 'success' || credits === 'cancelled') && !!secret;
   useEffect(() => {
-    if (!returned) return;
+    if (!returned || !credits) return;
+    const agentPage = readAiKeyReturn();
+    if (agentPage) return router.replace(withCredits(agentPage, credits) as Href);
     const back = waitingAiChat() ? path.AI_KEY_CHAT : path.AI_KEY_DASHBOARD;
     router.replace(`${String(back)}?credits=${credits}` as Href);
   }, [credits, returned]);

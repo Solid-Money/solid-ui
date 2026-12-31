@@ -100,6 +100,37 @@ export const fetchAiApiPricing = async (): Promise<AiApiPublicPricing> => {
   return publicPricing.parse(await response.json());
 };
 
+const agentPrompt = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  kind: z.enum(['prompt', 'connector']),
+  /** A prompt: the line to paste. A connector: the sentence that says where the URL goes. */
+  text: z.string(),
+  /** What Copy puts on the clipboard: the prompt, or the connector's URL. */
+  copy: z.string().min(1),
+});
+const agentSetup = z.object({
+  enabled: z.boolean(),
+  setupUrl: z.string(),
+  // One the page can't show is left out, not the whole list.
+  agents: z.array(z.unknown()).transform(rows =>
+    rows.flatMap(row => {
+      const parsed = agentPrompt.safeParse(row);
+      return parsed.success ? [parsed.data] : [];
+    }),
+  ),
+});
+
+export type AiApiAgentPrompt = z.infer<typeof agentPrompt>;
+export type AiApiAgentSetup = z.infer<typeof agentSetup>;
+
+/** The /ai3 card that sets up a coding agent, or a chat app's connector. Public, like the prices. */
+export const fetchAiApiAgentSetup = async (): Promise<AiApiAgentSetup> => {
+  const response = await fetch(endpoint('/public/agent'), { credentials: 'omit' });
+  if (!response.ok) throw response;
+  return agentSetup.parse(await response.json());
+};
+
 export const fetchAiApiFirstRequest = (id: string) =>
   request<{ firstRequest: AiApiFirstRequest | null }>(
     'GET',

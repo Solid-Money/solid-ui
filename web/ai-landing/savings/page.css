@@ -122,6 +122,7 @@ nav,
 .cta,
 .actions,
 .actions a,
+.agent-link,
 nav a,
 .account .catalog-link,
 .question a {
@@ -316,13 +317,19 @@ h1 {
   gap: 28px;
   margin-top: 32px;
 }
-.actions a {
+.actions a,
+.agent-link {
   gap: 8px;
   font-size: 17px;
   letter-spacing: -0.025em;
 }
-.actions a img {
+.actions a img,
+.agent-link img {
   width: 19px;
+}
+.agent-link {
+  width: fit-content;
+  margin-top: 22px;
 }
 .pitch .terms {
   font-size: 16px;
@@ -732,7 +739,8 @@ footer nav {
     color: var(--ink);
   }
   .cta:hover,
-  .presets > div [aria-pressed='true']:hover {
+  .presets > div [aria-pressed='true']:hover,
+  .prompt-copy:not([data-copied='true']):hover {
     background: #b4ffa3;
     color: #0c150d;
   }
@@ -797,7 +805,8 @@ footer nav {
   .actions {
     gap: 20px;
   }
-  .actions a {
+  .actions a,
+  .agent-link {
     font-size: 16px;
   }
   .cta {
@@ -839,9 +848,13 @@ footer nav {
     margin-top: 23px;
     gap: 16px;
   }
-  .actions a {
+  .actions a,
+  .agent-link {
     font-size: 14px;
     gap: 6px;
+  }
+  .agent-link {
+    margin-top: 16px;
   }
   .cta {
     width: 163px;
@@ -1288,6 +1301,7 @@ footer nav {
   }
   .account,
   .actions a,
+  .agent-link,
   footer nav {
     font-size: 13px;
   }
@@ -1332,7 +1346,8 @@ footer nav {
   height: auto;
   mask-image: linear-gradient(90deg, transparent, black 10%, black 93%, transparent);
 }
-.network h2 {
+.network h2,
+.agents h2 {
   font-size: min(3.6vw, 54px);
 }
 .network p {
@@ -1440,7 +1455,8 @@ footer nav {
   .help button::before {
     inset: 6px;
   }
-  .network h2 {
+  .network h2,
+  .agents h2 {
     font-size: 3.8vw;
   }
   .network p {
@@ -1458,7 +1474,8 @@ footer nav {
     padding-block: 48px 26px;
     gap: 30px;
   }
-  .network h2 {
+  .network h2,
+  .agents h2 {
     font-size: min(8.4vw, 44px);
   }
   .leafcutters {
@@ -1962,5 +1979,219 @@ footer nav {
   }
   .categories button {
     padding-block: 6px;
+  }
+}
+
+/* Setting up an agent: the pitch, and the card with the prompt to paste. */
+.agents {
+  border-top: 1px solid var(--rule);
+  padding-block: min(5.9vw, 94px);
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 652px);
+  gap: clamp(32px, 5.8vw, 84px);
+  align-items: center;
+}
+.agents-pitch p {
+  text-wrap: pretty;
+  font-size: clamp(16px, 1.28vw, 18px);
+  line-height: 1.48;
+  margin: 18px 0 32px;
+  max-width: 34ch;
+}
+.prompt-card {
+  position: relative;
+  width: 100%;
+  background: #101310;
+  border: 1px solid #353c35;
+  border-radius: 20px;
+}
+.prompt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 70px;
+  padding: 15px 19px;
+  background: #161a16;
+  border-bottom: 1px solid #2b302b;
+  border-radius: 19px 19px 0 0;
+}
+.agent-picker {
+  position: relative;
+}
+.agent-picker > button,
+.agent-picker [role='menu'] button {
+  display: flex;
+  align-items: center;
+  color: #f6f7f3;
+  font-size: 16px;
+  line-height: 22px;
+  letter-spacing: -0.014em;
+  white-space: nowrap;
+}
+.agent-picker > button {
+  height: 40px;
+  gap: 9px;
+  padding-inline: 12px;
+  background: var(--paper);
+  border: 1px solid #394039;
+  border-radius: 10px;
+}
+.agent-picker svg {
+  flex-shrink: 0;
+}
+.agent-picker [role='menu'] {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 3px);
+  left: -1px;
+  width: 239px;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  background: #1d221d;
+  border: 1px solid #414a41;
+  border-radius: 12px;
+  filter: drop-shadow(0 9px 9px #0000006b);
+}
+.agent-picker [role='menu'] button {
+  height: 46px;
+  gap: 10px;
+  padding-inline: 10px;
+  border-radius: 7px;
+}
+.agent-picker [role='menu'] [aria-checked='true'] {
+  background: #2e392f;
+  color: var(--green);
+}
+.agent-picker [role='menu'] button:focus-visible {
+  outline-offset: -2px;
+}
+/* A mark on its maker's colour; OpenAI's is a whole disc. */
+.agent-logo {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 25px;
+  height: 25px;
+  border: 0.78px solid #ffffff24;
+  border-radius: 50%;
+  background: #000;
+}
+.agent-logo img {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+}
+.agent-logo[data-agent='claude-code'],
+.agent-logo[data-agent='claude'] {
+  background: #d97757;
+}
+.agent-logo[data-agent='codex'] {
+  background: #5b6bff;
+}
+.agent-logo[data-agent='openclaw'] {
+  background: #d93636;
+}
+.agent-logo[data-agent='chatgpt'] {
+  border: 0;
+  background: none;
+}
+.agent-logo[data-agent='chatgpt'] img {
+  width: 25px;
+  height: 25px;
+}
+.prompt-copy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 148px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--green);
+  color: var(--paper);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  letter-spacing: -0.011em;
+  white-space: nowrap;
+}
+.prompt-copy[data-copied='true'] {
+  background: #263927;
+  color: var(--green);
+}
+.prompt-body {
+  min-height: 184px;
+  padding: 23px 26px 26px;
+  background: #0e110e;
+  border-bottom: 1px solid #2b302b;
+  color: #edf0ea;
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 26px;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+.prompt-url {
+  display: block;
+  margin-block: 5px;
+  color: #ade99f;
+  font-size: 17px;
+  font-weight: 500;
+}
+.prompt-foot {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 54px;
+  padding: 12px 26px;
+  background: #131713;
+  border-radius: 0 0 19px 19px;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 22px;
+  letter-spacing: -0.009em;
+}
+.prompt-foot svg {
+  flex-shrink: 0;
+}
+@media (max-width: 999px) {
+  .agents-pitch p {
+    font-size: 16px;
+    margin: 14px 0 24px;
+  }
+  .prompt-head {
+    padding-inline: 14px;
+  }
+  .prompt-body {
+    min-height: 160px;
+    padding: 20px 20px 22px;
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .prompt-url {
+    font-size: 15px;
+  }
+  .prompt-foot {
+    padding-inline: 20px;
+    font-size: 14px;
+    line-height: 20px;
+  }
+}
+@media (max-width: 759px) {
+  .agents {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 30px;
+    padding-block: 48px;
+  }
+  /* Beside the picker while there is room, under it when there isn't. */
+  .prompt-copy {
+    flex: 1 0 136px;
+    width: auto;
   }
 }
