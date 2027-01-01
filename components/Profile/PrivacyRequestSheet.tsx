@@ -12,23 +12,10 @@ import { usePrivacyRequests } from '@/hooks/usePrivacyRequests';
 import { PrivacyRequestType } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-import { PRIVACY_REQUEST_COPY } from './privacyRequests';
+import { PRIVACY_REQUEST_COPY, privacyRequestFailureReason } from './privacyRequests';
 
 const ACCENT = '#94F27F';
 const DANGER = '#FF7D7D';
-
-/** The server's own reason when it gives one (requests switched off, say). */
-const reasonOf = async (error: unknown): Promise<string> => {
-  if (error instanceof Response) {
-    try {
-      const body = await error.json();
-      if (typeof body?.message === 'string' && body.message.trim()) return body.message;
-    } catch {
-      // Not JSON: fall through to the generic line.
-    }
-  }
-  return "Couldn't send your request. Please try again, or contact support.";
-};
 
 interface PrivacyRequestSheetBodyProps extends CardSheetBody {
   type: PrivacyRequestType;
@@ -59,7 +46,7 @@ const PrivacyRequestSheetBody = ({
       await send(type);
       onClose();
     } catch (sendError) {
-      setError(await reasonOf(sendError));
+      setError(await privacyRequestFailureReason(sendError));
     }
   };
 

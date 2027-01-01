@@ -1,7 +1,10 @@
 import {
   formatPrivacyDate,
+  MARKETING_STOP_RETRY_FAILED,
   openPrivacyRequest,
   PRIVACY_REQUEST_COPY,
+  PRIVACY_SEND_FAILED,
+  privacyRequestFailureReason,
   privacyRowSubtitle,
 } from '@/components/Profile/privacyRequests';
 import { MyPrivacyRequests } from '@/lib/types';
@@ -66,6 +69,20 @@ describe('privacy request rows', () => {
     );
   });
 
+  it('never says to tap while requests from the app are off', () => {
+    const off = {
+      ...DATA,
+      enabled: false,
+      requests: DATA.requests.map(request =>
+        request.id === 'a' ? { ...request, marketingStopPending: true } : request,
+      ),
+    };
+    expect(privacyRowSubtitle(off, 'erasure')).toBe(
+      "Requested Dec 1, 2026. We'll answer by Dec 31, 2026. We couldn't stop marketing emails yet",
+    );
+    expect(privacyRowSubtitle(off, 'access')).toBe('Done Oct 5, 2026');
+  });
+
   it('says when the last one was done, ignoring cancelled ones', () => {
     expect(privacyRowSubtitle(DATA, 'access')).toBe('Done Oct 5, 2026. Tap to ask again');
   });
@@ -95,5 +112,34 @@ describe('privacy request rows', () => {
       ],
     };
     expect(privacyRowSubtitle(data, 'access')).toBe('Done Nov 20, 2026. Tap to ask again');
+  });
+});
+
+describe('privacyRequestFailureReason', () => {
+  const response = (body: string) =>
+    new Response(body, { status: 403, headers: { 'Content-Type': 'application/json' } });
+
+  it("gives the server's reason when it sends one", async () => {
+    await expect(
+      privacyRequestFailureReason(response(JSON.stringify({ message: 'Requests are off.' }))),
+    ).resolves.toBe('Requests are off.');
+  });
+
+  it('falls back when there is no usable reason', async () => {
+    await expect(privacyRequestFailureReason(response('not json'))).resolves.toBe(
+      PRIVACY_SEND_FAILED,
+    );
+    await expect(
+      privacyRequestFailureReason(response(JSON.stringify({ message: '  ' }))),
+    ).resolves.toBe(PRIVACY_SEND_FAILED);
+    await expect(privacyRequestFailureReason(new Error('offline'))).resolves.toBe(
+      PRIVACY_SEND_FAILED,
+    );
+  });
+
+  it('uses the fallback it is given', async () => {
+    await expect(
+      privacyRequestFailureReason(new Error('offline'), MARKETING_STOP_RETRY_FAILED),
+    ).resolves.toBe(MARKETING_STOP_RETRY_FAILED);
   });
 });

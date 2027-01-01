@@ -64,23 +64,52 @@ const lastCompleted = (
       MyPrivacyRequest | undefined
     >((latest, request) => (!latest || completedMs(request) > completedMs(latest) ? request : latest), undefined);
 
-/** The line under a row: what it does, or where the request stands. */
+/**
+ * The line under a row: what it does, or where the request stands. It says to
+ * tap only while requests from the app are on, since the row can't be tapped
+ * otherwise (it stays on show while a request is open).
+ */
 export const privacyRowSubtitle = (
   data: MyPrivacyRequests | undefined,
   type: PrivacyRequestType,
 ): string => {
+  const canAsk = data?.enabled === true;
   const open = openPrivacyRequest(data, type);
   if (open) {
     const requested = `Requested ${formatPrivacyDate(open.receivedAt)}. We'll answer by ${formatPrivacyDate(open.dueAt)}`;
-    return open.marketingStopPending
+    if (!open.marketingStopPending) return requested;
+    return canAsk
       ? `${requested}. We couldn't stop marketing emails yet: tap to try again`
-      : requested;
+      : `${requested}. We couldn't stop marketing emails yet`;
   }
   const done = lastCompleted(data, type);
   if (done?.completedAt) {
-    return `Done ${formatPrivacyDate(done.completedAt)}. Tap to ask again`;
+    const when = `Done ${formatPrivacyDate(done.completedAt)}`;
+    return canAsk ? `${when}. Tap to ask again` : when;
   }
   return PRIVACY_REQUEST_COPY[type].idle;
+};
+
+export const PRIVACY_SEND_FAILED =
+  "Couldn't send your request. Please try again, or contact support.";
+export const MARKETING_STOP_RETRY_FAILED =
+  "Couldn't stop marketing emails yet. Please try again, or contact support.";
+
+/** The server's own reason when it gives one (requests switched off, say). */
+export const privacyRequestFailureReason = async (
+  error: unknown,
+  fallback: string = PRIVACY_SEND_FAILED,
+): Promise<string> => {
+  if (error instanceof Response) {
+    try {
+      const body: unknown = await error.json();
+      const message = (body as { message?: unknown } | null)?.message;
+      if (typeof message === 'string' && message.trim()) return message;
+    } catch {
+      // Not JSON: fall through to the generic line.
+    }
+  }
+  return fallback;
 };
 
 /** The note under Delete account: closing is not the same as erasing. */

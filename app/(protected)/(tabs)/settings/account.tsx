@@ -19,8 +19,10 @@ import { DELETE_ACCOUNT_FOOTNOTE } from '@/components/Profile/deleteAccount';
 import DeleteAccountSheet from '@/components/Profile/DeleteAccountSheet';
 import {
   CLOSE_IS_NOT_ERASE_NOTE,
+  MARKETING_STOP_RETRY_FAILED,
   openPrivacyRequest,
   PRIVACY_REQUEST_COPY,
+  privacyRequestFailureReason,
   privacyRowSubtitle,
 } from '@/components/Profile/privacyRequests';
 import PrivacyRequestSheet from '@/components/Profile/PrivacyRequestSheet';
@@ -57,6 +59,31 @@ export default function Account() {
     Boolean(privacy.data?.enabled) ||
     Boolean(openPrivacyRequest(privacy.data, 'access')) ||
     Boolean(openPrivacyRequest(privacy.data, 'erasure'));
+  // Why the last try to stop marketing emails didn't work, for the row it was on.
+  const [retryError, setRetryError] = useState<{
+    type: PrivacyRequestType;
+    message: string;
+  } | null>(null);
+  const retryMarketingStop = async (type: PrivacyRequestType) => {
+    setRetryError(null);
+    try {
+      const saved = await privacy.send(type);
+      // Answered, but the stop still hasn't finished.
+      if (openPrivacyRequest(saved, type)?.marketingStopPending) {
+        setRetryError({ type, message: MARKETING_STOP_RETRY_FAILED });
+      }
+    } catch (error) {
+      setRetryError({
+        type,
+        message: await privacyRequestFailureReason(error, MARKETING_STOP_RETRY_FAILED),
+      });
+    }
+  };
+  // Shown only while that row still has a stop to retry.
+  const shownRetryError =
+    retryError && openPrivacyRequest(privacy.data, retryError.type)?.marketingStopPending
+      ? retryError.message
+      : null;
 
   // Email-first signups get a generated `user_…` handle nobody chose or uses.
   const username = user?.username && !user.username.startsWith('user_') ? user.username : undefined;
@@ -184,7 +211,7 @@ export default function Account() {
                           ? undefined
                           : open
                             ? open.marketingStopPending
-                              ? () => void privacy.send(type).catch(() => undefined)
+                              ? () => void retryMarketingStop(type)
                               : undefined
                             : () => setPrivacyType(type)
                       }
@@ -192,6 +219,11 @@ export default function Account() {
                   );
                 })}
               </ProfileRowGroup>
+              {shownRetryError ? (
+                <Text className="mt-2 px-1 text-sm leading-5 text-[#FF6B6B]">
+                  {shownRetryError}
+                </Text>
+              ) : null}
             </>
           ) : null}
         </View>
