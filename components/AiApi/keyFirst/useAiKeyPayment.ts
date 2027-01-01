@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { logAiFirebaseEvent } from '@/lib/aiFirebase';
 import { type AiKeyTopUp, forgetAiKeyTopUp, readAiKeyTopUp } from '@/lib/aiKeyBrowser';
 import { track } from '@/lib/analytics';
 import { pushApiKeyCreated } from '@/lib/gtm';
@@ -66,6 +67,7 @@ export const useAiKeyPayment = (
     pending = null;
     forgetAiKeyTopUp();
     track(TRACKING_EVENTS.AI_KEY_READY, { balance_usd: overview.balanceUsd });
+    void logAiFirebaseEvent('ai_topup');
     // A key counts for the ads once it is paid for, as on the other pages.
     if (topUp?.purchasedUsd === 0) {
       pushApiKeyCreated(`${overview.key.last4}-${Date.parse(overview.key.createdAt)}`);

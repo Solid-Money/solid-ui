@@ -1,0 +1,51 @@
+import React from 'react';
+
+import { fetchAiCtaText } from '@/lib/aiFirebase';
+
+import { useCtaText } from './useCtaText';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { act, create } = require('react-test-renderer');
+
+jest.mock('@/lib/aiFirebase', () => ({ fetchAiCtaText: jest.fn() }));
+const fetchText = fetchAiCtaText as jest.Mock;
+
+const show = async (tested: boolean) => {
+  const texts: string[] = [];
+  function Button() {
+    texts.push(useCtaText(tested));
+    return null;
+  }
+  await act(async () => {
+    create(<Button />);
+  });
+  return texts;
+};
+
+const globals = globalThis as unknown as { window: { location?: unknown } };
+const { location } = globals.window;
+beforeEach(() => {
+  fetchText.mockReset();
+  globals.window.location = { href: 'https://app.solid.xyz/ai4?ad=x' };
+});
+afterAll(() => {
+  globals.window.location = location;
+});
+
+it('starts with the default text and then shows the one from Firebase', async () => {
+  fetchText.mockResolvedValue('From Firebase');
+  const texts = await show(true);
+  expect(texts[0]).toBe('Get API key');
+  expect(texts.at(-1)).toBe('From Firebase');
+  expect(fetchText).toHaveBeenCalledWith('https://app.solid.xyz/ai4?ad=x');
+});
+
+it('keeps the default text when Firebase has none', async () => {
+  fetchText.mockResolvedValue('');
+  expect((await show(true)).at(-1)).toBe('Get API key');
+});
+
+it('does not ask Firebase on the other landing pages', async () => {
+  expect(await show(false)).toEqual(['Get API key']);
+  expect(fetchText).not.toHaveBeenCalled();
+});

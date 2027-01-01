@@ -23,6 +23,7 @@ import SheetTextInput from '@/components/Card/NewCardDetails/SpendMode/SheetText
 import ReplayMask from '@/components/Support/ReplayMask';
 import { Text } from '@/components/ui/text';
 import { TRACKING_EVENTS } from '@/constants/tracking-events';
+import { logAiFirebaseEvent } from '@/lib/aiFirebase';
 import { track } from '@/lib/analytics';
 import {
   type AiKeyInput,
@@ -175,6 +176,7 @@ const AiWorkspaceKeys = ({
     } else {
       const made = await createAiKey(secret, input);
       track(TRACKING_EVENTS.AI_KEY_EXTRA_CREATED, { limited: input.monthlyLimitUsd !== null });
+      void logAiFirebaseEvent('ai_key_created');
       setStep({ kind: 'made', name: made.key.name, secret: made.secret });
       // Shown even if the sheet was closed meanwhile: there is no other chance.
       setOpen(true);

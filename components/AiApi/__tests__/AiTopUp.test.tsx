@@ -7,6 +7,7 @@ import { firstTopUpBonusOnSent } from '@/components/AiApi/keyFirst/FirstTopUpBon
 import TopUpSheet from '@/components/AiApi/keyFirst/topUp/TopUpSheet';
 import { useAiKeyDepositNotice } from '@/components/AiApi/keyFirst/useAiKeyDeposits';
 import { useAiKeyOverview } from '@/components/AiApi/keyFirst/useAiKeyOverview';
+import { logAiFirebaseEvent } from '@/lib/aiFirebase';
 import { readAiKeyDepositWatch, setBrowserAiKey } from '@/lib/aiKeyBrowser';
 import { pushApiKeyCreated } from '@/lib/gtm';
 
@@ -25,6 +26,7 @@ jest.mock('@/lib/config', () => ({
   ADDRESSES: { base: { usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' } },
 }));
 jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
+jest.mock('@/lib/aiFirebase', () => ({ logAiFirebaseEvent: jest.fn() }));
 jest.mock('@/lib/gtm', () => ({ pushApiKeyCreated: jest.fn() }));
 jest.mock('@/lib/aiApiAttribution', () => ({ campaignForAiKey: () => ({}) }));
 jest.mock('@/lib/assets', () => ({ getAsset: () => 1 }));
@@ -414,6 +416,7 @@ describe('with crypto', () => {
     await refetch();
     expect(page()).toContain('$9.98 added');
     expect(pushApiKeyCreated).toHaveBeenCalledTimes(1);
+    expect((logAiFirebaseEvent as jest.Mock).mock.calls).toEqual([['ai_topup']]);
     expect(page()).toContain('[added]');
     await press('Done');
     expect(onClose).toHaveBeenCalled();
@@ -431,6 +434,7 @@ describe('with crypto', () => {
     expect(page()).toContain('Waiting for your payment');
     expect(page()).toContain('[nothing]');
     expect(pushApiKeyCreated).not.toHaveBeenCalled();
+    expect(logAiFirebaseEvent).not.toHaveBeenCalled();
   });
 
   it('keeps an earlier payment that is still on its way in sight', async () => {
