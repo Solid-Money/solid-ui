@@ -98,7 +98,10 @@ describe('usePrivacyRequests', () => {
       await hook.send('erasure');
     });
     await flush();
-    expect(createRequest).toHaveBeenCalledWith('erasure');
+    // Named for the account it was sent for, so the server can refuse it for
+    // any other (web: another tab may have switched the session cookie).
+    expect(createRequest).toHaveBeenCalledWith('erasure', 'account-a');
+    expect(getRequests).toHaveBeenCalledWith('account-a');
     expect(hook.data).toEqual(OPEN_ERASURE);
   });
 

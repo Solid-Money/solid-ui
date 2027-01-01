@@ -102,7 +102,8 @@ describe('useMarketingConsent', () => {
 
     act(() => hook.setConsent(true));
     await flush();
-    expect(updateConsent).toHaveBeenCalledWith(true);
+    expect(updateConsent).toHaveBeenCalledWith(true, 'account-a');
+    expect(getConsent).toHaveBeenCalledWith('account-a');
     expect(hook.consent?.marketingConsent).toBe(true);
     expect(hook.isSaving).toBe(true);
 

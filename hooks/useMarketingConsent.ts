@@ -37,14 +37,14 @@ export function useMarketingConsent() {
 
   const query = useQuery({
     queryKey: key,
-    queryFn: () => sendForAccount(userId, () => getMarketingConsent()),
+    queryFn: () => sendForAccount(userId, account => getMarketingConsent(account)),
     staleTime: 60 * 1000,
     enabled: !!userId,
   });
 
   const mutation = useMutation({
     mutationFn: ({ marketingConsent, key: savedFor }: SaveConsent) =>
-      sendForAccount(savedFor[1], () => updateMarketingConsent(marketingConsent)),
+      sendForAccount(savedFor[1], account => updateMarketingConsent(marketingConsent, account)),
     onMutate: async ({ marketingConsent, key: savedFor }: SaveConsent) => {
       await queryClient.cancelQueries({ queryKey: savedFor, exact: true });
       const previous = queryClient.getQueryData<MarketingConsent>(savedFor);

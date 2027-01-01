@@ -54,6 +54,18 @@ describe('privacy request rows', () => {
     );
   });
 
+  it('says when the stop to marketing emails has not finished yet', () => {
+    const pending = {
+      ...DATA,
+      requests: DATA.requests.map(request =>
+        request.id === 'a' ? { ...request, marketingStopPending: true } : request,
+      ),
+    };
+    expect(privacyRowSubtitle(pending, 'erasure')).toBe(
+      "Requested Dec 1, 2026. We'll answer by Dec 31, 2026. We couldn't stop marketing emails yet: tap to try again",
+    );
+  });
+
   it('says when the last one was done, ignoring cancelled ones', () => {
     expect(privacyRowSubtitle(DATA, 'access')).toBe('Done Oct 5, 2026. Tap to ask again');
   });

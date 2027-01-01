@@ -5765,6 +5765,11 @@ export interface MyPrivacyRequest {
   /** The day we answer by, ISO string. */
   dueAt: string;
   completedAt: string | null;
+  /**
+   * An open erasure request whose stop to marketing emails has not finished
+   * yet; sending the request again tries it again.
+   */
+  marketingStopPending?: boolean;
 }
 
 export interface MyPrivacyRequests {

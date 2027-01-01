@@ -177,9 +177,16 @@ export default function Account() {
                       title={PRIVACY_REQUEST_COPY[type].title}
                       subtitle={privacyRowSubtitle(privacy.data, type)}
                       subtitleNumberOfLines={2}
-                      // One open request per kind: nothing more to ask until it is answered.
+                      // One open request per kind: nothing more to ask until it is
+                      // answered, except trying again to stop marketing emails.
                       onPress={
-                        open || !privacy.data?.enabled ? undefined : () => setPrivacyType(type)
+                        !privacy.data?.enabled || privacy.isSending
+                          ? undefined
+                          : open
+                            ? open.marketingStopPending
+                              ? () => void privacy.send(type).catch(() => undefined)
+                              : undefined
+                            : () => setPrivacyType(type)
                       }
                     />
                   );

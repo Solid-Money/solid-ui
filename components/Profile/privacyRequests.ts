@@ -71,7 +71,10 @@ export const privacyRowSubtitle = (
 ): string => {
   const open = openPrivacyRequest(data, type);
   if (open) {
-    return `Requested ${formatPrivacyDate(open.receivedAt)}. We'll answer by ${formatPrivacyDate(open.dueAt)}`;
+    const requested = `Requested ${formatPrivacyDate(open.receivedAt)}. We'll answer by ${formatPrivacyDate(open.dueAt)}`;
+    return open.marketingStopPending
+      ? `${requested}. We couldn't stop marketing emails yet: tap to try again`
+      : requested;
   }
   const done = lastCompleted(data, type);
   if (done?.completedAt) {

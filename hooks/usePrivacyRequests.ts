@@ -28,14 +28,14 @@ export function usePrivacyRequests() {
 
   const query = useQuery({
     queryKey: key,
-    queryFn: () => sendForAccount(userId, () => getMyPrivacyRequests()),
+    queryFn: () => sendForAccount(userId, account => getMyPrivacyRequests(account)),
     staleTime: 60 * 1000,
     enabled: !!userId,
   });
 
   const mutation = useMutation({
     mutationFn: ({ type, key: sentFor }: SendRequest) =>
-      sendForAccount(sentFor[1], () => createMyPrivacyRequest(type)),
+      sendForAccount(sentFor[1], account => createMyPrivacyRequest(type, account)),
     onSuccess: async (saved, { key: sentFor }) => {
       // A list read that started before the request must not land after it.
       await queryClient.cancelQueries({ queryKey: sentFor, exact: true });

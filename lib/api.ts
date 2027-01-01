@@ -6599,8 +6599,17 @@ export const removePushToken = async (token: string) => {
   return response.json();
 };
 
+/**
+ * Names the account a request is made for. On web the session cookie says who
+ * is signed in, and another tab can switch it to a different account without
+ * this one knowing: the server refuses (409) a request whose account is not
+ * the signed-in one, before reading or writing anything.
+ */
+export const expectedAccountHeaders = (expectedUserId?: string): Record<string, string> =>
+  expectedUserId ? { 'X-Expected-Account': expectedUserId } : {};
+
 /** The signed-in user's marketing email choice. */
-export const getMarketingConsent = async (): Promise<MarketingConsent> => {
+export const getMarketingConsent = async (expectedUserId?: string): Promise<MarketingConsent> => {
   const jwt = getJWTToken();
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/users/me/marketing-consent`,
@@ -6608,6 +6617,7 @@ export const getMarketingConsent = async (): Promise<MarketingConsent> => {
       credentials: 'include',
       headers: {
         ...getPlatformHeaders(),
+        ...expectedAccountHeaders(expectedUserId),
         ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
       },
     },
@@ -6622,6 +6632,7 @@ export const getMarketingConsent = async (): Promise<MarketingConsent> => {
  */
 export const updateMarketingConsent = async (
   marketingConsent: boolean,
+  expectedUserId?: string,
 ): Promise<MarketingConsent> => {
   const jwt = getJWTToken();
   const response = await fetch(
@@ -6632,6 +6643,7 @@ export const updateMarketingConsent = async (
       headers: {
         'Content-Type': 'application/json',
         ...getPlatformHeaders(),
+        ...expectedAccountHeaders(expectedUserId),
         ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
       },
       body: JSON.stringify({ marketingConsent }),
@@ -6642,7 +6654,7 @@ export const updateMarketingConsent = async (
 };
 
 /** The customer's own requests for a copy of their data or its erasure. */
-export const getMyPrivacyRequests = async (): Promise<MyPrivacyRequests> => {
+export const getMyPrivacyRequests = async (expectedUserId?: string): Promise<MyPrivacyRequests> => {
   const jwt = getJWTToken();
   const response = await fetch(
     `${EXPO_PUBLIC_FLASH_API_BASE_URL}/accounts/v1/users/me/privacy-requests`,
@@ -6650,6 +6662,7 @@ export const getMyPrivacyRequests = async (): Promise<MyPrivacyRequests> => {
       credentials: 'include',
       headers: {
         ...getPlatformHeaders(),
+        ...expectedAccountHeaders(expectedUserId),
         ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
       },
     },
@@ -6664,6 +6677,7 @@ export const getMyPrivacyRequests = async (): Promise<MyPrivacyRequests> => {
  */
 export const createMyPrivacyRequest = async (
   type: PrivacyRequestType,
+  expectedUserId?: string,
 ): Promise<MyPrivacyRequests> => {
   const jwt = getJWTToken();
   const response = await fetch(
@@ -6674,6 +6688,7 @@ export const createMyPrivacyRequest = async (
       headers: {
         'Content-Type': 'application/json',
         ...getPlatformHeaders(),
+        ...expectedAccountHeaders(expectedUserId),
         ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
       },
       body: JSON.stringify({ type }),

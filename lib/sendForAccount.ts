@@ -18,13 +18,17 @@ const selectedUserIdNow = () => useUserStore.getState().users.find(user => user.
  * each attempt goes out, and a token refresh repeats the attempt, so the check
  * runs inside every attempt, in the same tick as the token is read: a request
  * never goes out for one account with another account's token.
+ *
+ * On web the session cookie, not this tab's selection, says who is signed in,
+ * and another tab can switch it; so `request` is given the account to name in
+ * the request (`X-Expected-Account`), and the server refuses it for any other.
  */
 export const sendForAccount = <T>(
   account: string | null | undefined,
-  request: () => Promise<T>,
+  request: (account: string) => Promise<T>,
 ): Promise<T> =>
   withRefreshToken(() =>
     account && selectedUserIdNow() === account
-      ? request()
+      ? request(account)
       : Promise.reject(new AccountChangedError()),
   );
