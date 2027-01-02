@@ -9,7 +9,7 @@ import { Text } from '@/components/ui/text';
 import { CHAIN_NAMES } from '@/constants/chains';
 import { getStockVault } from '@/constants/stockVaults';
 import { useDimension } from '@/hooks/useDimension';
-import { formatBtcAmount } from '@/lib/soBtc';
+import { formatBtcAmount, SOBTC_WITHDRAW_DAYS } from '@/lib/soBtc';
 import { VaultType } from '@/lib/types';
 import { eclipseAddress, formatNumber } from '@/lib/utils';
 
@@ -51,7 +51,7 @@ const productDetails = (type: VaultType): Detail[] => {
     ...(type === VaultType.BTC
       ? [
           { label: 'Withdraw to', value: 'WBTC on Ethereum' },
-          { label: 'Withdrawals', value: 'Usually within 3 days' },
+          { label: 'Withdrawals', value: `Usually within ${SOBTC_WITHDRAW_DAYS} days` },
         ]
       : []),
     ...(minimumLabel ? [{ label: 'Minimum deposit', value: minimumLabel }] : []),

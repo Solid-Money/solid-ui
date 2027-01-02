@@ -5,7 +5,11 @@ import { type Href, router } from 'expo-router';
 
 import AssetRow from '@/components/Assets/AssetRow';
 import PortfolioIcon from '@/components/Assets/PortfolioIcon';
-import { pendingWithdrawalsUsd, withdrawingSubtitle } from '@/components/Assets/WithdrawingRow';
+import {
+  pendingWithdrawalsUsd,
+  withdrawingIcon,
+  withdrawingSubtitle,
+} from '@/components/Assets/WithdrawingRow';
 import { isYieldShare, yieldHoldings } from '@/components/Earn/earnPortfolio';
 import YieldIcon from '@/components/Earn/YieldIcon';
 import {
@@ -82,10 +86,7 @@ export const buildHomeAssetsSummary = (portfolio: Portfolio): HomeSnapshotAsset[
       title: 'Withdrawing',
       value: pendingWithdrawalsUsd(pendingWithdrawals),
       subtitle: withdrawingSubtitle(pendingWithdrawals),
-      icon: {
-        type: 'kind',
-        kind: pendingWithdrawals.every(item => item.vault === 'ETH') ? 'eth' : 'usdc',
-      },
+      icon: withdrawingIcon(pendingWithdrawals),
       href:
         pendingWithdrawals.length === 1
           ? (`/activity/${pendingWithdrawals[0].clientTxId}` as Href)
