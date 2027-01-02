@@ -87,6 +87,12 @@ it('sends what is named, and nothing personal', () => {
   expect(post.mock.calls[0][1].body).not.toMatch(/maya|0x1|cs_live|ref=/);
 });
 
+it('sends which text the button had', () => {
+  at('/ai4');
+  trackPostHog('ai_api_cta_shown', { button_text: 'Plug into Codex', status: 'remote' });
+  expect(sent()[0].properties).toMatchObject({ button_text: 'Plug into Codex', status: 'remote' });
+});
+
 it('covers these pages once each, and no others', () => {
   for (const pathname of ['/ai-api-3', '/ai2', '/ai3', '/ai4', '/ai-api-3/chat']) {
     at(pathname);

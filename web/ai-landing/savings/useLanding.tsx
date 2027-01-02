@@ -26,16 +26,25 @@ export function Brand() {
 export function useLanding(source: 'ai3' | 'ai4') {
   const page = useAiKeyFirstPage();
   const secret = useBrowserAiKey();
-  const ctaText = useCtaText(source === 'ai4');
+  const { text: ctaText, status: ctaStatus } = useCtaText(source === 'ai4');
   useEffect(() => {
     campaignForAiKey(undefined, aiApiAdSource(window.location.href));
   }, []);
+  useEffect(() => {
+    // Which text they saw, to compare with who goes on to get a key.
+    if (!ctaStatus) return;
+    track(TRACKING_EVENTS.AI_API_CTA_SHOWN, { source, button_text: ctaText, status: ctaStatus });
+  }, [source, ctaText, ctaStatus]);
   // Both buttons open the existing email flow unless this browser already holds a key.
   const enter = (counted?: Promise<void>) =>
     void leave(String(secret ? path.AI_KEY_DASHBOARD : path.AI_KEY_ACCOUNT), !!secret, counted);
   const getKey = () => {
     if (!secret) {
-      track(TRACKING_EVENTS.AI_API_GET_KEY_PRESSED, { source, key_count: 0 });
+      track(TRACKING_EVENTS.AI_API_GET_KEY_PRESSED, {
+        source,
+        key_count: 0,
+        button_text: ctaText,
+      });
       pushGetApiKeyClick();
     }
     enter(source === 'ai4' ? logAiFirebaseEvent('ai_cta_click') : undefined);
