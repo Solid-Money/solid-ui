@@ -5747,3 +5747,43 @@ export interface TierBalanceRouteDto {
   prime: TierBalanceTrackDto;
   ultra: TierBalanceTrackDto;
 }
+
+/**
+ * The signed-in user's choice about marketing emails
+ * (`GET/PUT /accounts/v1/users/me/marketing-consent`). Account and security
+ * emails are sent whatever this says.
+ */
+/** What the customer asks for under Account details → Your data (GDPR). */
+export type PrivacyRequestType = 'erasure' | 'access';
+
+export interface MyPrivacyRequest {
+  id: string;
+  type: PrivacyRequestType;
+  status: 'open' | 'completed' | 'cancelled';
+  /** ISO string. */
+  receivedAt: string;
+  /** The day we answer by, ISO string. */
+  dueAt: string;
+  completedAt: string | null;
+  /**
+   * An open erasure request whose stop to marketing emails has not finished
+   * yet; sending the request again tries it again.
+   */
+  marketingStopPending?: boolean;
+}
+
+export interface MyPrivacyRequests {
+  /** False when requests from the app are switched off; support takes them instead. */
+  enabled: boolean;
+  requests: MyPrivacyRequest[];
+}
+
+export interface MarketingConsent {
+  marketingConsent: boolean;
+  /** When they last agreed, while they still do. ISO string. */
+  consentedAt: string | null;
+  /** When they last turned it off, while it is off. ISO string. */
+  withdrawnAt: string | null;
+  /** Without an email address there is nothing to send to. */
+  hasEmail: boolean;
+}
