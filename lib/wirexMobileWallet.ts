@@ -28,8 +28,8 @@ let loaded: WirexMobileSdkModule | null | undefined;
  * so a missing module hides the top-up instead of crashing the app. The answer
  * cannot change while the process runs, so it is worked out once.
  *
- * Imported by the `.native` wallet top-up files only: the package never reaches
- * the web bundle.
+ * Imported by the `.native` wallet top-up and card reveal files only: the
+ * package never reaches the web bundle.
  */
 export const loadWirexMobileSdk = (): WirexMobileSdkModule | null => {
   if (loaded !== undefined) return loaded;
