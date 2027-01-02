@@ -191,6 +191,19 @@ The web export writes [the agent landing page](/ai4) alongside `/ai3`. It shares
 
 **Copy agent prompt** copies one instruction with the current origin and [the public setup guide](/ai4/skill.md). The preview stays on the page. The URL contains no API key or tracking parameters. A local preview URL is only reachable from the same machine.
 
+#### Headline by ad
+
+The `ad` in a Google ad's address picks the headline, the line under it, and which model leads the highlights and the calculator. `web/ai-landing/agents/topic.ts` has the list.
+
+| `ad`                   | Headline                        |
+| ---------------------- | ------------------------------- |
+| `g_claude`             | Claude Opus 5.6 for N% less.    |
+| `g_gpt`                | GPT 6.1 Sol for N% less.        |
+| `g_open`               | Save up to N% on open models.   |
+| anything else, or none | Save up to N% on AI agent runs. |
+
+Names and numbers come from the live prices. If the ad's model is gone, or doesn't cost less than on OpenRouter, the headline names only the family, without a saving. When an ad starts to name another model, change its ID in `topic.ts`. The server and the browser both read `ad`, so the headline doesn't change while the page loads.
+
 #### Button text test
 
 The main button's text on `/ai4` can come from Firebase Remote Config, for a Firebase A/B test on visitors from Google Ads. `lib/aiFirebaseClient.ts` has all of it.

@@ -6,7 +6,7 @@ import { art } from '@/web/ai-landing/savings/art';
 import { Calculator, Highlights } from '@/web/ai-landing/savings/Calculator';
 import { Flight } from '@/web/ai-landing/savings/Flight';
 import { Faq } from '@/web/ai-landing/savings/Guide';
-import { percentLabel } from '@/web/ai-landing/savings/prices';
+import { openFamilies } from '@/web/ai-landing/savings/prices';
 import { Brand, useLanding } from '@/web/ai-landing/savings/useLanding';
 
 import bonusIcon from './art/bonus.svg?url';
@@ -15,8 +15,10 @@ import next from './art/next.svg?url';
 import { Dialog, ModelTypes } from './Controls';
 import { MediaIntro, mediaNote, MediaRows } from './Media';
 import { groupModels, hasFirstTopUpBonus, type Kind, types } from './models';
+import { Pitch } from './Pitch';
 import { Pricing } from './Pricing';
 import { Budgets, Setup } from './Setup';
+import { advertisedQuote, leadWith, type Topic } from './topic';
 
 function Offer({ action, onClose }: { action: ReactNode; onClose: () => void }) {
   return (
@@ -51,13 +53,13 @@ function Offer({ action, onClose }: { action: ReactNode; onClose: () => void }) 
   );
 }
 
-function Agents() {
+function Agents({ topic }: { topic?: Topic }) {
   const {
     page,
     signIn,
     action,
     alert,
-    featured,
+    featured: families,
     ranked,
     updatedAt,
     spend,
@@ -70,6 +72,8 @@ function Agents() {
     amount,
     topUp,
   } = useLanding('ai4');
+  const quote = advertisedQuote(topic, ranked);
+  const featured = leadWith(quote, families);
   const bonus = page.canBuy && !!page.data?.available && hasFirstTopUpBonus(page.offer);
   const [offerOpen, setOfferOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
@@ -118,28 +122,21 @@ function Agents() {
           <div className="wrap">
             <Flight />
             <div className="pitch">
-              <h1>
-                {best ? (
-                  <>
-                    Save up to <span className="green">{percentLabel(best.percent)}</span>
-                  </>
-                ) : (
-                  <>
-                    Compare <span className="green">costs</span>
-                  </>
-                )}
-                <br />
-                on AI agent runs.
-              </h1>
-              <p>
-                One prepaid API key for open models, Claude and GPT.
-                <br className="desktop" /> Compare costs with OpenRouter.
-              </p>
+              <Pitch
+                topic={topic}
+                quote={quote}
+                best={best}
+                openNames={openQuotes.map(({ family }) => family)}
+              />
               <Setup action={action} open={setupOpen && !catalogOpen} setOpen={setSetupOpen} />
             </div>
           </div>
         </section>
-        <Highlights quotes={openQuotes} loading={false} onSelect={() => setFilter('text')} />
+        <Highlights
+          quotes={leadWith(quote, openQuotes).slice(0, openFamilies.length)}
+          loading={false}
+          onSelect={() => setFilter('text')}
+        />
         <Calculator
           {...{ spend, setSpend, updatedAt, openModels, bonus }}
           featured={value === 'text' ? featured : []}
@@ -270,8 +267,14 @@ function Agents() {
     </div>
   );
 }
-export const AgentPage = ({ client = new QueryClient() }: { client?: QueryClient }) => (
+export const AgentPage = ({
+  client = new QueryClient(),
+  topic,
+}: {
+  client?: QueryClient;
+  topic?: Topic;
+}) => (
   <QueryClientProvider client={client}>
-    <Agents />
+    <Agents topic={topic} />
   </QueryClientProvider>
 );
