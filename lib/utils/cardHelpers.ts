@@ -962,13 +962,17 @@ export const getCardFeeInfo = (transaction: Pick<CardTransaction, 'fees'>): Card
   };
 };
 
-/** The fee a purchase paid on Credit added to the debt, if it was charged one. */
-export const getCreditSpendFee = (
+/**
+ * The fee taken together with a purchase, if it was charged one: the card payment
+ * fee, or the credit fee in its place. A purchase never pays both.
+ */
+export const getPurchaseFee = (
   transaction: Pick<CardTransaction, 'fees'>,
 ): CardTransactionFee | undefined =>
   transaction.fees?.find(
     fee =>
-      fee.category === CardFeeCategory.CREDIT_SPEND &&
+      (fee.category === CardFeeCategory.CREDIT_SPEND ||
+        fee.category === CardFeeCategory.CARD_SPEND) &&
       !isWaivedFee(fee) &&
       parseFloat(fee.amount) > 0,
   );
