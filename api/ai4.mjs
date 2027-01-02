@@ -14,9 +14,10 @@ export default async function ai4(request, response) {
     response.setHeader('Allow', 'GET, HEAD');
     return response.status(405).end();
   }
-  // No cookies, query strings, headers or user-specific data enter this HTML.
+  // No cookies, headers or user-specific data enter this HTML. Of the query string,
+  // only `ad` picks a headline, from a fixed list. The CDN caches each address apart.
   const snapshot = await pageSnapshot(getCache(), seed, waitUntil);
-  const html = renderAgents(template, snapshot);
+  const html = renderAgents(template, snapshot, [request.query?.ad].flat()[0]);
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
   response.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
   response.setHeader('Vercel-CDN-Cache-Control', priceCacheControl(snapshot));

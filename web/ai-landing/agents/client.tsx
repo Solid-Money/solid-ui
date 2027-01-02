@@ -4,13 +4,16 @@ import { prepareApp } from '@/web/ai-landing/prepareApp';
 
 import { AgentPage } from './AgentPage';
 import { priceClient } from './snapshot';
+import { adTopic } from './topic';
 
 function start() {
   const root = document.getElementById('root');
   if (!root) return;
   const seed = document.getElementById('ai4-prices')?.textContent;
   const client = priceClient(seed ? JSON.parse(seed) : undefined);
-  createRoot(root).render(<AgentPage client={client} />);
+  // As the server read it, so that the headline doesn't change when React starts.
+  const topic = adTopic(new URLSearchParams(window.location.search).get('ad'));
+  createRoot(root).render(<AgentPage client={client} topic={topic} />);
   prepareApp();
 }
 
