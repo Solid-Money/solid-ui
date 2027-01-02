@@ -198,6 +198,7 @@ The main button's text on `/ai4` can come from Firebase Remote Config, for a Fir
 - Parameter: `ai4_cta_text`. When it is empty, missing, or takes over 2.5 seconds, the button says "Get API key". A late answer isn't activated, so that visitor doesn't join the test.
 - Custom signals, set before fetching: `lp` is `ai4_ads` when the address has `gclid` or `ad`, and `ad` is the value of `?ad=`. A later visit without either keeps the earlier signals, so a returning visitor sees the same text.
 - Firebase Analytics events, in production only: `ai_cta_click`, `ai_key_created` (a new account's key, or an extra key) and `ai_topup` (a payment that has landed, by card or crypto).
+- PostHog and Amplitude get the text as `button_text` on `ai_api_cta_shown`, sent once it is settled, and on `ai_api_get_key_pressed`. On the first, `status` is `remote` when Firebase chose the text and `default` when it gave none. Compare only `remote` visitors: the others weren't in the test.
 - Firebase shares its Analytics property and `dataLayer` with GTM, and sends no page views. On a separate queue, GTM's page views inside the app go missing.
 - The Google Ads "Get API key click" conversion fires on the `get_api_key_click` event in `dataLayer`, whatever the button says. Avoid "Get started" in the text: a GTM trigger for another pixel looks for those words.
 

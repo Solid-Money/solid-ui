@@ -21,6 +21,7 @@ const SENT = new Set([
   'attribution_channel',
   'balance_usd',
   'block',
+  'button_text',
   'chain',
   'context',
   'error_kind',

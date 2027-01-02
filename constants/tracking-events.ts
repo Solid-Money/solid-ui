@@ -773,6 +773,7 @@ export const TRACKING_EVENTS = {
   // from here, so each key counts once.
   AI_API_BENEFIT_PRESSED: 'ai_api_benefit_pressed',
   AI_API_GET_KEY_PRESSED: 'ai_api_get_key_pressed',
+  AI_API_CTA_SHOWN: 'ai_api_cta_shown',
   AI_API_MANDATE_CANCELLED: 'ai_api_mandate_cancelled',
   AI_API_MANDATE_SIGNED: 'ai_api_mandate_signed',
   AI_API_KEY_CREATE_FAILED: 'ai_api_key_create_failed',
