@@ -1052,6 +1052,9 @@ const readV1State = async (
   };
 };
 
+/** How many times the card screen re-tries a failed registration read before showing an error. */
+export const CARD_SPEND_READ_RETRIES = 2;
+
 const cardSpendRegistrationQueryOptions = (
   selectedUserId: string | undefined,
   safeAddress: Address | undefined,
@@ -1071,16 +1074,20 @@ const cardSpendRegistrationQueryOptions = (
  * limit is a decrease or an increase — and each of those branches reverts if the chain
  * has moved. One extra multicall is cheaper than a failed user operation.
  */
-const readFresh = (
+export const readFresh = async (
   queryClient: QueryClient,
   selectedUserId: string | undefined,
   safeAddress: Address,
   preferV2: boolean,
-) =>
-  queryClient.fetchQuery({
-    ...cardSpendRegistrationQueryOptions(selectedUserId, safeAddress, preferV2),
-    staleTime: 0,
-  });
+) => {
+  const options = cardSpendRegistrationQueryOptions(selectedUserId, safeAddress, preferV2);
+  // `fetchQuery` joins a fetch already in flight for the same key, and the screen's read
+  // retries. Without this, a write that starts while that read is retrying would wait out
+  // its backoff and then sign against a read that began before the user pressed. Cancelling
+  // it first makes this one independent read with no retries: fresh, and failing fast.
+  await queryClient.cancelQueries({ queryKey: options.queryKey, exact: true });
+  return queryClient.fetchQuery({ ...options, staleTime: 0 });
+};
 
 interface UseCardSpendRegistrationOptions {
   /**
@@ -1163,6 +1170,12 @@ export function useCardSpendRegistration({
     ...cardSpendRegistrationQueryOptions(selectedUserId, safeAddress, preferV2),
     enabled: isEnabled,
     refetchInterval,
+    // The card sheet shows "Could not read your card spending settings" and disables
+    // every limit action the moment this read fails, and it is a public Fuse RPC read
+    // that does fail briefly. Retrying keeps a short RPC hiccup on the "Checking your
+    // card spending…" spinner instead of a dead end. Only the screen's read retries:
+    // `readFresh` cancels this read before running its own, with no retries.
+    retry: CARD_SPEND_READ_RETRIES,
   });
 
   const registration = query.data ?? null;
