@@ -95,16 +95,48 @@ export const useAgentFunds = (secret: string | null | undefined, credits?: strin
 };
 
 /**
+ * Whether the balance lets the new key work. The backend's figures stand in
+ * until the key's overview loads.
+ */
+export const agentFunding = (
+  { overview }: ReturnType<typeof useAgentFunds>,
+  budget: { balanceUsd: number; minimumUsd: number },
+) => {
+  const balanceUsd = overview?.balanceUsd ?? budget.balanceUsd;
+  const minimumUsd = overview?.minimumUsd ?? budget.minimumUsd;
+  const paused = !!overview?.paused;
+  return {
+    balanceUsd,
+    minimumUsd,
+    paused,
+    funded: balanceUsd >= minimumUsd && balanceUsd > 0 && !paused,
+  };
+};
+
+/**
+ * Whether to offer credits ahead of approving: the backend asks for it, the
+ * balance is short, and nothing is already on its way or in the way.
+ */
+export const asksTopUpFirst = (
+  funds: ReturnType<typeof useAgentFunds>,
+  budget: { balanceUsd: number; minimumUsd: number; topUpFirst?: boolean },
+) => {
+  const { funded, paused } = agentFunding(funds, budget);
+  return !!budget.topUpFirst && !funded && !paused && !funds.payment.waiting;
+};
+
+/**
  * Whether the balance lets the new key work, and the workspace's top up when
- * it doesn't. The backend's figures stand in until the key's overview loads.
+ * it doesn't. With `topUpFirst`, adding credits is the step offered first.
  */
 export const AgentFunds = ({
   secret,
-  funds: { overview, payment, needsLogin, cancelled },
+  funds,
   budget,
   name,
   source,
   onLogIn,
+  topUpFirst = false,
 }: {
   secret: string;
   funds: ReturnType<typeof useAgentFunds>;
@@ -114,7 +146,10 @@ export const AgentFunds = ({
   /** The page, for the top up's analytics. */
   source: 'connect' | 'authorize';
   onLogIn: () => void;
+  /** Add credits is the main button, ahead of approving (see `asksTopUpFirst`). */
+  topUpFirst?: boolean;
 }) => {
+  const { overview, payment, needsLogin, cancelled } = funds;
   const terms = useAiKeyFirstPage();
   /** Each time it opens it starts over, so each has a name. Null until the first. */
   const [sheet, setSheet] = useState<{ session: number; isOpen: boolean } | null>(() => {
@@ -124,12 +159,15 @@ export const AgentFunds = ({
     keepAiKeyReturn(addressWithoutCredits(window.location.href));
     return { session: 0, isOpen: true };
   });
-  const balanceUsd = overview?.balanceUsd ?? budget.balanceUsd;
-  const minimumUsd = overview?.minimumUsd ?? budget.minimumUsd;
-  const funded = balanceUsd >= minimumUsd && balanceUsd > 0 && !overview?.paused;
+  const { balanceUsd, minimumUsd, funded } = agentFunding(funds, budget);
+  const first = topUpFirst && !funded && !overview?.paused && !payment.waiting;
 
   const topUp = () => {
-    track(TRACKING_EVENTS.AI_KEY_TOP_UP_PRESSED, { needs_account: needsLogin, source });
+    track(TRACKING_EVENTS.AI_KEY_TOP_UP_PRESSED, {
+      needs_account: needsLogin,
+      source,
+      first,
+    });
     if (needsLogin) return onLogIn();
     keepAiKeyReturn(addressWithoutCredits(window.location.href));
     setSheet(last => ({ session: (last?.session ?? 0) + 1, isOpen: true }));
@@ -163,7 +201,13 @@ export const AgentFunds = ({
       {funded || payment.waiting ? null : (
         <AiApiBanner
           icon={<Wallet size={20} color={AI_API_AMBER} />}
-          title={overview?.paused ? 'Your keys are paused' : 'Top up to use it'}
+          title={
+            overview?.paused
+              ? 'Your keys are paused'
+              : first
+                ? 'Add credits first'
+                : 'Top up to use it'
+          }
           body={
             overview?.paused
               ? 'Our team paused them. Contact support to find out more.'
@@ -171,11 +215,13 @@ export const AgentFunds = ({
                   aiApiKeepsMinimum(minimumUsd)
                     ? `${name} needs at least ${formatAiApiUsd(minimumUsd)} in it to make requests, free models too.`
                     : `${name} needs credits to make requests.`
-                }`
+                }${first ? ' Add them now, or approve and add them later.' : ''}`
           }
-          {...(overview?.paused ? {} : { actionLabel: 'Top up', onAction: topUp })}
+          // Asked first, it gets the main button below instead.
+          {...(overview?.paused || first ? {} : { actionLabel: 'Top up', onAction: topUp })}
         />
       )}
+      {first ? <Submit label="Add credits" busy={false} disabled={false} onPress={topUp} /> : null}
       {sheet ? (
         <TopUpSheet
           // And over for another account: the address on it is the last one's.

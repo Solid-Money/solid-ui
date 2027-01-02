@@ -18,6 +18,7 @@ import {
   AgentFunds,
   AgentLoading,
   AgentTrouble,
+  asksTopUpFirst,
   ToDashboard,
   useAgentFunds,
 } from '@/components/AiApi/keyFirst/AiAgentConsent';
@@ -144,6 +145,8 @@ const Approve = ({
     await onAnswer({ ...signIn, status: 'denied' });
   });
   const busy = approve.isPending || deny.isPending;
+  /** Credits are offered first: approving stays, as the second choice. */
+  const first = asksTopUpFirst(funds, signIn);
   return (
     <>
       <View className="items-center">
@@ -160,11 +163,13 @@ const Approve = ({
         name={label}
         source="connect"
         onLogIn={onLogIn}
+        topUpFirst={signIn.topUpFirst}
       />
       <Problem>{approve.message ?? deny.message}</Problem>
       <View className="gap-3">
         <Submit
-          label="Approve"
+          secondary={first}
+          label={first ? 'Approve, add credits later' : 'Approve'}
           busy={approve.isPending}
           disabled={!limit.valid || busy}
           onPress={() => {
@@ -258,6 +263,7 @@ export default function AiApi3Connect() {
         }
         then="Open it, then come back to this tab to finish."
         onBack={wantsLogIn ? () => setWantsLogIn(false) : undefined}
+        showBonus={!refused}
       />,
     );
   }

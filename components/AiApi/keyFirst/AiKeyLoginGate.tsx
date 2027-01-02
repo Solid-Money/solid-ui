@@ -13,6 +13,7 @@ import {
   LinkFailed,
   useSendAiLoginLink,
 } from './AiKeyLoginSteps';
+import { useAiKeyOffer } from './useAiKeyOffer';
 import { useAiLoginLink } from './useAiLoginLink';
 
 /**
@@ -41,14 +42,18 @@ const AiKeyLoginGate = ({
   body,
   then,
   onBack,
+  showBonus = true,
 }: {
   title: string;
   body: string;
   /** What to do once the link is open. */
   then: string;
   onBack?: () => void;
+  /** The first top-up offer, for someone who may be new. Not for logging in again. */
+  showBonus?: boolean;
 }) => {
   const { link, retry, dismiss } = useAiLoginLink();
+  const { data: offer } = useAiKeyOffer();
   const [wait, setWait] = useState<AiLoginWait | null>(null);
   // A reload keeps what was sent. Not known while the page is drawn ahead of time.
   useEffect(() => setWait(readAiLoginWait()), []);
@@ -111,8 +116,8 @@ const AiKeyLoginGate = ({
       <EnterEmail
         initialEmail={email}
         send={send}
-        // This logs in to approve an agent: the top-up offer belongs to the key page.
-        bonus={null}
+        // A new customer connecting an agent tops up next: the offer is worth knowing now.
+        bonus={(showBonus && offer?.available && offer.firstTopUpBonus) || null}
         title={title}
         body={body}
       />

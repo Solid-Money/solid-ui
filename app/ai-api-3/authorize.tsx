@@ -10,6 +10,7 @@ import {
   AgentFunds,
   AgentLoading,
   AgentTrouble,
+  asksTopUpFirst,
   useAgentFunds,
 } from '@/components/AiApi/keyFirst/AiAgentConsent';
 import AiKeyAccountLayout, { AiKeyTitle } from '@/components/AiApi/keyFirst/AiKeyAccountLayout';
@@ -77,6 +78,8 @@ const Consent = ({
   const allow = useAction(decide(true));
   const cancel = useAction(decide(false));
   const busy = allow.isPending || cancel.isPending;
+  /** Credits are offered first: allowing stays, as the second choice. */
+  const first = asksTopUpFirst(funds, connector);
   const logo = connector.app === 'ChatGPT' ? 'chatgpt' : connector.app === 'Claude' ? 'claude' : '';
   return (
     <>
@@ -94,11 +97,13 @@ const Consent = ({
         name={name}
         source="authorize"
         onLogIn={onLogIn}
+        topUpFirst={connector.topUpFirst}
       />
       <Problem>{allow.message ?? cancel.message}</Problem>
       <View className="gap-3">
         <Submit
-          label="Allow"
+          secondary={first}
+          label={first ? 'Allow, add credits later' : 'Allow'}
           busy={allow.isPending}
           disabled={!limit.valid || busy}
           onPress={() => {
@@ -188,6 +193,7 @@ export default function AiApi3Authorize() {
         }
         then="Open it, then come back to this tab to finish connecting."
         onBack={wantsLogIn ? () => setWantsLogIn(false) : undefined}
+        showBonus={!loggedOut}
       />,
     );
   }
